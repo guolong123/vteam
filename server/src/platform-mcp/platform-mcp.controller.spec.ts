@@ -463,7 +463,7 @@ describe('PlatformMcpController (HTTP)', () => {
           tool.name === 'skill_update' ||
           tool.name === 'skill_delete'
         ) {
-          // 技能管理工具按 id 定位，无任务双上下文字段
+          // 技能管理工具按 id 定位业务对象；上下文字段可选但必须存在，供统一权限门解析调用方
           expect(tool.inputSchema).toMatchObject({
             type: 'object',
             properties: expect.objectContaining({ id: { type: 'string' } }),
