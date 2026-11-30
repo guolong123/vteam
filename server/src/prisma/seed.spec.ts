@@ -1197,7 +1197,14 @@ describe('seed（计划 skills + 评审子句）', () => {
           '不要使用各种编号指代',
         );
       } else {
-        expect(call?.[0].create.disciplinePrompt).toBeUndefined();
+        // 执行岗位（PM 以外 6 岗）内置「先确认 → 拆小任务 → 每段回状态」纪律
+        expect(call?.[0].create.disciplinePrompt).toContain('【执行岗位纪律】');
+        expect(call?.[0].create.disciplinePrompt).toContain('回复一条确认');
+        expect(call?.[0].create.disciplinePrompt).toContain(
+          '拆成几个能独立交付的小任务',
+        );
+        expect(call?.[0].create.disciplinePrompt).toContain('每完成一段');
+        expect(call?.[0].create.disciplinePrompt).toContain('回复一次状态');
       }
       const patches = mockPrisma.agentRole.updateMany.mock.calls.filter(
         (c) => String(c[0].where?.id) === role.id,
