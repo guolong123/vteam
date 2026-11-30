@@ -34,6 +34,8 @@ export interface ApiModel {
   modelID: string;
   name: string;
   enabled: boolean;
+  /** 人工选中：false 的模型不进团队/agent 模型下拉（与 enabled 可用性解耦） */
+  selected?: boolean;
   baseUrl?: string | null;
   providerType?: string | null;
   capabilities?: ApiModelCapabilities | null;
