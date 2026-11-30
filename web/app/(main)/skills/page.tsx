@@ -577,12 +577,14 @@ function SkillItemRow({
   onView,
   onEdit,
   onToggle,
+  onDelete,
   canManage,
 }: {
   s: SkillItem;
   onView: () => void;
   onEdit: () => void;
   onToggle: () => void;
+  onDelete: () => void;
   canManage: boolean;
 }) {
   return (
@@ -684,6 +686,12 @@ function SkillItemRow({
               danger={s.enabled === "启用"}
               onClick={onToggle}
               testid="skill-toggle-button"
+            />
+            <ActionButton
+              label="删除"
+              danger
+              onClick={onDelete}
+              testid="skill-delete-button"
             />
           </>
         )}
@@ -2398,6 +2406,8 @@ export default function SkillToolManagePage() {
     server?: ApiMcpServer;
   } | null>(null);
   const [deletingMcpServer, setDeletingMcpServer] = useState<ApiMcpServer | null>(null);
+  /* 技能删除确认（物理删除：清角色绑定 + 历史版本级联，删后广播 reload-config） */
+  const [deletingSkill, setDeletingSkill] = useState<SkillItem | null>(null);
 
   /* 工具详情弹窗（viewingTool 全员放开） */
   const [viewingTool, setViewingTool] = useState<ApiTool | null>(null);
@@ -2579,6 +2589,17 @@ export default function SkillToolManagePage() {
       showNotice("success", `技能「${updated.name}」保存成功`);
     },
     onError: (err) => showNotice("error", isApiError(err) ? err.message : "保存失败，请稍后重试"),
+  });
+
+  /* 删除技能：DELETE /skills/:id（ConfirmDialog 确认；与 MCP skill_delete 共用后端 service） */
+  const deleteSkillMutation = useMutation({
+    mutationFn: (id: string) => api.delete(`/skills/${id}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["skills"] });
+      setDeletingSkill(null);
+      showNotice("success", "技能已删除");
+    },
+    onError: (err) => showNotice("error", isApiError(err) ? err.message : "删除失败，请稍后重试"),
   });
 
   /* MCP server 注册/编辑：create=POST /mcp-servers / edit=PATCH /mcp-servers/:id
@@ -3140,6 +3161,7 @@ export default function SkillToolManagePage() {
                   onView={() => handleOpenView(s)}
                   onEdit={() => handleOpenEdit(s)}
                   onToggle={() => handleToggleEnabled("skill", s.id, s.enabled === "启用")}
+                  onDelete={() => setDeletingSkill(s)}
                   canManage={isAdmin}
                 />
               ))
@@ -3882,6 +3904,18 @@ export default function SkillToolManagePage() {
           onSave={handleMcpServerSave}
         />
       )}
+
+      {/* 技能删除确认（物理删除：清角色绑定 + 历史版本级联；广播 reload-config） */}
+      <ConfirmDialog
+        open={deletingSkill !== null}
+        testid="delete-skill"
+        title={`删除技能 ${deletingSkill?.name ?? ""}`}
+        description="删除后无法恢复；已绑定该技能的 Agent 会立即失去该技能，历史版本一并删除。"
+        confirmLabel="删除"
+        submitting={deleteSkillMutation.isPending}
+        onClose={() => setDeletingSkill(null)}
+        onConfirm={() => deletingSkill && deleteSkillMutation.mutate(deletingSkill.id)}
+      />
 
       {/* MCP server 删除确认（物理删除 + 级联删除其物化的工具行，避免孤儿占 action） */}
       <ConfirmDialog

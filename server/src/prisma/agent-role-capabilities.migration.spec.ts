@@ -187,7 +187,7 @@ describe('agent_roles.capabilities current-schema contract (historical 202609210
     expect(factory['secret.command']).toBe(true);
     expect(
       Object.values(factory).filter((value) => value === false),
-    ).toHaveLength(14); // T11 三键（+git.repo.write/+web.browse）2026-09-30 退役
+    ).toHaveLength(16); // T11 三键 + 4 个技能管理新键（+git.repo.write/+web.browse）2026-09-30 退役
   });
 
   it('execution policy remains the owner of Agent.policyId and its JSON config column', () => {
@@ -206,9 +206,9 @@ describe('agent_roles.capabilities current-schema contract (historical 202609210
     expect(agentModel).toMatch(/policyId\s+String\?\s+@map\("policy_id"\)/);
   });
 
-  it('the vteam catalog still covers all 34 tools after the capability split', () => {
-    expect(VTEAM_MCP_TOOL_NAMES).toHaveLength(34);
-    expect(new Set(VTEAM_MCP_TOOL_NAMES).size).toBe(34);
+  it('the vteam catalog still covers all 38 tools after the capability split', () => {
+    expect(VTEAM_MCP_TOOL_NAMES).toHaveLength(38);
+    expect(new Set(VTEAM_MCP_TOOL_NAMES).size).toBe(38);
   });
 
   // ------------------------------------------------------------------

@@ -1319,7 +1319,7 @@ describe('seed（计划 skills + 评审子句）', () => {
       key: { in: [...EXTERNAL_AGENT_ROLE_KEYS] },
       capabilities: { equals: Prisma.DbNull },
     });
-    // 语义：外部岗位的 vteam_* 最小权限集照旧（9 true / 20 false）；
+    // 语义：外部岗位的 vteam_* 最小权限集照旧（9 true / 26 false，含 4 个技能管理新工具）；
     // T11 三档开关【不发射】（键缺失 ⇒ default-allow ⇒ 保留其 git/browser 能力）。
     expect(
       Object.values(EXTERNAL_AGENT_ROLE_CAPABILITIES).filter(Boolean),
@@ -1328,7 +1328,7 @@ describe('seed（计划 skills + 评审子句）', () => {
       Object.values(EXTERNAL_AGENT_ROLE_CAPABILITIES).filter(
         (v) => v === false,
       ),
-    ).toHaveLength(22);
+    ).toHaveLength(26);
     for (const key of EXTERNAL_AGENT_UNMANAGED_CAPABILITY_KEYS) {
       expect(EXTERNAL_AGENT_ROLE_CAPABILITIES).not.toHaveProperty(key);
       expect(isCapabilityGranted(EXTERNAL_AGENT_ROLE_CAPABILITIES, key)).toBe(

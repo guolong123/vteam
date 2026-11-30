@@ -4541,6 +4541,69 @@ export class PlatformMcpService implements OnModuleInit {
     });
   }
 
+  /** 技能管理统一取 SkillsService（未装配 → 503，与 skillCreate 同口径）。 */
+  private requireSkillsService() {
+    if (!this.skillsService) {
+      throw new ServiceUnavailableException('技能服务未就绪，无法管理技能');
+    }
+    return this.skillsService;
+  }
+
+  /** skill_list：列出技能（分页 + 名称模糊），与人工列表共用 SkillsService.findAll。 */
+  async skillList(
+    _ctx: PlatformMcpContext,
+    args: { name?: string; page?: number; pageSize?: number },
+  ): Promise<unknown> {
+    return this.requireSkillsService().findAll({
+      name: args.name,
+      page: args.page,
+      pageSize: args.pageSize,
+    });
+  }
+
+  /** skill_get：按 id 读 SKILL.md 全文（与人工查看共用 findContent）。 */
+  async skillGet(
+    _ctx: PlatformMcpContext,
+    args: { id: string },
+  ): Promise<unknown> {
+    return this.requireSkillsService().findContent(args.id);
+  }
+
+  /** skill_update：修改元信息/全文（content 同 skill_create 有 100KB 上限）。 */
+  async skillUpdate(
+    _ctx: PlatformMcpContext,
+    args: {
+      id: string;
+      name?: string;
+      description?: string;
+      content?: string;
+    },
+  ): Promise<unknown> {
+    if (args.content !== undefined) {
+      const byteLen = Buffer.byteLength(args.content, 'utf8');
+      if (byteLen > SKILL_CREATE_MAX_BYTES) {
+        throw new BadRequestException(
+          `SKILL.md 全文超过 100KB 上限（实际 ${byteLen} 字节），请精简后重试`,
+        );
+      }
+    }
+    return this.requireSkillsService().update(args.id, {
+      ...(args.name !== undefined ? { name: args.name } : {}),
+      ...(args.description !== undefined
+        ? { description: args.description }
+        : {}),
+      ...(args.content !== undefined ? { content: args.content } : {}),
+    });
+  }
+
+  /** skill_delete：物理删除（与人工 DELETE 端点共用 remove，含绑定清理+广播）。 */
+  async skillDelete(
+    _ctx: PlatformMcpContext,
+    args: { id: string },
+  ): Promise<unknown> {
+    return this.requireSkillsService().remove(args.id);
+  }
+
   /**
    * 精确去重探针（T4 记忆演进，mirror submit_artifact duplicate 语义）。
    * 同 level + 同归属（team 级按 teamId，global 级 teamId=null）+ 同 contentHash
