@@ -190,12 +190,14 @@ export interface ExecuteAttachment {
 }
 
 /**
- * FR-41：GET /file 单文件大小上限（10MB，超限 413）。
- * 这是「控制面从 worker 拉取产出物文件」的独立预算，与消息附件下载上限
- * MAX_ATTACHMENT_BYTES（20MB，对齐 server uploads 的 FILE_SIZE_LIMIT）互不影响：
- * 上传白名单取消后 server 上传上限升到 20MB，但本端点语义未变，仍保持 10MB。
+ * FR-41：GET /file 单文件大小上限（20MB，超限 413）。
+ * 这是「控制面从 worker 拉取产出物文件」的独立预算。2026-11-30 从 10MB 提到 20MB：
+ * server uploads 放行到 20MB、worker 入站附件 20MB、企微 SDK 分片上传约 50MB，
+ * 唯独本端点是 10MB，成为整条链路最窄的口子——实测 11.5MB 的 Word（含 187 张截图）
+ * 在 wecom_reply 发文件前就被这里 413 拦下，根本没走到企微。
+ * 与 MAX_ATTACHMENT_BYTES（消息附件下载，同为 20MB）口径对齐。
  */
-export const MAX_FILE_FETCH_BYTES = 10 * 1024 * 1024;
+export const MAX_FILE_FETCH_BYTES = 20 * 1024 * 1024;
 
 /**
  * 计划文档目录（按顺序探测，先命中者胜）。
@@ -224,7 +226,7 @@ export const PLAN_DOC_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.\-]*\.md$/;
  * 单个附件（图片 / 文档 / 压缩包等）下载上限（20MB，与 server uploads 侧
  * `FILE_SIZE_LIMIT` 对齐——控制面放行的文件都能送达执行上下文）。
  * 超限不落盘，改在 prompt 内注明（模型如实告知用户重发/压缩，不静默谎称看见）。
- * 与 MAX_FILE_FETCH_BYTES（GET /file 控制面拉取，10MB）解耦，互不影响。
+ * 与 MAX_FILE_FETCH_BYTES（GET /file 控制面拉取，20MB）解耦，互不影响。
  */
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 
