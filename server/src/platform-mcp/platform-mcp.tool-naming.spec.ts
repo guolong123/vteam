@@ -193,24 +193,24 @@ describe('platform-mcp tool naming contract', () => {
       },
       // 技能管理四件套：无双上下文身份字段（能力位 + 技能 id 即可，不冒充任务/团队归属）
       skill_list: {
-        selfInstanceId: ABSENT,
-        teamId: ABSENT,
-        taskId: ABSENT,
+        selfInstanceId: OPTIONAL,
+        teamId: OPTIONAL,
+        taskId: OPTIONAL,
       },
       skill_get: {
-        selfInstanceId: ABSENT,
-        teamId: ABSENT,
-        taskId: ABSENT,
+        selfInstanceId: OPTIONAL,
+        teamId: OPTIONAL,
+        taskId: OPTIONAL,
       },
       skill_update: {
-        selfInstanceId: ABSENT,
-        teamId: ABSENT,
-        taskId: ABSENT,
+        selfInstanceId: OPTIONAL,
+        teamId: OPTIONAL,
+        taskId: OPTIONAL,
       },
       skill_delete: {
-        selfInstanceId: ABSENT,
-        teamId: ABSENT,
-        taskId: ABSENT,
+        selfInstanceId: OPTIONAL,
+        teamId: OPTIONAL,
+        taskId: OPTIONAL,
       },
       git_repos_list: {
         selfInstanceId: OPTIONAL,

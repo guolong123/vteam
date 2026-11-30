@@ -958,6 +958,13 @@ type SkillCreateArgs = z.infer<typeof skillCreateSchema>;
 
 /** skill_list/get/update/delete：技能全生命周期 MCP 操作（与人工管理共用 SkillsService）。 */
 const skillListSchema = z.object({
+  taskId: z.string().optional().describe(OPTIONAL_TASK_ID_DESC),
+  teamId: z.string().optional().describe(TEAM_ID_DESC),
+  selfInstanceId: z
+    .string()
+    .optional()
+    .describe('调用方成员 id（tmm_ 前缀，你的成员身份，由系统提示注入）'),
+  selfSessionId: z.string().optional().describe(SELF_SESSION_ID_DESC),
   name: z.string().optional().describe('按技能名模糊搜索（可选）'),
   page: z.number().int().min(1).optional().describe('页码，默认 1'),
   pageSize: z
@@ -971,11 +978,25 @@ const skillListSchema = z.object({
 type SkillListArgs = z.infer<typeof skillListSchema>;
 
 const skillGetSchema = z.object({
+  taskId: z.string().optional().describe(OPTIONAL_TASK_ID_DESC),
+  teamId: z.string().optional().describe(TEAM_ID_DESC),
+  selfInstanceId: z
+    .string()
+    .optional()
+    .describe('调用方成员 id（tmm_ 前缀，你的成员身份，由系统提示注入）'),
+  selfSessionId: z.string().optional().describe(SELF_SESSION_ID_DESC),
   id: z.string().min(1).describe('技能 id（sk_ 前缀，可用 skill_list 获取）'),
 });
 type SkillGetArgs = z.infer<typeof skillGetSchema>;
 
 const skillUpdateSchema = z.object({
+  taskId: z.string().optional().describe(OPTIONAL_TASK_ID_DESC),
+  teamId: z.string().optional().describe(TEAM_ID_DESC),
+  selfInstanceId: z
+    .string()
+    .optional()
+    .describe('调用方成员 id（tmm_ 前缀，你的成员身份，由系统提示注入）'),
+  selfSessionId: z.string().optional().describe(SELF_SESSION_ID_DESC),
   id: z.string().min(1).describe('技能 id'),
   name: z
     .string()
@@ -992,6 +1013,13 @@ const skillUpdateSchema = z.object({
 type SkillUpdateArgs = z.infer<typeof skillUpdateSchema>;
 
 const skillDeleteSchema = z.object({
+  taskId: z.string().optional().describe(OPTIONAL_TASK_ID_DESC),
+  teamId: z.string().optional().describe(TEAM_ID_DESC),
+  selfInstanceId: z
+    .string()
+    .optional()
+    .describe('调用方成员 id（tmm_ 前缀，你的成员身份，由系统提示注入）'),
+  selfSessionId: z.string().optional().describe(SELF_SESSION_ID_DESC),
   id: z.string().min(1).describe('技能 id（物理删除，删除后不可恢复）'),
 });
 type SkillDeleteArgs = z.infer<typeof skillDeleteSchema>;
