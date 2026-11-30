@@ -2242,9 +2242,9 @@ export function TeamSessionView({
                * 这样组数 = 正文块数（而非轮次数），既降噪又贴着正文。
                */
               const pendingProc: unknown[] = [];
-              const flushProc = (keySuffix: string) => {
-                if (!isMemberView || pendingProc.length === 0) return null;
-                const agg = pendingProc.splice(0, pendingProc.length);
+              /** 一段过程片段 = 一个独立折叠组；正文前后的过程各自成组，不跨正文累加。 */
+              const renderProcess = (agg: unknown[], keySuffix: string) => {
+                if (!isMemberView || agg.length === 0) return null;
                 return streamStyle === "dsh" ? (
                   <MemberProcessAggregate key={`agg-${keySuffix}`} parts={agg} />
                 ) : (
@@ -2259,6 +2259,8 @@ export function TeamSessionView({
                   />
                 );
               };
+              const flushProc = (keySuffix: string) =>
+                renderProcess(pendingProc.splice(0, pendingProc.length), keySuffix);
               return messages.map((msg, index) => {
               // 成员视角已切换数据源到该成员的会话历史（含其思考/工具过程），
               // 不再需要按 sender 做客户端过滤——那样只会得到群聊消息的子集。
@@ -2403,29 +2405,48 @@ export function TeamSessionView({
                     (x) => (x as { type?: string })?.type === "text",
                   );
                   if (!isLatestMessage) {
-                    // 历史轮次：过程收进聚合组，只有正文单独占位；纯过程轮次直接不渲染
-                    pendingProc.push(...procParts);
+                    // 历史轮次：正文是折叠边界——正文前的过程并入前一个折叠组，
+                    // 正文后的过程另起一个折叠组（此前全部累加到正文之前那一组，
+                    // 导致 25 次工具调用/19 段思考挤在同一个折叠里，正文失去分隔作用）。
+                    const firstTextIndex = parts.findIndex(
+                      (x) => (x as { type?: string })?.type === "text",
+                    );
+                    const isProcessPart = (x: unknown) => {
+                      const t = (x as { type?: string })?.type;
+                      return t === "tool" || t === "reasoning" || t === "thinking" || t === "error";
+                    };
+                    const procBefore =
+                      firstTextIndex < 0
+                        ? procParts
+                        : parts.slice(0, firstTextIndex).filter(isProcessPart);
+                    const procAfter =
+                      firstTextIndex < 0
+                        ? []
+                        : parts.slice(firstTextIndex + 1).filter(isProcessPart);
+                    pendingProc.push(...procBefore);
                     if (textParts.length === 0) return null;
                     return withSeparator(
-                      <MsgParts
-                        key={msg.id}
-                        parts={textParts}
-                        variant={isGroupTab && !isMemberView ? "bubble" : streamStyle === "dsh" ? "dsh" : "bubble"}
-                        messageStatus={msg.status}
-                        secretAwaiting={secretAwaiting}
-                        bodyText={stripInjectedContext(((msg as unknown as { content?: { text?: string } })?.content?.text ?? "") as string)}
-                        author={author}
-                        role={role}
-                        time={formatClockTime(msg.createdAt)}
-                        streaming={msg.status === "processing"}
-                        isMentionMe={isMentionMe}
-                        attachments={attachments}
-                        resolveArtifactDoc={resolveArtifactDoc}
-                        fallbackDocsHref={fallbackDocsHref}
-                        grouped={grouped}
-                        leadingProcess={flushProc(msg.id)}
-                        initials={initials}
-                      />,
+                      <React.Fragment key={msg.id}>
+                        <MsgParts
+                          parts={textParts}
+                          variant={isGroupTab && !isMemberView ? "bubble" : streamStyle === "dsh" ? "dsh" : "bubble"}
+                          messageStatus={msg.status}
+                          secretAwaiting={secretAwaiting}
+                          bodyText={stripInjectedContext(((msg as unknown as { content?: { text?: string } })?.content?.text ?? "") as string)}
+                          author={author}
+                          role={role}
+                          time={formatClockTime(msg.createdAt)}
+                          streaming={msg.status === "processing"}
+                          isMentionMe={isMentionMe}
+                          attachments={attachments}
+                          resolveArtifactDoc={resolveArtifactDoc}
+                          fallbackDocsHref={fallbackDocsHref}
+                          grouped={grouped}
+                          leadingProcess={flushProc(msg.id)}
+                          initials={initials}
+                        />
+                        {renderProcess(procAfter, `after-${msg.id}`)}
+                      </React.Fragment>,
                     );
                   }
                   // 最新一轮：历史过程聚合放在身份栏之后，再完整渲染本轮过程与正文。
