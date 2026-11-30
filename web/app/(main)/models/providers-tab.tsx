@@ -320,6 +320,14 @@ function ProviderModels({
   const models: ApiModel[] = (modelsQuery.data?.items ?? []).filter(
     (m) => m.providerID === providerID
   );
+  const queryClient = useQueryClient();
+  /** 选中状态写操作：逐行勾选与本 Provider 全选/全关共用批量端点。 */
+  const selectedMutation = useMutation({
+    mutationFn: ({ ids, selected }: { ids: string[]; selected: boolean }) =>
+      api.patch<{ count: number }>("/models/selected", { ids, selected }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["models"] }),
+  });
+  const allSelected = models.length > 0 && models.every((m) => m.selected !== false);
 
   if (modelsQuery.isPending) {
     return (
@@ -378,6 +386,24 @@ function ProviderModels({
   }
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
+      {isAdmin && (
+        <div style={{ display: "flex", alignItems: "center", gap: space.sm, padding: `${space.xs}px 0` }}>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
+            选中 {models.filter((m) => m.selected !== false).length}/{models.length} · 未选中的模型不进团队/Agent 模型下拉
+          </span>
+          <ActionButton
+            testid="provider-models-select-all"
+            label="全选"
+            onClick={() => selectedMutation.mutate({ ids: models.map((m) => m.id), selected: true })}
+          />
+          <ActionButton
+            testid="provider-models-select-none"
+            label="全关"
+            onClick={() => selectedMutation.mutate({ ids: models.map((m) => m.id), selected: false })}
+          />
+          {allSelected && <span style={{ fontSize: fontSize.xs, color: "var(--color-success-text)" }}>已全选</span>}
+        </div>
+      )}
       {models.map((m) => {
         const modelRef = `${m.providerID}/${m.modelID}`;
         return (
@@ -387,6 +413,7 @@ function ProviderModels({
             data-model-id={modelRef}
             data-provider={m.providerID}
             data-enabled={m.enabled ? "true" : "false"}
+            data-selected={m.selected !== false ? "true" : "false"}
             style={{
               display: "flex",
               alignItems: "center",
@@ -398,6 +425,23 @@ function ProviderModels({
               ...baseFont,
             }}
           >
+            {isAdmin && (
+              <input
+                type="checkbox"
+                data-testid="provider-model-select"
+                data-model-id={modelRef}
+                aria-label={`选中 ${m.name}`}
+                checked={m.selected !== false}
+                disabled={selectedMutation.isPending}
+                onChange={(e) =>
+                  selectedMutation.mutate({
+                    ids: [m.id],
+                    selected: e.target.checked,
+                  })
+                }
+                style={{ flexShrink: 0, cursor: "pointer" }}
+              />
+            )}
             <span
               aria-hidden
               style={{

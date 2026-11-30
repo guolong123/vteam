@@ -1166,6 +1166,8 @@ model Model {
    * 跳过（因为它们"有值"），只能靠人工跑 overwrite 才能纠正。
    */
   capabilitiesSource String?  @map("capabilities_source")
+  /** 人工选中：仅 selected=true 的模型进入团队设置/agent 设置等下拉；与系统管理的 enabled（可用性）解耦。 */
+  selected     Boolean  @default(true) @map("selected")
   enabled      Boolean  @default(true)
   baseUrl      String?  @map("base_url") @db.Text
   providerType String   @default("cloud") @map("provider_type")

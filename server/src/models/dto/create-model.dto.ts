@@ -82,6 +82,14 @@ export class CreateModelDto {
   enabled?: boolean;
 
   @ApiPropertyOptional({
+    description: '是否人工选中（false=不进模型下拉；默认 true）',
+    default: true,
+  })
+  @IsOptional()
+  @IsBoolean()
+  selected?: boolean;
+
+  @ApiPropertyOptional({
     description:
       '模型 provider 类型（cloud 云端 | local 本地 | custom 自定义）',
     example: 'cloud',

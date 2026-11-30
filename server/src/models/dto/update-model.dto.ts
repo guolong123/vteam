@@ -71,6 +71,13 @@ export class UpdateModelDto {
   enabled?: boolean;
 
   @ApiPropertyOptional({
+    description: '是否人工选中（false=不在团队/agent 等模型下拉中展示）',
+  })
+  @IsOptional()
+  @IsBoolean()
+  selected?: boolean;
+
+  @ApiPropertyOptional({
     description: '模型 provider 类型（cloud|local|custom）',
     enum: ['cloud', 'local', 'custom'],
   })
