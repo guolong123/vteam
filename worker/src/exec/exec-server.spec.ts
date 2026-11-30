@@ -1513,7 +1513,20 @@ describe('ExecServer：GET /file（FR-41 文件拉取端点）', () => {
     expect(res.status).toBe(400);
   });
 
-  it('超过 10MB 上限 → 413', async () => {
+  it('上限对齐 20MB（11.5MB 的 Word 等大文件可拉取）', () => {
+    expect(MAX_FILE_FETCH_BYTES).toBe(20 * 1024 * 1024);
+  });
+
+  it('11.5MB 文件 → 200（回归：此前 10MB 上限在此 413）', async () => {
+    const doc = join(tmpDir, 'big.docx');
+    fs.writeFileSync(doc, Buffer.alloc(Math.round(11.5 * 1024 * 1024), 0x41));
+
+    const res = await getFile(bound, doc, TOKEN);
+
+    expect(res.status).toBe(200);
+  });
+
+  it('超过 20MB 上限 → 413', async () => {
     const big = join(tmpDir, 'big.bin');
     fs.writeFileSync(big, Buffer.alloc(MAX_FILE_FETCH_BYTES + 1, 0x41));
 

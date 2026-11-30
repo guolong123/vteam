@@ -956,6 +956,46 @@ const skillCreateSchema = z.object({
 
 type SkillCreateArgs = z.infer<typeof skillCreateSchema>;
 
+/** skill_list/get/update/delete：技能全生命周期 MCP 操作（与人工管理共用 SkillsService）。 */
+const skillListSchema = z.object({
+  name: z.string().optional().describe('按技能名模糊搜索（可选）'),
+  page: z.number().int().min(1).optional().describe('页码，默认 1'),
+  pageSize: z
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe('每页条数，默认 20'),
+});
+type SkillListArgs = z.infer<typeof skillListSchema>;
+
+const skillGetSchema = z.object({
+  id: z.string().min(1).describe('技能 id（sk_ 前缀，可用 skill_list 获取）'),
+});
+type SkillGetArgs = z.infer<typeof skillGetSchema>;
+
+const skillUpdateSchema = z.object({
+  id: z.string().min(1).describe('技能 id'),
+  name: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('新技能名（与全局唯一名冲突会 409）'),
+  description: z.string().optional().describe('新描述'),
+  content: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('新 SKILL.md 全文（含 frontmatter，≤100KB）'),
+});
+type SkillUpdateArgs = z.infer<typeof skillUpdateSchema>;
+
+const skillDeleteSchema = z.object({
+  id: z.string().min(1).describe('技能 id（物理删除，删除后不可恢复）'),
+});
+type SkillDeleteArgs = z.infer<typeof skillDeleteSchema>;
+
 /**
  * git_repos_list（T6 P6 读取补齐）：调用方被授权仓库只读清单。
  * task_create 式双上下文 + selfInstanceId（resolveExecContext 归属 + 冒充 403）；
@@ -1656,6 +1696,34 @@ function buildToolList(service: PlatformMcpService): PlatformMcpTool[] {
         '沉淀新技能 SKILL.md（默认停用，需人审启用）。调用权限由你的角色工具权限决定（不再由服务端按主实例身份判定）。content 为 SKILL.md 全文（含 frontmatter）；name/description 声明技能元信息。返回创建的技能行（含 id/name/enabled=false）。',
       inputSchema: skillCreateSchema,
       handler: (ctx, args) => service.skillCreate(ctx, args as SkillCreateArgs),
+    },
+    {
+      name: 'skill_list',
+      description:
+        '列出技能（分页 + 名称模糊搜索）。返回 {items,total,page,pageSize}，items 含 id/name/description/enabled/currentVersion。需 skill.list 能力位。',
+      inputSchema: skillListSchema,
+      handler: (ctx, args) => service.skillList(ctx, args as SkillListArgs),
+    },
+    {
+      name: 'skill_get',
+      description:
+        '查看单个技能 SKILL.md 全文（按 id）。返回 {id,name,content}。需 skill.get 能力位。',
+      inputSchema: skillGetSchema,
+      handler: (ctx, args) => service.skillGet(ctx, args as SkillGetArgs),
+    },
+    {
+      name: 'skill_update',
+      description:
+        '修改技能元信息/全文（name/description/content 至少一项）。content 须为合法 SKILL.md 全文（含 frontmatter，≤100KB），name/description 变更会同步重写 frontmatter。需 skill.update 能力位。',
+      inputSchema: skillUpdateSchema,
+      handler: (ctx, args) => service.skillUpdate(ctx, args as SkillUpdateArgs),
+    },
+    {
+      name: 'skill_delete',
+      description:
+        '物理删除技能（按 id）。同事务清理角色绑定、历史版本级联删除，广播 reload-config 让所有 worker 立即重注入。删除后不可恢复，需 skill.delete 能力位。',
+      inputSchema: skillDeleteSchema,
+      handler: (ctx, args) => service.skillDelete(ctx, args as SkillDeleteArgs),
     },
     {
       name: 'git_repos_list',

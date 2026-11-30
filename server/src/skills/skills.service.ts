@@ -182,6 +182,26 @@ export class SkillsService implements OnModuleInit {
   }
 
   /**
+   * DELETE /skills/:id：物理删除技能（人工管理/MCP skill_delete 共用）。
+   *
+   * 历史版本 skill_versions 由 Prisma onDelete: Cascade 自动清理；agent_skills 绑定
+   * 是 onDelete: Restrict，必须同事务先删绑定，否则有角色勾选时删除会 500。
+   * 删除后广播 reload-config，让所有 worker 立即重注入技能清单（不再下发已删项）。
+   */
+  async remove(id: string) {
+    const skill = await this.prisma.skill.findUnique({ where: { id } });
+    if (!skill) {
+      this.throwNotFound(id);
+    }
+    await this.prisma.$transaction([
+      this.prisma.agentSkill.deleteMany({ where: { skillId: id } }),
+      this.prisma.skill.delete({ where: { id } }),
+    ]);
+    await this.broadcastReloadConfig();
+    return { id, deleted: true };
+  }
+
+  /**
    * PATCH /skills/:id：编辑技能元信息与内容（UX-15，JSON body）。
    * - 全空请求体 → 400 SKILL_UPDATE_EMPTY；技能不存在 → 404 SKILL_NOT_FOUND
    * - name：assertSkillName 校验（400 SKILL_FRONTMATTER_INVALID）+ 唯一性（排除自身，409 SKILL_NAME_EXISTS）

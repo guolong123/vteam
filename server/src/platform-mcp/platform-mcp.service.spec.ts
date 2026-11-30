@@ -180,7 +180,13 @@ describe('PlatformMcpService', () => {
     createSecretForPlatform: jest.Mock;
     reply: jest.Mock;
   };
-  let skillsService: { create: jest.Mock };
+  let skillsService: {
+    create: jest.Mock;
+    findAll: jest.Mock;
+    findContent: jest.Mock;
+    update: jest.Mock;
+    remove: jest.Mock;
+  };
   let gitReposService: { findAll: jest.Mock };
   let plansService: { assignReviewer: jest.Mock };
   let outboundDispatcher: { sendToChannelByIdOrName: jest.Mock };
@@ -380,7 +386,13 @@ describe('PlatformMcpService', () => {
       createSecretForPlatform: jest.fn(),
       reply: jest.fn(),
     };
-    skillsService = { create: jest.fn() };
+    skillsService = {
+      create: jest.fn(),
+      findAll: jest.fn(),
+      findContent: jest.fn(),
+      update: jest.fn(),
+      remove: jest.fn(),
+    };
     gitReposService = { findAll: jest.fn().mockResolvedValue([]) };
     plansService = { assignReviewer: jest.fn() };
     outboundDispatcher = {
@@ -8688,6 +8700,57 @@ describe('PlatformMcpService', () => {
           name: 'git-ops',
         }).success,
       ).toBe(false);
+    });
+  });
+
+  describe('skill_list/get/update/delete（技能全生命周期 MCP 工具）', () => {
+    it('list → SkillsService.findAll；get → findContent；delete → remove', async () => {
+      skillsService.findAll.mockResolvedValue({
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 20,
+      });
+      skillsService.findContent.mockResolvedValue({
+        id: 'sk_1',
+        name: 'git-ops',
+        content: '# x',
+      });
+      skillsService.remove.mockResolvedValue({ id: 'sk_1', deleted: true });
+
+      expect(
+        await service.skillList(ctx, { name: 'git', page: 1, pageSize: 5 }),
+      ).toMatchObject({ total: 0 });
+      expect(skillsService.findAll).toHaveBeenCalledWith({
+        name: 'git',
+        page: 1,
+        pageSize: 5,
+      });
+      expect(await service.skillGet(ctx, { id: 'sk_1' })).toMatchObject({
+        id: 'sk_1',
+      });
+      expect(skillsService.findContent).toHaveBeenCalledWith('sk_1');
+      expect(await service.skillDelete(ctx, { id: 'sk_1' })).toEqual({
+        id: 'sk_1',
+        deleted: true,
+      });
+      expect(skillsService.remove).toHaveBeenCalledWith('sk_1');
+    });
+
+    it('update → SkillsService.update；content 超 100KB 直接 400', async () => {
+      skillsService.update.mockResolvedValue({ id: 'sk_1', name: 'new' });
+      await service.skillUpdate(ctx, { id: 'sk_1', name: 'new' });
+      expect(skillsService.update).toHaveBeenCalledWith('sk_1', {
+        name: 'new',
+      });
+
+      await expect(
+        service.skillUpdate(ctx, {
+          id: 'sk_1',
+          content: 'x'.repeat(100 * 1024 + 1),
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(skillsService.update).toHaveBeenCalledTimes(1);
     });
   });
 

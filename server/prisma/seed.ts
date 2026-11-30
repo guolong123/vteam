@@ -67,6 +67,10 @@ const VTEAM_MCP_TOOL_NAMES: readonly string[] = [
   'vteam_wecom_reply',
   'vteam_task_create',
   'vteam_skill_create',
+  'vteam_skill_list',
+  'vteam_skill_get',
+  'vteam_skill_update',
+  'vteam_skill_delete',
   'vteam_git_repos_list',
   'vteam_hook_register',
   'vteam_hook_cancel',
@@ -144,6 +148,10 @@ const PLATFORM_CAPABILITIES: readonly PlatformCapabilityMirror[] = [
   },
   { key: 'memory.merge', tools: ['vteam_memory_merge'], defaultDeny: false },
   { key: 'skill.create', tools: ['vteam_skill_create'], defaultDeny: true },
+  { key: 'skill.list', tools: ['vteam_skill_list'], defaultDeny: false },
+  { key: 'skill.get', tools: ['vteam_skill_get'], defaultDeny: false },
+  { key: 'skill.update', tools: ['vteam_skill_update'], defaultDeny: true },
+  { key: 'skill.delete', tools: ['vteam_skill_delete'], defaultDeny: true },
   {
     key: 'question.confirm',
     tools: ['vteam_question_confirm'],
@@ -259,6 +267,8 @@ const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
       vteam_notify_agent: 'allow',
       vteam_memory_save: 'allow',
       vteam_memory_list: 'allow',
+      vteam_skill_list: 'allow',
+      vteam_skill_get: 'allow',
       vteam_memory_update: 'allow',
       vteam_read_file: 'allow',
       vteam_task_context: 'allow',
@@ -297,6 +307,8 @@ const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
       vteam_notify_agent: 'allow',
       vteam_memory_save: 'allow',
       vteam_memory_list: 'allow',
+      vteam_skill_list: 'allow',
+      vteam_skill_get: 'allow',
       vteam_memory_update: 'allow',
       vteam_task_context: 'allow',
       vteam_chat_history: 'allow',
@@ -340,6 +352,8 @@ const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
       vteam_notify_agent: 'allow',
       vteam_memory_save: 'allow',
       vteam_memory_list: 'allow',
+      vteam_skill_list: 'allow',
+      vteam_skill_get: 'allow',
       vteam_memory_update: 'allow',
       vteam_task_context: 'allow',
       vteam_chat_history: 'allow',
@@ -395,6 +409,8 @@ const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
       vteam_notify_agent: 'allow',
       vteam_memory_save: 'allow',
       vteam_memory_list: 'allow',
+      vteam_skill_list: 'allow',
+      vteam_skill_get: 'allow',
       vteam_memory_update: 'allow',
       vteam_task_context: 'allow',
       vteam_chat_history: 'allow',
@@ -444,6 +460,10 @@ const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
       vteam_team_add_member: 'allow',
       vteam_question_confirm: 'allow',
       vteam_skill_create: 'allow',
+      vteam_skill_list: 'allow',
+      vteam_skill_get: 'allow',
+      vteam_skill_update: 'allow',
+      vteam_skill_delete: 'allow',
       vteam_memory_save: 'allow',
       vteam_memory_list: 'allow',
       vteam_memory_update: 'allow',
@@ -488,6 +508,8 @@ const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
       vteam_group_post: 'allow',
       vteam_notify_agent: 'allow',
       vteam_memory_list: 'allow',
+      vteam_skill_list: 'allow',
+      vteam_skill_get: 'allow',
       vteam_plan_complete: 'allow',
       vteam_plan_finalize: 'allow',
       vteam_plan_confirm: 'allow',
@@ -519,6 +541,8 @@ const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
       vteam_doclib: 'allow',
       vteam_read_file: 'allow',
       vteam_memory_list: 'allow',
+      vteam_skill_list: 'allow',
+      vteam_skill_get: 'allow',
       vteam_team_view: 'allow',
       vteam_my_profile: 'allow',
       vteam_group_post: 'allow',
@@ -566,6 +590,14 @@ const TEMPLATE_DEFAULT_MODELS: Record<string, string> = {};
 /** 项目经理岗位纪律：周期性前置到 user 消息，对抗长会话中的职责漂移。 */
 const PROJECT_MANAGER_DISCIPLINE_PROMPT =
   '【项目经理纪律】你只做统筹、派发与核验，绝不自己下场排查或产出具体结果。收到任何请求先判断产出归属：若属于其他岗位，立刻用 vteam_notify_agent 派给该岗位并在群帖告知，自己不查、不写、不替人做专业判断；只有用户点名要你亲自做、或岗位不可用时才可例外，且须先在群里说明原因。一次只激活一个执行者，做完即停，等上游 stage=end 再派下游；尽快用群帖回复用户，避免阻塞其他人的消息。分配任务前先确认成员状态，如成员当前有在处理任务，则把当前任务尽可能分配给其它的成员，保证分配策略均匀、并尽可能同类事情做一定的亲和性策略。另外，作为项目经理，你的回复要通俗易懂，口语化，简洁明确，不要使用各种编号指代，让用户可以轻松的阅读你的结论。';
+
+/**
+ * 执行岗位纪律（项目经理以外的 6 个内置角色）：2026-11-30 用户要求内置。
+ * 周期性前置到 user 消息，对抗长会话中「接到活就闷头干、干完才出声」的行为。
+ * 三条可执行要点：先确认再动手 / 长任务拆小段 / 每段完成即回状态。
+ */
+const EXECUTION_ROLE_DISCIPLINE_PROMPT =
+  '【执行岗位纪律】收到指派任务后，先用 vteam_group_post 在群聊回复一条确认（你已接手、准备从哪一步开始），再开始干活，不要闷头执行。任务较大或步骤较多时，先拆成几个能独立交付的小任务，逐段推进；每完成一段，立刻用 vteam_group_post 回复一次状态：这段完成了什么、还剩什么、有没有阻塞。遇到阻塞也及时在群里说清楚，不要等全部做完才开口。回复要口语化、简洁明确，不用编号指代，让成员一眼看懂进度。';
 
 /**
  * 7 个内置 AgentRole 行（agent-role-entity todo 1）。
@@ -711,6 +743,7 @@ const BUILTIN_AGENT_ROLES: readonly {
     defaultAgentId: 'a_product',
     sortOrder: 1,
     rolePrompt: BUILTIN_ROLE_PROMPTS.product,
+    disciplinePrompt: EXECUTION_ROLE_DISCIPLINE_PROMPT,
   },
   {
     id: 'ar_project_manager',
@@ -728,6 +761,7 @@ const BUILTIN_AGENT_ROLES: readonly {
     defaultAgentId: 'a_architect',
     sortOrder: 3,
     rolePrompt: BUILTIN_ROLE_PROMPTS.architect,
+    disciplinePrompt: EXECUTION_ROLE_DISCIPLINE_PROMPT,
   },
   {
     id: 'ar_developer',
@@ -736,6 +770,7 @@ const BUILTIN_AGENT_ROLES: readonly {
     defaultAgentId: 'a_developer',
     sortOrder: 4,
     rolePrompt: BUILTIN_ROLE_PROMPTS.developer,
+    disciplinePrompt: EXECUTION_ROLE_DISCIPLINE_PROMPT,
   },
   {
     id: 'ar_tester',
@@ -744,6 +779,7 @@ const BUILTIN_AGENT_ROLES: readonly {
     defaultAgentId: 'a_tester',
     sortOrder: 5,
     rolePrompt: BUILTIN_ROLE_PROMPTS.tester,
+    disciplinePrompt: EXECUTION_ROLE_DISCIPLINE_PROMPT,
   },
   {
     id: 'ar_plan',
@@ -752,6 +788,7 @@ const BUILTIN_AGENT_ROLES: readonly {
     defaultAgentId: 'a_plan',
     sortOrder: 6,
     rolePrompt: BUILTIN_ROLE_PROMPTS.plan,
+    disciplinePrompt: EXECUTION_ROLE_DISCIPLINE_PROMPT,
   },
   {
     id: 'ar_librarian',
@@ -760,6 +797,7 @@ const BUILTIN_AGENT_ROLES: readonly {
     defaultAgentId: 'a_librarian',
     sortOrder: 7,
     rolePrompt: BUILTIN_ROLE_PROMPTS.librarian,
+    disciplinePrompt: EXECUTION_ROLE_DISCIPLINE_PROMPT,
   },
 ];
 
@@ -1750,6 +1788,26 @@ async function main() {
       action: 'skill_create',
       name: 'vteam_skill_create',
       description: '创建技能（仅主 Agent，默认停用）',
+    },
+    {
+      action: 'skill_list',
+      name: 'vteam_skill_list',
+      description: '列出技能（分页 + 名称模糊搜索）',
+    },
+    {
+      action: 'skill_get',
+      name: 'vteam_skill_get',
+      description: '查看单个技能 SKILL.md 全文',
+    },
+    {
+      action: 'skill_update',
+      name: 'vteam_skill_update',
+      description: '修改技能元信息或 SKILL.md 全文',
+    },
+    {
+      action: 'skill_delete',
+      name: 'vteam_skill_delete',
+      description: '物理删除技能（清绑定 + 版本级联）',
     },
     {
       action: 'git_repos_list',

@@ -32,6 +32,7 @@ describe('SkillsController', () => {
     update: jest.Mock;
     findContent: jest.Mock;
     rollback: jest.Mock;
+    remove: jest.Mock;
   };
 
   beforeEach(async () => {
@@ -42,6 +43,7 @@ describe('SkillsController', () => {
       update: jest.fn(),
       findContent: jest.fn(),
       rollback: jest.fn(),
+      remove: jest.fn(),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -191,6 +193,13 @@ describe('SkillsController', () => {
 
     expect(service.update).toHaveBeenCalledWith('sk_0000000001', dto);
     expect(result).toMatchObject({ name: 'git-ops-v2' });
+  });
+
+  it('DELETE /skills/:id 转发 remove（物理删除）', async () => {
+    service.remove.mockResolvedValue({ id: 'sk_0000000001', deleted: true });
+    const result = await controller.remove('sk_0000000001');
+    expect(service.remove).toHaveBeenCalledWith('sk_0000000001');
+    expect(result).toEqual({ id: 'sk_0000000001', deleted: true });
   });
 
   it('POST /skills/:id/rollback/:version 转发 rollback（version 转正整数）', async () => {

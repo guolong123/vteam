@@ -106,11 +106,11 @@ describe('agent capability split current-schema contract (historical 20260921000
     expect(roles).toMatch(/`capabilities`\s+JSON NULL/);
   });
 
-  it('the current capability catalog is the complete 31-key catalog', () => {
+  it('the current capability catalog is the complete 35-key catalog', () => {
     // v2.3 T11 曾加到 32（+git.repo.read/write/web.browse），2026-09-30 三键退役 ⇒ 29；
     // memory-enhancement Todo 8a 加 memory.archive / memory.merge ⇒ 31。
-    expect(PLATFORM_CAPABILITY_KEYS).toHaveLength(31);
-    expect(new Set(PLATFORM_CAPABILITY_KEYS).size).toBe(31);
+    expect(PLATFORM_CAPABILITY_KEYS).toHaveLength(35);
+    expect(new Set(PLATFORM_CAPABILITY_KEYS).size).toBe(35);
     for (const retired of RETIRED_KEYS) {
       expect(PLATFORM_CAPABILITY_KEYS).not.toContain(retired);
     }
@@ -126,7 +126,7 @@ describe('agent capability split current-schema contract (historical 20260921000
 
   it('project_manager remains explicitly fully authorized', () => {
     const matrix = BUILTIN_ROLE_CAPABILITY_MAPS.project_manager;
-    expect(Object.keys(matrix)).toHaveLength(31);
+    expect(Object.keys(matrix)).toHaveLength(35);
     expect(Object.values(matrix).every((value) => value === true)).toBe(true);
   });
 
@@ -138,7 +138,7 @@ describe('agent capability split current-schema contract (historical 20260921000
       Object.values(EXTERNAL_AGENT_ROLE_CAPABILITIES).filter(
         (value) => value === false,
       ),
-    ).toHaveLength(22);
+    ).toHaveLength(26);
     expect(EXTERNAL_AGENT_ROLE_CAPABILITIES['secret.command']).toBe(true);
     expectBooleanCatalogMissing(
       EXTERNAL_AGENT_ROLE_CAPABILITIES,
@@ -163,16 +163,16 @@ describe('agent capability split current-schema contract (historical 20260921000
     }
   });
 
-  it('ar_general-equivalent factory matrix has 17 allow and 14 deny', () => {
+  it('ar_general-equivalent factory matrix has 19 allow and 16 deny', () => {
     const factory = buildFactoryCapabilityMatrix();
     // memory-enhancement Todo 8a 加的 memory.archive / memory.merge 均 defaultDeny=false
     // ⇒ +2 allow / deny 不变。
     expect(
       Object.values(factory).filter((value) => value === true),
-    ).toHaveLength(17);
+    ).toHaveLength(19);
     expect(
       Object.values(factory).filter((value) => value === false),
-    ).toHaveLength(14);
+    ).toHaveLength(16);
     expect(factory['secret.command']).toBe(true);
     for (const retired of ['git.repo.read', 'git.repo.write', 'web.browse']) {
       expect(factory).not.toHaveProperty(retired);
