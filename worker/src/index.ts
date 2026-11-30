@@ -76,6 +76,7 @@ import {
   ConfigReloadOutcome,
   ConfigReloader,
   ConfigVerification,
+  ConfigVerifier,
   combineVerifiers,
   verifyMcpServersVisible,
   verifyProvidersVisible,
@@ -96,6 +97,13 @@ import {
   writeOpencodeConfig,
 } from './credentials/model-credential-injector';
 import { syncIntegrationCredentials } from './credentials/integration-credential-sync';
+import { PluginSynchronizer } from './plugins/plugin-sync';
+import type {
+  PluginCommandPayload,
+  PluginStatusEntry,
+  PluginSyncOptions,
+  PluginSyncResult,
+} from './plugins/plugin-types';
 
 /** 无注入时的空报告（buildCapabilities/buildRegisterOptions 默认值；main() 总会传入真实报告）。 */
 const EMPTY_INJECT_REPORT: InjectReport = {
@@ -827,6 +835,12 @@ export function dispatchCommands(commands: WorkerCommand[]): void {
         `[worker] 收到命令 reload-config（resourceVersion=${command.resourceVersion}），分派注入+热重载`,
       );
     }
+    if (command.type === WORKER_COMMAND_TYPES.PLUGIN_CHECK || command.type === WORKER_COMMAND_TYPES.PLUGIN_UPDATE) {
+      const pluginPayload = command.payload as PluginCommandPayload | undefined;
+      console.log(
+        `[worker] 收到命令 ${command.type}（pluginId=${pluginPayload?.pluginId ?? '未携带'}），仅操作指定插件`,
+      );
+    }
     if (command.type === WORKER_COMMAND_TYPES.MODEL_CREDENTIALS) {
       // C5：只打 providerID 清单（token 绝不进日志，安全基线）；C6 附带
       // providerConfigs 的 providerID 清单（baseUrl 非密，便于排查配置未生效）。
@@ -1151,6 +1165,10 @@ export interface ReloadConfigCommandDeps {
   ) => Promise<ConfigReloadOutcome>;
   /** serve 端点（效果确认读 /api/mcp 与 /api/skill 用）。 */
   serveEndpoint: () => { baseUrl: string; password: string | null };
+  /** 可选：插件落盘但不自行 reload，与资源注入共用同一次热重载。 */
+  syncPlugins?: (options: PluginSyncOptions) => Promise<PluginSyncResult>;
+  /** 在合并 reload 前创建，reload 后由 ConfigReloader 调用确认 pending 插件日志。 */
+  createPluginReloadVerifier?: () => ConfigVerifier | undefined;
   log: (message: string) => void;
   warn: (message: string) => void;
 }
@@ -1165,28 +1183,59 @@ export interface ReloadConfigCommandDeps {
  * 效果确认：注入的 MCP server 与 skill 必须在 serve 侧可见；确认失败由
  * `applyConfigChange` 回退到真实重启（静默失败 = worker 声称的配置 serve 从未加载）。
  */
-export async function handleReloadConfigCommand(
+let reloadConfigCommandTail: Promise<void> = Promise.resolve();
+
+/** reload-config 串行执行，避免心跳重叠导致 injector 与插件配置并发写盘。 */
+export function handleReloadConfigCommand(
   command: WorkerCommand,
   deps: ReloadConfigCommandDeps,
 ): Promise<void> {
+  const run = () => doHandleReloadConfigCommand(command, deps);
+  const result = reloadConfigCommandTail.then(run, run);
+  reloadConfigCommandTail = result.catch(() => undefined);
+  return result;
+}
+
+async function doHandleReloadConfigCommand(
+  command: WorkerCommand,
+  deps: ReloadConfigCommandDeps,
+): Promise<void> {
+  const reason = `reload-config（resourceVersion=${command.resourceVersion}）`;
+  let report: InjectReport | undefined;
   try {
-    const report = await deps.injectAll();
+    report = await deps.injectAll();
     deps.onInjectReport(report);
     deps.log(
       `[worker] reload-config：资源重注入完成（${report.skills.length} skills, ${formatToolInjectionSummary(report)}, ${report.mcpServers.length} mcp servers）`,
     );
-    await deps.applyConfigChange(
-      { reason: `reload-config（resourceVersion=${command.resourceVersion}）` },
-      async () => {
-        const mcp = await verifyMcpServersVisible(deps.serveEndpoint(), report.mcpServers);
-        if (!mcp.ok) {
-          return mcp;
-        }
-        return verifySkillsVisible(deps.serveEndpoint(), report.skills);
-      },
-    );
   } catch (err) {
     deps.warn(`[worker] reload-config 资源重注入失败: ${(err as Error).message}`);
+  }
+
+  let pluginResult: PluginSyncResult | undefined;
+  if (deps.syncPlugins) {
+    try {
+      pluginResult = await deps.syncPlugins({ authoritative: true, reload: false, reason: `${reason} 插件落盘` });
+    } catch (err) {
+      // 插件失败不阻断资源热重载；sync 内部通常已兜底，这里只防未来实现异常。
+      deps.warn(`[worker] reload-config 插件同步失败: ${(err as Error).message}`);
+    }
+  }
+
+  // 未接插件同步时保持旧语义：资源注入失败则不触发生效动作。
+  if (!report && !deps.syncPlugins) return;
+  const resourceVerifier = report
+    ? async (): Promise<ConfigVerification> => {
+        const mcp = await verifyMcpServersVisible(deps.serveEndpoint(), report!.mcpServers);
+        if (!mcp.ok) return mcp;
+        return verifySkillsVisible(deps.serveEndpoint(), report!.skills);
+      }
+    : undefined;
+  const pluginVerifier = deps.createPluginReloadVerifier?.();
+  const verify = combineVerifiers([resourceVerifier, pluginVerifier]);
+  await deps.applyConfigChange({ reason }, verify);
+  if (pluginResult && (pluginResult.error || pluginResult.statuses.some((status) => status.status === 'failed'))) {
+    deps.warn(`[worker] reload-config 插件同步未完全收敛: ${pluginResult.error ?? '存在 failed 插件'}`);
   }
 }
 
@@ -1995,6 +2044,8 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
   // 注册/reRegister 据此上报真实 skills/tools 清单——reload-config 后 reRegister 复用，
   // 资源变更后 worker 详情页数据非陈旧。
   let lastInjectReport: InjectReport = EMPTY_INJECT_REPORT;
+  // OpenCode 插件同步器在 ConfigReloader 构造后赋值；registerCurrent 在启动链才执行，故无 TDZ。
+  let pluginSync: PluginSynchronizer | null = null;
 
   // T6 注册（X-Worker-Token）：失败指数退避重试（1s/2s/4s/8s...封顶 30s），
   // 重试耗尽返回 null（由调用方决定退出或降级）。
@@ -2081,6 +2132,23 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
       } catch (err) {
         console.warn(`[worker] 注册后重注入失败: ${(err as Error).message}`);
       }
+      // 注册后 server 才按真实 worker 空间返回插件：此时拉取权威快照并收敛删除/停用。
+      // 插件失败不阻断注册/资源注入/心跳，dirty 会由下次 reload-config 重试。
+      if (pluginSync) {
+        // 后台执行：npm/Git 安装可能耗时数十秒，绝不能推迟心跳定时器启动。
+        // PluginSynchronizer 内部单飞串行，后续 reload-config 会排队而非并发写配置。
+        void pluginSync.sync({
+          authoritative: true,
+          reload: true,
+          reason: '注册后插件对账',
+        }).then((result) => {
+          if (!result.ok) {
+            console.warn(`[worker] 注册后插件同步未完全收敛: ${result.error ?? '存在 pending/failed 插件'}`);
+          }
+        }).catch((err: unknown) => {
+          console.warn(`[worker] 注册后插件同步异常: ${(err as Error).message}`);
+        });
+      }
     } else {
       updater.noteRegisterFailure();
     }
@@ -2119,8 +2187,9 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
     restart: async () => {
       const baseUrl = await serveServer.restart();
       driver.baseUrl = baseUrl;
-      // serve 重启 ⇒ 插件要重新加载 ⇒ 就绪标记作废（否则驱动会误信"插件已加载"）
+      // serve 重启 ⇒ 插件要重新加载 ⇒ 就绪标记与 active 状态证据都作废。
       systemHandoff.invalidateReady();
+      await pluginSync?.invalidateActiveForReload('serve 重启');
       return baseUrl;
     },
     // 独立模式无控制面：不注入 reRegister（重启后无需重新注册，避免无谓重试阻塞重启）
@@ -2160,6 +2229,29 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
       error: (message: string) => console.error(message),
     },
   });
+
+  if (config.engine === 'opencode') {
+    pluginSync = new PluginSynchronizer({
+      serverUrl: config.serverUrl,
+      workerToken: config.workerToken,
+      workerId: config.workerId,
+      workDir: config.workDir,
+      isolationScope: serveServer.isolationScope,
+      command: serveServer.options.command,
+      serveEndpoint,
+      // 直接复用 ConfigReloader 的 pending 闸门；插件同步绝不默认重启 serve。
+      reloadConfig: (reason, verify) => configReloader.reload(reason, verify),
+      recentLogs: () => [...new Set([
+        ...serveServer.recentLogs,
+        ...serveServer.recentLogTail(500),
+      ])],
+      logger: {
+        info: (message) => console.log(`[worker] ${message}`),
+        warn: (message) => console.warn(`[worker] ${message}`),
+        error: (message) => console.error(`[worker] ${message}`),
+      },
+    });
+  }
 
   /**
    * 让已落盘的配置在 serve 里生效：**热重载优先**（不重启进程）。
@@ -2296,6 +2388,7 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
       // 回滚判定排在心跳之前：真触发回滚时，rolledback 状态要在**这一轮**就报上去，
       // server 的指令收敛（convergePendingUpdateCommand）才能及时清掉 pending。
       await updater.maybeRollback();
+      const pluginStatus: PluginStatusEntry[] = pluginSync?.statusSnapshot() ?? [];
       const heartbeat = await sendHeartbeat({
         serverUrl: config.serverUrl,
         workerToken: config.workerToken,
@@ -2306,6 +2399,7 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
         // P4：dsh 模式**不探测**（无 serve 端点可查；能力位 mcpStatusProbe=false）
         // 缺省不传 = server 按"未上报"处理，而不是报一个假的失败态。
         ...(config.engine === 'dsh' ? {} : { mcpStatus: await mcpStatusProbe.getStatus() }),
+        ...(config.engine === 'opencode' ? { pluginStatus } : {}),
         ...updaterReport(),
         // 同 register：上报进程启动时定格的版本，不现读磁盘文件。
         codeVersion: BOOT_CODE_VERSION,
@@ -2364,6 +2458,7 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
           }
           continue;
         }
+        const plugins = pluginSync;
         await handleReloadConfigCommand(command, {
           injectAll: () => injector.injectAll(),
           // T9：重注入后更新注入清单，重启后的 reRegister 上报最新 skills/tools
@@ -2372,9 +2467,40 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
           },
           applyConfigChange,
           serveEndpoint,
+          // 资源与插件只落盘、共用下方同一次 location/reload，避免双 reload。
+          ...(plugins
+            ? {
+                syncPlugins: (options: PluginSyncOptions) => plugins.sync(options),
+                createPluginReloadVerifier: () =>
+                  plugins.createReloadVerifier(`reload-config（resourceVersion=${command.resourceVersion}）`),
+              }
+            : {}),
           log: (message) => console.log(message),
           warn: (message) => console.warn(message),
         });
+      }
+      if (command.type === WORKER_COMMAND_TYPES.PLUGIN_CHECK || command.type === WORKER_COMMAND_TYPES.PLUGIN_UPDATE) {
+        if (config.engine === 'dsh') {
+          console.log('[worker/dsh] 跳过 OpenCode 插件命令');
+          continue;
+        }
+        const payload = command.payload as PluginCommandPayload | undefined;
+        if (!payload?.pluginId) {
+          console.warn(`[worker] ${command.type} 缺少 pluginId，忽略`);
+          continue;
+        }
+        try {
+          const result = pluginSync
+            ? command.type === WORKER_COMMAND_TYPES.PLUGIN_CHECK
+              ? await pluginSync.check(payload.pluginId)
+              : await pluginSync.update(payload.pluginId)
+            : { ok: false, pluginId: payload.pluginId, error: '插件同步器未就绪' };
+          if (!result.ok) {
+            console.warn(`[worker] ${command.type} ${payload.pluginId} 失败: ${result.error ?? '状态未收敛'}`);
+          }
+        } catch (err) {
+          console.warn(`[worker] ${command.type} ${payload.pluginId} 异常: ${(err as Error).message}`);
+        }
       }
       if (command.type === WORKER_COMMAND_TYPES.MODEL_CREDENTIALS) {
         // ══ dsh 引擎：**只登记 spawn env**，不碰 opencode 的 auth.json/opencode.json，
@@ -2703,6 +2829,12 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
         `[worker] 平台资源注入失败（继续启动 serve，心跳命令可重拉）: ${(err as Error).message}`,
       );
     }
+    }
+
+    // 首次注册前 server 尚无本 worker 的租户视图，不做插件拉取/安装（避免 404 空等）。
+    // 仅作废上个 serve 进程留下的 active 证据；注册后的后台 sync 才是权威安装/对账入口。
+    if (pluginSync) {
+      await pluginSync.invalidateActiveForReload('worker 启动');
     }
 
     try {

@@ -34,5 +34,7 @@ export function opencodeCapabilities(engineVersion: string): EngineCapabilities 
     steer: true,
     // GET /api/mcp
     mcpStatusProbe: true,
+    // 平台插件资源拉取 + CLI 安装 + 配置热重载 + 心跳状态回报。
+    pluginSync: true,
   };
 }

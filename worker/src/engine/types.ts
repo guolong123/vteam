@@ -50,6 +50,8 @@ export interface EngineCapabilities {
   steer: boolean;
   /** 是否支持引擎内 MCP 状态探测（否则上报"未知/配置态"）。 */
   mcpStatusProbe: boolean;
+  /** 是否支持平台 OpenCode 插件拉取、安装、热重载与状态回报。 */
+  pluginSync: boolean;
 }
 
 /**

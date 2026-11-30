@@ -204,7 +204,7 @@ function sleep(ms: number): Promise<void> {
 export class OpencodeServer {
   readonly options: OpencodeServerOptions;
   /** 隔离配置域（spawn env 的 HOME / XDG_* 全部指向它） */
-  private readonly isolationScope: OpencodeIsolationScope;
+  private readonly resolvedIsolationScope: OpencodeIsolationScope;
   /** 当前 spawn 的 serve 子进程（未启动/已停止为 null） */
   private process: ChildProcess | null = null;
   /** 实际监听端口（启动成功后有值；端口冲突重试后可能与 options.port 不同） */
@@ -222,7 +222,7 @@ export class OpencodeServer {
     if (!Number.isInteger(options.port) || options.port < 0) {
       throw new Error(`[opencode-server] port 必须是非负整数，收到: ${options.port}`);
     }
-    this.isolationScope = options.isolationScope ?? resolveIsolationScope();
+    this.resolvedIsolationScope = options.isolationScope ?? resolveIsolationScope();
     this.options = {
       // Windows：npm 全局装出来的 `opencode` 是 `.cmd` shim，裸名 spawn 必 ENOENT
       // ⇒ 安装器应把真实可执行文件（`…\@opencode\cli\bin\opencode.exe` 或
@@ -238,13 +238,18 @@ export class OpencodeServer {
       ...options,
       // 隔离域内的 serve 日志文件（次级错误源）：不再指向宿主的
       // `$HOME/.local/share/opencode/log/opencode.log`（隔离后 serve 根本不再写那儿）。
-      serveLogFilePath: options.serveLogFilePath ?? this.isolationScope.logFile,
+      serveLogFilePath: options.serveLogFilePath ?? this.resolvedIsolationScope.logFile,
       serveHostname: options.serveHostname ?? process.env.OPENCODE_SERVE_HOSTNAME ?? DEFAULT_SERVE_HOSTNAME,
     };
   }
 
   get baseUrl(): string | null {
     return this.baseUrlValue;
+  }
+
+  /** 只读隔离域：插件 CLI 与 serve 共用同一 HOME/XDG，避免复制路径逻辑。 */
+  get isolationScope(): OpencodeIsolationScope {
+    return this.resolvedIsolationScope;
   }
 
   get port(): number | null {
@@ -358,10 +363,10 @@ export class OpencodeServer {
     // 隔离配置域（启动即打印）：worker 行为异常时，第一眼就能确认"serve 看到的配置域是哪一块"。
     // 路径里**不含任何密文**（凭据在 <data>/opencode/auth.json，不在路径里）。
     this.options.logger?.info(
-      `[opencode-server] 隔离配置域: root=${this.isolationScope.root} ` +
-        `HOME=${this.isolationScope.home} ` +
-        `XDG_CONFIG_HOME=${this.isolationScope.configHome} ` +
-        `XDG_DATA_HOME=${this.isolationScope.dataHome}（宿主机的全局配置/插件/AGENTS.md 不在作用域内）`,
+      `[opencode-server] 隔离配置域: root=${this.resolvedIsolationScope.root} ` +
+        `HOME=${this.resolvedIsolationScope.home} ` +
+        `XDG_CONFIG_HOME=${this.resolvedIsolationScope.configHome} ` +
+        `XDG_DATA_HOME=${this.resolvedIsolationScope.dataHome}（宿主机的全局配置/插件/AGENTS.md 不在作用域内）`,
     );
     const port = await this.resolvePort();
     let proc: ChildProcess;
@@ -544,7 +549,7 @@ export class OpencodeServer {
       );
     }
     // 隔离配置域：子进程不继承宿主的 HOME / XDG_*（T16b）。
-    const env = buildIsolatedServeEnv(this.isolationScope, process.env);
+    const env = buildIsolatedServeEnv(this.resolvedIsolationScope, process.env);
     if (this.options.serverPassword) {
       env.OPENCODE_SERVER_PASSWORD = this.options.serverPassword;
     } else {

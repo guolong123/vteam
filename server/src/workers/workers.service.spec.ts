@@ -79,6 +79,13 @@ describe('WorkersService', () => {
       findMany: jest.Mock;
       count: jest.Mock;
     };
+    plugin: {
+      findMany: jest.Mock;
+    };
+    pluginWorkerState: {
+      upsert: jest.Mock;
+      deleteMany: jest.Mock;
+    };
     $transaction: jest.Mock;
     $queryRawUnsafe: jest.Mock;
   };
@@ -164,6 +171,13 @@ describe('WorkersService', () => {
       gitCredential: {
         findMany: jest.fn(),
         count: jest.fn(),
+      },
+      plugin: {
+        findMany: jest.fn(),
+      },
+      pluginWorkerState: {
+        upsert: jest.fn(),
+        deleteMany: jest.fn(),
       },
       $transaction: jest.fn(),
       $queryRawUnsafe: jest.fn(),
@@ -807,6 +821,138 @@ describe('WorkersService', () => {
       expect(service['workerMcpStatus'].has('w_0000000001')).toBe(false);
     });
 
+    it('插件状态：心跳 upsert 本空间插件状态', async () => {
+      prisma.worker.findUnique.mockResolvedValue({
+        id: 'w_0000000001',
+        workspaceId: 'ws_a',
+      });
+      prisma.worker.update.mockResolvedValue({});
+      prisma.plugin.findMany.mockResolvedValue([{ id: 'plg_0000000001' }]);
+      prisma.pluginWorkerState.upsert.mockResolvedValue({});
+      const dto: HeartbeatWorkerDto = {
+        workerId: 'w_0000000001',
+        load: { instances: 0 },
+        health: 'ok',
+        pluginStatus: [
+          {
+            pluginId: 'plg_0000000001',
+            status: 'active',
+            installedVersion: '1.2.3',
+            updateAvailable: false,
+          },
+        ],
+      };
+
+      await service.heartbeat('w_0000000001', dto);
+
+      expect(prisma.plugin.findMany).toHaveBeenCalledWith({
+        where: { id: { in: ['plg_0000000001'] }, workspaceId: 'ws_a' },
+        select: { id: true },
+      });
+      expect(prisma.pluginWorkerState.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            pluginId_workerId: {
+              pluginId: 'plg_0000000001',
+              workerId: 'w_0000000001',
+            },
+          },
+          create: expect.objectContaining({ status: 'active' }),
+          update: expect.objectContaining({ status: 'active' }),
+        }),
+      );
+    });
+
+    it('插件状态：跨空间 pluginId 被忽略，不写入状态', async () => {
+      prisma.worker.findUnique.mockResolvedValue({
+        id: 'w_0000000001',
+        workspaceId: 'ws_a',
+      });
+      prisma.worker.update.mockResolvedValue({});
+      prisma.plugin.findMany.mockResolvedValue([]);
+      const dto: HeartbeatWorkerDto = {
+        workerId: 'w_0000000001',
+        load: { instances: 0 },
+        health: 'ok',
+        pluginStatus: [{ pluginId: 'plg_other_space', status: 'active' }],
+      };
+
+      await service.heartbeat('w_0000000001', dto);
+
+      expect(prisma.pluginWorkerState.upsert).not.toHaveBeenCalled();
+    });
+
+    it('插件状态：空快照清除该 Worker 的旧状态', async () => {
+      prisma.worker.findUnique.mockResolvedValue({
+        id: 'w_0000000001',
+        workspaceId: 'ws_a',
+        capabilities: { engine: 'opencode' },
+      });
+      prisma.worker.update.mockResolvedValue({});
+      const dto: HeartbeatWorkerDto = {
+        workerId: 'w_0000000001',
+        load: { instances: 0 },
+        health: 'ok',
+        pluginStatus: [],
+      };
+
+      await service.heartbeat('w_0000000001', dto);
+
+      expect(prisma.pluginWorkerState.deleteMany).toHaveBeenCalledWith({
+        where: { workerId: 'w_0000000001' },
+      });
+      expect(prisma.pluginWorkerState.upsert).not.toHaveBeenCalled();
+    });
+
+    it('插件状态：恢复 active 时显式清空旧 error/updateAvailable', async () => {
+      prisma.worker.findUnique.mockResolvedValue({
+        id: 'w_0000000001',
+        workspaceId: 'ws_a',
+        capabilities: { engine: 'opencode' },
+      });
+      prisma.worker.update.mockResolvedValue({});
+      prisma.plugin.findMany.mockResolvedValue([{ id: 'plg_0000000001' }]);
+      prisma.pluginWorkerState.upsert.mockResolvedValue({});
+      const dto: HeartbeatWorkerDto = {
+        workerId: 'w_0000000001',
+        load: { instances: 0 },
+        health: 'ok',
+        pluginStatus: [{ pluginId: 'plg_0000000001', status: 'active' }],
+      };
+
+      await service.heartbeat('w_0000000001', dto);
+
+      expect(prisma.pluginWorkerState.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          update: expect.objectContaining({
+            status: 'active',
+            error: null,
+            updateAvailable: null,
+          }),
+        }),
+      );
+    });
+
+    it('插件状态：dsh Worker 的状态快照被忽略', async () => {
+      prisma.worker.findUnique.mockResolvedValue({
+        id: 'w_dsh',
+        workspaceId: 'ws_a',
+        capabilities: { engine: 'dsh' },
+      });
+      prisma.worker.update.mockResolvedValue({});
+      const dto: HeartbeatWorkerDto = {
+        workerId: 'w_dsh',
+        load: { instances: 0 },
+        health: 'ok',
+        pluginStatus: [{ pluginId: 'plg_0000000001', status: 'active' }],
+      };
+
+      await service.heartbeat('w_dsh', dto);
+
+      expect(prisma.plugin.findMany).not.toHaveBeenCalled();
+      expect(prisma.pluginWorkerState.upsert).not.toHaveBeenCalled();
+    });
+
     it('worker 未注册 → 404 WORKER_NOT_FOUND', async () => {
       prisma.worker.findUnique.mockResolvedValue(null);
       const dto: HeartbeatWorkerDto = {
@@ -986,6 +1132,10 @@ describe('WorkersService', () => {
             providerKeys: [{ providerID: 'opencode-go', key: 'sk-raw-token' }],
             providerConfigs: {},
           },
+        },
+        {
+          type: WORKER_COMMAND_TYPES.RELOAD_CONFIG,
+          resourceVersion: expect.any(String),
         },
       ]);
     });
@@ -3639,6 +3789,10 @@ describe('WorkersService', () => {
 
         expect(result.commands).toEqual([
           { type: WORKER_COMMAND_TYPES.RELOAD_CONFIG, resourceVersion: 'rv-1' },
+          {
+            type: WORKER_COMMAND_TYPES.RELOAD_CONFIG,
+            resourceVersion: expect.any(String),
+          },
         ]);
       });
 

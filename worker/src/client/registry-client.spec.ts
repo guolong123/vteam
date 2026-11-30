@@ -205,6 +205,17 @@ describe('sendHeartbeat（POST /api/v1/workers/:id/heartbeat）', () => {
     });
   });
 
+  it('插件状态快照随心跳上报；旧 server 无该字段不影响请求', async () => {
+    fetchMock.mockResolvedValue(okJson({ workerId: 'w_test-1', status: 'online', lastHeartbeatAt: '' }));
+    await sendHeartbeat({
+      serverUrl: 'http://localhost:3000', workerToken: 't', workerId: 'w_test-1',
+      load: { instances: 0 }, health: 'ok',
+      pluginStatus: [{ pluginId: 'plg_1', status: 'active', installedVersion: '1.2.3' }],
+    });
+    const body = JSON.parse((fetchMock.mock.calls[0] as [string, RequestInit])[1].body as string);
+    expect(body.pluginStatus).toEqual([{ pluginId: 'plg_1', status: 'active', installedVersion: '1.2.3' }]);
+  });
+
   it('T4a：解析响应 body 中的 commands 下行命令', async () => {
     fetchMock.mockResolvedValue(
       okJson({

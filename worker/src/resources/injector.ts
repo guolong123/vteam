@@ -41,6 +41,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import { applyEdits, modify, parse, parseTree, ParseError, ModificationOptions } from 'jsonc-parser';
 import { apiUrl, WORKER_TOKEN_HEADER } from '../client/registry-client';
 import { resolveMcpHeaders } from './mcp-headers';
 import {
@@ -256,6 +257,9 @@ const SECTION_AGENT_LEGACY = 'agent';
 const SECTION_MCP = 'mcp';
 const SECTION_PLUGINS = 'plugins';
 const SECTION_PLUGIN_LEGACY = 'plugin';
+const JSONC_FORMATTING: ModificationOptions = {
+  formattingOptions: { insertSpaces: true, tabSize: 2, eol: '\n' },
+};
 
 /**
  * T15：v1 单值 timeout（ms）→ v2 **三段** timeout（`{startup, catalog, execution}`）。
@@ -1266,10 +1270,15 @@ export class ResourceInjector {
   private readConfig(configPath: string): Record<string, unknown> {
     try {
       const raw = fs.readFileSync(configPath, 'utf8');
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
-      return parsed && typeof parsed === 'object' ? parsed : {};
+      const errors: ParseError[] = [];
+      parseTree(raw, errors, { allowTrailingComma: true });
+      if (errors.length > 0) return {};
+      const parsed = parse(raw, undefined, { allowTrailingComma: true }) as unknown;
+      return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? parsed as Record<string, unknown>
+        : {};
     } catch {
-      // 不存在或非法 JSON：从空配置合并
+      // 不存在或非法 JSONC：从空配置合并
       return {};
     }
   }
@@ -1282,7 +1291,29 @@ export class ResourceInjector {
 
   private writeConfig(configPath: string, config: Record<string, unknown>): void {
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
-    fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
+    let raw = '{}';
+    try {
+      const candidate = fs.readFileSync(configPath, 'utf8');
+      const errors: ParseError[] = [];
+      parseTree(candidate, errors, { allowTrailingComma: true });
+      const parsed = parse(candidate, undefined, { allowTrailingComma: true }) as unknown;
+      if (errors.length === 0 && parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        raw = candidate;
+      }
+    } catch {
+      // 不存在：从空对象开始
+    }
+    const existing = this.readConfig(configPath);
+    for (const key of [...new Set([...Object.keys(existing), ...Object.keys(config)])]) {
+      if (Object.prototype.hasOwnProperty.call(config, key)) {
+        if (Object.prototype.hasOwnProperty.call(existing, key) &&
+            JSON.stringify(existing[key]) === JSON.stringify(config[key])) continue;
+        raw = applyEdits(raw, modify(raw, [key], config[key], JSONC_FORMATTING));
+      } else {
+        raw = applyEdits(raw, modify(raw, [key], undefined, JSONC_FORMATTING));
+      }
+    }
+    fs.writeFileSync(configPath, raw.endsWith('\n') ? raw : `${raw}\n`, 'utf8');
   }
 
   private readManifest(): InjectManifest {

@@ -121,6 +121,7 @@ model Workspace {
   agentRoles                 AgentRole[]
   skills                     Skill[]
   tools                      Tool[]
+  plugins                    Plugin[]
   executionPolicies          ExecutionPolicy[]
   models                     Model[]
   modelCredentials           ModelCredential[]
@@ -1142,6 +1143,58 @@ model Tool {
 }
 
 // ==================================================================
+// OpenCode 插件域（文件 / npm / Git 统一来源，worker 负责安装与状态回报）
+// ==================================================================
+
+model Plugin {
+  /// 归属空间；请求链路由租户中间件强制注入。
+  workspaceId  String    @default("ws_default") @map("workspace_id")
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  id           String    @id
+  name         String
+  description  String?   @db.Text
+  /// file | npm | git。沿用字符串枚举，保持 MySQL/SQLite 可移植。
+  sourceType   String    @map("source_type")
+  /// npm package spec 或 Git package spec；file 来源为空。
+  sourceSpec   String?   @map("source_spec") @db.Text
+  /// OpenCode plugins 数组对象形式的 options。
+  options      Json?
+  enabled      Boolean   @default(true)
+  /// 文件来源元数据；storageKey 仅服务端使用，不下发 worker/前端。
+  fileName     String?   @map("file_name") @db.VarChar(255)
+  fileSize     Int?      @map("file_size")
+  fileChecksum String?   @map("file_checksum") @db.VarChar(64)
+  storageKey   String?   @map("storage_key") @db.Text
+  createdBy    String?   @map("created_by")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  workerStates PluginWorkerState[]
+
+  @@unique([workspaceId, name], map: "uk_plugins_workspace_name")
+  @@index([workspaceId], map: "idx_plugins_workspace")
+  @@map("plugins")
+}
+
+model PluginWorkerState {
+  pluginId         String   @map("plugin_id")
+  workerId         String   @map("worker_id")
+  status           String   @default("pending")
+  installedVersion String?  @map("installed_version") @db.VarChar(128)
+  latestVersion    String?  @map("latest_version") @db.VarChar(128)
+  updateAvailable  Boolean? @map("update_available")
+  error            String?  @db.Text
+  lastSyncAt       DateTime @default(now()) @map("last_sync_at")
+
+  plugin Plugin @relation(fields: [pluginId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  worker Worker @relation(fields: [workerId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([pluginId, workerId])
+  @@index([workerId, status], map: "idx_plugin_worker_states_worker_status")
+  @@map("plugin_worker_states")
+}
+
+// ==================================================================
 // 模型目录域（C1：models 目录 + worker 可用性映射；15 篇 §2.2 域前缀 md_）
 // ==================================================================
 
@@ -1376,6 +1429,7 @@ model Worker {
   sessions            Session[]
   taskGroupInstances  TaskGroupInstance[]
   modelAvailabilities WorkerModelAvailability[]
+  pluginStates        PluginWorkerState[]
   defaultForMembers   Member[]                  @relation("MemberPreferredWorker")
 
   @@index([status, lastHeartbeatAt], map: "idx_workers_status_heartbeat")

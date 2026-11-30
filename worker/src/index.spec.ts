@@ -535,6 +535,19 @@ describe('T4a 命令分派（onCommands + dispatchCommands）', () => {
     );
   });
 
+  it('plugin-check/plugin-update 打指定 pluginId 日志并透传回调', () => {
+    const handler = jest.fn();
+    onCommands(handler);
+    const commands: WorkerCommand[] = [
+      { type: 'plugin-check', resourceVersion: 'v1', payload: { pluginId: 'plg_1' } },
+      { type: 'plugin-update', resourceVersion: 'v2', payload: { pluginId: 'plg_2' } },
+    ];
+    dispatchCommands(commands);
+    expect(handler).toHaveBeenCalledWith(commands);
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('plugin-check（pluginId=plg_1）'));
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('plugin-update（pluginId=plg_2）'));
+  });
+
   it('C5：model-credentials 命令打 providerID 清单日志（不含 token）并透传回调', () => {
     const handler = jest.fn();
     onCommands(handler);
@@ -1071,6 +1084,58 @@ describe('handleReloadConfigCommand（配置变更走**热重载**，不重启 s
     await handleReloadConfigCommand(COMMAND, deps as unknown as ReloadConfigCommandDeps);
     expect(deps.applyConfigChange).not.toHaveBeenCalled();
     expect(deps.warn).toHaveBeenCalledWith(expect.stringContaining('资源重注入失败'));
+  });
+
+  it('资源 + 插件合并为一次热重载：插件 sync 仅落盘，确认器交给同一次 applyConfigChange', async () => {
+    const deps = makeDeps();
+    deps.injectAll.mockResolvedValue({
+      skills: [], tools: [], mcpServers: [], agentPolicies: { enabled: true, names: [] },
+    });
+    const syncPlugins = jest.fn().mockResolvedValue({
+      ok: true, changed: true, authoritative: true, statuses: [],
+    });
+    const pluginVerifier = jest.fn(async () => ({ ok: true, detail: 'plugin logs' }));
+    const createPluginReloadVerifier = jest.fn(() => pluginVerifier);
+    await handleReloadConfigCommand(COMMAND, {
+      ...deps,
+      syncPlugins,
+      createPluginReloadVerifier,
+    } as unknown as ReloadConfigCommandDeps);
+    expect(syncPlugins).toHaveBeenCalledWith(expect.objectContaining({ authoritative: true, reload: false }));
+    expect(deps.applyConfigChange).toHaveBeenCalledTimes(1);
+    expect(createPluginReloadVerifier).toHaveBeenCalledTimes(1);
+    const verify = deps.applyConfigChange.mock.calls[0][1] as () => Promise<{ ok: boolean }>;
+    expect(await verify()).toEqual({ ok: true, detail: expect.stringContaining('plugin logs') });
+  });
+
+  it('重叠 reload-config 串行执行，避免 injector 并发写盘', async () => {
+    const first = makeDeps();
+    const second = makeDeps();
+    let release!: (value: InjectReport) => void;
+    const blocker = new Promise<InjectReport>((resolve) => { release = resolve; });
+    first.injectAll.mockReturnValue(blocker);
+    const running = handleReloadConfigCommand(COMMAND, first as unknown as ReloadConfigCommandDeps);
+    const queued = handleReloadConfigCommand(COMMAND, second as unknown as ReloadConfigCommandDeps);
+    await Promise.resolve();
+    expect(second.injectAll).not.toHaveBeenCalled();
+    release({
+      skills: [], tools: [], mcpServers: [], agentPolicies: { enabled: true, names: [] },
+    } as InjectReport);
+    await Promise.all([running, queued]);
+    expect(second.injectAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('资源注入失败但插件同步仍落盘并共用一次热重载', async () => {
+    const deps = makeDeps();
+    deps.injectAll.mockRejectedValue(new Error('skills 拉取失败'));
+    const syncPlugins = jest.fn().mockResolvedValue({
+      ok: true, changed: true, authoritative: true, statuses: [],
+    });
+    await handleReloadConfigCommand(COMMAND, {
+      ...deps, syncPlugins,
+    } as unknown as ReloadConfigCommandDeps);
+    expect(syncPlugins).toHaveBeenCalledTimes(1);
+    expect(deps.applyConfigChange).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -1885,6 +1950,7 @@ describe('buildCapabilities：engineVersion 上报', () => {
     // dsh 的能力位仍是全 false（引擎确实没有这些能力，不是"尚未实现"）
     expect(caps.engineCapabilities?.todos).toBe(false);
     expect(caps.engineCapabilities?.mcpStatusProbe).toBe(false);
+    expect(caps.engineCapabilities?.pluginSync).toBe(false);
   });
 
   it('opencode 模式透传规范化版本', async () => {
@@ -1892,6 +1958,7 @@ describe('buildCapabilities：engineVersion 上报', () => {
       null, 'http://worker', undefined, undefined, undefined, 10, undefined, 'opencode', '2.3.2',
     );
     expect(caps.engineCapabilities?.engineVersion).toBe('2.3.2');
+    expect(caps.engineCapabilities?.pluginSync).toBe(true);
   });
 
   it('缺省 engineVersion → unknown（兼容旧调用方）', async () => {
