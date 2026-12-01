@@ -14,6 +14,7 @@ import {
   detectLocalIPv4,
   ensureIsolationScope,
   loadConfig,
+  parseServeExtraArgs,
   resolveIsolationScope,
 } from './config';
 
@@ -486,5 +487,70 @@ describe('T16b：resolveIsolationScope（隔离配置域布局）', () => {
       expect(fs.existsSync(dir)).toBe(true);
     }
     fs.rmSync(root, { recursive: true, force: true });
+  });
+});
+
+describe('OPENCODE_SERVE_EXTRA_ARGS（透传 opencode serve 额外 CLI 参数，JSON string[]）', () => {
+  beforeEach(() => {
+    // 前一个 describe 的 afterEach 对 mockHomedir 调过 mockRestore（清空实现），这里重设。
+    mockHomedir.mockReturnValue('/tmp/worker-home');
+  });
+
+  it('缺省/空串/纯空白 → []', () => {
+    expect(loadConfig(BASE_ENV).opencodeServeExtraArgs).toEqual([]);
+    expect(loadConfig({ ...BASE_ENV, OPENCODE_SERVE_EXTRA_ARGS: '' }).opencodeServeExtraArgs).toEqual([]);
+    expect(loadConfig({ ...BASE_ENV, OPENCODE_SERVE_EXTRA_ARGS: '   ' }).opencodeServeExtraArgs).toEqual([]);
+  });
+
+  it('合法 JSON string[] → 透传（保留顺序与值，如 --cors）', () => {
+    const raw = '["--cors","http://example.com","--log-level","debug"]';
+    expect(loadConfig({ ...BASE_ENV, OPENCODE_SERVE_EXTRA_ARGS: raw }).opencodeServeExtraArgs).toEqual([
+      '--cors',
+      'http://example.com',
+      '--log-level',
+      'debug',
+    ]);
+  });
+
+  it('空数组 [] → []', () => {
+    expect(loadConfig({ ...BASE_ENV, OPENCODE_SERVE_EXTRA_ARGS: '[]' }).opencodeServeExtraArgs).toEqual([]);
+  });
+
+  it('非法 JSON → 抛错（响亮，不静默丢弃）', () => {
+    expect(() => loadConfig({ ...BASE_ENV, OPENCODE_SERVE_EXTRA_ARGS: 'not-json' })).toThrow(
+      /OPENCODE_SERVE_EXTRA_ARGS/,
+    );
+    expect(() => loadConfig({ ...BASE_ENV, OPENCODE_SERVE_EXTRA_ARGS: '["--cors",]' })).toThrow(
+      /OPENCODE_SERVE_EXTRA_ARGS/,
+    );
+  });
+
+  it('非数组 → 抛错', () => {
+    expect(() => loadConfig({ ...BASE_ENV, OPENCODE_SERVE_EXTRA_ARGS: '"--cors"' })).toThrow(
+      /JSON string\[\]/,
+    );
+    expect(() => loadConfig({ ...BASE_ENV, OPENCODE_SERVE_EXTRA_ARGS: '{}' })).toThrow(/JSON string\[\]/);
+  });
+
+  it('元素非字符串 → 抛错', () => {
+    expect(() => loadConfig({ ...BASE_ENV, OPENCODE_SERVE_EXTRA_ARGS: '[1]' })).toThrow(/JSON string\[\]/);
+    expect(() => loadConfig({ ...BASE_ENV, OPENCODE_SERVE_EXTRA_ARGS: '[null]' })).toThrow(/JSON string\[\]/);
+    expect(() => loadConfig({ ...BASE_ENV, OPENCODE_SERVE_EXTRA_ARGS: '["--cors",1]' })).toThrow(
+      /JSON string\[\]/,
+    );
+  });
+
+  it('空字符串元素 → 抛错', () => {
+    expect(() => loadConfig({ ...BASE_ENV, OPENCODE_SERVE_EXTRA_ARGS: '[""]' })).toThrow(/空字符串/);
+    expect(() => loadConfig({ ...BASE_ENV, OPENCODE_SERVE_EXTRA_ARGS: '["--cors",""]' })).toThrow(
+      /空字符串/,
+    );
+  });
+
+  it('parseServeExtraArgs 纯函数：返回新数组，不改原输入', () => {
+    const raw = '["--cors","http://x"]';
+    const out = parseServeExtraArgs(raw);
+    expect(out).toEqual(['--cors', 'http://x']);
+    expect(parseServeExtraArgs(undefined)).toEqual([]);
   });
 });

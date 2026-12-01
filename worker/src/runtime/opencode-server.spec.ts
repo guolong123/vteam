@@ -180,6 +180,7 @@ interface NewServerOpts {
   portRetryCount?: number;
   serveHostname?: string;
   serveLogFilePath?: string;
+  extraArgs?: string[];
   isolationScope?: ReturnType<typeof resolveIsolationScope>;
   logger?: Logger;
 }
@@ -196,6 +197,7 @@ function newServer(opts: NewServerOpts): OpencodeServer {
     logBufferSize: opts.logBufferSize ?? 200,
     portRetryCount: opts.portRetryCount ?? 5,
     serveHostname: opts.serveHostname,
+    extraArgs: opts.extraArgs,
     // 测试默认指向不存在路径：文件次级源必须静默降级，绝不读真实开发机日志（隔离）
     serveLogFilePath: opts.serveLogFilePath ?? path.join(os.tmpdir(), `absent-opencode-log-${process.pid}`),
     isolationScope: opts.isolationScope ?? resolveIsolationScope({ HOME: '/tmp/vteam-test-home' }),
@@ -684,6 +686,70 @@ describe('OpencodeServer', () => {
         process.env.OPENCODE_SERVE_HOSTNAME = prev;
       }
     }
+  });
+
+  it('extraArgs：透传 opencode 自身 flag，追加在固定参数之后', async () => {
+    const server = newServer({
+      port: 4199,
+      extraArgs: ['--cors', 'http://example.com', '--log-level=debug'],
+    });
+    await server.start();
+    expect(mockedSpawn.mock.calls[0][1]).toEqual([
+      'serve',
+      '--port',
+      '4199',
+      '--hostname',
+      '127.0.0.1',
+      '--print-logs',
+      '--cors',
+      'http://example.com',
+      '--log-level=debug',
+    ]);
+  });
+
+  it('extraArgs：缺省/空数组 → 固定参数不变', async () => {
+    const server = newServer({ port: 4199, extraArgs: [] });
+    await server.start();
+    expect(mockedSpawn.mock.calls[0][1]).toEqual([
+      'serve',
+      '--port',
+      '4199',
+      '--hostname',
+      '127.0.0.1',
+      '--print-logs',
+    ]);
+  });
+
+  it.each([
+    ['serve'],
+    ['--port'],
+    ['--port=4199'],
+    ['--hostname'],
+    ['--hostname=0.0.0.0'],
+    ['--print-logs'],
+    ['--pure'],
+    ['--stdio'],
+    ['--service'],
+    ['--standalone'],
+    ['--server'],
+    ['--server=http://x'],
+    ['--help'],
+    ['-h'],
+    ['--version'],
+    ['-v'],
+    ['--wizard'],
+  ])('extraArgs：保留参数 %s 不可覆盖（构造时抛错）', (reserved) => {
+    expect(() => newServer({ port: 4199, extraArgs: ['--cors', reserved] })).toThrow(
+      /不可覆盖保留参数/,
+    );
+  });
+
+  it('extraArgs：restart 时重新校验保留参数（构造后被改动也拒绝）', async () => {
+    const server = newServer({ port: 4199, extraArgs: ['--cors', 'http://example.com'] });
+    await server.start();
+    // 外部改动数组内容后，重启 spawn 前再校验
+    (server.options.extraArgs as string[]).push('--port');
+    await expect(server.restart()).rejects.toThrow(/不可覆盖保留参数/);
   });
 
   /** T4c restart：每次 spawn 返回新 FakeChild；kill(-pid) 按 pid 路由到对应 child。 */

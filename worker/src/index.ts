@@ -1381,6 +1381,7 @@ function printStartup(config: WorkerConfig, opencodeVersion: string): void {
   opencodeServePort   = ${config.opencodeServePort === 0 ? '0（OS 随机空闲端口）' : config.opencodeServePort}
   opencodeServeAuth   = ${serveAuth}
   opencodeServeHost   = ${config.opencodeServeHostname}
+  opencodeServeExtraArgs = ${config.opencodeServeExtraArgs.length === 0 ? '（无）' : JSON.stringify(config.opencodeServeExtraArgs)}
   opencodeIsolation   = ${config.isolationScope.root}（隔离配置域：宿主机全局配置/插件/AGENTS.md 不在作用域内）
   workerAdvertiseHost = ${config.workerAdvertiseHost}
   heartbeatIntervalMs = ${config.heartbeatIntervalMs}
@@ -1950,6 +1951,9 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
     // T16b：隔离配置域——serve 子进程的 HOME/XDG_* 全部指向它，宿主机的全局配置、
     // 全局插件、全局 AGENTS.md 不在作用域内（v2 没有 --pure 的等价物，T6 实测）。
     isolationScope: config.isolationScope,
+    // 透传 opencode 自身 CLI 参数（env OPENCODE_SERVE_EXTRA_ARGS，JSON string[]）：
+    // 追加在 `serve --port --hostname --print-logs` 之后；保留参数不可覆盖（OpencodeServer 拒绝）。
+    extraArgs: config.opencodeServeExtraArgs,
     // OmO 开关：⚠️ v2 已无 --pure flag → 该开关不再影响启动参数，仅用于告警
     // （插件抑制由 T16b 的隔离配置域承接）。每次 spawn 时读取，
     // 故开关变更后只要重启 serve 即生效（配置页保存时会触发重启）。
