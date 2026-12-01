@@ -83,6 +83,16 @@ export interface PluginSyncDependencies {
   settleMs?: number;
 }
 
+/**
+ * 直接注册（独立模式）用的同步入参覆盖：
+ * - snapshot：不经 server 拉取的期望集合；
+ * - fileBytes：文件插件的本地字节（键为插件 id），替代 HTTP 下载。
+ */
+export interface PluginSyncOverride {
+  snapshot?: PluginListResponse;
+  fileBytes?: Map<string, Buffer>;
+}
+
 export class PluginSynchronizer {
   private readonly deps: PluginSyncDependencies;
   private readonly manifest: PluginManifestStore;
@@ -94,8 +104,11 @@ export class PluginSynchronizer {
   }
 
   /** 多次调用严格串行；前一个失败不会毒化队列。 */
-  sync(options: PluginSyncOptions = {}): Promise<PluginSyncResult> {
-    return this.enqueue(() => this.doSync(options));
+  sync(
+    options: PluginSyncOptions = {},
+    override?: PluginSyncOverride,
+  ): Promise<PluginSyncResult> {
+    return this.enqueue(() => this.doSync(options, override));
   }
 
   check(pluginId: string): Promise<PluginCommandResult> {
@@ -210,11 +223,15 @@ export class PluginSynchronizer {
     return result;
   }
 
-  private async doSync(options: PluginSyncOptions): Promise<PluginSyncResult> {
+  private async doSync(
+    options: PluginSyncOptions,
+    override?: PluginSyncOverride,
+  ): Promise<PluginSyncResult> {
     const authoritative = options.authoritative ?? true;
     let changed = false;
     try {
-      const snapshot = await this.fetchSnapshot();
+      // 独立模式直接注册时由调用方提供快照；注册模式始终以 server 为事实源。
+      const snapshot = override?.snapshot ?? (await this.fetchSnapshot());
       const state = this.manifest.read();
       const desired = new Map(snapshot.items.map((item) => [item.id, item]));
 
@@ -225,6 +242,7 @@ export class PluginSynchronizer {
               plugin,
               state.plugins[plugin.id],
               authoritative,
+              override?.fileBytes,
             )) || changed;
         } catch (err) {
           this.recordFailure(plugin.id, 'install', err);
@@ -301,6 +319,7 @@ export class PluginSynchronizer {
     plugin: PluginDefinition,
     previous: PluginManifestEntry | undefined,
     authoritative: boolean,
+    fileBytes?: Map<string, Buffer>,
   ): Promise<boolean> {
     if (plugin.sourceType !== 'file') assertCliTarget(plugin.sourceSpec!);
     const sourceHash = this.sourceHash(plugin);
@@ -373,7 +392,8 @@ export class PluginSynchronizer {
         cliInstalled: previous?.cliInstalled,
       });
       if (plugin.sourceType === 'file') {
-        const buffer = await this.downloadFile(plugin);
+        // 独立模式由调用方随请求带入字节；注册模式仍只认 server 的受控下载地址。
+        const buffer = fileBytes?.get(plugin.id) ?? (await this.downloadFile(plugin));
         const installer = this.deps.installFile ?? installFilePlugin;
         const result = installer(this.deps.workDir, plugin, buffer);
         installedPath = result.installedPath;

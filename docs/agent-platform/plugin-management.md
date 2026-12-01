@@ -93,6 +93,26 @@ opencode plugin update --server <worker-serve-base-url> <target>
 
 CLI 子进程必须复用 serve 的隔离 `HOME/XDG_*` 环境；密码只通过子进程环境传递，不进入 argv、日志或 manifest。
 
+## 独立模式（离线）直接注册
+
+Worker 以 `WORKER_STANDALONE=true` 启动时跳过控制面注册/心跳/资源拉取，插件同步器仍会构造，
+但不会再拉 `/api/v1/worker/plugins`。此时可经执行端点（默认 `:4198`）直接注册：
+
+- `POST /config/plugins`：提交**完整期望集合**（声明式替换），worker 复用同一同步器完成
+  安装/卸载/配置注册/热重载/状态验证，响应 `statuses`；
+- `GET /config/plugins`：读取插件状态快照。
+
+两种来源路径的差异只在“快照从哪来”，安装/对账/验证语义完全一致：
+
+```text
+注册模式：Server 落库 -> Worker 心跳/拉取 -> PluginSynchronizer
+独立模式：POST /config/plugins -> 请求体快照 -> 同一个 PluginSynchronizer
+```
+
+文件插件必须用 `fileContentBase64` 随请求带字节（不接受 server 下载地址，防 SSRF/跨租户），
+SHA-256 缺省按字节计算、显式给出则参与校验；整批先校验后安装。仅 opencode 引擎可用，
+dsh 与注册模式下该端点分别返回 `503` / `404`。完整字段与示例见接口协议文档 §6.3.1。
+
 ## 安全约束
 
 - 插件等同于可执行代码，不向普通成员开放。

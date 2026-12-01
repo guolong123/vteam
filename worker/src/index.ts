@@ -2751,6 +2751,9 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
         console.warn(`[worker] ${reason}：热重载异常: ${String(err)}`);
         return 'failed' as ConfigReloadOutcome;
       }),
+    // 独立模式插件直接注册：复用同一 PluginSynchronizer，不经控制面拉取。
+    pluginSync,
+    workerId: config.workerId,
   });
   // 执行端点就绪引用（配置热重载的 pending 闸门数据源；命令处理器注册在它之前）
   execServerRef = execServer;

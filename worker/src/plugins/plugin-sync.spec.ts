@@ -486,6 +486,40 @@ describe('幂等/删除对账/失败隔离', () => {
     expect(retried.statuses[0].status).toBe('active');
     expect(new PluginManifestStore(workDir).read().dirty).toBe(false);
   });
+
+  it('直接注册覆盖快照：不拉 server，文件字节由调用方带入', async () => {
+    // 无 fileDownloadPath：若误走 HTTP 下载必然失败，借此证明本地字节真正生效。
+    const plugin = {
+      ...filePlugin(),
+      fileDownloadPath: null,
+      fileSize: fileBytes.length,
+      fileChecksum: sha256Hex(fileBytes),
+    };
+    // reloadConfig mock 以 list.items 模拟 serve 的 loading 日志证据；
+    // 实际对账快照仍走 override（fetch 不应被调用）。
+    list.items = [plugin];
+    const sync = makeSync();
+    const result = await sync.sync(
+      { authoritative: true, reload: true },
+      {
+        snapshot: { workerId: 'w_test', items: [plugin] },
+        fileBytes: new Map([[plugin.id, fileBytes]]),
+      },
+    );
+    expect(result.ok).toBe(true);
+    expect(result.statuses[0].status).toBe('active');
+    expect(
+      fetchMock.mock.calls.filter(([input]: [RequestInfo | URL]) =>
+        String(input).includes('/api/v1/worker/plugins'),
+      ),
+    ).toHaveLength(0);
+    expect(
+      fs.readFileSync(
+        path.join(workDir, '.vteam/plugins', plugin.id, 'index.ts'),
+        'utf8',
+      ),
+    ).toBe(fileBytes.toString('utf8'));
+  });
 });
 
 describe('显式命令/状态快照', () => {
