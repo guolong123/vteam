@@ -10,6 +10,9 @@
  * (workerId, eventId) 内存去重不会把新进程事件误判为重复丢弃）。
  * seq 单调递增（进程内），server 侧按 (workerId, eventId) 内存去重（D4）。
  */
+import type { PluginCommandPayload, PluginStatusEntry } from '../plugins/plugin-types';
+export type { PluginCommandPayload, PluginStatusEntry } from '../plugins/plugin-types';
+
 export const WORKER_EVENT_TYPES = {
   HEARTBEAT: 'worker.heartbeat',
   INSTANCE_CREATED: 'instance.created',
@@ -71,6 +74,8 @@ export interface WorkerCapabilities {
     planFiles?: boolean;
     steer?: boolean;
     mcpStatusProbe?: boolean;
+    /** 平台 OpenCode 插件同步能力；旧 worker 缺省 = 不支持。 */
+    pluginSync?: boolean;
   };
   /**
    * C2：serve 实际可用模型 id 列表（listModels 成功上报，id 格式 providerID/modelID；
@@ -200,8 +205,10 @@ export interface HeartbeatWorkerPayload {
   workerId: string;
   load: WorkerLoad;
   health: WorkerHealth;
-  /** T8c：MCP 服务器三态快照（节流探测结果；可选，兼容旧 server 不携带） */
+  /** T8c：MCP 服务器状态快照（节流探测结果；可选，兼容旧 server 不携带） */
   mcpStatus?: McpStatusEntry[];
+  /** OpenCode 插件安装/运行状态快照（可选；server 按 worker 空间校验后 upsert）。 */
+  pluginStatus?: PluginStatusEntry[];
   /**
    * worker 代码版本（worker-self-update Todo 2）：与 register 同字段同口径；可选，
    * 旧 worker 心跳不携带（server 按「缺席 = 保留上次上报值」处理）。
@@ -218,8 +225,12 @@ export interface HeartbeatWorkerPayload {
 }
 /** 下行命令 type 枚举（T4a：对齐 server WORKER_COMMAND_TYPES）。 */
 export const WORKER_COMMAND_TYPES = {
-  /** 资源（skills/tools/mcp 配置）变更：重拉 + 注入 + 重启（T4b/T4c 执行） */
+  /** 资源（skills/tools/mcp/plugins 配置）变更：重拉 + 注入 + 热重载。 */
   RELOAD_CONFIG: 'reload-config',
+  /** 检查指定 npm/Git 插件更新；payload {pluginId}。 */
+  PLUGIN_CHECK: 'plugin-check',
+  /** 更新指定 npm/Git 插件；payload {pluginId}。 */
+  PLUGIN_UPDATE: 'plugin-update',
   /**
    * C5b：模型凭据下发——worker 写 $HOME/.local/share/opencode/auth.json
    * （opencode 1.18.16 实测固定读取路径，XDG_DATA_HOME 不参与）注入 + 重启生效。
@@ -446,7 +457,8 @@ export interface WorkerCommand {
     | ModelCredentialsPayload
     | GitCredentialsPayload
     | UpdateWorkerCommandPayload
-    | SetMaxInstancesPayload;
+    | SetMaxInstancesPayload
+    | PluginCommandPayload;
 }
 
 /** POST /workers/:id/heartbeat 成功响应（对齐 server workers.service.ts heartbeat 返回）。 */

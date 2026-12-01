@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { parse as parseJsonc } from 'jsonc-parser';
 import {
   InjectReport,
   readXExecution,
@@ -599,6 +600,26 @@ describe('ResourceInjector.injectMcp', () => {
     });
     // v1 扁平形不得残留（残留 = 归一化 + 双份定义）
     expect((config.mcp as Record<string, unknown>)['filesystem']).toBeUndefined();
+  });
+
+  it('项目 opencode.json 含 JSONC 注释/尾逗号时资源注入不破坏插件配置', () => {
+    const workDir = workDirFor();
+    const configPath = path.join(workDir, 'opencode.json');
+    fs.writeFileSync(configPath, `{
+      // 插件同步器写入的受管项
+      "plugins": [{ "package": "./.vteam/plugins/plg_1", "options": { "x": 1 }, },],
+      "model": "keep/me",
+    }`);
+    const injector = new ResourceInjector({
+      serverUrl: 'http://localhost:3000', workerToken: 'tok', workerId: 'w_test', workDir,
+    });
+    injector.applyMcpServers([]);
+    const raw = fs.readFileSync(configPath, 'utf8');
+    expect(raw).toContain('// 插件同步器写入的受管项');
+    expect(parseJsonc(raw)).toMatchObject({
+      model: 'keep/me',
+      plugins: [{ package: './.vteam/plugins/plg_1', options: { x: 1 } }, '-opencode.browser'],
+    });
   });
 
   it('remote 型 headers 的 {env:WORKER_ID}/{env:X_WORKER_TOKEN} 替换为实际值（未知变量保留）', async () => {

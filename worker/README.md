@@ -10,6 +10,10 @@ vteam 的 worker 端：独立于 `server/`（NestJS）的 Node 进程，负责�
 - **独立模式配置下推**：`POST /config/{skills,tools,mcp-servers,agent-policies,model-credentials,git-credentials,restart}`
   （**仅 `WORKER_STANDALONE=true` 挂载**，无需控制面即可下推；声明式替换，写后返回 `restart: required`，
   再调 `/config/restart` 生效。注册模式下返回 404 + 引导，避免与控制面拉取形成双事实源）
+- **独立模式插件直接注册**：`POST /config/plugins`（提交完整插件集合，file/npm/git 三种来源；
+  `GET /config/plugins` 读状态快照）。声明式替换，worker 直接安装/卸载/热重载并回报 `statuses`，
+  返回 `restart: not-required`（无需再调 `/config/restart`）。文件插件以 `fileContentBase64` 带入，
+  不接受 server 下载地址；仅 opencode 引擎可用，dsh/注册模式返回 503/404
 - **凭证注入**：模型凭据下发后写入隔离配置域的 `auth.json` **并**写进 provider 段的 `settings.apiKey`（v2 不从 `auth.json` 取 key）；git 经 `GIT_SSH_COMMAND` 注入 SSH 私钥
 - **MCP 客户端**：探测 server 的 `vteam` MCP 工具可用性（`mcp-status-probe`），注入自定义工具（`resources/custom-tool`，落 `.opencode/plugins/` 的 v2 插件形态）
 - **产出物抽取**：`artifact-extract` 从会话结果中识别并上报 `submit_artifact` 产出物

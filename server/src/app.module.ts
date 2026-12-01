@@ -13,6 +13,7 @@ import { HealthModule } from './health/health.module';
 import { WorkersModule } from './workers/workers.module';
 import { SkillsModule } from './skills/skills.module';
 import { ToolsModule } from './tools/tools.module';
+import { PluginsModule } from './plugins/plugins.module';
 import { UploadsModule } from './uploads/uploads.module';
 import { McpServersModule } from './mcp-servers/mcp-servers.module';
 import { ModelsModule } from './models/models.module';
@@ -68,6 +69,7 @@ import { WorkspacesModule } from './workspaces/workspaces.module';
     WorkersModule,
     SkillsModule,
     ToolsModule,
+    PluginsModule,
     UploadsModule,
     McpServersModule,
     ModelsModule,

@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   IsArray,
+  ArrayMaxSize,
   IsBoolean,
   IsIn,
   IsNotEmpty,
@@ -10,6 +11,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { McpStatusEntryDto } from '../../mcp-servers/dto/mcp-status.dto';
+import { PluginWorkerStateInput } from '../../plugins/dto/plugin-worker-state.dto';
 import {
   WORKER_UPDATE_STATES,
   WorkerUpdateState,
@@ -53,6 +55,17 @@ export class HeartbeatWorkerDto {
   @ValidateNested({ each: true })
   @Type(() => McpStatusEntryDto)
   mcpStatus?: McpStatusEntryDto[];
+
+  @ApiPropertyOptional({
+    description: 'OpenCode 插件安装状态快照（可选；缺席保留上次状态）',
+    type: [PluginWorkerStateInput],
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @ValidateNested({ each: true })
+  @Type(() => PluginWorkerStateInput)
+  pluginStatus?: PluginWorkerStateInput[];
 
   /**
    * worker 代码版本（worker-self-update Todo 2）：与 register 同字段同口径。

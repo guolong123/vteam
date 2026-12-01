@@ -283,7 +283,7 @@ Worker 与 Server 之间共有 **5 条 HTTP 通道**（其中 ⑤ 已于 D3 / T1
 | GET | `/omo-config` | `X-Worker-Token` | `200` | 读 OmO agent→模型配置（降级 `degraded:true`） |
 | POST | `/omo-config` | `X-Worker-Token` | `200` | 写 OmO 配置（写路径，失败抛错） |
 | GET | `/omo-agent-prompt?name=` | `X-Worker-Token` | `200` | 单 agent 系统提示词全文 |
-| POST | `/config/*` | `X-Worker-Token` | `200` | **独立模式本地配置下推**（仅 `WORKER_STANDALONE=true`，见 §6.3） |
+| POST | `/config/*` | `X-Worker-Token` | `200` | **独立模式本地配置下推**（仅 `WORKER_STANDALONE=true`，见 §6.3，含 `/config/plugins` 插件直接注册） |
 
 ### 6.1 `POST /execute` 请求体（`ExecuteOptions`）
 
@@ -332,8 +332,9 @@ Worker 与 Server 之间共有 **5 条 HTTP 通道**（其中 ⑤ 已于 D3 / T1
 注册模式下这些路径返回 `404` + 引导（配置一律经通道③拉取 / 通道①命令下发，避免双事实源）。
 
 **语义：声明式替换**——每类资源本次请求即完整集合（传空数组清空）；写后**不自动重启**，
-响应 `restart: "required"`（技能/工具/mcp/agent/模型凭据）或 `"not-required"`（git 凭据，写盘即生效）；
-需要生效时再调 `POST /config/restart`。
+响应 `restart: "required"`（技能/工具/mcp/agent/模型凭据）或 `"not-required"`（git 凭据写盘即生效；
+插件由同步器内部完成安装 + 热重载确认，亦为 `"not-required"`）；需要生效时再调 `POST /config/restart`。
+例外：`/config/plugins` 自带热重载，调用方**无需**再调 `/config/reload` 或 `/config/restart`。
 
 | 方法 | 路径 | 请求体 | 落点 |
 |------|------|--------|------|
@@ -343,6 +344,8 @@ Worker 与 Server 之间共有 **5 条 HTTP 通道**（其中 ⑤ 已于 D3 / T1
 | POST | `/config/agent-policies` | `{agents:[{name,description,mode,permission}]}` | `<WORK_DIR>/opencode.json` 的 `agents` 节（**注入为 v2 形态**：`permissions[]` 数组 + `system`；`permission` 键名与 `bash`/`task` action 由 worker 翻译成 `shell`/`subagent`） |
 | POST | `/config/model-credentials` | `{providerKeys:[{providerID,key}],providerConfigs?}` | 隔离域的 `data/opencode/auth.json` + `config/opencode/opencode.json` 的 `providers` 段（**含 `settings.apiKey`**——v2 不从 `auth.json` 取 key，见 07 篇 §12.5） |
 | POST | `/config/git-credentials` | `{credentials:[{repoUrl,key,authType?,fingerprint?,permission?}]}` | `$HOME/.keta-git-creds.json`（600） |
+| POST | `/config/plugins` | `{plugins:[{id,name?,sourceType,sourceSpec?,options?,enabled?,fileName?,fileContentBase64?}]}` | worker 本地安装 + 项目/隔离全局配置注册（见 §6.3.1） |
+| GET | `/config/plugins` | 无 | 插件状态快照 `[{pluginId,status,installedVersion?,error?}]` |
 | POST | `/config/restart` | 无 | 触发 serve 重启（复用 RestartCoordinator，不打断活跃会话） |
 
 约束（worker 侧校验，非法 → `400`）：技能名仅字母数字开头（防路径穿越）；工具需 `execution` + schema `x-execution`；
@@ -361,6 +364,47 @@ curl -X POST -H 'X-Worker-Token: <token>' http://<worker>:4198/config/restart
 
 ⚠️ 安全：这些端点写入明文凭据（auth.json / git-creds），必须 `X-Worker-Token`；
 执行端点绑 `0.0.0.0`，暴露到非可信网络等于开放配置写入口 —— 部署时应网络隔离或仅内网可达。
+
+### 6.3.1 插件直接注册（`/config/plugins`）
+
+仅独立模式 + opencode 引擎挂载（dsh / 注册模式分别返回 `503` / `404`）。复用与注册模式
+**同一个** `PluginSynchronizer`，差别仅在期望快照由请求直接提供（不经通道③拉取 server），
+因此安装、原子落盘、配置注册、删除对账、热重载证据与状态回报的语义完全一致。
+
+**请求体字段**：
+
+| 字段 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| `plugins` | array | ✅ | 完整期望集合（空数组 = 清空全部受管插件）；≤500 项 |
+| `plugins[].id` | string | ✅ | 字母/数字/`_`/`-`，最长 128；作目录名与 manifest key |
+| `plugins[].name` | string | ❌ | 缺省 = id |
+| `plugins[].sourceType` | `'file'\|'npm'\|'git'` | ✅ | 三种来源与平台注册一致 |
+| `plugins[].sourceSpec` | string | npm/git ✅ | npm 包名或 Git package spec；`file` 必须为空 |
+| `plugins[].options` | object | ❌ | 插件 options，缺省 `{}`；只存哈希不存明文 |
+| `plugins[].enabled` | boolean | ❌ | 缺省 `true`；`false` 只撤配置不删安装物 |
+| `plugins[].fileName` | string | file ✅ | 仅 `.ts`/`.js`/`.zip` |
+| `plugins[].fileContentBase64` | string | file ✅ | 文件内容 base64（≤20MB）；不接受 `fileDownloadPath` |
+| `plugins[].fileSize` / `plugins[].fileChecksum` | number / string | ❌ | 缺省按字节计算；显式给出须与字节一致 |
+
+响应：`{written:{plugins:[id...]}, restart:"not-required", sync:{ok,changed,statuses,reloaded?}}`；
+校验失败 `400`；同步失败 `502` 并回带 `sync.statuses`。文件来源**必须**由调用方带字节，
+不接受 server 下载地址（防 SSRF / 跨租户读取），整批先校验后安装（不产生半份状态）。
+
+```bash
+# npm 插件
+curl -X POST -H 'X-Worker-Token: <token>' -H 'Content-Type: application/json' \
+  -d '{"plugins":[{"id":"obs","sourceType":"npm","sourceSpec":"@acme/opencode-observability@1.2.3"}]}' \
+  http://<worker>:4198/config/plugins
+# → {"written":{"plugins":["obs"]},"restart":"not-required","sync":{"ok":true,"statuses":[{"pluginId":"obs","status":"active"}],...}}
+
+# 文件插件（base64 内容）
+curl -X POST -H 'X-Worker-Token: <token>' -H 'Content-Type: application/json' \
+  -d '{"plugins":[{"id":"mylib","sourceType":"file","fileName":"plugin.ts","fileContentBase64":"<base64>"}]}' \
+  http://<worker>:4198/config/plugins
+
+curl -H 'X-Worker-Token: <token>' http://<worker>:4198/config/plugins
+# → {"plugins":[{"pluginId":"obs","status":"active"},{"pluginId":"mylib","status":"active"}]}
+```
 
 ## 7. 通道⑤（**已取消**）：Server → Worker serve 代理（v1 历史契约）
 

@@ -46,6 +46,7 @@ export const TENANT_PRIVATE_MODELS = [
   'ModelUsage',
   'NotificationChannel',
   'Plan',
+  'Plugin',
   'ProviderTombstone',
   'RealtimeEvent',
   'Session',

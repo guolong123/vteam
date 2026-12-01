@@ -129,8 +129,12 @@ export interface AssignmentRequirement {
 
 /** 下行命令 type 枚举（T4a 命令通道；09 §3.9 预留 {command?}，pull 模型心跳携带）。 */
 export const WORKER_COMMAND_TYPES = {
-  /** 资源（skills/tools/mcp 配置）变更：worker 重拉 + 注入 + 重启（T4b/T4c 执行） */
+  /** 资源（skills/tools/mcp/plugins 配置）变更：worker 重拉 + 注入 + 热重载。 */
   RELOAD_CONFIG: 'reload-config',
+  /** 检查指定 npm/Git 插件更新；payload {pluginId}。 */
+  PLUGIN_CHECK: 'plugin-check',
+  /** 更新指定 npm/Git 插件；payload {pluginId}。 */
+  PLUGIN_UPDATE: 'plugin-update',
   /**
    * C5：模型凭据下发——worker 写 auth.json（XDG_DATA_HOME 覆盖）注入 + 重启生效。
    * 命令一次有效（心跳取出即清空）；token 只经下行命令明文传输，不落 worker 日志。
@@ -247,6 +251,11 @@ export interface SetMaxInstancesPayload {
   maxInstances: number;
 }
 
+/** plugin-check / plugin-update 命令负载。 */
+export interface PluginCommandPayload {
+  pluginId: string;
+}
+
 /**
  * 心跳响应携带的下行命令（T4a）。
  * 设计为通用 commands 数组（复用点：AgentsModule 配置变更重启也走此通道，09 §3.7），
@@ -258,7 +267,10 @@ export interface WorkerCommand {
   resourceVersion: string;
   /** 命令负载：model-credentials / git-credentials / set-max-instances 携带（其余 type 不携带） */
   payload?:
-    ModelCredentialsPayload | GitCredentialsPayload | SetMaxInstancesPayload;
+    | ModelCredentialsPayload
+    | GitCredentialsPayload
+    | SetMaxInstancesPayload
+    | PluginCommandPayload;
 }
 
 /** 原生 setInterval 句柄（不引入 @nestjs/schedule 依赖，等价 @Interval 语义）。 */
@@ -729,6 +741,14 @@ export class WorkersService implements OnModuleInit, OnModuleDestroy {
               : {}),
           },
         });
+        if (dto.pluginStatus !== undefined) {
+          await this.applyPluginStatus(
+            id,
+            worker.workspaceId ?? TENANT_WORKSPACE_ID.DEFAULT,
+            dto.pluginStatus,
+            worker.capabilities,
+          );
+        }
         // C5（R5）：worker 从 offline 恢复上线 → 回放未吊销凭据——补离线期间保存的
         // 凭据（broadcastCommand 只覆盖在线 worker，离线 worker 恢复心跳时此处对齐）。
         // 一直在线的心跳不重复回放（已下发过且 worker 侧幂等覆盖，避免每 10s 重启 serve）。
@@ -736,6 +756,11 @@ export class WorkersService implements OnModuleInit, OnModuleDestroy {
         if (worker.status === WORKER_STATUS.OFFLINE) {
           await this.replayModelCredentials(id);
           await this.replayGitCredentials(id);
+          // 离线期间可能新增/启停插件；恢复在线后重拉一次资源，避免命令广播丢失。
+          this.enqueueCommand(id, {
+            type: WORKER_COMMAND_TYPES.RELOAD_CONFIG,
+            resourceVersion: new Date().toISOString(),
+          });
         }
         const commands = this.takePendingCommands(id, dto);
         // worker-self-update Todo 2：期望代码版本（server env CODE_VERSION = deploy TAG，
@@ -752,6 +777,69 @@ export class WorkersService implements OnModuleInit, OnModuleDestroy {
         };
       },
     );
+  }
+
+  /** 插件状态按完整快照对账；跨空间 id 忽略，可空字段显式清空。 */
+  private async applyPluginStatus(
+    workerId: string,
+    workspaceId: string,
+    states: NonNullable<HeartbeatWorkerDto['pluginStatus']>,
+    capabilities: unknown,
+  ): Promise<void> {
+    if (states.length > 500) return;
+    const engine = (capabilities as { engine?: unknown } | null)?.engine;
+    if (engine === 'dsh') return;
+
+    const latestById = new Map(states.map((state) => [state.pluginId, state]));
+    const ids = [...latestById.keys()];
+    const valid =
+      ids.length > 0
+        ? await this.prisma.plugin.findMany({
+            where: { id: { in: ids }, workspaceId },
+            select: { id: true },
+          })
+        : [];
+    const validIds = new Set(valid.map((row) => row.id));
+    const accepted = [...latestById.values()].filter((state) =>
+      validIds.has(state.pluginId),
+    );
+    const acceptedIds = accepted.map((state) => state.pluginId);
+    const now = new Date();
+    await this.prisma.$transaction([
+      this.prisma.pluginWorkerState.deleteMany({
+        where: {
+          workerId,
+          ...(acceptedIds.length > 0
+            ? { pluginId: { notIn: acceptedIds } }
+            : {}),
+        },
+      }),
+      ...accepted.map((state) =>
+        this.prisma.pluginWorkerState.upsert({
+          where: {
+            pluginId_workerId: { pluginId: state.pluginId, workerId },
+          },
+          create: {
+            pluginId: state.pluginId,
+            workerId,
+            status: state.status,
+            installedVersion: state.installedVersion ?? null,
+            latestVersion: state.latestVersion ?? null,
+            updateAvailable: state.updateAvailable ?? null,
+            error: state.error ?? null,
+            lastSyncAt: now,
+          },
+          update: {
+            status: state.status,
+            installedVersion: state.installedVersion ?? null,
+            latestVersion: state.latestVersion ?? null,
+            updateAvailable: state.updateAvailable ?? null,
+            error: state.error ?? null,
+            lastSyncAt: now,
+          },
+        }),
+      ),
+    ]);
   }
 
   /**

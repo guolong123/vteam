@@ -50,7 +50,7 @@ export interface CmdKPanelProps {
  * 与 Dock 的 10 项各自维护，先后漏掉「团队管理」「记忆管理」——命令面板搜「记忆」
  * 返回「无匹配命令」，键盘用户无法直达该页（Dock 与 Cmd+K 双入口不一致）。
  * 现改为 map 派生：NAV_ITEMS 增删一项，「导航」组自动跟随，结构上杜绝漂移。
- * （keys：teams/agents/workers/models/git-repos/skills/integrations/users/roles/memories）
+ * （keys：teams/agents/workers/models/git-repos/skills/plugins/integrations/users/roles/memories）
  */
 export const DEFAULT_CMDK_NAV_ITEMS: CmdKItem[] = NAV_ITEMS.map((item) => ({
   group: "导航",

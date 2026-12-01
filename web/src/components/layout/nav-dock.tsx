@@ -3,7 +3,7 @@
  *
  * 从 docs/agent-platform/prototypes/_shared/nav.tsx 原样迁移（rail 优先）。
  * 结构 / 样式 / data-testid 与原型一致；token 引用统一走 src/theme/tokens.ts。
- * 8 个导航项（teams / agents / workers / models / git-repos / skills / integrations / system），
+ * 导航项（teams / chat / agents / workers / models / git-repos / skills / plugins / integrations / stats / workspaces / system），
  * 团队为全局入口与登录后默认工作台（/teams，Task 14）；建任务/产出物归属团队上下文
  * （/tasks/new?teamId=、/docs?teamId=），无独立 Dock 图标。
  * users / roles / memories 收敛进「系统管理」（system，/system）；子导航在 /system 页内呈现。
@@ -43,6 +43,7 @@ export const NAV_ITEMS: NavItem[] = [
   { key: "models", label: "模型管理", icon: "◇" },
   { key: "git-repos", label: "仓库管理", icon: "⌗" },
   { key: "skills", label: "技能与工具", icon: "◫" },
+  { key: "plugins", label: "插件管理", icon: "◈" },
   { key: "integrations", label: "集成渠道", icon: "⇄" },
   // 统计看板：跨团队经营数据（管理员视角）。放在「系统管理」之前——它是日常运营
   // 要看的东西，不是配置项。

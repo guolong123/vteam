@@ -64,6 +64,13 @@ import {
   LocalConfigKind,
 } from './local-config';
 import { ConfigReloadOutcome } from '../reload/config-reloader';
+import { PluginSynchronizer } from '../plugins/plugin-sync';
+import { PLUGIN_FILE_SIZE_LIMIT } from '../plugins/plugin-types';
+import {
+  LocalPluginRegistrar,
+  LocalPluginRegistrationError,
+  LocalPluginSyncError,
+} from '../plugins/local-plugin-registration';
 import {
   PendingRequestSnapshot,
   detectPendingRequests,
@@ -363,6 +370,13 @@ export interface ExecServerOptions {
    * 否则 /config/* 返回 503。
    */
   resourceInjector?: ResourceInjector;
+  /**
+   * 独立模式插件直接注册（POST/GET /config/plugins）用的同步器。
+   * 仅 opencode 引擎会构造；未注入时端点返回 503（dsh/缺失等价）。
+   */
+  pluginSync?: PluginSynchronizer | null;
+  /** 插件期望集合的 workerId（校验用；与插件同步器同源）。 */
+  workerId?: string;
 }
 
 /** 请求体解析失败（非 JSON / 缺字段）。 */
@@ -682,6 +696,8 @@ export class ExecServer {
   private readonly standalone: boolean;
   /** 本地配置下推执行器（standalone=true 且注入 resourceInjector 时可用）。 */
   private readonly localConfig?: LocalConfigApplier;
+  /** 独立模式插件直接注册执行器（standalone=true 且注入 pluginSync+workerId 时可用）。 */
+  private readonly localPlugins?: LocalPluginRegistrar;
   private readonly logger: Logger;
   /** `POST /secret-command` 幂等表：requestId → 归属 + 执行结果（同 requestId 绝不二次执行）。 */
   private readonly secretCommands = new Map<string, SecretCommandRecord>();
@@ -737,6 +753,14 @@ export class ExecServer {
             injector: options.resourceInjector,
             logger: this.logger,
             gitCredsHome: options.gitCredsHome,
+          })
+        : undefined;
+    this.localPlugins =
+      this.standalone && options.pluginSync && options.workerId
+        ? new LocalPluginRegistrar({
+            pluginSync: options.pluginSync,
+            workerId: options.workerId,
+            logger: this.logger,
           })
         : undefined;
   }
@@ -913,6 +937,10 @@ export class ExecServer {
       await this.handleConfigReload(req, res);
       return;
     }
+    if (kind === 'plugins') {
+      await this.handleLocalPlugins(req, res);
+      return;
+    }
     if (!(LOCAL_CONFIG_KINDS as readonly string[]).includes(kind)) {
       sendJson(res, 404, { error: `未知配置类别 /config/${kind}` });
       return;
@@ -963,6 +991,75 @@ export class ExecServer {
       }
       const message = err instanceof Error ? err.message : String(err);
       this.logger.warn(`[exec] /config/${kind} 写入失败: ${message} (HTTP 502)`);
+      sendJson(res, 502, { error: message });
+    }
+  }
+
+  /**
+   * POST /config/plugins：独立模式插件直接注册（声明式替换，立即安装/卸载/热重载）。
+   * GET  /config/plugins：读取当前插件状态快照。
+   *
+   * 文件插件以 base64 随请求带入，不经 server 下载；同步器内部已完成热重载确认，
+   * 故不需要调用方再调 /config/reload 或 /config/restart。
+   */
+  private async handleLocalPlugins(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+  ): Promise<void> {
+    if (req.method !== 'POST' && req.method !== 'GET') {
+      sendJson(res, 405, { error: `仅支持 GET/POST，收到 ${req.method}` });
+      return;
+    }
+    const token = req.headers['x-worker-token'];
+    if (!this.workerToken || typeof token !== 'string' || token !== this.workerToken) {
+      sendJson(res, 401, { error: 'X-Worker-Token 无效' });
+      return;
+    }
+    if (!this.localPlugins) {
+      sendJson(res, 503, {
+        error:
+          '插件直接注册未启用（需独立模式 + opencode 引擎；dsh 与注册模式不支持）',
+      });
+      return;
+    }
+    if (req.method === 'GET') {
+      await drainRequest(req);
+      sendJson(res, 200, { plugins: this.localPlugins.status() });
+      return;
+    }
+    let raw: string;
+    try {
+      // base64 文件插件最大 20MB×4/3；放宽本端点请求体上限（其余 /config 仍 1MB）。
+      raw = await readBody(
+        req,
+        Math.max(this.maxBodyBytes, PLUGIN_FILE_SIZE_LIMIT * 2),
+      );
+    } catch (err) {
+      await drainRequest(req);
+      sendJson(res, 413, { error: err instanceof Error ? err.message : '请求体过大' });
+      return;
+    }
+    let body: unknown;
+    try {
+      body = JSON.parse(raw || '{}');
+    } catch {
+      sendJson(res, 400, { error: '请求体必须是合法 JSON' });
+      return;
+    }
+    try {
+      const result = await this.localPlugins.apply(body);
+      sendJson(res, 200, result);
+    } catch (err) {
+      if (err instanceof LocalPluginRegistrationError) {
+        sendJson(res, 400, { error: err.message });
+        return;
+      }
+      if (err instanceof LocalPluginSyncError) {
+        sendJson(res, 502, { error: err.message, sync: err.result });
+        return;
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`[exec] /config/plugins 注册失败: ${message} (HTTP 502)`);
       sendJson(res, 502, { error: message });
     }
   }
