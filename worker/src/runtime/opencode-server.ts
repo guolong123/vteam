@@ -123,6 +123,19 @@ export interface OpencodeServerOptions {
    * 调用方漏传也不会退回"继承宿主机 HOME"。
    */
   isolationScope?: OpencodeIsolationScope;
+  /**
+   * 透传给 `opencode serve` 的**额外 CLI 参数**（默认 `[]`）。
+   *
+   * **追加在 worker 固定参数之后**：`serve --port <p> --hostname <h> --print-logs ...extraArgs`。
+   * 透传 opencode 自身的 flag（如 `--cors` / `--log-level`）；但**保留参数不可覆盖**——
+   * `serve` / `--port` / `--hostname` / `--print-logs` / `--pure` / `--stdio` / `--service` /
+   * `--standalone` / `--server` / `--help` / `--version` / `--wizard`（含 `--flag=value` 形式）
+   * **抛错**，否则与 worker 端口探测（`LISTENING_RE` 与 `actualPort` 校验）、健康检查
+   * `GET /api/info`、日志捕获 `--print-logs`、隔离配置域、鉴权约定冲突（静默失败最难排查）。
+   *
+   * 生产 worker 经 `loadConfig` 读 env `OPENCODE_SERVE_EXTRA_ARGS`（JSON string[]）。
+   */
+  extraArgs?: string[];
   /** 日志输出；默认 console */
   logger?: Logger;
 }
@@ -194,6 +207,42 @@ export const LISTENING_RE = /listening on http:\/\/[^:\s/]+:(\d+)/;
 export const SERVER_PASSWORD_RE = /server password (\S+)/;
 /** 逃生开关 env 名（vteam 侧开关，**不是** opencode CLI flag）。 */
 export const ALLOW_GENERATED_PASSWORD_ENV = 'OPENCODE_ALLOW_GENERATED_PASSWORD';
+
+/**
+ * `extraArgs` **不可覆盖**的保留参数（worker 固定 + 启动/隔离/鉴权约定 + 元 flag）。
+ * 匹配时取 `=` 前的 flag 名（`--port=4199` 与 `--port` 同拒）；`serve` 子命令本身也拒。
+ */
+export const RESERVED_SERVE_ARGS: readonly string[] = [
+  'serve',
+  '--port',
+  '--hostname',
+  '--print-logs',
+  '--pure',
+  '--stdio',
+  '--service',
+  '--standalone',
+  '--server',
+  '--help',
+  '-h',
+  '--version',
+  '-v',
+  '--wizard',
+];
+
+/**
+ * 校验 `extraArgs` 不含保留参数；命中即抛错（fail-fast，不静默忽略/覆盖 worker 已占用的 flag）。
+ */
+export function assertNoReservedServeArgs(extraArgs: readonly string[]): void {
+  for (const arg of extraArgs) {
+    const flagName = arg.split('=', 1)[0];
+    if (RESERVED_SERVE_ARGS.includes(flagName)) {
+      throw new Error(
+        `[opencode-server] extraArgs 不可覆盖保留参数 ${JSON.stringify(flagName)}；` +
+          `保留参数: ${RESERVED_SERVE_ARGS.join(' ')}`,
+      );
+    }
+  }
+}
 /** 真值词表（与 opencode 自己的布尔解析保持一致）。 */
 const TRUTHY_ENV_VALUES = ['1', 'true', 'yes', 'on', 'y'];
 
@@ -222,6 +271,8 @@ export class OpencodeServer {
     if (!Number.isInteger(options.port) || options.port < 0) {
       throw new Error(`[opencode-server] port 必须是非负整数，收到: ${options.port}`);
     }
+    // 透传 extraArgs 不可覆盖 worker 固定/约定参数：构造时 fail-fast（不等 spawn）。
+    assertNoReservedServeArgs(options.extraArgs ?? []);
     this.resolvedIsolationScope = options.isolationScope ?? resolveIsolationScope();
     this.options = {
       // Windows：npm 全局装出来的 `opencode` 是 `.cmd` shim，裸名 spawn 必 ENOENT
@@ -528,6 +579,8 @@ export class OpencodeServer {
 
   /** spawn serve 子进程；detached + stdio pipe；env 注入 OPENCODE_SERVER_PASSWORD + 隔离配置域。 */
   private spawnServe(port: number): ChildProcess {
+    // restart 也会重跑本检查（options.extraArgs 数组内容可能在构造后被改）。
+    assertNoReservedServeArgs(this.options.extraArgs ?? []);
     const args = [
       'serve',
       '--port',
@@ -538,6 +591,8 @@ export class OpencodeServer {
       // ~/.local/share/opencode/log/opencode.log（文件，不是 stderr）→ this.logs 收不到 →
       // recentErrors() 恒空。该参数令其同时写 stderr，启动 banner（listening on …）仍在 stdout。
       '--print-logs',
+      // 透传 opencode 自身 flag（extraArgs，追加在固定参数之后；保留参数已在构造时拒绝）。
+      ...(this.options.extraArgs ?? []),
     ];
     // ⚠️ v2 删掉了 `--pure`：`opencode serve --pure` 直接 exit 1（Unrecognized flag），
     // 照旧拼会让**每个 worker 启动即失败**。v1 的「不加载外部插件」语义由 **T16b 的隔离

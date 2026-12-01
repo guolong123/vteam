@@ -200,6 +200,10 @@ services:
       # 该密码并采用（明文不落日志）。compose 默认**不开启**该开关——该密码只用于 worker
       # 自己访问 serve（控制面不直连 serve，鉴权走 X-Worker-Token）。
       # OPENCODE_ALLOW_GENERATED_PASSWORD: "1"
+      # 透传 opencode 自身 CLI 参数给 `opencode serve`：JSON string[]，追加在固定参数之后；
+      # 保留参数（serve/--port/--hostname/--print-logs/--pure/--stdio/--service/--standalone/--server/...）不可覆盖。
+      # 哪些 flag 生效取决于锁版 opencode；例：
+      # OPENCODE_SERVE_EXTRA_ARGS: '["--cors","http://example.com","--log-level","debug"]'
       # agent-browser 容器内默认参数（覆盖 Dockerfile ENV，可通过 env 调整）
       AGENT_BROWSER_ARGS: --no-sandbox,--disable-gpu
       # 可选：agent-browser 额外配置（按需覆盖）
