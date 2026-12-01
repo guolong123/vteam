@@ -215,6 +215,27 @@ describe('DshResourceInjector：平台 MCP 注册表下发', () => {
     expect(fs.existsSync(path.join(workDir, '.vteam', 'dsh-profile.patch.yml'))).toBe(false);
   });
 
+  it('网络拒绝 + 超时信号：apply 仍 reject（保留旧 patch），且 fetch 带 AbortSignal.timeout', async () => {
+    const workDir = workDirFor();
+    const fetchImpl = jest.fn(async () => {
+      throw new Error('connect ECONNREFUSED');
+    }) as unknown as typeof fetch;
+    const injector = new DshResourceInjector({
+      mcpRegistry: {
+        serverUrl: 'http://server:3000',
+        workerToken: 'tok',
+        workerId: 'w_test',
+        fetchImpl,
+      },
+      logger: silent,
+    });
+
+    await expect(injector.apply(snapshotOf({ workDir }), workDir)).rejects.toThrow();
+    expect(fs.existsSync(path.join(workDir, '.vteam', 'dsh-profile.patch.yml'))).toBe(false);
+    const init = (fetchImpl as unknown as jest.Mock).mock.calls[0][1] as RequestInit;
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
   it('内置平台 MCP 与注册表条目合并（同名以注册表为准，vteam 不重复两条）', async () => {
     const workDir = workDirFor();
     const injector = new DshResourceInjector({
