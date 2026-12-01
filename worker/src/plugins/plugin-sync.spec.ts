@@ -487,6 +487,24 @@ describe('幂等/删除对账/失败隔离', () => {
     expect(new PluginManifestStore(workDir).read().dirty).toBe(false);
   });
 
+  it('CLI add 输出无版本号时，installedVersion 回退到已装/已检测版本，不误报未安装', async () => {
+    list.items = [npmPlugin()];
+    // `opencode plugin add` 输出不含可解析版本（如 @dietrichgebert/ponytail）
+    runCli.mockImplementation(async (action: string, target: string) =>
+      cliResult(action, target, action === 'add' ? 'done' : '1.2.3'),
+    );
+    const sync = makeSync();
+    await sync.sync({ authoritative: true, reload: true });
+    await sync.check('plg_npm'); // check 解析版本 -> latestVersion
+    // 来源变更触发重装；add 仍无版本号输出，但 previous 已带版本
+    list.items = [npmPlugin('plg_npm', '@acme/plugin@2.0.0')];
+    const again = await sync.sync({ authoritative: true, reload: true });
+    const entry = new PluginManifestStore(workDir).read().plugins.plg_npm;
+    expect(again.ok).toBe(true);
+    expect(entry.installedVersion).toBeDefined();
+    expect(entry.installedVersion ?? entry.latestVersion).toBeTruthy();
+  });
+
   it('直接注册覆盖快照：不拉 server，文件字节由调用方带入', async () => {
     // 无 fileDownloadPath：若误走 HTTP 下载必然失败，借此证明本地字节真正生效。
     const plugin = {

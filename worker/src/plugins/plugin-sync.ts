@@ -450,7 +450,11 @@ export class PluginSynchronizer {
       optionsHash,
       configuredEntry: desiredEntry,
       installedPath,
-      installedVersion,
+      // `opencode plugin add` 输出未必带版本号；回退到已装/已检测的版本，避免页面误报“未安装”。
+      installedVersion:
+        installedVersion ??
+        previous?.installedVersion ??
+        previous?.latestVersion,
       latestVersion: previous?.latestVersion,
       updateAvailable: previous?.updateAvailable,
       status: preserveActive ? 'active' : 'pending',

@@ -291,7 +291,7 @@ function WorkerStateCard({ state }: { state: PluginWorkerState }) {
       </div>
 
       <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap", fontSize: fontSize.xs, color: neutral[500] }}>
-        <span>已安装：{state.installedVersion || "未安装"}</span>
+        <span>已安装版本：{state.installedVersion || state.latestVersion || "—"}</span>
         {state.latestVersion && <span>最新：{state.latestVersion}</span>}
         {state.updateAvailable && (
           <span style={{ color: "var(--color-warn-text)", fontWeight: 600 }}>可更新</span>
