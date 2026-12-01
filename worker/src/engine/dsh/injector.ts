@@ -395,6 +395,8 @@ export class DshResourceInjector implements ResourceInjector {
           [WORKER_TOKEN_HEADER]: registry.workerToken,
           'x-worker-id': registry.workerId,
         },
+        // 控制面瞬时不可用不应无限挂起；超时/网络错仍抛给 rebuildPatch，保留旧 patch。
+        signal: AbortSignal.timeout(15_000),
       });
       if (!response.ok) {
         throw new Error(

@@ -304,8 +304,15 @@ export function createDshWorkerDriver(
     }
   })();
 
-  // patch 写盘（同步等待：握手前必须就位）
-  void rebuildPatch();
+  // patch 写盘（同步等待：握手前必须就位）。
+  // fire-and-forget 也必须吞掉 rejection：控制面瞬时不可用（如 `/api/v1/mcp-servers`
+  // ECONNREFUSED）不应让整个 dsh worker `triggerUncaughtException` 退出→被 kubelet 重启。
+  // `applyNow` 原子写 + `rebuildPatch` 失败保留旧 patch，下次心跳 reload-config 会重建。
+  void rebuildPatch().catch((err) => {
+    console.warn(
+      `[worker/dsh] rebuildPatch 失败（保留旧 patch，待重建）：${(err as Error).message}`,
+    );
+  });
 
   // ②' 平台模型目录 →**二次 apply**（见上方 modelCatalogForProvider 的时序说明）
   //
