@@ -152,6 +152,9 @@ services:
     # compose 再显式开 init（docker-init），防有人用旧镜像/自定义 entrypoint 时复发
     # 「agent-browser 每次操作留下 ~20 个 Z 僵尸（PPID=1）」。
     init: true
+    # 浏览器/agent 子进程也算在 worker 容器内；给整棵容器硬限额，避免 Chrome 泄漏拖垮宿主。
+    mem_limit: ${WORKER_MEMORY_LIMIT:-8g}
+    pids_limit: ${WORKER_PIDS_LIMIT:-512}
     environment:
       X_WORKER_TOKEN: ${WORKER_TOKEN:-compose-worker-token}
       SERVER_URL: http://server:3000
@@ -207,7 +210,12 @@ services:
       # agent-browser 容器内默认参数（覆盖 Dockerfile ENV，可通过 env 调整）
       AGENT_BROWSER_ARGS: --no-sandbox,--disable-gpu
       # 可选：agent-browser 额外配置（按需覆盖）
-      # AGENT_BROWSER_IDLE_TIMEOUT_MS: "3600000" # 1h 无命令自动关闭 daemon（容器内建议保留）
+      AGENT_BROWSER_IDLE_TIMEOUT_MS: "300000"       # 5 分钟无命令自动关闭 Chrome，释放进程树
+      AGENT_BROWSER_RESTORE_SAVE: "auto"
+      AGENT_BROWSER_AUTOSAVE_INTERVAL_MS: "15000"
+      AGENT_BROWSER_STATE_EXPIRE_DAYS: "7"
+      VTEAM_BROWSER_MAX_CONCURRENT_SESSIONS: "3"   # 浏览器调用并发上限；不等同于 WORKER_MAX_INSTANCES
+      VTEAM_BROWSER_PROFILE_RETENTION_MS: "604800000" # profile 冷数据保留 7 天
       # AGENT_BROWSER_STREAM_PORT: "9223"       # 固定 WebSocket 推流端口（默认 OS 随机）
       # AGENT_BROWSER_ALLOWED_DOMAINS: ""       # 白名单逗号分隔，空=不限制（按任务/环境收紧）
     depends_on:

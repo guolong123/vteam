@@ -33,7 +33,13 @@ import { DshDriver } from './driver/dsh-driver';
 import { DshPoolDriver } from './driver/dsh-pool-driver';
 import { DshCredentialApplier, DshResourceInjector, resolveDefaultRoute } from './engine/dsh/injector';
 import { GIT_TOOLS, installGitTools } from './git/git-tools';
-import { BROWSER_TOOLS, installBrowserTools, isAgentBrowserAvailable } from './browser/browser-tools';
+import {
+  BROWSER_PROFILE_SUBDIR,
+  BROWSER_TOOLS,
+  closeAllBrowserSessions,
+  installBrowserTools,
+  isAgentBrowserAvailable,
+} from './browser/browser-tools';
 import {
   GitCredentialEntry,
   GIT_CREDS_FILE,
@@ -58,7 +64,7 @@ import {
   WorkerUpdateState,
   WORKER_COMMAND_TYPES,
 } from './protocol/worker-protocol';
-import { OpencodeServer } from './runtime/opencode-server';
+import { buildIsolatedServeEnv, OpencodeServer } from './runtime/opencode-server';
 import { spawnCliSync } from './runtime/cli-command';
 import { ServeWatchdog } from './runtime/serve-watchdog';
 import { requestServe } from './reload/config-reloader';
@@ -2196,6 +2202,11 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
     // B1 配套：serve 重启（随机端口可能变化）后须同步 driver.baseUrl——否则
     // reRegister 的 resolveModels 探测打到旧端口 fetch failed，capabilities.models 恒空。
     restart: async () => {
+      // 先关掉本 worker 持有的 agent-browser/Chrome 会话，避免 serve 重启后 daemon/Chrome 继续驻留。
+      await closeAllBrowserSessions({
+        env: buildIsolatedServeEnv(config.isolationScope, process.env),
+        profileRoot: path.join(config.workDir, BROWSER_PROFILE_SUBDIR),
+      });
       const baseUrl = await serveServer.restart();
       driver.baseUrl = baseUrl;
       // serve 重启 ⇒ 插件要重新加载 ⇒ 就绪标记与 active 状态证据都作废。
@@ -2793,6 +2804,11 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
         stopHeartbeat();
         await eventSender.flush();
         await execServer.stop();
+        // 不依赖 agent-browser 默认 idle timeout：worker 退出前先释放本 worker 的 Chrome 进程树。
+        await closeAllBrowserSessions({
+          env: buildIsolatedServeEnv(config.isolationScope, process.env),
+          profileRoot: path.join(config.workDir, BROWSER_PROFILE_SUBDIR),
+        });
         if (serveServer.isRunning) {
           await serveServer.stop();
         }
