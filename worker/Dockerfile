@@ -72,12 +72,11 @@ ARG OPENCODE_CLI_SPEC=@opencode/cli@2.3.2
 # 失效（v1.1.1→v1.2.0 实测：基础镜像 tag 浮动 + 未钉版本 ⇒ 6 个构建 job 的缓存命中数为 0，
 # 镜像层全变 ⇒ 集群每次发布都要整包重拉）。`agent-browser` 的版本同时决定它下载的
 # Chrome for Testing 版本（`agent-browser install` 无版本参数）⇒ 钉住它，Chrome 层才稳定。
-# 0.33.1 是首个带「默认 1h daemon idle timeout」的版本（#1605）：agent 从不
-# 显式 close 时，daemon + Chrome 树空闲 1h 后被回收（孤儿进程泄漏 backstop）。
+# agent-browser 0.45.0：保留 0.33.1 起的 idle timeout backstop，并用下方 5m 覆盖；
 # --restore (v0.31.0) 一并启用，保 cookies/localStorage 登录态；注意它**不保
-# 打开的 tabs**（实测各版本均如此），但 agent 命令间隔远小于 1h，正常执行不受
-# 影响。worker shim 注入 --restore <scope>，见 src/browser/browser-tools.ts。
-ARG AGENT_BROWSER_SPEC=agent-browser@0.33.1
+# 打开的 tabs**（实测各版本均如此）。worker shim 注入 --restore <scope>，
+# 见 src/browser/browser-tools.ts。
+ARG AGENT_BROWSER_SPEC=agent-browser@0.45.0
 RUN set -e; \
     npm i -g "${OPENCODE_CLI_SPEC}" "${AGENT_BROWSER_SPEC}" && \
     echo "opencode CLI installed: $(opencode --version)" && \
@@ -197,6 +196,15 @@ ENV SERVER_URL=http://server:3000
 ENV WORKER_ID=w_keta-worker
 # agent-browser 容器内默认参数（--no-sandbox 为容器必开；--disable-gpu 无 GPU 环境必开）
 ENV AGENT_BROWSER_ARGS=--no-sandbox,--disable-gpu
+# 浏览器空闲自动关闭 + restore 状态持久化：减少长期驻留的 Chrome 进程树。
+ENV AGENT_BROWSER_IDLE_TIMEOUT_MS=300000
+ENV AGENT_BROWSER_RESTORE_SAVE=auto
+ENV AGENT_BROWSER_AUTOSAVE_INTERVAL_MS=15000
+ENV AGENT_BROWSER_STATE_EXPIRE_DAYS=7
+# 浏览器 shim 的并发上限；不等同于 WORKER_MAX_INSTANCES，避免 N 个会话同时拉起 N 棵 Chrome。
+ENV VTEAM_BROWSER_MAX_CONCURRENT_SESSIONS=3
+# profile 冷数据保留期；shim 在关闭全部会话后清理超过该时间未使用的目录。
+ENV VTEAM_BROWSER_PROFILE_RETENTION_MS=604800000
 # 可选：stream/dashboard 端口（默认 OS 随机，此处不固定，避免多实例冲突）
 # ENV AGENT_BROWSER_STREAM_PORT=9223
 

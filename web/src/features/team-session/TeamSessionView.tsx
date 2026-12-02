@@ -22,6 +22,7 @@ import { toolProducedMessageIds } from "@/lib/tool-summary";
 import { dateSeparatorFlags, formatDateSeparatorLabel, localDateKey } from "@/lib/date-separator";
 import { resolveDisplayAuthor } from "@/lib/display-author";
 import { messageInitials } from "@/lib/message-initials";
+import { shouldHideInjectedOnlyMessage } from "@/lib/message-visibility";
 import { useAuthStore } from "@/lib/stores/authStore";
 import { useChatPrefsStore } from "@/lib/stores/chat-prefs-store";
 import { upsertMessage, useRealtimeEvents, type RealtimeChatMessage } from "@/hooks/use-realtime";
@@ -2517,7 +2518,7 @@ export function TeamSessionView({
                  * 全部展示会让成员视角被同一段背景说明刷屏（本地实测 5 条重复），
                  * 而它本是只该进模型上下文的噪音。真实用户消息与派发通知不受影响。
                  */
-                if (!cleaned && rawText) return null;
+                if (shouldHideInjectedOnlyMessage(rawText, cleaned, attachments.length)) return null;
                 return withSeparator(
                   <ChatBubble key={msg.id} text={cleaned} type={asUserMessage ? "user" : "agent"} author={asUserMessage ? undefined : author} role={asUserMessage ? undefined : role} time={formatClockTime(msg.createdAt)} isMentionMe={isMentionMe} attachments={attachments} resolveArtifactDoc={resolveArtifactDoc} fallbackDocsHref={fallbackDocsHref} initials={asUserMessage ? undefined : initials} status={msg.status} />,
                 );
