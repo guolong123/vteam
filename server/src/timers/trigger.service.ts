@@ -279,11 +279,17 @@ export class TriggerService implements OnModuleInit, OnModuleDestroy {
    * 取消：按 id 优先，id 未命中（P2025）则按 dedupKey 取消；
    * 命中行 status→cancelled（幂等：重复 cancel 仍为 cancelled）。
    */
-  async cancel(idOrDedupKey: string) {
+  async cancel(idOrDedupKey: string, reason?: string) {
+    // 取消原因复用 skipReason（列表/详情统一展示为「未触发原因 / 取消原因」）：
+    // 看门狗被会话回复、新一轮派发取代等正常取消此前只改 status，用户完全看不出原因。
+    const data = {
+      status: TRIGGER_STATUS.CANCELLED,
+      ...(reason ? { skipReason: reason.slice(0, 191) } : {}),
+    };
     try {
       return await this.prisma.trigger.update({
         where: { id: idOrDedupKey },
-        data: { status: TRIGGER_STATUS.CANCELLED },
+        data,
       });
     } catch (err) {
       if (!isRecordNotFound(err)) {
@@ -291,7 +297,7 @@ export class TriggerService implements OnModuleInit, OnModuleDestroy {
       }
       return await this.prisma.trigger.update({
         where: { dedupKey: idOrDedupKey },
-        data: { status: TRIGGER_STATUS.CANCELLED },
+        data,
       });
     }
   }

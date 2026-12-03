@@ -5829,7 +5829,10 @@ export class WorkerDispatcher
       }
       // 同键重注册：旧 durable deadline 一并取消（best-effort），防旧行误收割新一轮
       // （唤醒重试时本行即被取代的旧行；正 firing 的行 cancel 幂等兜底）。
-      void this.cancelSilenceTrigger(existing.triggerDedupKey);
+      void this.cancelSilenceTrigger(
+        existing.triggerDedupKey,
+        '新一轮派发已取代该静默等待',
+      );
     }
     const dispatchedAt = Date.now();
     const deadlineAt = dispatchedAt + this.silentSessionWakeMs;
@@ -5945,7 +5948,10 @@ export class WorkerDispatcher
     }
     const staleDedupKey = entry.triggerDedupKey;
     await this.scheduleSilenceTrigger(entry, key, entry.deadlineAt);
-    void this.cancelSilenceTrigger(staleDedupKey);
+    void this.cancelSilenceTrigger(
+      staleDedupKey,
+      '阻塞工具保活，静默窗口已顺延',
+    );
   }
 
   /**
@@ -6145,12 +6151,13 @@ export class WorkerDispatcher
   /** 终态清除/重注册时取消 durable deadline（无行/已终态时 cancel 抛错→吞掉记 warn）。 */
   private async cancelSilenceTrigger(
     dedupKey: string | undefined,
+    reason = '静默等待已结束',
   ): Promise<void> {
     if (!this.triggers || !dedupKey) {
       return;
     }
     try {
-      await this.triggers.cancel(dedupKey);
+      await this.triggers.cancel(dedupKey, reason);
     } catch (err) {
       void err; // 故意忽略：降级路径，错误原因不改变语义
       this.logger.warn(
@@ -6199,7 +6206,10 @@ export class WorkerDispatcher
       if (current.deadlineAt > payload.dueAt) {
         const staleDedupKey = current.triggerDedupKey;
         await this.scheduleSilenceTrigger(current, key, current.deadlineAt);
-        void this.cancelSilenceTrigger(staleDedupKey);
+        void this.cancelSilenceTrigger(
+          staleDedupKey,
+          '会话有新活动，静默窗口已顺延',
+        );
         return { done: true };
       }
       clearTimeout(current.timer);
@@ -6213,7 +6223,10 @@ export class WorkerDispatcher
         teamMemberId,
       });
       // 本行正 firing（claim 后回调中），cancel 只影响他行；仍调用以幂等语义兜底。
-      void this.cancelSilenceTrigger(dedupKey);
+      void this.cancelSilenceTrigger(
+        dedupKey,
+        '静默 deadline 已收割（唤醒重试）',
+      );
       return { done: true };
     }
     let row: { status: unknown; lastActivityAt: unknown } | null;
@@ -6996,7 +7009,10 @@ export class WorkerDispatcher
       this.pendingBySession.delete(existing.sessionId);
       this.silentWakeAttempts.delete(existing.sessionId);
       // 终态（或本轮结束）：durable deadline 同步取消，防到期误收割。
-      void this.cancelSilenceTrigger(existing.triggerDedupKey);
+      void this.cancelSilenceTrigger(
+        existing.triggerDedupKey,
+        '会话已完成本轮（已收到回复），看门狗正常结束',
+      );
     }
   }
 
@@ -7011,7 +7027,10 @@ export class WorkerDispatcher
     if (existing) {
       clearTimeout(existing.timer);
       this.pending.delete(key);
-      void this.cancelSilenceTrigger(existing.triggerDedupKey);
+      void this.cancelSilenceTrigger(
+        existing.triggerDedupKey,
+        '会话已结束本轮等待（回复或终态），看门狗正常取消',
+      );
     }
     this.pendingBySession.delete(sessionId);
   }

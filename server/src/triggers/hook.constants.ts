@@ -145,6 +145,50 @@ export const HOOK_BUSY_MAX_RETRIES_DEFAULT = 10;
 /** 重试上限 env 键（正整数；非法/缺省回默认值）。 */
 export const HOOK_BUSY_MAX_RETRIES_ENV = 'HOOK_BUSY_MAX_RETRIES';
 
+/* ------------------------------------------------------------------ *
+ * 周期重复（time hook 的「每天 / 每周 / 每 N 小时」唤醒）
+ * ------------------------------------------------------------------ */
+
+/**
+ * 重复周期最小间隔（ms）：与一次性 hook 的 60s 最小延迟同口径，
+ * 更短的周期等同自唤 busy-loop，注册入口 loud 拒绝。
+ */
+export const HOOK_REPEAT_MIN_MS_DEFAULT = 60_000;
+
+/** 重复周期下限 env 键（字符串数字；非法/缺省回默认值）。 */
+export const HOOK_REPEAT_MIN_MS_ENV = 'HOOK_REPEAT_MIN_MS';
+
+/** 重复次数上限（防无界模型成本环；NULL 次数=不限，仍受 expiresAt 与 busy 上限约束）。 */
+export const HOOK_REPEAT_MAX_FIRES_DEFAULT = 366;
+
+/** 周期 hook 缺省生命周期 30 天（MCP/UI 未显式给 expiresInMs 时由调用方推导）。 */
+export const HOOK_REPEAT_DEFAULT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * 周期 hook 生命周期上界 90 天（一次性 hook 仍是 7d；每日任务需要跨月排期，
+ * 但不允许无限 hook）。
+ */
+export const HOOK_REPEAT_MAX_TTL_MS_DEFAULT = 90 * 24 * 60 * 60 * 1000;
+
+/** 周期 hook 生命周期上界 env 键。 */
+export const HOOK_REPEAT_MAX_TTL_MS_ENV = 'HOOK_REPEAT_MAX_TTL_MS';
+
+/**
+ * 下一次触发时刻：从「首次 dueAt + N×周期」精确递推（不累加 now，避免
+ * 扫描抖动逐日漂移）；错过的周期直接跳过、不追补（对齐 TriggerService
+ * `clampOverdue` 口径）。
+ */
+export function nextRepeatDueAt(
+  dueAt: Date,
+  intervalMs: number,
+  now: Date,
+): Date {
+  const start = dueAt.getTime();
+  const elapsed = Math.max(0, now.getTime() - start);
+  const skips = Math.floor(elapsed / intervalMs) + 1;
+  return new Date(start + intervalMs * skips);
+}
+
 /**
  * 血缘链回溯上限（`parentHookId` 逐跳 findUnique 至多 N 跳；链深超预算
  * （5）本已拒绝，此上限只防恶意长链拖 DB——取预算 2 倍 + 余量）。

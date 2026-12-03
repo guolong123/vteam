@@ -865,6 +865,9 @@ model Hook {
   status          String    @default("pending") // pending|fired|expired|cancelled
   dueAt           DateTime? @map("due_at") // time 到期时刻（all_idle 为 NULL，走全局 poll）
   graceMs         Int?      @map("grace_ms") // all_idle 静默宽限（NULL → HOOK_ALL_IDLE_GRACE_MS_DEFAULT）
+  // 周期重复：NULL=一次性；time hook 到期后从首次 dueAt 精确递推下一次（不追补错过周期）。
+  repeatIntervalMs Int?     @map("repeat_interval_ms")
+  repeatMaxFires   Int?     @map("repeat_max_fires") // 重复次数上限（NULL=不限，仍受 expiresAt 约束）
   expiresAt       DateTime  @map("expires_at") // 过期时刻（触发器侧 + handler 侧双重结算）
   dedupKey        String    @unique @map("dedup_key") // `hook:<scope>:<id>`，幂等注册键
   fireCount       Int       @default(0) @map("fire_count") // 已唤醒次数

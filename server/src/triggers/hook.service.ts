@@ -43,6 +43,11 @@ import {
   HOOK_POLL_INTERVAL_MS_DEFAULT,
   HOOK_POLL_INTERVAL_MS_ENV,
   HOOK_POLL_WAKES_PER_TICK,
+  HOOK_REPEAT_MAX_FIRES_DEFAULT,
+  HOOK_REPEAT_MAX_TTL_MS_DEFAULT,
+  HOOK_REPEAT_MAX_TTL_MS_ENV,
+  HOOK_REPEAT_MIN_MS_DEFAULT,
+  HOOK_REPEAT_MIN_MS_ENV,
   HOOK_SCOPE_PENDING_CAP_DEFAULT,
   HOOK_SCOPE_PENDING_CAP_ENV,
   HOOK_STATUS,
@@ -52,6 +57,7 @@ import {
   HOOK_WAKE_TEXT_MAX,
   TRIGGER_WAKE_FAILED_EVENT_TYPE,
   isHookKind,
+  nextRepeatDueAt,
   resolveHookCount,
   resolveHookMs,
 } from './hook.constants';
@@ -134,6 +140,13 @@ export interface RegisterHookInput {
   target: HookTarget;
   dueAt?: Date | null;
   graceMs?: number | null;
+  /**
+   * 重复周期（毫秒；NULL/缺省 = 一次性唤醒）。仅 `time` 有效：到期唤醒后
+   * 从首次 dueAt 精确递推下一次（每天/每周/每 N 小时），不追补错过周期。
+   */
+  repeatIntervalMs?: number | null;
+  /** 重复次数上限（NULL/缺省 = 不限；仍受 expiresAt 与 busy 重试上限约束）。 */
+  repeatMaxFires?: number | null;
   expiresAt: Date;
   dedupKey: string;
   parentHookId?: string | null;
@@ -150,6 +163,8 @@ interface HookRow {
   status: string;
   dueAt: Date | null;
   graceMs: number | null;
+  repeatIntervalMs?: number | null;
+  repeatMaxFires?: number | null;
   expiresAt: Date;
   dedupKey: string;
   fireCount: number;
@@ -189,6 +204,10 @@ export class HookService implements OnModuleInit {
   public taskWakeBudget: number;
   /** busy/分派失败重试上限（满此次数改判 expired）。 */
   public busyMaxRetries: number;
+  /** 重复周期下限（ms；更短即自唤 busy-loop，公开便于单测覆盖）。 */
+  public repeatMinMs: number;
+  /** 周期 hook 生命周期上界（ms；比一次性 hook 的 7d 宽松）。 */
+  public repeatMaxTtlMs: number;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -229,6 +248,14 @@ export class HookService implements OnModuleInit {
     this.busyMaxRetries = resolveHookCount(
       config.get(HOOK_BUSY_MAX_RETRIES_ENV),
       HOOK_BUSY_MAX_RETRIES_DEFAULT,
+    );
+    this.repeatMinMs = resolveHookMs(
+      config.get(HOOK_REPEAT_MIN_MS_ENV),
+      HOOK_REPEAT_MIN_MS_DEFAULT,
+    );
+    this.repeatMaxTtlMs = resolveHookMs(
+      config.get(HOOK_REPEAT_MAX_TTL_MS_ENV),
+      HOOK_REPEAT_MAX_TTL_MS_DEFAULT,
     );
   }
 
@@ -273,6 +300,19 @@ export class HookService implements OnModuleInit {
     if (!input.expiresAt || !(input.expiresAt instanceof Date)) {
       throw new Error('expiresAt 必填（hook 生命周期上界，无无限 hook）');
     }
+    // 重复周期归一化（NULL/缺省 = 一次性；仅 time 有效）。
+    const repeatIntervalMs =
+      typeof input.repeatIntervalMs === 'number' &&
+      Number.isFinite(input.repeatIntervalMs) &&
+      input.repeatIntervalMs > 0
+        ? Math.floor(input.repeatIntervalMs)
+        : null;
+    const repeatMaxFires =
+      typeof input.repeatMaxFires === 'number' &&
+      Number.isFinite(input.repeatMaxFires) &&
+      input.repeatMaxFires > 0
+        ? Math.floor(input.repeatMaxFires)
+        : null;
     if (input.kind === HOOK_KIND.TIME) {
       if (!input.dueAt || !(input.dueAt instanceof Date)) {
         throw new Error('time hook 必须带 dueAt（到期唤醒时刻）');
@@ -290,21 +330,44 @@ export class HookService implements OnModuleInit {
           `time hook 延迟过短（delay=${delayMs}ms < 最小 ${this.minDelayMs}ms，防自唤 busy-loop）`,
         );
       }
-    } else if (input.dueAt) {
-      throw new Error('all_idle hook 不接受 dueAt（静默由全局 poll 评估）');
+      if (repeatIntervalMs !== null) {
+        if (repeatIntervalMs < this.repeatMinMs) {
+          throw new Error(
+            `重复周期过短（${repeatIntervalMs}ms < 最小 ${this.repeatMinMs}ms，防自唤 busy-loop）`,
+          );
+        }
+        if (
+          repeatMaxFires !== null &&
+          repeatMaxFires > HOOK_REPEAT_MAX_FIRES_DEFAULT
+        ) {
+          throw new Error(
+            `重复次数超上界（${repeatMaxFires} > ${HOOK_REPEAT_MAX_FIRES_DEFAULT}，防无界模型成本环）`,
+          );
+        }
+      }
+    } else if (input.dueAt || repeatIntervalMs !== null) {
+      throw new Error(
+        'all_idle hook 不接受 dueAt/repeatIntervalMs（静默由全局 poll 评估）',
+      );
     }
     if (!input.dedupKey) {
       throw new Error('dedupKey 必填（幂等注册键，调用方显式传入）');
     }
-    // guardrail #2（TTL 上界）：expiresAt 已过去 → 拒绝；ttl 超 7d → 拒绝。
-    // 缺省 24h 由调用方（todo-12 hook_register expiresInMs 未传）承担，本处只卡上界。
+    // guardrail #2（TTL 上界）：expiresAt 已过去 → 拒绝；一次性 ttl 超 7d /
+    // 周期 ttl 超 90d → 拒绝。缺省值由调用方（MCP/REST）承担，本处只卡上界。
     const ttlMs = input.expiresAt.getTime() - nowMs;
+    const ttlUpper =
+      repeatIntervalMs !== null ? this.repeatMaxTtlMs : this.maxTtlMs;
     if (ttlMs <= 0) {
       throw new Error('expiresAt 已过去（拒绝注册已过期 hook）');
     }
-    if (ttlMs > this.maxTtlMs) {
+    if (ttlMs > ttlUpper) {
       throw new Error(
-        `hook 生命周期超上界（ttl=${ttlMs}ms > 最大 ${this.maxTtlMs}ms=7d，无超长 hook）`,
+        `hook 生命周期超上界（ttl=${ttlMs}ms > 最大 ${ttlUpper}ms，${
+          repeatIntervalMs !== null
+            ? '周期 hook 上限 90d'
+            : '一次性 hook 上限 7d'
+        }）`,
       );
     }
     const existing = await this.prisma.hook.findUnique({
@@ -403,6 +466,8 @@ export class HookService implements OnModuleInit {
             status: HOOK_STATUS.PENDING,
             dueAt: input.kind === HOOK_KIND.TIME ? (input.dueAt as Date) : null,
             graceMs,
+            repeatIntervalMs,
+            repeatMaxFires,
             expiresAt: input.expiresAt,
             dedupKey: input.dedupKey,
             fireCount: 0,
@@ -473,7 +538,10 @@ export class HookService implements OnModuleInit {
       data: { status: HOOK_STATUS.CANCELLED },
     });
     try {
-      await this.triggers.cancel(buildHookFireDedupKey(hook.id));
+      await this.triggers.cancel(
+        buildHookFireDedupKey(hook.id),
+        'hook 已取消（所有者或主 Agent 操作）',
+      );
     } catch (err) {
       this.logger.warn(
         `hook ${hook.id} 配套 fire 行取消失败（handler 侧 status 校验兜底，永不误唤醒）: ${describeHookError(err)}`,
@@ -622,8 +690,79 @@ export class HookService implements OnModuleInit {
         rescheduleAt: new Date(now.getTime() + HOOK_BUSY_RETRY_MS_DEFAULT),
       };
     }
+    // 周期 hook：本次唤醒照常分派，但 hook 保持 pending，配套 fire 行由基座
+    // 的 rescheduleAt 精确重排到下一次（首次 dueAt + N×周期，不追补错过周期）。
+    // 不调用 markFired（它会 cancel fire 行 → 周期链断）。
+    const repeatIntervalMs = hook.repeatIntervalMs ?? null;
+    if (repeatIntervalMs !== null && hook.kind === HOOK_KIND.TIME) {
+      const nextDue = nextRepeatDueAt(
+        hook.dueAt ?? new Date(now.getTime() + repeatIntervalMs),
+        repeatIntervalMs,
+        now,
+      );
+      const fires = (hook.fireCount ?? 0) + 1;
+      const hitsMax =
+        hook.repeatMaxFires != null && fires >= hook.repeatMaxFires;
+      const hitsExpiry = nextDue.getTime() >= hook.expiresAt.getTime();
+      await this.noteRepeatFired(hook.id, wakeSessionId);
+      if (hitsMax || hitsExpiry) {
+        // 最后一次唤醒已完成，结算为 fired（不是 expired：任务正常跑完）。
+        await this.prisma.hook.update({
+          where: { id: hook.id },
+          data: {
+            status: HOOK_STATUS.FIRED,
+            skipReason: null,
+            lastError: null,
+          },
+        });
+        return { done: true };
+      }
+      await this.prisma.hook.update({
+        where: { id: hook.id },
+        data: { dueAt: nextDue, skipReason: null, lastError: null },
+      });
+      return { rescheduleAt: nextDue };
+    }
     await this.markFired(hook.id, wakeSessionId);
     return { done: true };
+  }
+
+  /**
+   * 周期 hook 的一次成功唤醒记账：fireCount+1、回写 target.wakeSessionId、
+   * 重置 busy 重试与 skipReason，并发一条带 `repeat:true` 的 fired 事件。
+   * 刻意**不改 status / 不 cancel 配套 fire 行**（周期链继续，由基座重排）。
+   */
+  private async noteRepeatFired(
+    hookId: string,
+    wakeSessionId?: string,
+  ): Promise<void> {
+    const hook = (await this.prisma.hook.update({
+      where: { id: hookId },
+      data: {
+        fireCount: { increment: 1 },
+        busyRetries: 0,
+        skipReason: null,
+        lastError: null,
+      },
+    })) as unknown as HookRow | null;
+    if (!hook) return;
+    if (wakeSessionId) {
+      try {
+        await this.prisma.hook.update({
+          where: { id: hookId },
+          data: { target: withWakeSessionId(hook.target, wakeSessionId) },
+        });
+      } catch (err) {
+        this.logger.warn(
+          `周期 hook ${hookId} wakeSessionId=${wakeSessionId} 回写失败（不影响后续排期）: ${describeHookError(err)}`,
+        );
+      }
+    }
+    await this.emitTriggerLifecycle(EVENT_TYPES.TRIGGER_FIRED, hook, {
+      status: hook.status,
+      fireCount: hook.fireCount,
+      repeat: true,
+    });
   }
 
   /**
@@ -973,7 +1112,10 @@ export class HookService implements OnModuleInit {
     // poll 唤醒的 all_idle 行：配套 fire 兜底行已无用，cancel 掉（best-effort；
     // 即便残留，fire handler 见 fired 也 no-op，永不误唤醒）。
     try {
-      await this.triggers.cancel(buildHookFireDedupKey(hookId));
+      await this.triggers.cancel(
+        buildHookFireDedupKey(hookId),
+        'hook 已触发完成，配套触发器行结束',
+      );
     } catch (err) {
       this.logger.warn(
         `hook ${hookId} 配套 fire 行清理失败（已 fired，残留无害）: ${describeHookError(err)}`,

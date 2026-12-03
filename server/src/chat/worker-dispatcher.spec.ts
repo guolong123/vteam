@@ -6873,7 +6873,10 @@ describe('WorkerDispatcher', () => {
         reason: 'silent-session',
         sessionId: 's_0000000001',
       });
-      expect(triggers.cancel).toHaveBeenCalledWith(firstDedupKey);
+      expect(triggers.cancel).toHaveBeenCalledWith(
+        firstDedupKey,
+        '阻塞工具保活，静默窗口已顺延',
+      );
       jest.useRealTimers();
     });
 
@@ -7456,7 +7459,10 @@ describe('WorkerDispatcher', () => {
       const dedupKey = triggers.schedule.mock.calls[0][3];
       (d as any).clearPendingWatchdogBySession('s_0000000001');
       await new Promise((r) => setTimeout(r, 0));
-      expect(triggers.cancel).toHaveBeenCalledWith(dedupKey);
+      expect(triggers.cancel).toHaveBeenCalledWith(
+        dedupKey,
+        '会话已结束本轮等待（回复或终态），看门狗正常取消',
+      );
       expect((d as any).isSessionPending('s_0000000001')).toBe(false);
     });
 
@@ -7468,7 +7474,10 @@ describe('WorkerDispatcher', () => {
       const firstKey = triggers.schedule.mock.calls[0][3];
       startWatchdog(d);
       await new Promise((r) => setTimeout(r, 0));
-      expect(triggers.cancel).toHaveBeenCalledWith(firstKey);
+      expect(triggers.cancel).toHaveBeenCalledWith(
+        firstKey,
+        '新一轮派发已取代该静默等待',
+      );
       expect(triggers.schedule).toHaveBeenCalledTimes(2);
       expect(triggers.schedule.mock.calls[1][3]).not.toBe(firstKey);
     });
