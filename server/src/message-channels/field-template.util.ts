@@ -9,10 +9,19 @@
  *
  * 扩展（Webhook 消息过滤/模板）：
  * - extractVariables：按变量表（name←path+fallback）提取（缺失回退 fallback）
- * - renderMessageTemplate：按变量表渲染 {{name}} 插值（纯插值，无脚本）
+ * - renderMessageTemplate：Jinja2 风格正文模板（{{变量}} / {% if %} / {% for %} / 过滤器），
+ *   上下文 = 原始 payload + 变量表提取值（后者覆盖同名，兼容旧 {{content}} 模板）
  * - evaluateFilter：过滤规则评估（条件 AND/OR + 命中动作 deliver/discard）
  * - getJsonValue：导出的路径取值（供其他模块复用）
  */
+
+import * as nunjucks from 'nunjucks';
+
+/** 正文模板环境：不转义（消息正文可能是 Markdown），未定义变量渲染为空 */
+const messageTemplateEnv = new nunjucks.Environment(null, {
+  autoescape: false,
+  throwOnUndefined: false,
+});
 
 export function get(data: any, path: string): any {
   if (!path) return undefined;
@@ -143,17 +152,27 @@ export function extractVariables(
   return out;
 }
 
-/** 按变量表渲染 {{name}} 插值（纯插值，不解析 JS 表达式） */
+/**
+ * 渲染正文模板（Jinja2 风格，nunjucks 引擎，前后端同一套语法）：
+ * - {{ name }} / {{ issue.title }}：变量插值（变量表提取值优先，兼容旧模板）
+ * - {% if cond %}...{% elif %}...{% else %}...{% endif %}：条件判断
+ * - {% for item in list %}...{% endfor %}：循环
+ * - 过滤器如 {{ name | upper }}、{{ list | length }} 等 nunjucks 内建过滤器
+ * 上下文 = 原始 payload 字段 + 变量表提取值 + payload 别名；渲染失败回退原文，不阻断投递。
+ */
 export function renderMessageTemplate(
   template: string,
   vars: MessagePolicyVar[],
   data: any,
 ): string {
   const map = extractVariables(vars, data);
-  return (template ?? '').replace(
-    /\{\{\s*([^}]+)\s*\}\}/g,
-    (_, key: string) => map[key.trim()] ?? '',
-  );
+  const payload = data && typeof data === 'object' ? data : {};
+  const context = { ...payload, ...map, payload: data };
+  try {
+    return messageTemplateEnv.renderString(template ?? '', context);
+  } catch {
+    return template ?? '';
+  }
 }
 
 function matchesCondition(cond: FilterCondition, data: any): boolean {

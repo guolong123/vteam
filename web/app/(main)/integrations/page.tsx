@@ -3,6 +3,7 @@
 import { CreateSpaceHint, SpaceBadge } from "@/src/components/ui/space-badge";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import * as nunjucks from "nunjucks";
 import { api } from "@/lib/api";
 import { isApiError } from "@/lib/errors";
 import { useAuthStore } from "@/lib/stores/authStore";
@@ -292,11 +293,23 @@ function pExtractVars(vars: PolicyVar[], data: any): Record<string, string> {
   }
   return out;
 }
-function pRender(template: string, vars: Record<string, string>): string {
-  return (template ?? "").replace(
-    /\{\{\s*([^}]+)\s*\}\}/g,
-    (_, k: string) => vars[k.trim()] ?? "",
-  );
+/** 前端预览与后端共用 nunjucks（Jinja2 风格）语法，保证「预览=实际投递」 */
+const pTemplateEnv = new nunjucks.Environment(null, {
+  autoescape: false,
+  throwOnUndefined: false,
+});
+function pRender(
+  template: string,
+  vars: Record<string, string>,
+  data?: any,
+): string {
+  const payload = data && typeof data === "object" ? data : {};
+  const ctx = { ...payload, ...vars, payload: data };
+  try {
+    return pTemplateEnv.renderString(template ?? "", ctx);
+  } catch (e) {
+    return `模板渲染错误：${(e as Error).message}`;
+  }
 }
 interface PolicyTestResult {
   action: PolicyAction;
@@ -332,7 +345,7 @@ function pRunTest(
     action,
     matchedRule,
     variables,
-    rendered: pRender(policy.template.content, variables),
+    rendered: pRender(policy.template.content, variables, data),
   };
 }
 
@@ -2121,7 +2134,7 @@ function PolicyDrawer({
                       marginBottom: 6,
                     }}
                   >
-                    正文模板（{"{{变量名}}"}）
+                    正文模板（Jinja2 风格：{"{{变量}}"}、{"{% if 条件 %}"}、{"{% for x in 列表 %}"}、过滤器）
                   </div>
                   <textarea
                     data-testid="integration-policy-template"
@@ -2200,19 +2213,17 @@ function PolicyDrawer({
                       whiteSpace: "pre-wrap",
                     }}
                   >
-                    {pRender(
-                      cur.template.content,
-                      pExtractVars(
-                        cur.template.variables,
-                        (() => {
-                          try {
-                            return JSON.parse(sample);
-                          } catch {
-                            return {};
-                          }
-                        })(),
-                      ),
-                    )}
+                    {(() => {
+                      let previewData: any = {};
+                      try {
+                        previewData = JSON.parse(sample);
+                      } catch {}
+                      return pRender(
+                        cur.template.content,
+                        pExtractVars(cur.template.variables, previewData),
+                        previewData,
+                      );
+                    })()}
                   </div>
                 </div>
               </div>
