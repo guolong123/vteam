@@ -19,6 +19,7 @@ import { SENDER_TYPE, CHANNEL_TYPE } from '../common/constants/event.constants';
 import {
   DELIVERY_DIRECTIONS,
   DELIVERY_STATUS,
+  MESSAGE_CHANNEL_TYPES,
 } from './message-channel.constants';
 
 @Injectable()
@@ -375,11 +376,17 @@ export class MessageInboundService implements MessageHost {
           const chattype: string | undefined = cmdAny.chattype;
           const rawText: string = String(cmdAny.text ?? '');
           const wecomSource = chattype === 'group' ? '群聊' : '私聊';
-          const inboundText = displayLabel
-            ? `[WeCom:${displayLabel}|from ${wecomSource}] ${rawText}`
-            : rawText;
-          const pushChatId: string | null =
-            cmdAny.chatid || wecomUserId || null;
+          // [WeCom:] 前缀是企微专属协议标记：worker-dispatcher 据此注入企微提示词。
+          // Gitee/GitHub/通用 webhook 消息绝不能带，否则 agent 被误导去用 wecom_reply。
+          const isWecomChannel =
+            (channelRow as any).type === MESSAGE_CHANNEL_TYPES.wecom_aibot;
+          const inboundText =
+            isWecomChannel && displayLabel
+              ? `[WeCom:${displayLabel}|from ${wecomSource}] ${rawText}`
+              : rawText;
+          const pushChatId: string | null = isWecomChannel
+            ? cmdAny.chatid || wecomUserId || null
+            : null;
 
           let memberOk = false;
           for (const link of memberLinks) {
@@ -570,23 +577,30 @@ export class MessageInboundService implements MessageHost {
             // 前缀携带会话来源（协议 chattype：group/single），供 agent 判断回复场景；
             // 解析方（worker-dispatcher）按 | 切分，展示名可能含 |，故取最后一个 |。
             const wecomSource = chattype === 'group' ? '群聊' : '私聊';
-            const inboundText = displayLabel
-              ? `[WeCom:${displayLabel}|from ${wecomSource}] ${rawText}`
-              : rawText;
-            const wecomMeta = wecomUserId
-              ? {
-                  wecomUserId,
-                  wecomUserName: wecomUserName ?? wecomUserId,
-                  chattype: chattype ?? null,
-                }
-              : null;
+            // 同成员私聊分支：只有企微渠道才加 [WeCom:] 标记与 wecom meta，
+            // 避免 Gitee / GitHub / 通用 webhook 被误判为企微消息。
+            const isWecomChannel =
+              (channelRow as any).type === MESSAGE_CHANNEL_TYPES.wecom_aibot;
+            const inboundText =
+              isWecomChannel && displayLabel
+                ? `[WeCom:${displayLabel}|from ${wecomSource}] ${rawText}`
+                : rawText;
+            const wecomMeta =
+              isWecomChannel && wecomUserId
+                ? {
+                    wecomUserId,
+                    wecomUserName: wecomUserName ?? wecomUserId,
+                    chattype: chattype ?? null,
+                  }
+                : null;
             // 主动推送的会话锚点：企微推送 API 的 chatid 语义是「群聊填群 chatid，
             // 单聊填接收人 userid」，而入站帧的 chatid 仅群聊返回 ⇒ 私聊此前恒无锚点，
             // 出站解析器只能回落到频道级「最后说话人」地址，多用户并发时错投。
             // 故群聊取 chatid，私聊取发送者 userid（wecomUserId 已含 senderExternalId 兜底）；
             // 全缺则整字段不下发，避免落库空串被出站误判为「已锚定」。
-            const pushChatId: string | null =
-              cmdAny.chatid || wecomUserId || null;
+            const pushChatId: string | null = isWecomChannel
+              ? cmdAny.chatid || wecomUserId || null
+              : null;
             const res = await this.chatService.createMessage(
               groupChannel.id,
               '__external__',
