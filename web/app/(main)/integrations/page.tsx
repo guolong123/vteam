@@ -2134,7 +2134,7 @@ function PolicyDrawer({
                       marginBottom: 6,
                     }}
                   >
-                    正文模板（Jinja2 风格：{"{{变量}}"}、{"{% if 条件 %}"}、{"{% for x in 列表 %}"}、过滤器）
+                    正文模板（Jinja2：{"{{变量}}"}、{"{% if 条件 %}"}、{"{% for x in payload.列表 %}"}、过滤器；数组请用 payload.字段）
                   </div>
                   <textarea
                     data-testid="integration-policy-template"
