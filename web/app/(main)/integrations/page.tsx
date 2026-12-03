@@ -1283,7 +1283,10 @@ function PolicyDrawer({
     setTestResult(null);
   }
   function addRule() {
-    const r = newRule(channel?.type, typeEvents[0]);
+    // 一条规则只处理一个事件类型：新规则自动挑一个尚未被占用的事件
+    const used = new Set(rules.map((x) => x.event));
+    const event = typeEvents.find((ev) => !used.has(ev)) ?? typeEvents[0];
+    const r = newRule(channel?.type, event);
     setRules((prev) => [...prev, r]);
     setActiveRuleId(r.id);
     setTestResult(null);
@@ -1430,131 +1433,107 @@ function PolicyDrawer({
               gap: space.xl,
             }}
           >
-            {/* 规则列表：一条规则只绑定一个事件类型（下拉选择），不再按事件切 Tab */}
-            <section
+            {/* 规则 Tab 栏：一条规则一个事件类型，点击 Tab 切换下方配置 */}
+            <div
               style={{
-                border: `1px solid ${neutral[200]}`,
-                borderRadius: radius.md,
-                padding: space.md,
+                display: "flex",
+                alignItems: "center",
+                gap: space.xs,
+                flexWrap: "wrap",
+                borderBottom: `1px solid ${neutral[200]}`,
+                paddingBottom: space.sm,
               }}
             >
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: space.sm,
-                  marginBottom: space.sm,
-                }}
-              >
-                <span
+              {rules.map((r, ri) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  data-testid="integration-policy-tab"
+                  onClick={() => {
+                    setActiveRuleId(r.id);
+                    setTestResult(null);
+                  }}
                   style={{
-                    fontSize: fontSize.md,
-                    fontWeight: 600,
-                    color: neutral[900],
-                    flex: 1,
+                    padding: `${space.sm}px ${space.md}px`,
+                    borderRadius: radius.sm,
+                    border: `1px solid ${r.id === cur.id ? "var(--color-accent-text)" : neutral[200]}`,
+                    background:
+                      r.id === cur.id
+                        ? "var(--color-accent-soft)"
+                        : "var(--color-surface)",
+                    color: r.id === cur.id ? "var(--color-accent-text)" : neutral[600],
+                    fontSize: fontSize.xs,
+                    cursor: "pointer",
+                    ...baseFont,
                   }}
                 >
-                  规则列表{" "}
-                  <span
-                    style={{
-                      fontSize: fontSize.xs,
-                      color: neutral[400],
-                      fontWeight: 400,
-                    }}
-                  >
-                    共 {rules.length} 条 · 每条只处理一个事件类型
-                  </span>
-                </span>
-                <button
-                  type="button"
-                  data-testid="integration-policy-add-rule"
-                  onClick={addRule}
-                  style={tinyBtn}
-                >
-                  ＋ 新增规则
+                  {`规则 ${ri + 1} · ${r.event}`}
                 </button>
-              </div>
-              <div
+              ))}
+              <button
+                type="button"
+                data-testid="integration-policy-add-rule"
+                onClick={addRule}
+                style={{ ...tinyBtn, marginLeft: "auto" }}
+              >
+                ＋ 新增规则
+              </button>
+              <button
+                type="button"
+                data-testid="integration-policy-rule-delete"
+                onClick={() => removeRule(cur.id)}
+                style={tinyBtn}
+              >
+                删除当前规则
+              </button>
+            </div>
+
+            {/* 当前规则的事件类型（一条规则只选一个事件，Tab 切换后在此修改） */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: space.md,
+                padding: `${space.sm}px ${space.md}px`,
+                border: `1px solid ${neutral[200]}`,
+                borderRadius: radius.md,
+                flexWrap: "wrap",
+              }}
+            >
+              <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
+                事件类型
+              </span>
+              <select
+                data-testid="integration-policy-rule-event"
+                value={cur.event}
+                onChange={(e) => updateRuleEvent(cur.id, e.target.value)}
                 style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: space.xs,
+                  ...modalInputStyle,
+                  padding: `${space.xs}px ${space.sm}px`,
+                  fontSize: fontSize.xs,
                 }}
               >
-                {rules.map((r) => (
-                  <div
-                    key={r.id}
-                    data-testid="integration-policy-rule"
-                    onClick={() => {
-                      setActiveRuleId(r.id);
-                      setTestResult(null);
-                    }}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: space.sm,
-                      padding: `${space.sm}px ${space.md}px`,
-                      borderRadius: radius.sm,
-                      border: `1px solid ${r.id === cur.id ? "var(--color-accent-text)" : neutral[200]}`,
-                      background:
-                        r.id === cur.id
-                          ? "var(--color-accent-soft)"
-                          : "var(--color-surface)",
-                      cursor: "pointer",
-                    }}
-                  >
-                    <span
-                      style={{
-                        fontSize: fontSize.xs,
-                        color: neutral[400],
-                        fontFamily: fontFamily.mono,
-                      }}
-                    >
-                      {r.id.slice(0, 12)}
-                    </span>
-                    <select
-                      data-testid="integration-policy-rule-event"
-                      value={r.event}
-                      onClick={(e) => e.stopPropagation()}
-                      onChange={(e) => updateRuleEvent(r.id, e.target.value)}
-                      style={{
-                        ...modalInputStyle,
-                        padding: `${space.xs}px ${space.sm}px`,
-                        fontSize: fontSize.xs,
-                      }}
-                    >
-                      {typeEvents.map((ev) => (
-                        <option key={ev} value={ev}>
-                          {ev}
-                        </option>
-                      ))}
-                    </select>
-                    <span style={{ flex: 1 }} />
-                    <span
-                      style={{
-                        fontSize: fontSize.xs,
-                        color: r.enabled
-                          ? "var(--color-success-text)"
-                          : neutral[400],
-                      }}
-                    >
-                      {r.enabled ? "启用" : "禁用"}
-                    </span>
-                    <button
-                      type="button"
-                      data-testid="integration-policy-rule-delete"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        removeRule(r.id);
-                      }}
-                      style={tinyBtn}
-                    >
-                      删除
-                    </button>
-                  </div>
+                {typeEvents.map((ev) => (
+                  <option key={ev} value={ev}>
+                    {ev}
+                  </option>
                 ))}
-              </div>
-            </section>
+              </select>
+              <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                一条规则只处理一个事件类型
+              </span>
+              <span style={{ flex: 1 }} />
+              <span
+                style={{
+                  fontSize: fontSize.xs,
+                  color: cur.enabled ? "var(--color-success-text)" : neutral[400],
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {cur.enabled ? "启用" : "禁用"}
+              </span>
+            </div>
+
             {/* ① 过滤规则 */}
             <section>
               <div
