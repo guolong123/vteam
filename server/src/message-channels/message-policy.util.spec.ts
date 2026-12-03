@@ -67,6 +67,49 @@ describe('message-policy.util', () => {
     expect(loadMessagePolicy(channel, 'ISSUE_HOOKS')).toBeTruthy();
   });
 
+  it('事件名归一化：Gitee 的 "Note Hook"/"Issue Hook" 头写法命中配置的 *_hooks', () => {
+    const noteChannel = {
+      config: {
+        messagePolicies: {
+          note_hooks: {
+            enabled: true,
+            defaultAction: 'deliver',
+            filters: [],
+            template: { variables: [], content: 'x' },
+          },
+        },
+      },
+    };
+    expect(loadMessagePolicy(noteChannel, 'Note Hook')).toBeTruthy();
+    expect(loadMessagePolicy(noteChannel, 'note_hooks')).toBeTruthy();
+    expect(loadMessagePolicy(channel, 'Issue Hook')).toBeTruthy();
+    expect(loadMessagePolicy(channel, 'Push Hook')).toBeTruthy();
+  });
+
+  it('loadMessagePolicy 支持规则数组 messagePolicyRules（一条规则一个事件类型）', () => {
+    const arrayChannel = {
+      config: {
+        messagePolicyRules: [
+          {
+            id: 'rule_1',
+            event: 'note_hooks',
+            enabled: true,
+            defaultAction: 'deliver',
+            filters: [],
+            template: {
+              variables: [{ id: 'v1', name: 'content', path: 'comment.body' }],
+              content: '{{content}}',
+            },
+          },
+        ],
+      },
+    };
+    expect(loadMessagePolicy(arrayChannel, 'note_hooks')).toBeTruthy();
+    // 事件名归一化后仍能命中（Gitee 头 "Note Hook"）
+    expect(loadMessagePolicy(arrayChannel, 'Note Hook')).toBeTruthy();
+    expect(loadMessagePolicy(arrayChannel, 'issue_hooks')).toBeNull();
+  });
+
   it('loadMessagePolicy 未配置/策略关闭时返回 null', () => {
     expect(loadMessagePolicy(channel, 'unknown_event')).toBeNull();
     expect(loadMessagePolicy(null, 'issue_hooks')).toBeNull();

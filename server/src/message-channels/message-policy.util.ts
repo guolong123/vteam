@@ -95,26 +95,71 @@ export interface MessagePolicyExecResult extends MessagePolicyResult {
   skip?: MessagePolicySkip;
 }
 
-/** 加载事件的消息策略（无配置/策略关闭时返回 null；caller 不再走任何兜底链路，直接 skip） */
+/**
+ * 事件名归一化：Gitee 头里发的是 "Note Hook" / "Issue Hook" 这类空格写法，
+ * 渠道配置里用的是 note_hooks / issue_hooks。策略匹配必须先精确、再归一化，
+ * 否则策略会因事件名格式差异静默失效（用户配了规则却走旧兜底、监听采不到 body）。
+ */
+export function normalizePolicyEventKey(event: string): string {
+  const e = (event || '').toLowerCase().trim();
+  if (!e) return '';
+  if (e.includes('tag_push')) return 'tag_push_hooks';
+  if (
+    e.includes('merge_request') ||
+    e.includes('pull_request') ||
+    e.includes('merge request')
+  )
+    return 'merge_request_hooks';
+  if (e.includes('issue')) return 'issue_hooks';
+  if (e.includes('note') || e.includes('comment')) return 'note_hooks';
+  if (e === 'push' || e.includes('push')) return 'push_hooks';
+  return e.replace(/[\s-]+/g, '_');
+}
+
+/**
+ * 加载事件的消息策略（无配置/策略关闭时返回 null；caller 不再走任何兜底链路，直接 skip）。
+ *
+ * 主结构为规则数组 `config.messagePolicyRules`，一条规则只声明一个事件类型；
+ * 兼容旧 `config.messagePolicies[event]`（线上存量配置若尚未迁移仍可用）。
+ */
 export function loadMessagePolicy(
   channel: { config?: any } | null | undefined,
   event: string,
 ): MessagePolicyConfig | null {
   if (!channel || !event) return null;
-  const policies = (channel as any).config?.messagePolicies;
-  if (!policies || typeof policies !== 'object' || Array.isArray(policies))
-    return null;
-  const key = Object.keys(policies).find(
-    (k) => k === event || k.toLowerCase() === event.toLowerCase(),
-  );
-  const policy = key ? policies[key] : undefined;
-  if (!policy || typeof policy !== 'object' || Array.isArray(policy))
-    return null;
-  const cfg = policy as MessagePolicyConfig;
-  if (cfg.enabled === false) return null;
-  if (!Array.isArray(cfg.filters)) return null;
-  if (!Array.isArray(cfg.template?.variables)) return null;
-  return cfg;
+  const config = (channel as any).config ?? {};
+  const normalized = normalizePolicyEventKey(event);
+  const isValid = (candidate: unknown): MessagePolicyConfig | null => {
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate))
+      return null;
+    const cfg = candidate as MessagePolicyConfig;
+    if (cfg.enabled === false) return null;
+    if (!Array.isArray(cfg.filters)) return null;
+    if (!Array.isArray(cfg.template?.variables)) return null;
+    return cfg;
+  };
+
+  // 新结构：规则数组，一条规则一个事件类型
+  const rules = config.messagePolicyRules;
+  if (Array.isArray(rules)) {
+    const rule = rules.find(
+      (r: any) =>
+        r &&
+        (r.event === event ||
+          String(r.event ?? '').toLowerCase() === event.toLowerCase() ||
+          normalizePolicyEventKey(String(r.event ?? '')) === normalized),
+    );
+    return rule ? isValid(rule) : null;
+  }
+
+  // 兼容旧结构：per-event map
+  const policies = config.messagePolicies;
+  if (!policies || typeof policies !== 'object') return null;
+  const keys = Object.keys(policies);
+  const key =
+    keys.find((k) => k === event || k.toLowerCase() === event.toLowerCase()) ??
+    keys.find((k) => normalizePolicyEventKey(k) === normalized);
+  return key ? isValid(policies[key]) : null;
 }
 
 /** 归一化投递目标（防御非对象/缺省/非法字段） */
