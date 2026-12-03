@@ -99,7 +99,7 @@ describe('GithubWebhookAdapter', () => {
     });
   });
 
-  describe('normalizeInbound — X-Github-Event branching to default fieldMapping', () => {
+  describe('normalizeInbound — 无消息策略统一 skip（废弃 fieldMapping 兜底）', () => {
     function makeReq(body: any, event: string, delivery?: string): any {
       const rawBody = Buffer.from(JSON.stringify(body), 'utf-8');
       return {
@@ -112,7 +112,7 @@ describe('GithubWebhookAdapter', () => {
       };
     }
 
-    it('push event default mapping produces [repo] pusher: message', async () => {
+    it('push event 无策略 → skip', async () => {
       const body = {
         repository: { full_name: 'octocat/Hello-World' },
         pusher: { name: 'Codertocat' },
@@ -121,14 +121,18 @@ describe('GithubWebhookAdapter', () => {
       };
       const req = makeReq(body, 'push', 'del_push');
       const cmds = await adapter.normalizeInbound(req, channel);
-      expect((cmds[0] as any).text).toBe(
-        '[octocat/Hello-World] Codertocat: Fix bug',
-      );
-      expect((cmds[0] as any).dedupKey).toBe('del_push');
-      expect((cmds[0] as any).senderName).toBe('Codertocat');
+      expect(cmds).toHaveLength(1);
+      expect(cmds[0]).toMatchObject({
+        kind: 'skip',
+        deliveryMeta: expect.objectContaining({
+          reasonCode: 'NO_MATCHING_POLICY',
+          rawPayload: body,
+        }),
+      });
+      expect((cmds[0] as any).text).toBeUndefined();
     });
 
-    it('issues event default mapping', async () => {
+    it('issues event 无策略 → skip', async () => {
       const body = {
         action: 'opened',
         repository: { full_name: 'owner/repo' },
@@ -137,20 +141,36 @@ describe('GithubWebhookAdapter', () => {
       };
       const req = makeReq(body, 'issues');
       const cmds = await adapter.normalizeInbound(req, channel);
-      expect((cmds[0] as any).text).toBe('[owner/repo] alice: Bug found');
+      expect(cmds).toHaveLength(1);
+      expect(cmds[0]).toMatchObject({
+        kind: 'skip',
+        deliveryMeta: expect.objectContaining({
+          reasonCode: 'NO_MATCHING_POLICY',
+          rawPayload: body,
+        }),
+      });
+      expect((cmds[0] as any).text).toBeUndefined();
     });
 
-    it('ping event uses zen', async () => {
+    it('ping event 无策略 → skip', async () => {
       const body = {
         zen: 'Keep it logically awesome.',
         sender: { login: 'github' },
       };
       const req = makeReq(body, 'ping');
       const cmds = await adapter.normalizeInbound(req, channel);
-      expect((cmds[0] as any).text).toContain('Keep it logically awesome');
+      expect(cmds).toHaveLength(1);
+      expect(cmds[0]).toMatchObject({
+        kind: 'skip',
+        deliveryMeta: expect.objectContaining({
+          reasonCode: 'NO_MATCHING_POLICY',
+          rawPayload: body,
+        }),
+      });
+      expect((cmds[0] as any).text).toBeUndefined();
     });
 
-    it('custom fieldMapping overrides default', async () => {
+    it('显式 fieldMapping 也不再兜底发送 → skip', async () => {
       const ch: any = {
         ...channel,
         config: {
@@ -164,8 +184,15 @@ describe('GithubWebhookAdapter', () => {
       const body = { custom: { field: 'my content' }, actor: 'Bob' };
       const req = makeReq(body, 'push');
       const cmds = await adapter.normalizeInbound(req, ch);
-      expect((cmds[0] as any).text).toBe('[custom-source] Bob: my content');
-      expect((cmds[0] as any).senderName).toBe('Bob');
+      expect(cmds).toHaveLength(1);
+      expect(cmds[0]).toMatchObject({
+        kind: 'skip',
+        deliveryMeta: expect.objectContaining({
+          reasonCode: 'NO_MATCHING_POLICY',
+          rawPayload: body,
+        }),
+      });
+      expect((cmds[0] as any).text).toBeUndefined();
     });
 
     it('fallback dedupKey is sha1 when header missing', async () => {

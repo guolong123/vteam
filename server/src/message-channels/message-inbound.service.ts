@@ -217,16 +217,21 @@ export class MessageInboundService implements MessageHost {
           skipCmd.dedupKey ??
           (cmd as { senderExternalId?: string }).senderExternalId ??
           null;
+        const reasonCode =
+          (skipCmd.deliveryMeta as { reasonCode?: string } | undefined)
+            ?.reasonCode ?? 'POLICY_DISCARD';
         const meta: Record<string, any> = {
           ...(skipCmd.deliveryMeta ?? {}),
+          reasonCode,
           matchedRuleId: skipCmd.matchedRuleId ?? null,
-          action: 'discard',
+          action: reasonCode === 'POLICY_DISCARD' ? 'discard' : 'skip',
           ruleReason: skipCmd.reason,
           responseInfo: {
             httpStatus: 200,
             ok: false,
             delivered: false,
             reason: skipCmd.reason,
+            reasonCode,
             targets: [],
           },
         };

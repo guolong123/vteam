@@ -320,6 +320,7 @@ function DeliveryDetail({ d }: { d: any }) {
           {meta.event && <div style={label}>事件：<code style={code}>{String(meta.event)}</code></div>}
           {meta.matchedRuleId && <div style={label}>命中规则：<code style={code}>{String(meta.matchedRuleId)}</code></div>}
           {meta.action && <div style={label}>动作：<span style={{ color: meta.action === "deliver" ? "var(--color-success-text)" : "var(--color-danger-text)" }}>{String(meta.action)}</span></div>}
+          {meta.reasonCode && <div style={label}>原因码：<code style={code}>{String(meta.reasonCode)}</code></div>}
           {meta.ruleReason && <div style={label}>原因：{String(meta.ruleReason)}</div>}
           {meta.variables && Object.keys(meta.variables).length > 0 && <div style={label}>提取变量：<code data-testid="delivery-detail-vars" style={code}>{json(meta.variables)}</code></div>}
           {meta.rendered && <div style={label}>渲染正文：<code style={code}>{String(meta.rendered)}</code></div>}
@@ -822,7 +823,7 @@ function MessageChannelsTab() {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: space.lg }}>
       <div style={{ display: "flex", alignItems: "center", gap: space.md }}>
-        <div style={{ flex: 1 }}><SectionTitle subtitle="入站 Webhook，按任务绑定分发，支持 fieldMapping">消息渠道（入站）</SectionTitle></div>
+        <div style={{ flex: 1 }}><SectionTitle subtitle="入站 Webhook，按任务绑定分发；按事件配置消息策略，未匹配策略不投递消息">消息渠道（入站）</SectionTitle></div>
         {isAdmin && <CreateSpaceHint style={{ marginRight: space.sm }} />}
         {isAdmin && <PrimaryButton testid="create-message-channel-button" onClick={() => setModal({ mode: "create" })}>＋ 新建消息渠道</PrimaryButton>}
       </div>

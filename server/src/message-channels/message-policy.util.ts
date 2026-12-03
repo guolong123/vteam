@@ -66,9 +66,23 @@ export function collectRequestInfo(req: any): {
   };
 }
 
-/** 丢弃（discard）动作的补充信息 */
+/**
+ * 跳过原因码（写入投递日志 meta.reasonCode，便于区分「规则丢弃」与「未配置策略」）。
+ * - POLICY_DISCARD：策略命中 discard 规则
+ * - NO_MATCHING_POLICY：该事件没有配置消息策略（彻底废弃 fieldMapping 兜底后一律不发送）
+ * - EMPTY_POLICY_RENDER：策略放行但模板渲染结果为空
+ */
+export const MESSAGE_SKIP_REASONS = {
+  POLICY_DISCARD: 'POLICY_DISCARD',
+  NO_MATCHING_POLICY: 'NO_MATCHING_POLICY',
+  EMPTY_POLICY_RENDER: 'EMPTY_POLICY_RENDER',
+} as const;
+
+/** 丢弃（discard）/未匹配策略的补充信息 */
 export interface MessagePolicySkip {
   reason: string;
+  /** 结构化原因码，写入投递日志 meta */
+  reasonCode?: string;
   matchedRuleId?: string;
   /** 原始 Webhook JSON（供前端「开始监听」采集测试来源数据） */
   rawPayload?: any;
@@ -81,7 +95,7 @@ export interface MessagePolicyExecResult extends MessagePolicyResult {
   skip?: MessagePolicySkip;
 }
 
-/** 加载事件的消息策略（无配置/策略关闭时返回 null，caller 走旧 fieldMapping 链路） */
+/** 加载事件的消息策略（无配置/策略关闭时返回 null；caller 不再走任何兜底链路，直接 skip） */
 export function loadMessagePolicy(
   channel: { config?: any } | null | undefined,
   event: string,
@@ -179,10 +193,12 @@ export interface PolicyInboundResult {
 }
 
 /**
- * 按事件加载消息策略并构建入站结果：
- * - skip：策略命中 discard → adapter 返回 skip 指令
- * - deliver：策略放行且模板有内容 → adapter 返回带 deliveryMeta 的 post_message
- * - null：无策略（或政策放行但模板为空→回退旧链路）
+ * 按事件加载消息策略并构建入站结果（所有入站渠道统一）：
+ * - skip：策略命中 discard / 事件无策略 / 模板渲染为空 → adapter 返回 skip 指令，
+ *   由投递层写 skipped 记录并在 meta 注明原因码与原因；**不再发送任何消息**。
+ * - deliver：策略放行且模板有内容 → adapter 返回带 deliveryMeta 的 post_message。
+ *
+ * 彻底废弃 fieldMapping / _default / legacy / 内置模板兜底：没有匹配策略就不发消息。
  */
 export function buildPolicyInbound(
   channel: { config?: any } | null | undefined,
@@ -190,15 +206,39 @@ export function buildPolicyInbound(
   data: any,
   dedupKey?: string,
   req?: any,
-): PolicyInboundResult | null {
+): PolicyInboundResult {
   const r = runMessagePolicy(channel, event, data);
-  if (!r) return null;
   const requestInfo = req ? collectRequestInfo(req) : undefined;
+  if (!r) {
+    return {
+      skip: {
+        reason: `未匹配到消息策略：事件 "${event || '(空)'}" 未在渠道 messagePolicies 中配置，已停止发送（不再走 fieldMapping 兜底）`,
+        reasonCode: MESSAGE_SKIP_REASONS.NO_MATCHING_POLICY,
+        rawPayload: data,
+        requestInfo,
+      },
+    };
+  }
   if (r.skip) {
-    return { skip: { ...r.skip, rawPayload: data, requestInfo } };
+    return {
+      skip: {
+        ...r.skip,
+        reasonCode: MESSAGE_SKIP_REASONS.POLICY_DISCARD,
+        rawPayload: data,
+        requestInfo,
+      },
+    };
   }
   if (!r.rendered) {
-    return null;
+    return {
+      skip: {
+        reason:
+          '消息策略放行但模板渲染结果为空，已停止发送（请检查字段提取路径与 {{变量}} 配置）',
+        reasonCode: MESSAGE_SKIP_REASONS.EMPTY_POLICY_RENDER,
+        rawPayload: data,
+        requestInfo,
+      },
+    };
   }
   return {
     deliver: {

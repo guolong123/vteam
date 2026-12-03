@@ -526,6 +526,43 @@ describe('MessageInboundService', () => {
       );
     });
 
+    it('策略未匹配的 skip 指令 → 写 skipped 投递记录且注明原因码与原因', async () => {
+      prisma.messageChannel.findUnique.mockResolvedValue(baseChannel);
+      const rawPayload = { hook_name: 'Issue Hook' };
+      const reason =
+        '未匹配到消息策略：事件 "Issue Hook" 未在渠道 messagePolicies 中配置，已停止发送';
+
+      const res = await service.submitInbound(channelId, [
+        {
+          kind: 'skip',
+          reason,
+          dedupKey: 'dedup_no_policy',
+          deliveryMeta: {
+            reasonCode: 'NO_MATCHING_POLICY',
+            rawPayload,
+            requestInfo: { method: 'POST', headers: {} },
+          },
+        } as any,
+      ]);
+
+      expect(delivery.log).toHaveBeenCalledWith(
+        expect.any(String),
+        'post_message',
+        'skipped',
+        expect.objectContaining({
+          error: expect.stringContaining('未匹配到消息策略'),
+          meta: expect.objectContaining({
+            reasonCode: 'NO_MATCHING_POLICY',
+            ruleReason: expect.stringContaining('未匹配到消息策略'),
+            action: 'skip',
+            rawPayload,
+          }),
+        }),
+      );
+      expect(res.results[0].ok).toBe(false);
+      expect(chatService.createMessage).not.toHaveBeenCalled();
+    });
+
     it('logs skipped when no teams bound', async () => {
       prisma.messageChannel.findUnique.mockResolvedValue(baseChannel);
       prisma.teamMessageChannel.findMany.mockResolvedValue([]);
