@@ -638,6 +638,41 @@ function FieldRow({
   );
 }
 
+/** 压缩 JSON 字符串 → 多行可读文本（非 JSON 原样返回） */
+function prettyJsonText(value: string): string {
+  try {
+    return JSON.stringify(JSON.parse(value), null, 2);
+  } catch {
+    return value;
+  }
+}
+
+/** 投递日志里的 JSON / 正文统一用代码块展示 */
+function CodeBlock({ value, testid }: { value: string; testid?: string }) {
+  return (
+    <pre
+      data-testid={testid}
+      style={{
+        margin: 0,
+        maxHeight: 320,
+        overflow: "auto",
+        padding: `${space.sm}px ${space.md}px`,
+        borderRadius: radius.sm,
+        border: `1px solid ${neutral[200]}`,
+        backgroundColor: neutral[50],
+        fontFamily: fontFamily.mono,
+        fontSize: fontSize.xs,
+        color: neutral[700],
+        whiteSpace: "pre-wrap",
+        wordBreak: "break-word",
+        lineHeight: 1.6,
+      }}
+    >
+      {value}
+    </pre>
+  );
+}
+
 /** 投递日志展开详情：请求信息 / 策略执行 / 返回信息 */
 function DeliveryDetail({ d }: { d: any }) {
   const meta = d.meta ?? {};
@@ -697,12 +732,13 @@ function DeliveryDetail({ d }: { d: any }) {
               style={label}
             >{`${req.method ?? "POST"} ${req.contentType ?? ""}`}</div>
             {req.headers && Object.keys(req.headers).length > 0 && (
-              <div style={label}>
-                Headers：
-                <code data-testid="delivery-detail-headers" style={code}>
-                  {json(req.headers)}
-                </code>
-              </div>
+              <>
+                <div style={label}>Headers：</div>
+                <CodeBlock
+                  testid="delivery-detail-headers"
+                  value={json(req.headers)}
+                />
+              </>
             )}
           </>
         ) : (
@@ -710,26 +746,25 @@ function DeliveryDetail({ d }: { d: any }) {
             （本条无策略请求信息，可能为旧数据 / 非策略消息 / 其他 kind）
           </div>
         )}
-        {meta.rawBody && (
-          <div style={label}>
-            原始请求 Body：
-            <code data-testid="delivery-detail-raw-body" style={code}>
-              {String(meta.rawBody)}
-            </code>
-          </div>
+        {/* 原始请求 Body 与解析后的 Webhook JSON 是同一个东西，只展示一个 */}
+        {(meta.rawBody || meta.rawPayload) && (
+          <>
+            <div style={label}>原始 Webhook 请求 Body：</div>
+            <CodeBlock
+              testid="delivery-detail-raw-body"
+              value={
+                meta.rawBody
+                  ? prettyJsonText(String(meta.rawBody))
+                  : json(meta.rawPayload)
+              }
+            />
+          </>
         )}
-        {meta.rawPayload && (
-          <div style={label}>
-            原始 Webhook JSON：
-            <code data-testid="delivery-detail-raw" style={code}>
-              {json(meta.rawPayload)}
-            </code>
-          </div>
-        )}
-        {d.payload && !meta.rawPayload && (
-          <div style={label}>
-            归一化载荷：<code style={code}>{json(d.payload)}</code>
-          </div>
+        {d.payload && !meta.rawBody && !meta.rawPayload && (
+          <>
+            <div style={label}>归一化载荷：</div>
+            <CodeBlock value={json(d.payload)} />
+          </>
         )}
       </div>
 
@@ -784,22 +819,25 @@ function DeliveryDetail({ d }: { d: any }) {
             <div style={label}>原因：{String(meta.ruleReason)}</div>
           )}
           {meta.variables && Object.keys(meta.variables).length > 0 && (
-            <div style={label}>
-              提取变量：
-              <code data-testid="delivery-detail-vars" style={code}>
-                {json(meta.variables)}
-              </code>
-            </div>
+            <>
+              <div style={label}>提取变量：</div>
+              <CodeBlock
+                testid="delivery-detail-vars"
+                value={json(meta.variables)}
+              />
+            </>
           )}
           {meta.rendered && (
-            <div style={label}>
-              渲染正文：<code style={code}>{String(meta.rendered)}</code>
-            </div>
+            <>
+              <div style={label}>渲染正文：</div>
+              <CodeBlock value={String(meta.rendered)} />
+            </>
           )}
           {meta.deliveryTarget && (
-            <div style={label}>
-              投递目标：<code style={code}>{json(meta.deliveryTarget)}</code>
-            </div>
+            <>
+              <div style={label}>投递目标：</div>
+              <CodeBlock value={json(meta.deliveryTarget)} />
+            </>
           )}
         </div>
       )}
@@ -848,9 +886,10 @@ function DeliveryDetail({ d }: { d: any }) {
               </div>
             )}
             {resp.target && (
-              <div style={label}>
-                投递目标：<code style={code}>{json(resp.target)}</code>
-              </div>
+              <>
+                <div style={label}>投递目标：</div>
+                <CodeBlock value={json(resp.target)} />
+              </>
             )}
             {resp.error && (
               <div style={label}>
@@ -1513,6 +1552,9 @@ function PolicyDrawer({
                   fontSize: fontSize.xs,
                 }}
               >
+                {!typeEvents.includes(cur.event) && (
+                  <option value={cur.event}>{cur.event}（当前配置）</option>
+                )}
                 {typeEvents.map((ev) => (
                   <option key={ev} value={ev}>
                     {ev}
