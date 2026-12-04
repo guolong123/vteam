@@ -280,7 +280,10 @@ describe('MessageInboundService', () => {
     });
 
     it('wecom directed: prefixes chat text with [WeCom:name|from 群聊] and stores wecom meta', async () => {
-      prisma.messageChannel.findUnique.mockResolvedValue({ ...baseChannel, type: 'wecom_aibot' });
+      prisma.messageChannel.findUnique.mockResolvedValue({
+        ...baseChannel,
+        type: 'wecom_aibot',
+      });
       prisma.teamMessageChannel.findMany.mockResolvedValue([{ teamId }]);
       prisma.chatChannel.findFirst.mockResolvedValue({
         id: groupChannelId,
@@ -358,7 +361,10 @@ describe('MessageInboundService', () => {
 
     describe('externalChatId = 主动推送会话锚点（群聊 chatid / 私聊发送者 userid）', () => {
       beforeEach(() => {
-        prisma.messageChannel.findUnique.mockResolvedValue({ ...baseChannel, type: 'wecom_aibot' });
+        prisma.messageChannel.findUnique.mockResolvedValue({
+          ...baseChannel,
+          type: 'wecom_aibot',
+        });
         prisma.teamMessageChannel.findMany.mockResolvedValue([{ teamId }]);
         prisma.chatChannel.findFirst.mockResolvedValue({
           id: groupChannelId,
@@ -457,7 +463,10 @@ describe('MessageInboundService', () => {
     });
 
     it('wecom single chattype → 前缀为 from 私聊（chattype 缺失亦按私聊）', async () => {
-      prisma.messageChannel.findUnique.mockResolvedValue({ ...baseChannel, type: 'wecom_aibot' });
+      prisma.messageChannel.findUnique.mockResolvedValue({
+        ...baseChannel,
+        type: 'wecom_aibot',
+      });
       prisma.teamMessageChannel.findMany.mockResolvedValue([{ teamId }]);
       prisma.chatChannel.findFirst.mockResolvedValue({
         id: groupChannelId,
@@ -563,7 +572,7 @@ describe('MessageInboundService', () => {
       prisma.messageChannel.findUnique.mockResolvedValue(baseChannel);
       const rawPayload = { hook_name: 'Issue Hook' };
       const reason =
-        '未匹配到消息策略：事件 "Issue Hook" 未在渠道 messagePolicies 中配置，已停止发送';
+        '未匹配到消息策略：事件 "Issue Hook" 未在渠道 messagePolicyRules 中配置，已停止发送';
 
       const res = await service.submitInbound(channelId, [
         {

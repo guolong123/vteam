@@ -90,20 +90,23 @@ async function createFixture(request: APIRequestContext): Promise<void> {
       name: `e2e-external-webhook-${STAMP}`,
       type: "generic_webhook",
       config: {
-        messagePolicies: {
-          e2e_external: {
+        messagePolicyRules: [
+          {
+            id: "rule_e2e_external",
+            event: "e2e_external",
             enabled: true,
             filters: [],
             defaultAction: "deliver",
             template: {
               variables: [
-                { name: "content", path: "text" },
-                { name: "user", path: "sender.name" },
+                { id: "v_content", name: "content", path: "text" },
+                { id: "v_user", name: "user", path: "sender.name" },
               ],
               content: "{{content}}",
             },
+            targets: { mode: "teams", teams: [], route: "main" },
           },
-        },
+        ],
       },
       secrets: { secret: WEBHOOK_SECRET },
     },

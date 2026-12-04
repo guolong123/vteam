@@ -23,7 +23,7 @@ const baseFont: CSSProperties = { fontFamily: fontFamily.body };
 /* ---------------- Webhook 消息策略（过滤 + 模板 + 路由）前端类型 ----------------
  * 与 server/src/message-channels/message-policy.util.ts 对齐；
  * 存储结构为 config.messagePolicyRules[]：一条规则只声明一个事件类型（下拉选择）。
- * 旧 config.messagePolicies[event] 仍可读，便于存量配置迁移。
+ * 唯一结构 config.messagePolicyRules：一条规则只声明一个事件类型；旧 messagePolicies 已移除。
  */
 type PolicyAction = "deliver" | "discard";
 type PolicyOp = "eq" | "neq" | "contains" | "regex" | "exists" | "in";
@@ -182,13 +182,10 @@ const BUILTIN_TPL: Record<string, Record<string, BuiltinTpl>> = {
   },
 };
 
-/** 渠道已配置的规则数（新结构为规则数组，旧结构按事件数回退） */
+/** 渠道已配置的规则数（唯一结构 messagePolicyRules） */
 function configuredEventCount(ch: any): number {
   const rules = ch?.config?.messagePolicyRules;
-  if (Array.isArray(rules)) return rules.length;
-  const policies = ch?.config?.messagePolicies ?? {};
-  const typeEvents = EVENTS_BY_TYPE[ch?.type] ?? DEFAULT_EVENTS;
-  return typeEvents.filter((k) => !!policies[k]).length;
+  return Array.isArray(rules) ? rules.length : 0;
 }
 
 /** 从 "{{ issue.title }}" 提取 "issue.title" */
@@ -197,13 +194,13 @@ function tplPath(tpl: string): string {
   return m ? m[1].trim() : "";
 }
 
-/** 为某渠道类型/事件生成预填充策略（变量+正文来自内置模板，默认放行） */
+/** 为某渠道类型/事件生成预填充策略（变量+正文来自内置模板，默认丢弃） */
 function presetPolicy(channelType: string, event: string): MessagePolicy {
   const tpl = (BUILTIN_TPL[channelType] ?? {})[event];
   if (!tpl) return clonePolicy(EMPTY_POLICY);
   return {
     enabled: true,
-    defaultAction: "deliver",
+    defaultAction: "discard",
     filters: [],
     template: {
       variables: [
@@ -353,24 +350,14 @@ function clonePolicy(p: MessagePolicy): MessagePolicy {
   return JSON.parse(JSON.stringify(p));
 }
 
-/** 读取渠道规则数组；旧 messagePolicies[event] 自动转成规则（每条一个事件） */
+/** 读取渠道规则数组（唯一结构 messagePolicyRules，不再兼容旧 map） */
 function loadRules(ch: any): MessagePolicyRule[] {
   const rules = ch?.config?.messagePolicyRules;
-  if (Array.isArray(rules)) {
-    return rules.map((r: any, i: number) => ({
-      id: r.id || `rule_${i}_${Date.now()}`,
-      event: r.event || "",
-      ...clonePolicy(r as MessagePolicy),
-    }));
-  }
-  const legacy = (ch?.config?.messagePolicies ?? {}) as Record<
-    string,
-    MessagePolicy
-  >;
-  return Object.keys(legacy).map((event, i) => ({
-    id: `rule_legacy_${i}`,
-    event,
-    ...clonePolicy(legacy[event]),
+  if (!Array.isArray(rules)) return [];
+  return rules.map((r: any, i: number) => ({
+    id: r.id || `rule_${i}_${Date.now()}`,
+    event: r.event || "",
+    ...clonePolicy(r as MessagePolicy),
   }));
 }
 
@@ -1513,7 +1500,10 @@ function PolicyDrawer({
                       r.id === cur.id
                         ? "var(--color-accent-soft)"
                         : "var(--color-surface)",
-                    color: r.id === cur.id ? "var(--color-accent-text)" : neutral[600],
+                    color:
+                      r.id === cur.id
+                        ? "var(--color-accent-text)"
+                        : neutral[600],
                     fontSize: fontSize.xs,
                     cursor: "pointer",
                     ...baseFont,
@@ -1581,7 +1571,9 @@ function PolicyDrawer({
               <span
                 style={{
                   fontSize: fontSize.xs,
-                  color: cur.enabled ? "var(--color-success-text)" : neutral[400],
+                  color: cur.enabled
+                    ? "var(--color-success-text)"
+                    : neutral[400],
                   whiteSpace: "nowrap",
                 }}
               >
@@ -2134,7 +2126,9 @@ function PolicyDrawer({
                       marginBottom: 6,
                     }}
                   >
-                    正文模板（Jinja2：{"{{变量}}"}、{"{% if 条件 %}"}、{"{% for x in payload.列表 %}"}、过滤器；数组请用 payload.字段）
+                    正文模板（Jinja2：{"{{变量}}"}、{"{% if 条件 %}"}、
+                    {"{% for x in payload.列表 %}"}、过滤器；数组请用
+                    payload.字段）
                   </div>
                   <textarea
                     data-testid="integration-policy-template"
@@ -3428,7 +3422,7 @@ function MessageChannelModal({
         return;
       }
     }
-    // 编辑时保留原 config（含 messagePolicyRules / 旧 messagePolicies 与存量 fieldMappings），避免被空 config 冲掉；
+    // 编辑时保留原 config（含 messagePolicyRules 与存量 fieldMappings），避免被空 config 冲掉；
     // 消息过滤/模板配置统一在右侧「消息规则」抽屉中维护。
     const config: any = { ...(channel?.config ?? {}) };
     const secrets: any = {};

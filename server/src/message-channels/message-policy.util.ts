@@ -1,7 +1,7 @@
 /**
  * 消息处理策略（入站 Webhook 消息过滤/模板/路由）。
- * 按事件从渠道 config.messagePolicies[event] 加载策略；
- * 依赖 field-template.util.ts 的过滤/提取/渲染工具。
+ * 唯一存储结构：渠道 config.messagePolicyRules[]（一条规则一个事件类型），
+ * 旧 messagePolicies[event] 已废弃、不再读取；依赖 field-template.util.ts 的过滤/提取/渲染工具。
  */
 import {
   evaluateFilter,
@@ -119,8 +119,8 @@ export function normalizePolicyEventKey(event: string): string {
 /**
  * 加载事件的消息策略（无配置/策略关闭时返回 null；caller 不再走任何兜底链路，直接 skip）。
  *
- * 主结构为规则数组 `config.messagePolicyRules`，一条规则只声明一个事件类型；
- * 兼容旧 `config.messagePolicies[event]`（线上存量配置若尚未迁移仍可用）。
+ * 唯一结构为规则数组 `config.messagePolicyRules`，一条规则只声明一个事件类型；
+ * 旧 `config.messagePolicies[event]` 已彻底移除，不再兼容。
  */
 export function loadMessagePolicy(
   channel: { config?: any } | null | undefined,
@@ -139,27 +139,16 @@ export function loadMessagePolicy(
     return cfg;
   };
 
-  // 新结构：规则数组，一条规则一个事件类型
   const rules = config.messagePolicyRules;
-  if (Array.isArray(rules)) {
-    const rule = rules.find(
-      (r: any) =>
-        r &&
-        (r.event === event ||
-          String(r.event ?? '').toLowerCase() === event.toLowerCase() ||
-          normalizePolicyEventKey(String(r.event ?? '')) === normalized),
-    );
-    return rule ? isValid(rule) : null;
-  }
-
-  // 兼容旧结构：per-event map
-  const policies = config.messagePolicies;
-  if (!policies || typeof policies !== 'object') return null;
-  const keys = Object.keys(policies);
-  const key =
-    keys.find((k) => k === event || k.toLowerCase() === event.toLowerCase()) ??
-    keys.find((k) => normalizePolicyEventKey(k) === normalized);
-  return key ? isValid(policies[key]) : null;
+  if (!Array.isArray(rules)) return null;
+  const rule = rules.find(
+    (r: any) =>
+      r &&
+      (r.event === event ||
+        String(r.event ?? '').toLowerCase() === event.toLowerCase() ||
+        normalizePolicyEventKey(String(r.event ?? '')) === normalized),
+  );
+  return rule ? isValid(rule) : null;
 }
 
 /** 归一化投递目标（防御非对象/缺省/非法字段） */
@@ -187,7 +176,8 @@ export function executeMessagePolicy(
   const deliveryTarget = normalizeTarget(policy.targets);
   const filters = policy.filters ?? [];
   const defaultAction =
-    policy.defaultAction === 'discard' ? 'discard' : 'deliver';
+    // 默认丢弃：只有显式配置 deliver 才放行（未设置/非法值一律 discard）
+    policy.defaultAction === 'deliver' ? 'deliver' : 'discard';
   const variables: MessagePolicyVar[] = policy.template?.variables ?? [];
   const content =
     typeof policy.template?.content === 'string' ? policy.template.content : '';
@@ -257,7 +247,7 @@ export function buildPolicyInbound(
   if (!r) {
     return {
       skip: {
-        reason: `未匹配到消息策略：事件 "${event || '(空)'}" 未在渠道 messagePolicies 中配置，已停止发送（不再走 fieldMapping 兜底）`,
+        reason: `未匹配到消息策略：事件 "${event || '(空)'}" 未在渠道 messagePolicyRules 中配置，已停止发送（不再走 fieldMapping 兜底）`,
         reasonCode: MESSAGE_SKIP_REASONS.NO_MATCHING_POLICY,
         rawPayload: data,
         requestInfo,

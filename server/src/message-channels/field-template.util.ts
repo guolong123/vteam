@@ -115,7 +115,7 @@ export interface DeliveryTarget {
   route: 'main' | 'mention';
 }
 
-/** 消息处理策略（config.messagePolicies[event]），与 fieldMappings 同构结构风格 */
+/** 消息处理策略（config.messagePolicyRules[] 中的一条规则），与 fieldMappings 同构结构风格 */
 export interface MessagePolicyConfig {
   enabled?: boolean;
   defaultAction: FilterAction;

@@ -285,7 +285,7 @@ export class MessageInboundService implements MessageHost {
       }
 
       /**
-       * 消息策略的投递目标覆盖（config.messagePolicies[event].targets）：
+       * 消息策略的投递目标覆盖（config.messagePolicyRules[].targets）：
        * - mode='member' 且 member 非空 → 覆盖为单成员私聊（与团队互斥）
        * - mode='teams' 且 teams 非空 → 覆盖为指定团队列表（fan-out）
        * - 未配置（teams 空 / 无 member）→ 沿用渠道绑定（向下兼容）

@@ -7,8 +7,10 @@ import {
 describe('message-policy.util', () => {
   const channel = {
     config: {
-      messagePolicies: {
-        issue_hooks: {
+      messagePolicyRules: [
+        {
+          id: 'rule_issue',
+          event: 'issue_hooks',
           enabled: true,
           defaultAction: 'discard',
           filters: [
@@ -44,7 +46,9 @@ describe('message-policy.util', () => {
             route: 'main',
           },
         },
-        push_hooks: {
+        {
+          id: 'rule_push',
+          event: 'push_hooks',
           enabled: true,
           defaultAction: 'deliver',
           filters: [],
@@ -56,7 +60,7 @@ describe('message-policy.util', () => {
           },
           targets: { mode: 'member', member: 'm1', route: 'mention' },
         },
-      },
+      ],
     },
   };
 
@@ -70,14 +74,16 @@ describe('message-policy.util', () => {
   it('事件名归一化：Gitee 的 "Note Hook"/"Issue Hook" 头写法命中配置的 *_hooks', () => {
     const noteChannel = {
       config: {
-        messagePolicies: {
-          note_hooks: {
+        messagePolicyRules: [
+          {
+            id: 'rule_note',
+            event: 'note_hooks',
             enabled: true,
             defaultAction: 'deliver',
             filters: [],
             template: { variables: [], content: 'x' },
           },
-        },
+        ],
       },
     };
     expect(loadMessagePolicy(noteChannel, 'Note Hook')).toBeTruthy();
@@ -115,14 +121,37 @@ describe('message-policy.util', () => {
     expect(loadMessagePolicy(null, 'issue_hooks')).toBeNull();
     expect(
       loadMessagePolicy(
-        { config: { messagePolicies: { issue_hooks: { enabled: false } } } },
+        {
+          config: {
+            messagePolicyRules: [
+              {
+                id: 'r',
+                event: 'issue_hooks',
+                enabled: false,
+                filters: [],
+                template: { variables: [] },
+              },
+            ],
+          },
+        },
         'issue_hooks',
       ),
     ).toBeNull();
     // 防御：filters 或 variables 不是数组时返回 null
     expect(
       loadMessagePolicy(
-        { config: { messagePolicies: { bad: { filters: 'x' } } } },
+        {
+          config: {
+            messagePolicyRules: [
+              {
+                id: 'r',
+                event: 'bad',
+                filters: 'x',
+                template: { variables: [] },
+              },
+            ],
+          },
+        },
         'bad',
       ),
     ).toBeNull();
@@ -202,8 +231,10 @@ describe('message-policy.util', () => {
   it('非法正则/缺失字段不触发异常（防御）', () => {
     const ch = {
       config: {
-        messagePolicies: {
-          p: {
+        messagePolicyRules: [
+          {
+            id: 'rule_p',
+            event: 'p',
             filters: [
               {
                 logic: 'and',
@@ -217,12 +248,12 @@ describe('message-policy.util', () => {
             template: { variables: [], content: 'x' },
             targets: { mode: 'teams', teams: [], route: 'main' },
           },
-        },
+        ],
       },
     };
     const r = runMessagePolicy(ch, 'p', {});
     expect(r).toBeTruthy();
-    expect(r!.action).toBe('deliver'); // 无命中 → 默认 deliver
+    expect(r!.action).toBe('discard'); // 无命中 → 默认丢弃
   });
 
   it('执行结果 meta 包含事件/命中规则/动作/变量/正文/投递目标（给 adapter 链路）', () => {
