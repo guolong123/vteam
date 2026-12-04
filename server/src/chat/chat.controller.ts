@@ -28,6 +28,10 @@ import { CreateDmChannelDto } from './dto/create-dm-channel.dto';
 import { CreateMessageDto } from './dto/create-message.dto';
 import { QueryMessagesDto } from './dto/query-messages.dto';
 import { UpdateChannelDto } from './dto/update-channel.dto';
+import {
+  CleanupMessagesDto,
+  DeleteMessagesDto,
+} from './dto/delete-messages.dto';
 
 /**
  * 群聊端点（09 篇 §3.5 Chat，全局前缀 /api/v1）。
@@ -317,6 +321,37 @@ export class ChatController {
     @Param('id') id: string,
   ) {
     return this.chatService.removeChannel(id, user.id);
+  }
+
+  /**
+   * 群聊历史整理：勾选消息物理删除（仅 chats.delete 权限）。
+   * DELETE /api/v1/messages {ids} → {deleted}
+   */
+  @Delete('messages')
+  @UseGuards(PermissionGuard)
+  @RequirePermission('chats.delete')
+  @ApiOperation({ summary: '批量物理删除消息（管理员整理群聊历史）' })
+  deleteMessages(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: DeleteMessagesDto,
+  ) {
+    return this.chatService.deleteMessages(dto.ids, user.id);
+  }
+
+  /**
+   * 群聊历史整理：按时间范围清理频道消息（仅 chats.delete 权限）。
+   * DELETE /api/v1/channels/:id/messages?from=&to= → {deleted}
+   */
+  @Delete('channels/:id/messages')
+  @UseGuards(PermissionGuard)
+  @RequirePermission('chats.delete')
+  @ApiOperation({ summary: '按时间范围物理清理频道消息（管理员）' })
+  cleanupMessages(@Param('id') id: string, @Query() dto: CleanupMessagesDto) {
+    return this.chatService.cleanupChannelMessages(
+      id,
+      new Date(dto.from),
+      new Date(dto.to),
+    );
   }
 
   /**

@@ -22,6 +22,7 @@ import { dateSeparatorFlags, formatDateSeparatorLabel, localDateKey } from "@/li
 import { resolveDisplayAuthor } from "@/lib/display-author";
 import { messageInitials } from "@/lib/message-initials";
 import { useAuthStore } from "@/lib/stores/authStore";
+import { messagesApi } from "@/src/api/messages";
 import { useChatPrefsStore } from "@/lib/stores/chat-prefs-store";
 import { useRealtimeEvents, type RealtimeChatMessage } from "@/hooks/use-realtime";
 import type { AgentStatusEvent, ChannelMessagesCache, RealtimeQuestionEvent, SessionUpdatedEvent } from "@/hooks/use-realtime";
@@ -257,6 +258,7 @@ export function TeamSessionView({
   const pathname = usePathname();
   const streamStyle = useChatPrefsStore((s) => s.streamStyle);
   const user = useAuthStore((s) => s.user);
+  const isAdmin = user?.roleName === "admin";
   const queryClient = useQueryClient();
   const listRef = useRef<HTMLDivElement | null>(null);
   /** 用户是否贴在底部：上翻阅读历史时不再被流式输出强制拉回底部。 */
@@ -432,6 +434,39 @@ export function TeamSessionView({
   const isGroupTab = activeTab === "group";
   /** 当前可见频道：群聊 Tab 为群频道，私聊 Tab 为选中私聊频道（滚动门控 / delta 补拉的唯一判据）。 */
   const visibleChannelId = isGroupTab ? channelId : activePrivateId;
+
+  /* ---------- 群聊历史整理（管理员，物理删除） ---------- */
+  const [organizing, setOrganizing] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [organizeError, setOrganizeError] = useState<string | null>(null);
+
+  const dropMessagesFromCache = (ids: Set<string>) => {
+    if (ids.size === 0) return;
+    for (const key of [
+      ["channel", channelId, "messages"],
+      ["channel", visibleChannelId, "messages"],
+    ]) {
+      queryClient.setQueryData<{ items: RealtimeChatMessage[] }>(key, (old) => {
+        if (!old?.items) return old;
+        return { ...old, items: old.items.filter((m) => !ids.has(m.id)) };
+      });
+    }
+  };
+
+  const deleteSelectedMut = useMutation({
+    mutationFn: () => messagesApi.deleteMany([...selectedIds]),
+    onSuccess: (res) => {
+      dropMessagesFromCache(selectedIds);
+      setSelectedIds(new Set());
+      setOrganizeError(null);
+      setNotice({ kind: "success", text: `已删除 ${res.deleted} 条消息` });
+      void queryClient.invalidateQueries({
+        queryKey: ["channel", channelId, "messages"],
+      });
+    },
+    onError: (err) =>
+      setOrganizeError(isApiError(err) ? err.message : "删除失败"),
+  });
 
   /* ---------- 消息历史 ---------- */
   const messagesQuery = useQuery({
@@ -1759,6 +1794,22 @@ export function TeamSessionView({
     return out;
   })();
 
+  /** 右侧导航条拖拽框选：把两端锚点之间的所有消息（含过程消息）设为选中。 */
+  const handleOrganizeBrush = (startId: string, endId: string) => {
+    const ids = messages.map((m) => (m as unknown as { id: string }).id);
+    const a = ids.indexOf(startId);
+    const b = ids.indexOf(endId);
+    if (a < 0 || b < 0) return;
+    const picked = ids.slice(Math.min(a, b), Math.max(a, b) + 1);
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of picked) next.add(id);
+      return next;
+    });
+    setOrganizeError(null);
+  };
+
+
   /**
    * 成员视角的过程规模统计（用于**折叠历史过程**）。
    *
@@ -2101,7 +2152,124 @@ export function TeamSessionView({
           </div>
 
           <div style={{ position: "relative", flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
-          <MessageNavigator scrollRef={listRef} anchors={navAnchors} measureKey={`${messages.length}:${isMemberView ? "m" : "g"}`} />
+            {isAdmin && (
+              <div
+                data-testid="session-organize-bar"
+                style={{
+                  flexShrink: 0,
+                  padding: `${space.xs}px ${space.xl}px`,
+                  borderBottom: `1px solid ${neutral[200]}`,
+                  backgroundColor: organizing
+                    ? "rgba(13,148,136,0.06)"
+                    : neutral[50],
+                  display: "flex",
+                  alignItems: "center",
+                  gap: space.md,
+                  ...baseFont,
+                }}
+              >
+                <button
+                  type="button"
+                  data-testid="team-session-organize"
+                  onClick={() => {
+                    setOrganizing((v) => !v);
+                    setSelectedIds(new Set());
+                    setOrganizeError(null);
+                  }}
+                  style={{
+                    padding: `${space.xs}px ${space.md}px`,
+                    borderRadius: radius.pill,
+                    border: `1px solid ${neutral[200]}`,
+                    backgroundColor: organizing
+                      ? "var(--color-accent-soft)"
+                      : "var(--color-surface)",
+                    color: organizing
+                      ? "var(--color-accent-text)"
+                      : neutral[600],
+                    cursor: "pointer",
+                    fontSize: fontSize.xs,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {organizing ? "退出整理" : "整理历史"}
+                </button>
+                {organizing && (
+                  <>
+                    <span
+                      style={{
+                        fontSize: fontSize.xs,
+                        color:
+                          selectedIds.size > 0
+                            ? "var(--color-accent-text)"
+                            : neutral[400],
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      已选 {selectedIds.size} 条 · 物理删除不可恢复
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="session-organize-delete-selected"
+                      disabled={
+                        selectedIds.size === 0 || deleteSelectedMut.isPending
+                      }
+                      onClick={() => {
+                        if (
+                          !window.confirm(
+                            `确定物理删除选中的 ${selectedIds.size} 条消息？此操作不可恢复。`,
+                          )
+                        )
+                          return;
+                        deleteSelectedMut.mutate();
+                      }}
+                      style={{
+                        padding: `${space.xs}px ${space.md}px`,
+                        borderRadius: radius.pill,
+                        border: "none",
+                        backgroundColor:
+                          selectedIds.size > 0
+                            ? "var(--color-danger-text)"
+                            : neutral[200],
+                        color: selectedIds.size > 0 ? "#fff" : neutral[400],
+                        cursor: selectedIds.size > 0 ? "pointer" : "default",
+                        fontSize: fontSize.xs,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      删除选中
+                    </button>
+                    <span
+                      style={{
+                        fontSize: fontSize.xs,
+                        color: neutral[400],
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      在右侧刻度条拖动框选可批量选中一段时间
+                    </span>
+                    {organizeError && (
+                      <span
+                        role="alert"
+                        style={{
+                          fontSize: fontSize.xs,
+                          color: "var(--color-danger-text)",
+                        }}
+                      >
+                        {organizeError}
+                      </span>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+            <MessageNavigator
+              scrollRef={listRef}
+              anchors={navAnchors}
+              measureKey={`${messages.length}:${isMemberView ? "m" : "g"}`}
+              selectionMode={organizing}
+              selectedIds={selectedIds}
+              onBrush={handleOrganizeBrush}
+            />
           <div data-testid="chat-message-list" ref={listRef} onScroll={(e) => { const el = e.currentTarget; stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120; }} style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: `${space.xl}px`, display: "flex", flexDirection: "column", gap: space.lg }}>
             <div style={{ display: "flex", alignItems: "center", gap: space.md }}>
               <span style={{ flex: 1, height: 1, backgroundColor: neutral[200] }} />
@@ -2152,7 +2320,35 @@ export function TeamSessionView({
                     data-msg-nav-id={msg.id}
                     style={{ display: "flex", flexDirection: "column", minWidth: 0 }}
                   >
-                    {node}
+                        {organizing && (
+                          <label
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: space.sm,
+                              padding: `${space.xs}px ${space.md}px`,
+                              fontSize: fontSize.xs,
+                              color: neutral[500],
+                              cursor: "pointer",
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              data-testid="session-organize-check"
+                              checked={selectedIds.has(msg.id)}
+                              onChange={(e) => {
+                                setSelectedIds((prev) => {
+                                  const next = new Set(prev);
+                                  if (e.target.checked) next.add(msg.id);
+                                  else next.delete(msg.id);
+                                  return next;
+                                });
+                              }}
+                            />
+                            {new Date(msg.createdAt).toLocaleString("zh-CN")}
+                          </label>
+                        )}
+                                            {node}
                   </div>
                 );
                 /**
