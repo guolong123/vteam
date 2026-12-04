@@ -37,7 +37,9 @@ describe('SkillsService', () => {
       findUnique: jest.Mock;
       create: jest.Mock;
       update: jest.Mock;
+      delete: jest.Mock;
     };
+    agentSkill: { deleteMany: jest.Mock };
     skillVersion: {
       create: jest.Mock;
       findUnique: jest.Mock;
@@ -94,7 +96,9 @@ describe('SkillsService', () => {
         findUnique: jest.fn(),
         create: jest.fn(),
         update: jest.fn(),
+        delete: jest.fn().mockResolvedValue(skillRow),
       },
+      agentSkill: { deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
       skillVersion: {
         create: jest.fn(),
         findUnique: jest.fn(),
@@ -377,6 +381,33 @@ describe('SkillsService', () => {
         type: 'reload-config',
         resourceVersion: expect.any(String),
       });
+    });
+  });
+
+  describe('remove（DELETE /skills/:id 物理删除）', () => {
+    it('技能不存在 → 404 SKILL_NOT_FOUND，且不删任何行', async () => {
+      prisma.skill.findUnique.mockResolvedValue(null);
+      await expect(service.remove('sk_ghost')).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(prisma.agentSkill.deleteMany).not.toHaveBeenCalled();
+      expect(prisma.skill.delete).not.toHaveBeenCalled();
+    });
+
+    it('先清角色绑定再删技能，并广播 reload-config', async () => {
+      prisma.skill.findUnique.mockResolvedValue(skillRow);
+      const result = await service.remove('sk_0000000001');
+      expect(prisma.agentSkill.deleteMany).toHaveBeenCalledWith({
+        where: { skillId: 'sk_0000000001' },
+      });
+      expect(prisma.skill.delete).toHaveBeenCalledWith({
+        where: { id: 'sk_0000000001' },
+      });
+      expect(workersService.broadcastCommand).toHaveBeenCalledWith({
+        type: 'reload-config',
+        resourceVersion: expect.any(String),
+      });
+      expect(result).toEqual({ id: 'sk_0000000001', deleted: true });
     });
   });
 

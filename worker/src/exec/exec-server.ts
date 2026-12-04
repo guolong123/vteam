@@ -64,6 +64,13 @@ import {
   LocalConfigKind,
 } from './local-config';
 import { ConfigReloadOutcome } from '../reload/config-reloader';
+import { PluginSynchronizer } from '../plugins/plugin-sync';
+import { PLUGIN_FILE_SIZE_LIMIT } from '../plugins/plugin-types';
+import {
+  LocalPluginRegistrar,
+  LocalPluginRegistrationError,
+  LocalPluginSyncError,
+} from '../plugins/local-plugin-registration';
 import {
   PendingRequestSnapshot,
   detectPendingRequests,
@@ -190,12 +197,14 @@ export interface ExecuteAttachment {
 }
 
 /**
- * FR-41：GET /file 单文件大小上限（10MB，超限 413）。
- * 这是「控制面从 worker 拉取产出物文件」的独立预算，与消息附件下载上限
- * MAX_ATTACHMENT_BYTES（20MB，对齐 server uploads 的 FILE_SIZE_LIMIT）互不影响：
- * 上传白名单取消后 server 上传上限升到 20MB，但本端点语义未变，仍保持 10MB。
+ * FR-41：GET /file 单文件大小上限（20MB，超限 413）。
+ * 这是「控制面从 worker 拉取产出物文件」的独立预算。2026-11-30 从 10MB 提到 20MB：
+ * server uploads 放行到 20MB、worker 入站附件 20MB、企微 SDK 分片上传约 50MB，
+ * 唯独本端点是 10MB，成为整条链路最窄的口子——实测 11.5MB 的 Word（含 187 张截图）
+ * 在 wecom_reply 发文件前就被这里 413 拦下，根本没走到企微。
+ * 与 MAX_ATTACHMENT_BYTES（消息附件下载，同为 20MB）口径对齐。
  */
-export const MAX_FILE_FETCH_BYTES = 10 * 1024 * 1024;
+export const MAX_FILE_FETCH_BYTES = 20 * 1024 * 1024;
 
 /**
  * 计划文档目录（按顺序探测，先命中者胜）。
@@ -224,7 +233,7 @@ export const PLAN_DOC_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.\-]*\.md$/;
  * 单个附件（图片 / 文档 / 压缩包等）下载上限（20MB，与 server uploads 侧
  * `FILE_SIZE_LIMIT` 对齐——控制面放行的文件都能送达执行上下文）。
  * 超限不落盘，改在 prompt 内注明（模型如实告知用户重发/压缩，不静默谎称看见）。
- * 与 MAX_FILE_FETCH_BYTES（GET /file 控制面拉取，10MB）解耦，互不影响。
+ * 与 MAX_FILE_FETCH_BYTES（GET /file 控制面拉取，20MB）解耦，互不影响。
  */
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
 
@@ -361,6 +370,13 @@ export interface ExecServerOptions {
    * 否则 /config/* 返回 503。
    */
   resourceInjector?: ResourceInjector;
+  /**
+   * 独立模式插件直接注册（POST/GET /config/plugins）用的同步器。
+   * 仅 opencode 引擎会构造；未注入时端点返回 503（dsh/缺失等价）。
+   */
+  pluginSync?: PluginSynchronizer | null;
+  /** 插件期望集合的 workerId（校验用；与插件同步器同源）。 */
+  workerId?: string;
 }
 
 /** 请求体解析失败（非 JSON / 缺字段）。 */
@@ -680,6 +696,8 @@ export class ExecServer {
   private readonly standalone: boolean;
   /** 本地配置下推执行器（standalone=true 且注入 resourceInjector 时可用）。 */
   private readonly localConfig?: LocalConfigApplier;
+  /** 独立模式插件直接注册执行器（standalone=true 且注入 pluginSync+workerId 时可用）。 */
+  private readonly localPlugins?: LocalPluginRegistrar;
   private readonly logger: Logger;
   /** `POST /secret-command` 幂等表：requestId → 归属 + 执行结果（同 requestId 绝不二次执行）。 */
   private readonly secretCommands = new Map<string, SecretCommandRecord>();
@@ -735,6 +753,14 @@ export class ExecServer {
             injector: options.resourceInjector,
             logger: this.logger,
             gitCredsHome: options.gitCredsHome,
+          })
+        : undefined;
+    this.localPlugins =
+      this.standalone && options.pluginSync && options.workerId
+        ? new LocalPluginRegistrar({
+            pluginSync: options.pluginSync,
+            workerId: options.workerId,
+            logger: this.logger,
           })
         : undefined;
   }
@@ -911,6 +937,10 @@ export class ExecServer {
       await this.handleConfigReload(req, res);
       return;
     }
+    if (kind === 'plugins') {
+      await this.handleLocalPlugins(req, res);
+      return;
+    }
     if (!(LOCAL_CONFIG_KINDS as readonly string[]).includes(kind)) {
       sendJson(res, 404, { error: `未知配置类别 /config/${kind}` });
       return;
@@ -961,6 +991,75 @@ export class ExecServer {
       }
       const message = err instanceof Error ? err.message : String(err);
       this.logger.warn(`[exec] /config/${kind} 写入失败: ${message} (HTTP 502)`);
+      sendJson(res, 502, { error: message });
+    }
+  }
+
+  /**
+   * POST /config/plugins：独立模式插件直接注册（声明式替换，立即安装/卸载/热重载）。
+   * GET  /config/plugins：读取当前插件状态快照。
+   *
+   * 文件插件以 base64 随请求带入，不经 server 下载；同步器内部已完成热重载确认，
+   * 故不需要调用方再调 /config/reload 或 /config/restart。
+   */
+  private async handleLocalPlugins(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+  ): Promise<void> {
+    if (req.method !== 'POST' && req.method !== 'GET') {
+      sendJson(res, 405, { error: `仅支持 GET/POST，收到 ${req.method}` });
+      return;
+    }
+    const token = req.headers['x-worker-token'];
+    if (!this.workerToken || typeof token !== 'string' || token !== this.workerToken) {
+      sendJson(res, 401, { error: 'X-Worker-Token 无效' });
+      return;
+    }
+    if (!this.localPlugins) {
+      sendJson(res, 503, {
+        error:
+          '插件直接注册未启用（需独立模式 + opencode 引擎；dsh 与注册模式不支持）',
+      });
+      return;
+    }
+    if (req.method === 'GET') {
+      await drainRequest(req);
+      sendJson(res, 200, { plugins: this.localPlugins.status() });
+      return;
+    }
+    let raw: string;
+    try {
+      // base64 文件插件最大 20MB×4/3；放宽本端点请求体上限（其余 /config 仍 1MB）。
+      raw = await readBody(
+        req,
+        Math.max(this.maxBodyBytes, PLUGIN_FILE_SIZE_LIMIT * 2),
+      );
+    } catch (err) {
+      await drainRequest(req);
+      sendJson(res, 413, { error: err instanceof Error ? err.message : '请求体过大' });
+      return;
+    }
+    let body: unknown;
+    try {
+      body = JSON.parse(raw || '{}');
+    } catch {
+      sendJson(res, 400, { error: '请求体必须是合法 JSON' });
+      return;
+    }
+    try {
+      const result = await this.localPlugins.apply(body);
+      sendJson(res, 200, result);
+    } catch (err) {
+      if (err instanceof LocalPluginRegistrationError) {
+        sendJson(res, 400, { error: err.message });
+        return;
+      }
+      if (err instanceof LocalPluginSyncError) {
+        sendJson(res, 502, { error: err.message, sync: err.result });
+        return;
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`[exec] /config/plugins 注册失败: ${message} (HTTP 502)`);
       sendJson(res, 502, { error: message });
     }
   }
@@ -2617,16 +2716,14 @@ export class ExecServer {
    *   ② 当前上下文 ≥ minContextTokens（用 contextInfo.tokenEstimate）；
    *   ③ 驱动实现 compactSession 能力（dsh 无该能力 → 跳过）。
    *
-   * 时序（关键）：`compactSession` 默认 steer **会唤醒会话**——必须等到压缩
-   * 真正落完（轮询 `getMessages` 出现 compaction 结果，或 wait 加速），
-   * 才返回让调用方投递用户消息。等待上限 `awaitMs`，超时放弃压缩、照常投递。
+   * 时序（关键）：`compactSession` 默认 steer **会唤醒会话**——先建立
+   * `/api/event` 压缩终态观察器，再发 compact，等真实 ended/failed 信号才投递用户消息。
+   * 等待上限 `awaitMs`，超时放弃压缩、照常投递（fail-open）。
    *
-   * 为什么用「轮询 getMessages 里出现 compaction 消息」判定：driver 的
-   * `getMessages` 会映射 user/assistant 两类消息；v2 的 compaction 完成消息
-   * 在 `Session.Message.Compaction.Completed` 里（type='compaction'），但 vteam
-   * 驱动层不映射它 ⇒ 这里用「最近一次 assistant 消息的 time.created 前进」
-   * 作为近似（压缩执行完必然会有一条新消息）。⚠️ 该近似是保守的：宁可
-   * 多等一会（超时照常投递），绝不提前投递导致压到一半就跑用户消息。
+   * 为什么不再轮询 `getMessages` 的 lastActivityAt：compaction 消息被 mapMessage
+   * 丢弃、`session.compaction.*` 被 event-map 丢弃，lastActivityAt 永远不前进 ⇒
+   * 实测每次都吃满 120s 才放行；opencode 39ms 就报 "Nothing to compact yet" 也看不到。
+   * 现在直接消费原始事件的 ended/failed，失败原因随相位上送 UI。
    */
   private async maybeCompactBeforeSend(
     payload: ExecuteRequestPayload,
@@ -2638,6 +2735,16 @@ export class ExecServer {
     }
     const compactable = this.driver as unknown as {
       compactSession?: (sid: string, delivery?: 'steer' | 'queue') => Promise<void>;
+      beginCompactionWatch?: (
+        sid: string,
+        sinceMs: number,
+      ) => {
+        wait(timeoutMs: number): Promise<{
+          status: 'ended' | 'failed' | 'timeout' | 'cancelled';
+          reason?: string;
+        }>;
+        cancel(): void;
+      };
       getContextInfo?: (sid: string) => Promise<{
         tokenEstimate: number | null;
         lastActivityAt: number | null;
@@ -2695,6 +2802,12 @@ export class ExecServer {
         );
     };
     let tokensBefore: number | null = null;
+    // 观察器必须在 compact 之前建立：实测 opencode 39ms 就能返回 failed，
+    // 先发再订阅会漏掉真实结果，又退回"假超时"。
+    const watcher = compactable.beginCompactionWatch?.(
+      sessionID,
+      Date.now(),
+    );
     try {
       tokensBefore =
         (await compactable.getContextInfo?.(sessionID))?.tokenEstimate ?? null;
@@ -2703,38 +2816,34 @@ export class ExecServer {
       );
       notify('start', { tokensBefore });
       await compactable.compactSession(sessionID, 'steer');
-      const awaitMs = Math.max(0, cfg.awaitMs);
-      const deadline = Date.now() + awaitMs;
-      // 以「消息数变化 + 最后活动时间刷新」为落完信号：压缩完成后会出现
-      // 一条 compaction 消息（getMessages 映射丢弃它，但其后必有 assistant
-      // 消息或 lastActivityAt 前进）。用 1s 轮询直到 lastActivityAt 变化
-      // 或超时——保守但简单，且超时必放行。
-      const baseline = await compactable.getContextInfo?.(sessionID);
-      const before = baseline?.lastActivityAt ?? 0;
-      let settled = false;
-      while (Date.now() < deadline) {
-        await new Promise((r) => setTimeout(r, 1_000));
-        const info = await compactable.getContextInfo?.(sessionID);
-        if (info && info.lastActivityAt !== null && info.lastActivityAt > before) {
-          settled = true;
-          break;
-        }
-      }
+      const waited = watcher
+        ? await watcher.wait(Math.max(0, cfg.awaitMs))
+        : { status: 'timeout' as const };
       const tokensAfter =
         (await compactable.getContextInfo?.(sessionID))?.tokenEstimate ?? null;
-      this.logger.info(
-        `[compact] session=${sessionID} 压缩${settled ? '完成' : '超时（照常投递）'} tokensBefore=${tokensBefore ?? '-'} tokensAfter=${tokensAfter ?? '-'}`,
-      );
-      notify(settled ? 'done' : 'timeout', {
-        tokensBefore,
-        tokensAfter,
-        elapsedMs: cfg.awaitMs - Math.max(0, deadline - Date.now()),
-      });
+      if (waited.status === 'ended') {
+        this.logger.info(
+          `[compact] session=${sessionID} 压缩完成 tokensBefore=${tokensBefore ?? '-'} tokensAfter=${tokensAfter ?? '-'}`,
+        );
+        notify('done', { tokensBefore, tokensAfter });
+      } else if (waited.status === 'failed') {
+        this.logger.warn(
+          `[compact] session=${sessionID} opencode 压缩失败: ${waited.reason ?? '-'}`,
+        );
+        notify('failed', { tokensBefore, error: waited.reason ?? 'opencode 压缩失败' });
+      } else {
+        this.logger.warn(
+          `[compact] session=${sessionID} 压缩等待${waited.status === 'cancelled' ? '取消' : '超时'}（照常投递）`,
+        );
+        notify('timeout', { tokensBefore, tokensAfter });
+      }
     } catch (err) {
       this.logger.warn(
         `[compact] 压缩失败，照常投递 session=${sessionID}: ${(err as Error).message}`,
       );
       notify('failed', { tokensBefore, error: (err as Error).message });
+    } finally {
+      watcher?.cancel();
     }
   }
 

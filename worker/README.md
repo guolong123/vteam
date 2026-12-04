@@ -10,6 +10,10 @@ vteam 的 worker 端：独立于 `server/`（NestJS）的 Node 进程，负责�
 - **独立模式配置下推**：`POST /config/{skills,tools,mcp-servers,agent-policies,model-credentials,git-credentials,restart}`
   （**仅 `WORKER_STANDALONE=true` 挂载**，无需控制面即可下推；声明式替换，写后返回 `restart: required`，
   再调 `/config/restart` 生效。注册模式下返回 404 + 引导，避免与控制面拉取形成双事实源）
+- **独立模式插件直接注册**：`POST /config/plugins`（提交完整插件集合，file/npm/git 三种来源；
+  `GET /config/plugins` 读状态快照）。声明式替换，worker 直接安装/卸载/热重载并回报 `statuses`，
+  返回 `restart: not-required`（无需再调 `/config/restart`）。文件插件以 `fileContentBase64` 带入，
+  不接受 server 下载地址；仅 opencode 引擎可用，dsh/注册模式返回 503/404
 - **凭证注入**：模型凭据下发后写入隔离配置域的 `auth.json` **并**写进 provider 段的 `settings.apiKey`（v2 不从 `auth.json` 取 key）；git 经 `GIT_SSH_COMMAND` 注入 SSH 私钥
 - **MCP 客户端**：探测 server 的 `vteam` MCP 工具可用性（`mcp-status-probe`），注入自定义工具（`resources/custom-tool`，落 `.opencode/plugins/` 的 v2 插件形态）
 - **产出物抽取**：`artifact-extract` 从会话结果中识别并上报 `submit_artifact` 产出物
@@ -192,6 +196,7 @@ npm run dev            # tsx src/index.ts
 | `LOG_LEVEL` | 否 | `info` | 日志级别 |
 | `WORK_DIR` | 否 | POSIX `/data/vteam-worker`；win32 `%LOCALAPPDATA%\vteam-worker` | opencode serve 工作目录（工具注入落点）；启动时会做可写性 preflight，不可写则启动即报错 |
 | `OPENCODE_SERVE_HOSTNAME` | 否 | `127.0.0.1` | opencode serve 绑定地址（**v2 控制面不直连 serve**，只调 worker 的执行端点 `:4198` ⇒ 留回环 `127.0.0.1` 即可，更安全；集群外/跨机 worker 也**不必**为控制面改成 `0.0.0.0`） |
+| `OPENCODE_SERVE_EXTRA_ARGS` | 否 | `[]` | **透传 opencode 自身 CLI 参数**给 `opencode serve`：**JSON string[]**（如 `["--cors","http://example.com","--log-level","debug"]`），**追加在** worker 固定参数 `serve --port <p> --hostname <h> --print-logs` **之后**。**保留参数不可覆盖**：`serve` / `--port` / `--hostname` / `--print-logs` / `--pure` / `--stdio` / `--service` / `--standalone` / `--server` / `--help` / `-h` / `--version` / `-v` / `--wizard`（含 `--flag=value` 形式）→ `OpencodeServer` **抛错**；非法 JSON / 非 string[] / 空字符串元素 → `loadConfig` **抛错**。哪些 flag opencode 支持取决于锁版（`@opencode/cli@2.3.2`，`opencode serve --help`）；**透传 ≠ 生效**，逐个自测。serve 重启会重跑校验与拼参。 |
 | `WORKER_ADVERTISE_HOST` | 否 | 自动探测本机非回环 IPv4（失败回退 `http://127.0.0.1`） | worker 对控制面公布的基址主机（随注册 capabilities.baseUrl 上报；控制面只取其中的**主机部分** + `capabilities.execPort` 拼执行端点；compose 设 `http://worker`）。未设置时 worker 启动自动探测本机内网 IP 上报（跳过 docker/veth/br- 等虚拟网卡，探测失败才回退回环地址）。**集群外/跨机 worker 若 server 无法访问探测到的地址（多网卡/VPN 等），应显式设置为 server 可达的 worker 地址**（如 `http://<worker 局域网 IP>`），否则 server 连不上 → worker 显示不可用 |
 | `GIT_SSH_KEY_PATH` | 否 | 空 | SSH 私钥路径（git 凭证注入 `GIT_SSH_COMMAND`）；空 = 不注入 |
 | `WORKER_DEFAULT_MODEL` | 否 | 空 | worker 默认模型 id（随注册上报，分派兜底） |

@@ -19,6 +19,7 @@ import { CreateModelDto } from './dto/create-model.dto';
 import { QueryModelsDto } from './dto/query-models.dto';
 import { ProbeEndpointDto } from './dto/probe-endpoint.dto';
 import { UpdateModelDto } from './dto/update-model.dto';
+import { SetModelSelectedDto } from './dto/set-model-selected.dto';
 import { UpdateProviderDto } from './dto/update-provider.dto';
 import { SetModelCredentialDto } from './dto/set-model-credential.dto';
 import { ModelsService } from './models.service';
@@ -258,6 +259,18 @@ export class ModelsController {
   @ApiOperation({ summary: '创建模型目录条目（AdminGuard）' })
   create(@Body() dto: CreateModelDto) {
     return this.modelsService.create(dto);
+  }
+
+  /**
+   * 批量设置人工选中（Provider 页全选/全关/逐行勾选，AdminGuard）。
+   * PATCH /api/v1/models/selected {ids, selected} → 200 {count}；静态段必须
+   * 声明在 `@Patch(':id')` 之前，否则 'selected' 会被 id 参数捕获。
+   */
+  @Patch('selected')
+  @UseGuards(WorkspaceAdminGuard)
+  @ApiOperation({ summary: '批量设置模型人工选中（全选/全关，AdminGuard）' })
+  setSelected(@Body() dto: SetModelSelectedDto) {
+    return this.modelsService.setSelected(dto.ids, dto.selected);
   }
 
   /**

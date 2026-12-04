@@ -228,6 +228,49 @@ describe('workers 协议 DTO（T1 契约基座）', () => {
     expect(errors.length).toBeGreaterThan(0);
   });
 
+  it('插件状态：HeartbeatWorkerDto 接受 pluginStatus 快照', async () => {
+    const errors = await validate(
+      plainToInstance(HeartbeatWorkerDto, {
+        workerId: 'w_0000000001',
+        load: { instances: 0 },
+        health: 'ok',
+        pluginStatus: [
+          {
+            pluginId: 'plg_0000000001',
+            status: 'active',
+            installedVersion: '1.2.3',
+            updateAvailable: false,
+          },
+          {
+            pluginId: 'plg_0000000002',
+            status: 'failed',
+            error: 'load failed',
+          },
+        ],
+      }),
+    );
+    expect(errors).toHaveLength(0);
+  });
+
+  it('插件状态：未知 status 拒绝，旧 worker 缺席保持兼容', async () => {
+    const invalid = await validate(
+      plainToInstance(HeartbeatWorkerDto, {
+        workerId: 'w_0000000001',
+        load: { instances: 0 },
+        health: 'ok',
+        pluginStatus: [{ pluginId: 'plg_0000000001', status: 'unknown' }],
+      }),
+    );
+    expect(invalid.length).toBeGreaterThan(0);
+
+    const legacy = plainToInstance(HeartbeatWorkerDto, {
+      workerId: 'w_0000000001',
+      load: { instances: 0 },
+      health: 'ok',
+    });
+    expect(JSON.parse(JSON.stringify(legacy)).pluginStatus).toBeUndefined();
+  });
+
   // worker-self-update Todo 2：codeVersion 是**加法可选**字段——旧 worker 不携带时
   // 序列化结果必须与加字段之前逐键相同（否则旧 worker 的报文本身会变形）。
   describe('codeVersion（worker-self-update Todo 2：可选，旧 worker 缺席不炸）', () => {

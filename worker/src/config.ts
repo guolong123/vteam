@@ -119,6 +119,19 @@ export interface WorkerConfig {
    * 也**不必**为控制面把它改成 0.0.0.0——serve 只在 worker 进程内部使用，留在回环更安全。
    */
   opencodeServeHostname: string;
+  /**
+   * 透传给 `opencode serve` 的**额外 CLI 参数**（env `OPENCODE_SERVE_EXTRA_ARGS`，JSON string[]）。
+   *
+   * 例：`OPENCODE_SERVE_EXTRA_ARGS='["--cors","http://example.com","--log-level","debug"]'`。
+   *
+   * 语义：**追加在 worker 固定参数之后**（`serve --port <p> --hostname <h> --print-logs`），
+   * 透传 opencode 自身的 flag；但**保留参数不可覆盖**——`serve` / `--port` / `--hostname` /
+   * `--print-logs` / `--pure` / `--stdio` / `--service` / `--standalone` / `--server` /
+   * `--help` / `--version` / `--wizard`（含 `--port=x` 形式）由 `OpencodeServer` 拒绝
+   * （否则与 worker 端口探测、健康检查、隔离配置域、鉴权约定冲突）。**不传 = 空数组**。
+   * env 解析只做形状校验（`parseServeExtraArgs`）；保留参数在 `OpencodeServer` 启动时再拒。
+   */
+  opencodeServeExtraArgs: string[];
   /** C2：worker 默认模型（env WORKER_DEFAULT_MODEL，id 格式 providerID/modelID）；未设 = 不指定（serve 默认） */
   defaultModelId?: string;
   /**
@@ -503,6 +516,36 @@ function parsePositiveInt(name: string, raw: string | undefined, fallback: numbe
   return value;
 }
 
+/**
+ * 解析 `OPENCODE_SERVE_EXTRA_ARGS`：JSON string[]（透传给 `opencode serve` 的额外 CLI 参数）。
+ *
+ * - 缺省/空串/纯空白 → `[]`；
+ * - **响亮失败**（不静默丢弃）：非法 JSON / 非数组 / 元素非字符串 / 空字符串元素 → 抛错；
+ * - 保留参数不可覆盖由 `OpencodeServer` 在启动时拒绝（见 opencode-server.ts），本函数只做形状校验。
+ */
+export function parseServeExtraArgs(raw: string | undefined): string[] {
+  if (raw === undefined || raw.trim() === '') {
+    return [];
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    throw new Error(
+      `[config] OPENCODE_SERVE_EXTRA_ARGS 必须是 JSON string[]，解析失败: ${(err as Error).message}`,
+    );
+  }
+  if (!Array.isArray(parsed) || parsed.some((item) => typeof item !== 'string')) {
+    throw new Error(
+      `[config] OPENCODE_SERVE_EXTRA_ARGS 必须是 JSON string[]，收到: ${raw}`,
+    );
+  }
+  if ((parsed as string[]).some((item) => item === '')) {
+    throw new Error('[config] OPENCODE_SERVE_EXTRA_ARGS 不允许空字符串元素');
+  }
+  return [...(parsed as string[])];
+}
+
 function parseBool(name: string, raw: string | undefined, fallback: boolean): boolean {
   if (raw === undefined || raw.trim() === '') {
     return fallback;
@@ -602,6 +645,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
     inContainer: detectContainerized(),
     workerAdvertiseHostExplicit: advertiseHostRaw.length > 0,
     opencodeServeHostname: (env.OPENCODE_SERVE_HOSTNAME ?? '').trim() || '127.0.0.1',
+    opencodeServeExtraArgs: parseServeExtraArgs(env.OPENCODE_SERVE_EXTRA_ARGS),
     defaultModelId: (env.WORKER_DEFAULT_MODEL ?? '').trim() || undefined,
     mcpUrl: (env.WORKER_MCP_URL ?? '').trim() || undefined,
     workerExecPort: parseNonNegativeInt('WORKER_EXEC_PORT', env.WORKER_EXEC_PORT, 4198),

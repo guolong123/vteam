@@ -155,6 +155,9 @@ export class ModelsService implements OnModuleInit {
     const pageSize = normalizePageSize(query.pageSize);
     const where: Prisma.ModelWhereInput = {
       enabled: query.enabled === undefined ? undefined : query.enabled,
+      // 下拉取数（available=1）只返回人工选中的模型；目录管理页不带 available
+      // 仍返回全部，未选中的模型也能在 Provider 页被重新勾选。
+      selected: query.available === true ? true : undefined,
       providerID: query.providerID ? query.providerID : undefined,
       modelID: query.modelID ? { contains: query.modelID } : undefined,
       name: query.name ? { contains: query.name } : undefined,
@@ -385,6 +388,7 @@ export class ModelsService implements OnModuleInit {
           ? { capabilitiesSource: 'manual' }
           : {}),
         enabled: dto.enabled ?? true,
+        selected: dto.selected ?? true,
         ...(providerType ? { providerType } : {}),
         ...(baseUrl ? { baseUrl } : {}),
       },
@@ -485,6 +489,7 @@ export class ModelsService implements OnModuleInit {
             }
           : {}),
         ...(dto.enabled !== undefined ? { enabled: dto.enabled } : {}),
+        ...(dto.selected !== undefined ? { selected: dto.selected } : {}),
         ...(dto.providerType !== undefined
           ? { providerType: effectiveProviderType }
           : {}),
@@ -504,6 +509,22 @@ export class ModelsService implements OnModuleInit {
       await this.maybeDispatchAfterShapeChange(effectiveProvider);
     }
     return row;
+  }
+
+  /**
+   * 批量设置人工选中（Provider 页逐行勾选 / 全选 / 全关）。
+   * 只改 selected，不碰 enabled、capabilities 等系统字段；tenant 由 Prisma 中间件
+   * 按当前上下文约束（与单条 update 同口径），不存在 id 静默忽略。
+   */
+  async setSelected(
+    ids: string[],
+    selected: boolean,
+  ): Promise<{ count: number }> {
+    const result = await this.prisma.model.updateMany({
+      where: { id: { in: ids }, selected: { not: selected } },
+      data: { selected },
+    });
+    return { count: result.count };
   }
 
   /**
@@ -861,7 +882,8 @@ export class ModelsService implements OnModuleInit {
    */
   async listCatalogModels(): Promise<{ id: string; name: string }[]> {
     const rowsRaw = (await this.prisma.model.findMany({
-      where: { enabled: true },
+      // 人工选中才进下拉（与系统维护的 enabled 可用性解耦）
+      where: { enabled: true, selected: true },
       orderBy: { createdAt: 'asc' },
       select: {
         id: true,

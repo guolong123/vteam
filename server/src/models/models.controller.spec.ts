@@ -16,6 +16,7 @@ describe('ModelsController（目录 CRUD + 凭据端点）', () => {
     create: jest.Mock;
     update: jest.Mock;
     remove: jest.Mock;
+    setSelected: jest.Mock;
     listProviders: jest.Mock;
     listOpencodeIntegrations: jest.Mock;
     setCredential: jest.Mock;
@@ -52,6 +53,7 @@ describe('ModelsController（目录 CRUD + 凭据端点）', () => {
       create: jest.fn(),
       update: jest.fn(),
       remove: jest.fn(),
+      setSelected: jest.fn(),
       listProviders: jest.fn(),
       listOpencodeIntegrations: jest.fn(),
       setCredential: jest.fn(),
@@ -480,5 +482,15 @@ describe('ModelsController（目录 CRUD + 凭据端点）', () => {
       expect(await errorsOf({ token: 'x'.repeat(4096) })).toHaveLength(0);
       expect(await errorsOf({ token: 'x'.repeat(4097) })).not.toHaveLength(0);
     });
+  });
+
+  it('PATCH /models/selected 转发 setSelected（全选/全关）', async () => {
+    service.setSelected.mockResolvedValue({ count: 2 });
+    const result = await controller.setSelected({
+      ids: ['md_1', 'md_2'],
+      selected: false,
+    });
+    expect(service.setSelected).toHaveBeenCalledWith(['md_1', 'md_2'], false);
+    expect(result).toEqual({ count: 2 });
   });
 });

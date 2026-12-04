@@ -13,6 +13,8 @@ import {
   resolveBrowserProfileDir,
   resolveBrowserScopeId,
   sanitizeBrowserScopeId,
+  pruneBrowserProfiles,
+  BROWSER_PROFILE_LAST_USED_FILE,
 } from './browser-tools';
 
 describe('browser-tools 隔离 helpers', () => {
@@ -86,9 +88,11 @@ describe('browser shim 隔离注入（renderBrowserToolsFile）', () => {
     expect(rendered).toContain('sessionID');
   });
 
-  it('shim 注入 --session 作用域 + --profile 独立 user-data-dir', () => {
+  it('shim 注入 --session + --profile + --restore（空闲退出后保登录态）', () => {
     expect(rendered).toContain('"--session"');
     expect(rendered).toContain('"--profile"');
+    expect(rendered).toContain('"--restore"');
+    expect(rendered).toContain('scoped.push("--restore", actualSession)');
     expect(rendered).toContain(BROWSER_PROFILE_SUBDIR);
   });
 
@@ -97,14 +101,54 @@ describe('browser shim 隔离注入（renderBrowserToolsFile）', () => {
     expect(rendered).toContain(BROWSER_DEFAULT_SCOPE);
   });
 
-  it('shim 显式 --session/--profile 被尊重（不重复注入），close --all 被拒', () => {
+  it('shim 显式 --session/--profile 被尊重（不重复注入），close/quit/exit --all 被拒', () => {
     expect(rendered).toContain('close');
+    expect(rendered).toContain('quit');
+    expect(rendered).toContain('exit');
     expect(rendered).toContain('--all');
+    expect(rendered).toContain('hasFlag(parts, "--session")');
+    expect(rendered).toContain('hasFlag(parts, "--profile")');
   });
 
-  it('无裸未隔离 spawnSync 残留：唯一 agent-browser 调用走 scoped finalArgs', () => {
+  it('shim 自动注入 --restore 持久化 cookies/localStorage，并保留显式覆盖', () => {
+    expect(rendered).toContain('hasFlag(parts, "--restore")');
+    expect(rendered).toContain('scoped.push("--restore", actualSession)');
+  });
+
+  it('无裸未隔离 spawnSync/spawn 残留：唯一 agent-browser 调用走 async scoped finalArgs', () => {
     expect(rendered).not.toContain('spawnSync("agent-browser", parts');
+    expect(rendered).not.toContain('spawnSync("agent-browser", finalArgs');
+    expect(rendered).toContain('await runCommand("agent-browser", finalArgs');
     expect(rendered).toContain('finalArgs');
+  });
+
+  it('浏览器调用是可取消、超时、输出上限、并发受限的 async 调用', () => {
+    expect(rendered).toContain('await acquireBrowserSlot');
+    expect(rendered).toContain('killProcessTree');
+    expect(rendered).toContain('opts.signal?.addEventListener');
+    expect(rendered).toContain('opts.signal?.removeEventListener');
+    expect(rendered).toContain('VTEAM_BROWSER_MAX_CONCURRENT_SESSIONS');
+    expect(rendered).toContain('timeoutMs: 120000');
+    expect(rendered).toContain('maxBufferBytes: 10 * 1024 * 1024');
+  });
+
+  it('profile TTL：清理超过 retention 的 session 目录，保留未过期目录', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'keta-prof-prune-'));
+    try {
+      const oldDir = path.join(root, BROWSER_PROFILE_SUBDIR, 'old');
+      const freshDir = path.join(root, BROWSER_PROFILE_SUBDIR, 'fresh');
+      fs.mkdirSync(oldDir, { recursive: true });
+      fs.mkdirSync(freshDir, { recursive: true });
+      fs.writeFileSync(path.join(oldDir, BROWSER_PROFILE_LAST_USED_FILE), String(1), 'utf8');
+      fs.writeFileSync(path.join(freshDir, BROWSER_PROFILE_LAST_USED_FILE), String(Date.now()), 'utf8');
+
+      const removed = pruneBrowserProfiles(path.join(root, BROWSER_PROFILE_SUBDIR), 3000, Date.now() + 2000);
+      expect(removed).toBe(1);
+      expect(fs.existsSync(oldDir)).toBe(false);
+      expect(fs.existsSync(freshDir)).toBe(true);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('installBrowserTools 落盘文件即隔离版（含 --session 注入）', () => {
@@ -120,6 +164,7 @@ describe('browser shim 隔离注入（renderBrowserToolsFile）', () => {
       const content = fs.readFileSync(filePath, 'utf8');
       expect(content).toContain('"--session"');
       expect(content).toContain('"--profile"');
+      expect(content).toContain('"--restore"');
       expect(content).not.toContain('spawnSync("agent-browser", parts');
     } finally {
       fs.rmSync(root, { recursive: true, force: true });

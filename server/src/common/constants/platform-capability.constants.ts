@@ -244,6 +244,30 @@ export const PLATFORM_CAPABILITIES: readonly PlatformCapability[] = [
     defaultDeny: true,
   },
   {
+    key: 'skill.list',
+    label: '列出技能',
+    tools: ['vteam_skill_list'],
+    defaultDeny: false,
+  },
+  {
+    key: 'skill.get',
+    label: '查看技能',
+    tools: ['vteam_skill_get'],
+    defaultDeny: false,
+  },
+  {
+    key: 'skill.update',
+    label: '修改技能',
+    tools: ['vteam_skill_update'],
+    defaultDeny: true,
+  },
+  {
+    key: 'skill.delete',
+    label: '删除技能',
+    tools: ['vteam_skill_delete'],
+    defaultDeny: true,
+  },
+  {
     key: 'question.confirm',
     label: '确认问答',
     tools: ['vteam_question_confirm'],

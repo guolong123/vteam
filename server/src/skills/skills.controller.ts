@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -49,7 +50,7 @@ const SKILL_FILE_SIZE_LIMIT = 100 * 1024;
  * - PATCH /api/v1/skills/:id：{name?, description?, content?} 编辑元信息/内容（UX-15，JSON body，
  *   name/description 同步重写 content frontmatter，维持 DB 列与注入原文一致）
  * - POST /api/v1/skills/:id/rollback/:version：回滚到历史版本（P3 append-as-new，skills.edit）
- * - 无 DELETE（09 §3.8 不提供；停用 enabled=false 替代物理删除）
+ * - DELETE /api/v1/skills/:id：物理删除技能（skills.edit；同事务清角色绑定，版本级联）
  * 鉴权：全局 JwtAuthGuard（APP_GUARD）兜底认证；写端点挂 PermissionGuard +
  * 同资源权限点（POST → skills.create、PATCH status → skills.edit，CONF-03 读写守卫
  * 语义一致，替代原 AdminGuard 的 users.manage 语义倒挂）；
@@ -193,5 +194,18 @@ export class SkillsController {
   })
   updateStatus(@Param('id') id: string, @Body() dto: UpdateSkillStatusDto) {
     return this.skillsService.updateStatus(id, dto.enabled);
+  }
+
+  /**
+   * 物理删除技能（人工管理与 MCP skill_delete 共用同一 service 方法）。
+   * DELETE /api/v1/skills/:id → 200 {id, deleted:true}；不存在 → 404 SKILL_NOT_FOUND。
+   * 角色绑定同事务清理、历史版本级联删除，删除后广播 reload-config。
+   */
+  @Delete(':id')
+  @UseGuards(PermissionGuard)
+  @RequirePermission('skills.edit')
+  @ApiOperation({ summary: '物理删除技能（skills.edit；清绑定+版本级联）' })
+  remove(@Param('id') id: string) {
+    return this.skillsService.remove(id);
   }
 }

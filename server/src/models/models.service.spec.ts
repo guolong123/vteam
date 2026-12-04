@@ -757,6 +757,7 @@ describe('ModelsService（模型凭据：加密存储/脱敏查询/软吊销）'
           name: 'DeepSeek V4 Flash',
           capabilities: undefined,
           enabled: true,
+          selected: true,
         },
       });
       // 显式重新添加（新建模型）→ 清除删除意图
@@ -1804,7 +1805,7 @@ describe('ModelsService（模型凭据：加密存储/脱敏查询/软吊销）'
       const result = await service.listCatalogModels();
 
       expect(prisma.model.findMany).toHaveBeenCalledWith({
-        where: { enabled: true },
+        where: { enabled: true, selected: true },
         orderBy: { createdAt: 'asc' },
         select: {
           id: true,
@@ -2952,6 +2953,31 @@ describe('ModelsService（模型凭据：加密存储/脱敏查询/软吊销）'
         }),
       );
       expect(result).toMatchObject({ configured: true });
+    });
+  });
+
+  describe('人工选中（团队/Agent 模型下拉可见性）', () => {
+    it('setSelected：批量只改 selected，且跳过已处于目标状态的行', async () => {
+      prisma.model.updateMany.mockResolvedValue({ count: 2 });
+      const result = await service.setSelected(['md_1', 'md_2'], false);
+      expect(prisma.model.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: ['md_1', 'md_2'] }, selected: { not: false } },
+        data: { selected: false },
+      });
+      expect(result).toEqual({ count: 2 });
+    });
+
+    it('findAll(available=1)：where 带 selected=true', async () => {
+      prisma.modelCredential.findMany.mockResolvedValue([]);
+      prisma.workerModelAvailability.findMany.mockResolvedValue([]);
+      prisma.model.findMany.mockResolvedValue([]);
+      prisma.$transaction.mockResolvedValue([0, []]);
+      await service.findAll({ available: true });
+      expect(prisma.model.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ selected: true }),
+        }),
+      );
     });
   });
 });

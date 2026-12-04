@@ -14,11 +14,11 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import { useAuthStore } from "@/lib/stores/authStore";
+import { useAuthStore, type User } from "@/lib/stores/authStore";
 import { neutral, radius, fontSize, fontFamily } from "@/src/theme/tokens";
 import { NavDock, NavTopBar, CmdKPanel, NAV_ITEMS, DEFAULT_CMDK_ITEMS } from "./index";
 import type { CmdKItem } from "./index";
-import { hasPermission, isPlatformAdmin, type RolePermissions } from "@/lib/permissions";
+import { canManageCurrentSpace, hasPermission, isPlatformAdmin } from "@/lib/permissions";
 import { ThemeToggle } from "@/src/theme/theme-toggle";
 import { WorkspaceSwitcher } from "./workspace-switcher";
 
@@ -40,6 +40,7 @@ const KEY_TO_PATH: Record<string, string> = {
   models: "/models",
   "git-repos": "/git-repos",
   skills: "/skills",
+  plugins: "/plugins",
   integrations: "/integrations",
   stats: "/stats",
   workspaces: "/workspaces",
@@ -85,6 +86,7 @@ const CMDK_NAV_PATH: Record<string, string> = {
   模型管理: "/models",
   仓库管理: "/git-repos",
   技能与工具: "/skills",
+  插件管理: "/plugins",
   集成渠道: "/integrations",
   统计看板: "/stats",
   工作空间: "/workspaces",
@@ -95,31 +97,35 @@ const CMDK_NAV_PATH: Record<string, string> = {
  * 导航 key → 可见性判定（对齐后端守卫语义，ISSUE-005 + Task 14 全局团队）：
  * - 无条目的 key（models）→ 后端无权限点（成员只读），始终显示；
  * - teams/agents/workers/skills → 矩阵 view 权限点（PermissionGuard teams:view 等）；
+ * - plugins → WorkspaceAdminGuard：平台管理员或当前空间管理员；
  * - users/roles/memories 已收敛至「系统管理」→ isPlatformAdmin 语义。
  * 全局 team ≠ 开放：仍需 PermissionGuard teams:view，未授权限的不显示入口（后端同 403）。
  */
-const NAV_VISIBLE: Record<string, (perms: RolePermissions) => boolean> = {
-  teams: (p) => hasPermission(p, "teams"),
-  chat: (p) => hasPermission(p, "chats"),
-  members: (p) => hasPermission(p, "members"),
-  agents: (p) => hasPermission(p, "agents"),
-  workers: (p) => hasPermission(p, "workers"),
-  skills: (p) => hasPermission(p, "skills"),
+type VisibilityCheck = (user: User | null) => boolean;
+
+const NAV_VISIBLE: Record<string, VisibilityCheck> = {
+  teams: (user) => hasPermission(user?.permissions, "teams"),
+  chat: (user) => hasPermission(user?.permissions, "chats"),
+  members: (user) => hasPermission(user?.permissions, "members"),
+  agents: (user) => hasPermission(user?.permissions, "agents"),
+  workers: (user) => hasPermission(user?.permissions, "workers"),
+  skills: (user) => hasPermission(user?.permissions, "skills"),
+  plugins: canManageCurrentSpace,
   // 统计看板 = 跨团队经营数据，仅平台管理员（与后端 AdminGuard 同一口径，
   // 前端闸门只是提前收敛体验；真正的门在服务端 controller）。
-  stats: isPlatformAdmin,
+  stats: (user) => isPlatformAdmin(user?.permissions),
   // 工作空间（我的空间 + 成员管理）：所有登录用户可见；
   // 创建/邀请/迁移等能力由后端按空间角色与平台管理员判定。
   workspaces: () => true,
-  system: isPlatformAdmin,
+  system: (user) => isPlatformAdmin(user?.permissions),
 };
 
 /** 路由首段 → 访问所需判定（旧管理路由在迁移完成前保留访问守卫） */
-const ROUTE_GUARD: Record<string, (perms: RolePermissions) => boolean> = {
+const ROUTE_GUARD: Record<string, VisibilityCheck> = {
   ...NAV_VISIBLE,
-  users: isPlatformAdmin,
-  roles: isPlatformAdmin,
-  memories: isPlatformAdmin,
+  users: (user) => isPlatformAdmin(user?.permissions),
+  roles: (user) => isPlatformAdmin(user?.permissions),
+  memories: (user) => isPlatformAdmin(user?.permissions),
 };
 
 /** 角色显示名（对齐 users 页 ROLE_LABEL：admin→管理员 / member→成员 / 其余原名） */
@@ -143,6 +149,7 @@ const PAGE_TITLE: Record<string, { title: string; subtitle: string }> = {
   models: { title: "模型管理", subtitle: "Provider 凭证与模型管理" },
   "git-repos": { title: "仓库管理", subtitle: "git 仓库凭证与 Agent 授权" },
   skills: { title: "技能与工具", subtitle: "管理技能库与工具注册" },
+  plugins: { title: "插件管理", subtitle: "管理 OpenCode 插件来源、options 与 Worker 安装状态" },
   integrations: { title: "集成渠道", subtitle: "外部渠道双向集成（企微智能机器人 + 通用 Webhook）" },
   stats: { title: "统计看板", subtitle: "跨团队 · 日/周/月粒度 · 任务/产出物/Token/成本与效率质量" },
   workspaces: {
@@ -246,10 +253,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (!hydrated || !token || !user) return;
     const seg = pathname.split("/")[1] ?? "";
     const check = ROUTE_GUARD[seg];
-    if (!check || check(user.permissions)) return;
+    if (!check || check(user)) return;
     const fallback = NAV_ITEMS.find(
       (item) =>
-        !NAV_VISIBLE[item.key] || NAV_VISIBLE[item.key](user.permissions),
+        !NAV_VISIBLE[item.key] || NAV_VISIBLE[item.key](user),
     )?.key;
     router.replace(fallback ? KEY_TO_PATH[fallback] : "/teams");
   }, [hydrated, token, pathname, user, router]);
@@ -259,7 +266,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (!user) return NAV_ITEMS;
     return NAV_ITEMS.filter(
       (item) =>
-        !NAV_VISIBLE[item.key] || NAV_VISIBLE[item.key](user.permissions),
+        !NAV_VISIBLE[item.key] || NAV_VISIBLE[item.key](user),
     );
   }, [user]);
 
@@ -272,7 +279,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       if (!path) return true;
       const seg = path.split("/")[1] ?? "";
       const check = ROUTE_GUARD[seg];
-      return !check || check(user.permissions);
+      return !check || check(user);
     });
   }, [user]);
 

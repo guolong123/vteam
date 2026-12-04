@@ -2442,27 +2442,16 @@ export function triggersQueryKey(taskId: string, teamId: string): string[] {
 function useTaskTriggers(taskId: string, teamId: string) {
   return useQuery({
     queryKey: triggersQueryKey(taskId, teamId),
-    queryFn: async () => {
-      const [byTask, byTeam] = await Promise.all([
-        taskId
-          ? api.get<TriggersResponse>("/triggers", {
-              query: { taskId, page: 1, pageSize: 100 },
-            })
-          : Promise.resolve(null),
-        api.get<TriggersResponse>("/triggers", {
-          query: { teamId, page: 1, pageSize: 100 },
-        }),
-      ]);
-      const seen = new Set<string>();
-      const items = [...(byTask?.items ?? []), ...(byTeam?.items ?? [])].filter(
-        (t) => {
-          if (seen.has(t.id)) return false;
-          seen.add(t.id);
-          return true;
-        },
-      );
-      return { items, total: items.length, page: 1, pageSize: 100 };
-    },
+    queryFn: () =>
+      taskId
+        ? api.get<TriggersResponse>("/triggers", {
+            // 成员调用必须同时带 teamId：服务端对非管理员强制要求团队作用域，
+            // 即使已按 taskId 过滤也如此（否则 403 TRIGGER_TEAM_SCOPE_REQUIRED）。
+            query: { taskId, ...(teamId ? { teamId } : {}), page: 1, pageSize: 100 },
+          })
+        : api.get<TriggersResponse>("/triggers", {
+            query: { teamId, page: 1, pageSize: 100 },
+          }),
     enabled: !!(taskId || teamId),
     // 错误态暂停轮询：接口持续报错时不再每 30s 重打刷错误条；用户手动重试或查询重新成功后恢复。
     refetchInterval: (query) =>

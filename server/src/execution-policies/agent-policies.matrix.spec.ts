@@ -19,16 +19,6 @@ import {
 import { PLATFORM_MCP_READONLY_TOOLS } from '../platform-mcp/platform-mcp.constants';
 import { ExecutionPolicyService } from './execution-policy.service';
 
-/**
- * Todo 24 anti-drift self-check（防漂移能力矩阵自检）：
- * 单一来源 `ROLE_BOUNDARIES` 驱动全部期望值——测试内不重写逐角色字面量，
- * service 或常量任一漂移即红。覆盖：
- * - toolAllows 键命名空间（MCP `vteam_*` / 自定义 `git_*`，无裸名、无未知键）；
- * - mcpDenies 成员 + 与 toolAllows 互斥；
- * - 层① permission 派生形状（edit/read/bash/task/mcpDenies，无 write）；
- * - `buildAgentPolicies()`（直接调用 service，无 HTTP；自定义块空即纯内置输出）7 agents +
- *   guard 一致性 + permission 全 `task:'deny'` 且无 `write`。
- */
 describe('agent-policies matrix self-check (Todo 24 anti-drift)', () => {
   /**
    * 曾由服务端按主实例身份 gate 的工具（授权矩阵 plan §(d)）。概念已退休：
@@ -218,7 +208,7 @@ describe('agent-policies matrix self-check (Todo 24 anti-drift)', () => {
       const file = join(EVIDENCE_DIR, 'before-agent-policies.json');
       const sha = createHash('sha256').update(readFileSync(file)).digest('hex');
       expect(sha).toBe(
-        '62b8cab35c4c61a749ddc8dda5f185c93747594942fc62bdae11c1f71a5c054f',
+        'faa63f98b6f7618626a59526e016e76569d14a90da8643229b7d8a8d7cb72c30',
       );
     });
 

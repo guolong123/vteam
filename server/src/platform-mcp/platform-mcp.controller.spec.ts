@@ -359,7 +359,7 @@ describe('PlatformMcpController (HTTP)', () => {
   });
 
   describe('tools/list', () => {
-    it('→ 返回 36 个工具（含 notify_agent/submit_artifact + 5 个 issue_* + task_transition + question_confirm + memory_save/memory_list/memory_update + memory_archive/memory_merge + team_view/my_profile + team_add_member + plan_complete/plan_finalize/plan_confirm + channel_send + wecom_reply + task_create + skill_create + git_repos_list + hook_register + hook_cancel + secret_command + tool_schema；自造 plan 域 5 工具已下线，plan_complete 为完工闭环）且 inputSchema 为 JSON Schema', async () => {
+    it('→ 返回 40 个工具（含 notify_agent/submit_artifact + 5 个 issue_* + task_transition + question_confirm + memory_save/memory_list/memory_update + memory_archive/memory_merge + team_view/my_profile + team_add_member + plan_complete/plan_finalize/plan_confirm + channel_send + wecom_reply + task_create + skill_create/skill_list/skill_get/skill_update/skill_delete + git_repos_list + hook_register + hook_cancel + secret_command + tool_schema；自造 plan 域 5 工具已下线，plan_complete 为完工闭环）且 inputSchema 为 JSON Schema', async () => {
       const res = await mcpPost()
         .set('x-worker-id', 'w_0001')
         .send({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })
@@ -407,6 +407,10 @@ describe('PlatformMcpController (HTTP)', () => {
         'wecom_reply',
         'task_create',
         'skill_create',
+        'skill_list',
+        'skill_get',
+        'skill_update',
+        'skill_delete',
         'git_repos_list',
         'hook_register',
         'hook_cancel',
@@ -444,6 +448,25 @@ describe('PlatformMcpController (HTTP)', () => {
           expect(tool.inputSchema).toMatchObject({
             type: 'object',
             properties: expect.objectContaining({ name: { type: 'string' } }),
+          });
+          continue;
+        }
+        if (tool.name === 'skill_list') {
+          expect(tool.inputSchema).toMatchObject({
+            type: 'object',
+            properties: expect.objectContaining({ name: { type: 'string' } }),
+          });
+          continue;
+        }
+        if (
+          tool.name === 'skill_get' ||
+          tool.name === 'skill_update' ||
+          tool.name === 'skill_delete'
+        ) {
+          // 技能管理工具按 id 定位业务对象；上下文字段可选但必须存在，供统一权限门解析调用方
+          expect(tool.inputSchema).toMatchObject({
+            type: 'object',
+            properties: expect.objectContaining({ id: { type: 'string' } }),
           });
           continue;
         }
@@ -909,6 +932,97 @@ describe('PlatformMcpController (HTTP)', () => {
         reason: 'ok',
         issueBound: false,
       });
+    });
+
+    it('group_post completion → 同时校验 chat.post 与 chat.notify 权限并透传', async () => {
+      service.groupPost.mockResolvedValueOnce({
+        messageId: 'm_1',
+        channelId: 'c_1',
+        attachment: null,
+        completion: {
+          targetInstanceId: 'ta_main',
+          type: 'answer',
+          stage: 'end',
+          reason: 'join-pending',
+        },
+      });
+      const completion = {
+        targetInstanceId: 'ta_main',
+        type: 'answer' as const,
+        stage: 'end' as const,
+      };
+      const res = await mcpPost()
+        .set('x-worker-id', 'w_0001')
+        .send({
+          jsonrpc: '2.0',
+          id: 12,
+          method: 'tools/call',
+          params: {
+            name: 'group_post',
+            arguments: {
+              taskId: 't_1',
+              content: '已完成',
+              selfInstanceId: 'ta_product',
+              completion,
+            },
+          },
+        })
+        .expect(200);
+
+      expect(service.groupPost).toHaveBeenCalledWith(
+        expect.objectContaining({ workerId: 'w_0001' }),
+        {
+          taskId: 't_1',
+          content: '已完成',
+          selfInstanceId: 'ta_product',
+          completion,
+        },
+      );
+      expect(toolPermission.assertToolAllowed).toHaveBeenNthCalledWith(
+        1,
+        'tmm_sender',
+        'group_post',
+      );
+      expect(toolPermission.assertToolAllowed).toHaveBeenNthCalledWith(
+        2,
+        'tmm_sender',
+        'notify_agent',
+      );
+      expect(
+        JSON.parse(res.body.result.content[0].text as string),
+      ).toMatchObject({
+        completion: { reason: 'join-pending', stage: 'end' },
+      });
+    });
+
+    it('group_post completion 缺 chat.notify 权限 → 403 且不落群消息', async () => {
+      toolPermission.assertToolAllowed.mockImplementation(
+        async (_caller: string, tool: string) => {
+          if (tool === 'notify_agent') {
+            throw new ForbiddenException('chat.notify denied');
+          }
+        },
+      );
+      const res = await mcpPost()
+        .set('x-worker-id', 'w_0001')
+        .send({
+          jsonrpc: '2.0',
+          id: 13,
+          method: 'tools/call',
+          params: {
+            name: 'group_post',
+            arguments: {
+              taskId: 't_1',
+              content: '不应发布',
+              selfInstanceId: 'ta_product',
+              completion: { targetInstanceId: 'ta_main', stage: 'end' },
+            },
+          },
+        })
+        .expect(200);
+
+      expect(res.body.error.code).toBe(-32003);
+      expect(service.groupPost).not.toHaveBeenCalled();
     });
 
     it('submit_artifact → service.submitArtifact 收到 taskId/selfInstanceId/type/title/content', async () => {
@@ -2185,7 +2299,7 @@ describe('PlatformMcpController (HTTP)', () => {
         count: number;
         tools: string[];
       };
-      expect(body.count).toBe(36);
+      expect(body.count).toBe(40);
       expect(
         body.tools.some((line) => line.startsWith('issue_transition ')),
       ).toBe(true);

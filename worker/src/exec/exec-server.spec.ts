@@ -27,6 +27,7 @@ import {
   OpenCodeDriver,
 } from '../driver/opencode-driver';
 import { getLoad, resetInstanceCount } from '../instance-tracker';
+import { PluginSynchronizer } from '../plugins/plugin-sync';
 import {
   ExecServer,
   KNOWN_SESSIONS_LIMIT,
@@ -1513,7 +1514,20 @@ describe('ExecServer：GET /file（FR-41 文件拉取端点）', () => {
     expect(res.status).toBe(400);
   });
 
-  it('超过 10MB 上限 → 413', async () => {
+  it('上限对齐 20MB（11.5MB 的 Word 等大文件可拉取）', () => {
+    expect(MAX_FILE_FETCH_BYTES).toBe(20 * 1024 * 1024);
+  });
+
+  it('11.5MB 文件 → 200（回归：此前 10MB 上限在此 413）', async () => {
+    const doc = join(tmpDir, 'big.docx');
+    fs.writeFileSync(doc, Buffer.alloc(Math.round(11.5 * 1024 * 1024), 0x41));
+
+    const res = await getFile(bound, doc, TOKEN);
+
+    expect(res.status).toBe(200);
+  });
+
+  it('超过 20MB 上限 → 413', async () => {
     const big = join(tmpDir, 'big.bin');
     fs.writeFileSync(big, Buffer.alloc(MAX_FILE_FETCH_BYTES + 1, 0x41));
 
@@ -4271,6 +4285,204 @@ describe('ExecServer：POST /config/reload 与 /config/restart（独立模式的
       const restartRes = await postConfig(bound, 'restart', 'tok');
       expect(restartRes.status).toBe(404);
       expect(reloadServe).not.toHaveBeenCalled();
+    } finally {
+      await exec.stop();
+    }
+  });
+});
+
+describe('ExecServer：/config/plugins（独立模式插件直接注册）', () => {
+  function request(
+    port: number,
+    method: 'GET' | 'POST',
+    token: string | undefined,
+    body?: unknown,
+  ): Promise<{ status: number; body: Record<string, unknown> }> {
+    return new Promise((resolve, reject) => {
+      const headers: Record<string, string> = {};
+      if (token !== undefined) headers['X-Worker-Token'] = token;
+      let payload = '';
+      if (body !== undefined) {
+        headers['Content-Type'] = 'application/json';
+        payload = JSON.stringify(body);
+      }
+      const req = http.request(
+        {
+          host: '127.0.0.1',
+          port,
+          path: '/config/plugins',
+          method,
+          headers: { ...headers, 'Content-Length': Buffer.byteLength(payload) },
+        },
+        (res) => {
+          let chunks = '';
+          res.on('data', (c: Buffer) => {
+            chunks += c.toString('utf8');
+          });
+          res.on('end', () =>
+            resolve({ status: res.statusCode ?? 0, body: JSON.parse(chunks || '{}') }),
+          );
+        },
+      );
+      req.on('error', reject);
+      req.end(payload);
+    });
+  }
+
+  function fakePluginSync(statuses: Record<string, unknown>[] = []) {
+    const sync = {
+      sync: jest.fn().mockResolvedValue({
+        ok: true,
+        changed: true,
+        authoritative: true,
+        statuses,
+      }),
+      statusSnapshot: jest.fn().mockReturnValue(statuses),
+    };
+    return sync as unknown as PluginSynchronizer & {
+      sync: jest.Mock;
+      statusSnapshot: jest.Mock;
+    };
+  }
+
+  const npmBody = {
+    plugins: [
+      {
+        id: 'plg_npm',
+        name: 'npm',
+        sourceType: 'npm',
+        sourceSpec: '@acme/plugin@1.0.0',
+      },
+    ],
+  };
+
+  it('POST 直接注册：带 token → 200 + written/status，注册模式仍 404', async () => {
+    const { driver } = mockDriver();
+    const { sender } = createSender();
+    const pluginSync = fakePluginSync([
+      { pluginId: 'plg_npm', status: 'active' },
+    ]);
+    const exec = new ExecServer({
+      port: 0,
+      driver,
+      sender,
+      workerToken: 'tok',
+      standalone: true,
+      pluginSync,
+      workerId: 'w_test',
+      logger: SILENT_LOGGER,
+    });
+    const bound = await exec.start();
+    try {
+      const ok = await request(bound, 'POST', 'tok', npmBody);
+      expect(ok.status).toBe(200);
+      expect(ok.body.written).toEqual({ plugins: ['plg_npm'] });
+      expect(ok.body.restart).toBe('not-required');
+      expect(pluginSync.sync).toHaveBeenCalledTimes(1);
+      const override = pluginSync.sync.mock.calls[0][1] as {
+        snapshot: { workerId: string };
+      };
+      expect(override.snapshot.workerId).toBe('w_test');
+    } finally {
+      await exec.stop();
+    }
+
+    const registered = new ExecServer({
+      port: 0,
+      driver,
+      sender,
+      workerToken: 'tok',
+      standalone: false,
+      pluginSync,
+      workerId: 'w_test',
+      logger: SILENT_LOGGER,
+    });
+    const bound2 = await registered.start();
+    try {
+      const res = await request(bound2, 'POST', 'tok', npmBody);
+      expect(res.status).toBe(404);
+      expect(String(res.body.error)).toContain('独立模式');
+    } finally {
+      await registered.stop();
+    }
+  });
+
+  it('GET /config/plugins：读取状态快照；缺 token → 401；未注入插件同步器 → 503', async () => {
+    const { driver } = mockDriver();
+    const { sender } = createSender();
+    const pluginSync = fakePluginSync([
+      { pluginId: 'plg_npm', status: 'active' },
+    ]);
+    const exec = new ExecServer({
+      port: 0,
+      driver,
+      sender,
+      workerToken: 'tok',
+      standalone: true,
+      pluginSync,
+      workerId: 'w_test',
+      logger: SILENT_LOGGER,
+    });
+    const bound = await exec.start();
+    try {
+      const ok = await request(bound, 'GET', 'tok');
+      expect(ok.status).toBe(200);
+      expect(ok.body.plugins).toEqual([
+        { pluginId: 'plg_npm', status: 'active' },
+      ]);
+      expect((await request(bound, 'GET', 'wrong')).status).toBe(401);
+    } finally {
+      await exec.stop();
+    }
+
+    const noSync = new ExecServer({
+      port: 0,
+      driver,
+      sender,
+      workerToken: 'tok',
+      standalone: true,
+      logger: SILENT_LOGGER,
+    });
+    const bound2 = await noSync.start();
+    try {
+      const res = await request(bound2, 'GET', 'tok');
+      expect(res.status).toBe(503);
+      expect(String(res.body.error)).toContain('插件直接注册未启用');
+    } finally {
+      await noSync.stop();
+    }
+  });
+
+  it('请求体非法 → 400；同步失败 → 502 且回带 statuses', async () => {
+    const { driver } = mockDriver();
+    const { sender } = createSender();
+    const pluginSync = fakePluginSync();
+    pluginSync.sync.mockResolvedValueOnce({
+      ok: false,
+      changed: false,
+      authoritative: true,
+      error: 'install failed',
+      statuses: [{ pluginId: 'plg_npm', status: 'failed' }],
+    });
+    const exec = new ExecServer({
+      port: 0,
+      driver,
+      sender,
+      workerToken: 'tok',
+      standalone: true,
+      pluginSync,
+      workerId: 'w_test',
+      logger: SILENT_LOGGER,
+    });
+    const bound = await exec.start();
+    try {
+      expect((await request(bound, 'POST', 'tok', {})).status).toBe(400);
+      const failed = await request(bound, 'POST', 'tok', npmBody);
+      expect(failed.status).toBe(502);
+      expect(String(failed.body.error)).toContain('install failed');
+      expect(failed.body.sync).toMatchObject({
+        statuses: [{ pluginId: 'plg_npm', status: 'failed' }],
+      });
     } finally {
       await exec.stop();
     }

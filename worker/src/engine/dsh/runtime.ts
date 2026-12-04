@@ -59,6 +59,7 @@ export function dshCapabilities(engineVersion: string): EngineCapabilities {
     planFiles: false,
     steer: false,
     mcpStatusProbe: false,
+    pluginSync: false,
   };
 }
 

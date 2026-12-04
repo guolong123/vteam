@@ -85,6 +85,8 @@ export class WorkerCapabilitiesDto {
     planFiles?: boolean;
     steer?: boolean;
     mcpStatusProbe?: boolean;
+    /** 平台 OpenCode 插件同步能力；旧 worker 缺省 = 不支持。 */
+    pluginSync?: boolean;
     /**
      * @deprecated 已下线能力位（2026-11-21「外部 agent」功能移除）。
      *

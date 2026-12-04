@@ -72,10 +72,29 @@ ARG OPENCODE_CLI_SPEC=@opencode/cli@2.3.2
 # 失效（v1.1.1→v1.2.0 实测：基础镜像 tag 浮动 + 未钉版本 ⇒ 6 个构建 job 的缓存命中数为 0，
 # 镜像层全变 ⇒ 集群每次发布都要整包重拉）。`agent-browser` 的版本同时决定它下载的
 # Chrome for Testing 版本（`agent-browser install` 无版本参数）⇒ 钉住它，Chrome 层才稳定。
-ARG AGENT_BROWSER_SPEC=agent-browser@0.27.0
-RUN npm i -g "${OPENCODE_CLI_SPEC}" "${AGENT_BROWSER_SPEC}" && \
+# agent-browser 0.45.0：保留 0.33.1 起的 idle timeout backstop，并用下方 5m 覆盖；
+# --restore (v0.31.0) 一并启用，保 cookies/localStorage 登录态；注意它**不保
+# 打开的 tabs**（实测各版本均如此）。worker shim 注入 --restore <scope>，
+# 见 src/browser/browser-tools.ts。
+ARG AGENT_BROWSER_SPEC=agent-browser@0.45.0
+RUN set -e; \
+    npm i -g "${OPENCODE_CLI_SPEC}" "${AGENT_BROWSER_SPEC}" && \
     echo "opencode CLI installed: $(opencode --version)" && \
-    echo "agent-browser installed: $(agent-browser --version)"
+    echo "agent-browser installed: $(agent-browser --version)" && \
+    # 镜像瘦身（2026-11-28）：npm 全局安装的 tarball 缓存留在 /root/.npm（实测 630MB），
+    # 必须在**同一层**清掉——放到后续层删除不会缩小总层数与总体积。
+    npm cache clean --force && \
+    # @opencode/cli 的 optionalDependencies 会把当前架构的 glibc/baseline/musl 四种
+    # 平台二进制全装进来（x64 实测 4×242MB），但 postinstall 在构建期就选定了其中一个
+    # 并硬链到 bin/opencode.exe，运行期不会再用其余变体。只保留当前架构的 glibc 包。
+    CLI_MOD=/usr/local/lib/node_modules/@opencode/cli/node_modules/@opencode; \
+    ARCH="$(uname -m)"; \
+    if [ "$ARCH" = "x86_64" ]; then KEEP="cli-linux-x64"; else KEEP="cli-linux-arm64"; fi; \
+    for d in "$CLI_MOD"/cli-linux-*; do \
+      [ -d "$d" ] || continue; \
+      [ "$(basename "$d")" = "$KEEP" ] || rm -rf "$d"; \
+    done; \
+    echo "opencode platform packages kept: $(ls "$CLI_MOD")"
 # 系统依赖：git 工具链 + Agent 常用命令 + Chrome 运行库
 # 说明：git/openssh-client 为 git 工具链路保留；python3/pip3（Agent 跑脚本/数据分析）、
 # curl（HTTP 请求）、jq（JSON 处理）、bash（Agent 脚本常依赖 bash）、wget（下载）、
@@ -177,6 +196,15 @@ ENV SERVER_URL=http://server:3000
 ENV WORKER_ID=w_keta-worker
 # agent-browser 容器内默认参数（--no-sandbox 为容器必开；--disable-gpu 无 GPU 环境必开）
 ENV AGENT_BROWSER_ARGS=--no-sandbox,--disable-gpu
+# 浏览器空闲自动关闭 + restore 状态持久化：减少长期驻留的 Chrome 进程树。
+ENV AGENT_BROWSER_IDLE_TIMEOUT_MS=300000
+ENV AGENT_BROWSER_RESTORE_SAVE=auto
+ENV AGENT_BROWSER_AUTOSAVE_INTERVAL_MS=15000
+ENV AGENT_BROWSER_STATE_EXPIRE_DAYS=7
+# 浏览器 shim 的并发上限；不等同于 WORKER_MAX_INSTANCES，避免 N 个会话同时拉起 N 棵 Chrome。
+ENV VTEAM_BROWSER_MAX_CONCURRENT_SESSIONS=3
+# profile 冷数据保留期；shim 在关闭全部会话后清理超过该时间未使用的目录。
+ENV VTEAM_BROWSER_PROFILE_RETENTION_MS=604800000
 # 可选：stream/dashboard 端口（默认 OS 随机，此处不固定，避免多实例冲突）
 # ENV AGENT_BROWSER_STREAM_PORT=9223
 

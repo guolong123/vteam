@@ -1188,6 +1188,24 @@ describe('seed（计划 skills + 评审子句）', () => {
         rolePrompt: BUILTIN_ROLE_PROMPTS[role.key],
         sortOrder: role.sortOrder,
       });
+      if (role.key === 'project_manager') {
+        expect(call?.[0].create.disciplinePrompt).toContain(
+          '分配任务前先确认成员状态',
+        );
+        expect(call?.[0].create.disciplinePrompt).toContain('保证分配策略均匀');
+        expect(call?.[0].create.disciplinePrompt).toContain(
+          '不要使用各种编号指代',
+        );
+      } else {
+        // 执行岗位（PM 以外 6 岗）内置「先确认 → 拆小任务 → 每段回状态」纪律
+        expect(call?.[0].create.disciplinePrompt).toContain('【执行岗位纪律】');
+        expect(call?.[0].create.disciplinePrompt).toContain('回复一条确认');
+        expect(call?.[0].create.disciplinePrompt).toContain(
+          '拆成几个能独立交付的小任务',
+        );
+        expect(call?.[0].create.disciplinePrompt).toContain('每完成一段');
+        expect(call?.[0].create.disciplinePrompt).toContain('回复一次状态');
+      }
       const patches = mockPrisma.agentRole.updateMany.mock.calls.filter(
         (c) => String(c[0].where?.id) === role.id,
       );
@@ -1308,7 +1326,7 @@ describe('seed（计划 skills + 评审子句）', () => {
       key: { in: [...EXTERNAL_AGENT_ROLE_KEYS] },
       capabilities: { equals: Prisma.DbNull },
     });
-    // 语义：外部岗位的 vteam_* 最小权限集照旧（9 true / 20 false）；
+    // 语义：外部岗位的 vteam_* 最小权限集照旧（9 true / 26 false，含 4 个技能管理新工具）；
     // T11 三档开关【不发射】（键缺失 ⇒ default-allow ⇒ 保留其 git/browser 能力）。
     expect(
       Object.values(EXTERNAL_AGENT_ROLE_CAPABILITIES).filter(Boolean),
@@ -1317,7 +1335,7 @@ describe('seed（计划 skills + 评审子句）', () => {
       Object.values(EXTERNAL_AGENT_ROLE_CAPABILITIES).filter(
         (v) => v === false,
       ),
-    ).toHaveLength(22);
+    ).toHaveLength(26);
     for (const key of EXTERNAL_AGENT_UNMANAGED_CAPABILITY_KEYS) {
       expect(EXTERNAL_AGENT_ROLE_CAPABILITIES).not.toHaveProperty(key);
       expect(isCapabilityGranted(EXTERNAL_AGENT_ROLE_CAPABILITIES, key)).toBe(

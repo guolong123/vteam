@@ -166,6 +166,20 @@ describe('worker 协议契约（T1 双端 JSON 互通）', () => {  it('Register
     expect(parsed.health).toBe('degraded');
   });
 
+  it('插件命令与心跳状态 round-trip（plugin-check/update + pluginStatus）', () => {
+    const command: WorkerCommand = {
+      type: WORKER_COMMAND_TYPES.PLUGIN_UPDATE,
+      resourceVersion: 'v-plugin',
+      payload: { pluginId: 'plg_1' },
+    };
+    const heartbeat: HeartbeatWorkerPayload = {
+      workerId: 'w_1', load: { instances: 0 }, health: 'ok',
+      pluginStatus: [{ pluginId: 'plg_1', status: 'active', installedVersion: '1.2.3', updateAvailable: false }],
+    };
+    expect(JSON.parse(JSON.stringify(command))).toEqual(command);
+    expect(JSON.parse(JSON.stringify(heartbeat))).toEqual(heartbeat);
+  });
+
   it('WorkerEventPayload 序列化/反序列化后字段完整（对齐 POST /worker/events，含 seq）', () => {
     const event: WorkerEventPayload = {
       workerId: 'w_0000000001',
