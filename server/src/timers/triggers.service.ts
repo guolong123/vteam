@@ -55,6 +55,64 @@ export interface TriggerDisplay {
   ownerLabel: string;
   taskLabel: string | null;
   description: string;
+  /** 触发机制（前端 Tab / 详情分组依据）。 */
+  mechanism: 'once' | 'repeat' | 'condition' | 'system';
+  /** 触发机制中文名（一次性定时 / 周期定时 / 条件触发 / 系统自动）。 */
+  mechanismLabel: string;
+  /** 何时触发的人话（「每天 09:00（北京时间）」等）。 */
+  scheduleText: string;
+  /** 谁设置的（注册 hook 的 Agent / 系统）。 */
+  creatorLabel: string;
+  /** 触发后消息发给谁（目标席位名称）。 */
+  recipientLabel: string;
+  /** 触发后消息发到哪个群聊。 */
+  recipientChannel: string | null;
+  /** 重复次数说明（一次性为 null）。 */
+  repeatText: string | null;
+}
+
+/* 展示富化上下文（一次列表请求内批量 join 的内存投影）。 */
+interface MemberView {
+  id: string;
+  alias: string | null;
+  agent: { name: string } | null;
+  role: { key: string; name: string } | null;
+}
+interface TeamView {
+  id: string;
+  name: string;
+}
+interface ChannelView {
+  id: string;
+  type: string;
+  team: TeamView | null;
+}
+interface TaskView {
+  id: string;
+  title: string;
+  team: TeamView | null;
+}
+interface HookView {
+  id: string;
+  wakeText: string;
+  kind: string;
+  target: unknown;
+  ownerInstanceId: string;
+  repeatIntervalMs: number | null;
+  repeatMaxFires: number | null;
+  dueAt: Date | null;
+  fireCount: number;
+  status: string;
+}
+interface DisplayCtx {
+  teams: Map<string, TeamView>;
+  channels: Map<string, ChannelView>;
+  tasks: Map<string, TaskView>;
+  members: Map<string, MemberView>;
+  sessions: Map<string, { id: string; teamMemberId: string | null }>;
+  hooks: Map<string, HookView>;
+  receipts: Map<string, { id: string; summary: string }>;
+  issues: Map<string, { id: string; title: string }>;
 }
 
 /** 已删除标记（缺失引用的统一降级后缀，行内保留 raw id 可追查）。 */
@@ -140,8 +198,28 @@ export class TriggersService {
     }
     const updated = (await this.prisma.trigger.update({
       where: { id },
-      data: { status: TRIGGER_STATUS.CANCELLED },
+      data: {
+        status: TRIGGER_STATUS.CANCELLED,
+        skipReason: '手动取消（用户在触发器页面操作）',
+      },
     })) as Trigger;
+    // hook_fire 行：同步把配对 hook 标 cancelled。否则 trigger-reconciler
+    // direction-a 会把「fire 终态 + hook pending」判为孤儿并重挂 fire 行，
+    // 页面上的取消对 hook 形同虚设（周期 hook 更会继续唤醒）。
+    // 老测试 mock / 老库无 hook delegate 时跳过，不影响 trigger 取消本身。
+    if (row.kind === TRIGGER_KIND.HOOK_FIRE) {
+      try {
+        const hookId = (row.payload as { hookId?: unknown } | null)?.hookId;
+        if (typeof hookId === 'string' && hookId) {
+          await this.prisma.hook?.updateMany({
+            where: { id: hookId, status: TRIGGER_STATUS.PENDING },
+            data: { status: TRIGGER_STATUS.CANCELLED },
+          });
+        }
+      } catch {
+        // 观测缺口可容忍：handler 侧 status 校验保证已取消的 hook 永不唤醒。
+      }
+    }
     const [display] = await this.enrichDisplays([updated]);
     return this.toItem(updated, display);
   }
@@ -169,9 +247,14 @@ export class TriggersService {
     }
     if (await this.isPlatformAdmin(viewer)) {
       if (query.teamId) {
-        payloadAnd.push({
-          payload: { path: '$.teamId', equals: query.teamId },
-        });
+        // 与成员视角同口径：团队归属 = scope 直标 team / payload.teamId /
+        // owner 所在团队。此前 admin 只匹配 payload.teamId，导致 scopeType=team
+        // 的会话静默看门狗等行在会话页按团队查时整类丢失。
+        return {
+          ...scalar,
+          OR: await this.teamAttributionOr(query.teamId),
+          ...(payloadAnd.length > 0 ? { AND: payloadAnd } : {}),
+        };
       }
       return {
         ...scalar,
@@ -208,6 +291,9 @@ export class TriggersService {
     const or: Prisma.TriggerWhereInput[] = [
       { scopeType: 'team', scopeId: teamId },
       { payload: { path: '$.teamId', equals: teamId } },
+      // 会话静默看门狗等 durable 行把归属写在 payload.scope = "team:<id>" 里，
+      // scope_type/scope_id 均为 NULL——缺这一路整类行在团队查询中消失。
+      { payload: { path: '$.scope', equals: `team:${teamId}` } },
     ];
     const memberIds = await this.teamInstanceIds(teamId);
     if (memberIds.length > 0) {
@@ -387,6 +473,14 @@ export class TriggersService {
           receiptIds.add(receiptId);
         const issueId = p['issueId'];
         if (typeof issueId === 'string' && issueId) issueIds.add(issueId);
+        // 会话静默看门狗等 durable 行把归属写在 payload.scope = "team:<id>" /
+        // "task:<id>" 字符串里（scope_type/id 为 NULL），纳入批量富化。
+        const scope = p['scope'];
+        if (typeof scope === 'string' && scope) {
+          const [kind, id] = scope.split(':', 2);
+          if (kind === 'team' && id) teamIds.add(id);
+          else if (kind === 'task' && id) taskIds.add(id);
+        }
       });
       // sessions 先行：带 teamMember include（Prisma 内部批处理 join，无 N+1），
       // 解析出的成员 id 合并进 memberIds 后再走 members 批量，ctx 保持扁平形状
@@ -464,9 +558,20 @@ export class TriggersService {
             },
             memberIds,
           ),
-          this.inIds<{ id: string; wakeText: string }>(
+          this.inIds<HookView>(
             'hook',
-            { id: true, wakeText: true },
+            {
+              id: true,
+              wakeText: true,
+              kind: true,
+              target: true,
+              ownerInstanceId: true,
+              repeatIntervalMs: true,
+              repeatMaxFires: true,
+              dueAt: true,
+              fireCount: true,
+              status: true,
+            },
             hookIds,
           ),
           this.inIds<{ id: string; summary: string }>(
@@ -482,7 +587,7 @@ export class TriggersService {
         ]);
       const byId = <T extends { id: string }>(list: T[]): Map<string, T> =>
         new Map(list.map((e) => [e.id, e]));
-      const ctx = {
+      const ctx: DisplayCtx = {
         teams: byId<{ id: string; name: string }>(teams),
         channels: byId<{
           id: string;
@@ -506,7 +611,7 @@ export class TriggersService {
             teamMemberId: s.teamMember?.id ?? null,
           })),
         ),
-        hooks: byId<{ id: string; wakeText: string }>(hooks),
+        hooks: byId<HookView>(hooks),
         receipts: byId<{ id: string; summary: string }>(receipts),
         issues: byId<{ id: string; title: string }>(issues),
       };
@@ -563,48 +668,30 @@ export class TriggersService {
 
   private fallbackDisplay(row: Trigger): TriggerDisplay {
     return {
-      scopeLabel:
-        row.scopeType && row.scopeId
-          ? `${row.scopeType}/${row.scopeId}`
-          : '全局',
+      scopeLabel: '范围信息不可用',
       scopeTeam: null,
-      ownerLabel: row.ownerInstanceId ?? '—',
+      ownerLabel: '未识别的成员',
       taskLabel: null,
       description: this.kindLabel(row.kind),
+      mechanism: this.mechanismOf(row).key,
+      mechanismLabel: this.mechanismOf(row).label,
+      scheduleText: `一次性 · ${this.formatBeijing(row.dueAt)}`,
+      creatorLabel: '系统',
+      recipientLabel: '未指定成员',
+      recipientChannel: null,
+      repeatText: null,
     };
   }
 
   private buildDisplay(
     row: Trigger,
     p: Record<string, unknown>,
-    ctx: {
-      teams: Map<string, { id: string; name: string }>;
-      channels: Map<
-        string,
-        { id: string; type: string; team: { id: string; name: string } | null }
-      >;
-      tasks: Map<
-        string,
-        { id: string; title: string; team: { id: string; name: string } | null }
-      >;
-      members: Map<
-        string,
-        {
-          id: string;
-          alias: string | null;
-          agent: { name: string } | null;
-          role: { key: string; name: string } | null;
-        }
-      >;
-      sessions: Map<string, { id: string; teamMemberId: string | null }>;
-      hooks: Map<string, { id: string; wakeText: string }>;
-      receipts: Map<string, { id: string; summary: string }>;
-      issues: Map<string, { id: string; title: string }>;
-    },
+    ctx: DisplayCtx,
   ): TriggerDisplay {
     const taskId = this.str(p['taskId']);
     const teamId = this.str(p['teamId']);
     const channelId = this.str(p['channelId']);
+    const scope = this.str(p['scope']);
     const task = taskId ? ctx.tasks.get(taskId) : undefined;
     const payloadTeam = teamId ? ctx.teams.get(teamId) : undefined;
     const channel = channelId ? ctx.channels.get(channelId) : undefined;
@@ -614,7 +701,7 @@ export class TriggersService {
     let taskLabel: string | null = null;
     if (row.scopeType === 'team' && row.scopeId) {
       const t = ctx.teams.get(row.scopeId);
-      scopeLabel = t ? t.name : `${row.scopeId}${DELETED_MARK}`;
+      scopeLabel = t ? t.name : `已删除的范围${DELETED_MARK}`;
       scopeTeam = t ? t.name : null;
     } else if (row.scopeType === 'channel' && row.scopeId) {
       const c = ctx.channels.get(row.scopeId);
@@ -622,7 +709,7 @@ export class TriggersService {
         scopeLabel = `${c.team?.name ?? c.type} · ${this.channelLabel(c.type)}`;
         scopeTeam = c.team?.name ?? null;
       } else {
-        scopeLabel = `${row.scopeId}${DELETED_MARK}`;
+        scopeLabel = `已删除的范围${DELETED_MARK}`;
       }
     } else if (row.scopeType === 'task' && row.scopeId) {
       const t = ctx.tasks.get(row.scopeId);
@@ -631,26 +718,37 @@ export class TriggersService {
         scopeTeam = t.team?.name ?? null;
         taskLabel = t.title;
       } else {
-        scopeLabel = `${row.scopeId}${DELETED_MARK}`;
+        scopeLabel = `已删除的范围${DELETED_MARK}`;
       }
     } else if (task) {
       scopeLabel = task.title;
       scopeTeam = task.team?.name ?? payloadTeam?.name ?? null;
       taskLabel = task.title;
     } else if (taskId) {
-      scopeLabel = `${taskId}${DELETED_MARK}`;
+      scopeLabel = `已删除的任务${DELETED_MARK}`;
       scopeTeam = payloadTeam?.name ?? null;
     } else if (channel) {
       scopeLabel = `${channel.team?.name ?? channel.type} · ${this.channelLabel(channel.type)}`;
       scopeTeam = channel.team?.name ?? null;
     } else if (channelId) {
-      scopeLabel = `${channelId}${DELETED_MARK}`;
+      scopeLabel = `已删除的群聊${DELETED_MARK}`;
       scopeTeam = payloadTeam?.name ?? null;
     } else if (payloadTeam) {
       scopeLabel = payloadTeam.name;
       scopeTeam = payloadTeam.name;
+    } else if (scope?.startsWith('team:')) {
+      const id = scope.slice(5);
+      const t = ctx.teams.get(id);
+      scopeLabel = t ? t.name : `已删除的团队${DELETED_MARK}`;
+      scopeTeam = t?.name ?? null;
+    } else if (scope?.startsWith('task:')) {
+      const id = scope.slice(5);
+      const t = ctx.tasks.get(id);
+      scopeLabel = t ? t.title : `已删除的任务${DELETED_MARK}`;
+      scopeTeam = t?.team?.name ?? null;
+      taskLabel = t?.title ?? null;
     } else if (teamId) {
-      scopeLabel = `${teamId}${DELETED_MARK}`;
+      scopeLabel = `已删除的团队${DELETED_MARK}`;
     } else {
       scopeLabel = '全局';
     }
@@ -664,16 +762,27 @@ export class TriggersService {
     let ownerLabel = '—';
     if (ownerId) {
       const m = ctx.members.get(ownerId);
-      if (m) {
-        const alias = m.alias ?? m.agent?.name ?? ownerId;
-        // 角色来源（agent-role-decommission todo 5）：成员绑定角色的机器键
-        // `AgentRole.key`；未绑 → 回退 agent.name（与旧 `agent.role ?? agent.name` 同规则）。
-        const role = roleKeyOf(m) ?? m.agent?.name;
-        ownerLabel = role && alias !== role ? `${alias}（${role}）` : alias;
-      } else {
-        ownerLabel = `${ownerId}${DELETED_MARK}`;
-      }
+      ownerLabel = m
+        ? this.memberName(m, ownerId)
+        : `未识别的成员${DELETED_MARK}`;
     }
+
+    // hook 血缘：创建者 / 接收者 / 投递群 / 周期规则全部从 hook 行解析，
+    // 页面不再暴露任何 tmm_/c_/hks_ raw id（raw id 仅在详情「技术信息」折叠区）。
+    const hook = this.str(p['hookId'])
+      ? ctx.hooks.get(this.str(p['hookId']) as string)
+      : undefined;
+    const hookTarget = this.hookTargetOf(hook);
+    const recipientId = hookTarget.targetInstanceId;
+    const recipient = recipientId ? ctx.members.get(recipientId) : undefined;
+    const wakeChannel = hookTarget.channelId
+      ? ctx.channels.get(hookTarget.channelId)
+      : undefined;
+    const creator = hook?.ownerInstanceId
+      ? ctx.members.get(hook.ownerInstanceId)
+      : undefined;
+    const mechanism = this.mechanismOf(row, hook);
+    const isHookRow = row.kind === TRIGGER_KIND.HOOK_FIRE;
 
     return {
       scopeLabel,
@@ -681,7 +790,159 @@ export class TriggersService {
       ownerLabel,
       taskLabel,
       description: this.buildDescription(row, p, ctx, task ?? null),
+      mechanism: mechanism.key,
+      mechanismLabel: mechanism.label,
+      scheduleText: this.scheduleTextOf(row, hook),
+      creatorLabel: creator
+        ? this.memberName(creator, hook?.ownerInstanceId ?? '')
+        : isHookRow
+          ? '未识别的创建者'
+          : '系统',
+      recipientLabel: isHookRow
+        ? recipient
+          ? this.memberName(recipient, recipientId ?? '')
+          : '未指定成员'
+        : ownerLabel === '—' || ownerLabel.startsWith('未识别')
+          ? '系统内部'
+          : ownerLabel,
+      recipientChannel: wakeChannel
+        ? `${wakeChannel.team?.name ?? wakeChannel.type} · ${this.channelLabel(wakeChannel.type)}`
+        : null,
+      repeatText: hook?.repeatIntervalMs ? this.repeatTextOf(hook) : null,
     };
+  }
+
+  /** 成员展示名：别名（或 agent 名）+ 角色键，永不返回 raw id 作为主名。 */
+  private memberName(m: MemberView, rawId: string): string {
+    const alias = m.alias ?? m.agent?.name ?? rawId;
+    const role = roleKeyOf(m) ?? m.agent?.name;
+    return role && alias !== role ? `${alias}（${role}）` : alias;
+  }
+
+  /** hook.target JSON 投影（存量行无 wakeSessionId 等键，容忍额外键）。 */
+  private hookTargetOf(hook?: HookView): {
+    channelId?: string;
+    targetInstanceId?: string;
+    teamId?: string;
+    taskId?: string;
+  } {
+    const t = hook?.target as
+      | {
+          channelId?: unknown;
+          targetInstanceId?: unknown;
+          teamId?: unknown;
+          taskId?: unknown;
+        }
+      | null
+      | undefined;
+    if (!t || typeof t !== 'object') return {};
+    return {
+      channelId: this.str(t.channelId) ?? undefined,
+      targetInstanceId: this.str(t.targetInstanceId) ?? undefined,
+      teamId: this.str(t.teamId) ?? undefined,
+      taskId: this.str(t.taskId) ?? undefined,
+    };
+  }
+
+  /** 触发机制分类（前端 Tab 与详情分组共用）。 */
+  private mechanismOf(
+    row: Trigger,
+    hook?: HookView,
+  ): {
+    key: TriggerDisplay['mechanism'];
+    label: string;
+  } {
+    if (row.kind === TRIGGER_KIND.HOOK_FIRE) {
+      return hook?.repeatIntervalMs
+        ? { key: 'repeat', label: '周期定时' }
+        : { key: 'once', label: '一次性定时' };
+    }
+    if (
+      row.kind === TRIGGER_KIND.HOOK_POLL ||
+      row.kind === TRIGGER_KIND.SESSION_IDLE_SCAN
+    ) {
+      return { key: 'condition', label: '条件触发' };
+    }
+    return { key: 'system', label: '系统自动' };
+  }
+
+  /** 何时触发（人话 + 北京时间标注，避免 raw ISO 看不懂）。 */
+  private scheduleTextOf(row: Trigger, hook?: HookView): string {
+    if (row.kind === TRIGGER_KIND.HOOK_POLL) {
+      return '团队静默后自动评估（每 30 秒扫描一次）';
+    }
+    if (row.kind === TRIGGER_KIND.SESSION_IDLE_SCAN) {
+      return '会话空闲 / 静默时';
+    }
+    if (row.kind === TRIGGER_KIND.RECEIPT_NUDGE) {
+      return '回执超时后';
+    }
+    if (row.kind === TRIGGER_KIND.REVIEW_ROUND_TIMEOUT) {
+      return '评审轮次超时后';
+    }
+    if (row.kind === TRIGGER_KIND.PROGRESSION_PATROL) {
+      return row.intervalMs
+        ? `每 ${this.intervalText(row.intervalMs)} 自动巡检`
+        : '任务进展巡检';
+    }
+    if (row.kind === TRIGGER_KIND.MEMORY_MAINTENANCE) {
+      return row.intervalMs
+        ? `每 ${this.intervalText(row.intervalMs)} 自动整理`
+        : '每天自动整理';
+    }
+    const interval = hook?.repeatIntervalMs ?? null;
+    const clock = this.formatBeijing(hook?.dueAt ?? row.dueAt);
+    if (interval === null) return `一次性 · ${clock}`;
+    if (interval % 86_400_000 === 0) {
+      const days = interval / 86_400_000;
+      if (days === 1) return `每天 ${clock}`;
+      if (days === 7) {
+        const weekday = hook?.dueAt
+          ? new Intl.DateTimeFormat('zh-CN', {
+              timeZone: 'Asia/Shanghai',
+              weekday: 'short',
+            }).format(new Date(hook.dueAt))
+          : '';
+        return `每周${weekday} ${clock}`;
+      }
+      return `每 ${days} 天 ${clock}`;
+    }
+    if (interval % 3_600_000 === 0) {
+      return `每 ${interval / 3_600_000} 小时（首次 ${clock}）`;
+    }
+    return `每 ${Math.round(interval / 60_000)} 分钟（首次 ${clock}）`;
+  }
+
+  /** 重复次数说明。 */
+  private repeatTextOf(hook: HookView): string | null {
+    if (!hook.repeatIntervalMs) return null;
+    const count =
+      hook.repeatMaxFires != null
+        ? `最多 ${hook.repeatMaxFires} 次`
+        : '长期重复（至有效期结束）';
+    return `${count} · 已触发 ${hook.fireCount ?? 0} 次`;
+  }
+
+  /** ISO 时刻 → 「12月02日 09:00（北京时间）」。 */
+  private formatBeijing(d: Date | string | null): string {
+    if (!d) return '时间待定';
+    const date = d instanceof Date ? d : new Date(d);
+    if (Number.isNaN(date.getTime())) return '时间待定';
+    return `${date.toLocaleString('zh-CN', {
+      timeZone: 'Asia/Shanghai',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    })}（北京时间）`;
+  }
+
+  /** 毫秒周期 → 「30 分钟 / 2 小时 / 1 天」。 */
+  private intervalText(ms: number): string {
+    if (ms % 86_400_000 === 0) return `${ms / 86_400_000} 天`;
+    if (ms % 3_600_000 === 0) return `${ms / 3_600_000} 小时`;
+    return `${Math.round(ms / 60_000)} 分钟`;
   }
 
   private channelLabel(type: string): string {
@@ -693,21 +954,7 @@ export class TriggersService {
   private buildDescription(
     row: Trigger,
     p: Record<string, unknown>,
-    ctx: {
-      hooks: Map<string, { id: string; wakeText: string }>;
-      receipts: Map<string, { id: string; summary: string }>;
-      issues: Map<string, { id: string; title: string }>;
-      members: Map<
-        string,
-        {
-          id: string;
-          alias: string | null;
-          agent: { name: string } | null;
-          role: { key: string; name: string } | null;
-        }
-      >;
-      sessions: Map<string, { id: string; teamMemberId: string | null }>;
-    },
+    ctx: DisplayCtx,
     task: { id: string; title: string } | null,
   ): string {
     const fallback = this.kindLabel(row.kind);
@@ -718,7 +965,7 @@ export class TriggersService {
       const hookId = this.str(p['hookId']);
       const hook = hookId ? ctx.hooks.get(hookId) : undefined;
       if (hook) return this.collapse(hook.wakeText, 120) || fallback;
-      if (hookId) return `${fallback} · ${hookId}${DELETED_MARK}`;
+      if (hookId) return `${fallback} · 唤醒词不可用（原记录已删除）`;
       const purpose = this.str(p['purpose']);
       return purpose ? this.collapse(purpose, 120) : fallback;
     }
@@ -726,7 +973,7 @@ export class TriggersService {
       const receiptId = this.str(p['receiptId']);
       const receipt = receiptId ? ctx.receipts.get(receiptId) : undefined;
       if (receipt) return this.collapse(receipt.summary, 100) || fallback;
-      if (receiptId) return `${fallback} · ${receiptId}${DELETED_MARK}`;
+      if (receiptId) return `${fallback} · 关联回执已删除`;
       return fallback;
     }
     if (row.kind === TRIGGER_KIND.REVIEW_ROUND_TIMEOUT) {
@@ -738,14 +985,14 @@ export class TriggersService {
           : '';
       if (issueId) {
         const issue = ctx.issues.get(issueId);
-        return `评审轮次超时 · issue《${issue?.title ?? `${issueId}${DELETED_MARK}`}》${roundText}`.trim();
+        return `评审轮次超时 · issue《${issue?.title ?? `已删除的议题${DELETED_MARK}`}》${roundText}`.trim();
       }
       return fallback;
     }
     if (row.kind === TRIGGER_KIND.PROGRESSION_PATROL) {
       if (task) return `任务《${task.title}》巡检`;
       const tid = this.str(p['taskId']);
-      if (tid) return `任务《${tid}${DELETED_MARK}》巡检`;
+      if (tid) return `已删除的任务巡检${DELETED_MARK}`;
       return fallback;
     }
     if (row.kind === TRIGGER_KIND.SESSION_IDLE_SCAN) {
@@ -754,15 +1001,15 @@ export class TriggersService {
         p['reason'] === 'silent-session' ? '事件静默看门狗' : '空闲扫描';
       if (sessionId) {
         // 会话 → 成员展示（owner join 同镜像：alias，回退 agent 名）；raw id 留括号可追查。
-        // 会话/成员缺失 → 既有 `会话 <id>（已删除） <suffix>` 降级，列表永不 500。
+        // 会话/成员缺失 → 人话降级 `已删除的会话的<suffix>`，列表永不 500。
         const session = ctx.sessions.get(sessionId);
         const memberId = session?.teamMemberId ?? null;
         const member = memberId ? ctx.members.get(memberId) : undefined;
         if (member) {
           const label = member.alias ?? member.agent?.name ?? memberId;
-          return `${label} 的会话${suffix} (${sessionId})`;
+          return `${label} 的会话${suffix}`;
         }
-        return `会话 ${sessionId}${DELETED_MARK} ${suffix}`;
+        return `已删除的会话的${suffix}`;
       }
       const scope = this.str(p['scope']);
       return scope ? `空闲扫描 · ${scope}` : fallback;

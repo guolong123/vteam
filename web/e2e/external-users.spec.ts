@@ -11,7 +11,7 @@ import path from "node:path";
  * 造数方式：**纯 API，不直连数据库**（与契约 §4 Lead 验收要求一致）：
  * 1. seed-admin 登录取 token；
  * 2. 建临时团队（复用 seed 团队的成员）；
- * 3. 建 generic_webhook 消息渠道（fieldMappings 把 sender.name 映射为外部用户名），
+ * 3. 建 generic_webhook 消息渠道（messagePolicies 把 sender.name 映射为外部用户名），
  *    绑定到临时团队；
  * 4. 用 HMAC 签名的入站报文 POST /message-channels/:id/inbound 发两条消息
  *    → 服务端自动创建 external_users + external_user_id 关联。
@@ -51,16 +51,22 @@ async function createFixture(request: APIRequestContext): Promise<void> {
   const headers = await seedAdminHeaders(request);
 
   // 1) seed 团队取成员（agentId/roleId），用于建临时团队。
-  const teamsResponse = await request.get(
-    "/api/v1/teams?page=1&pageSize=100",
-    { headers },
-  );
+  const teamsResponse = await request.get("/api/v1/teams?page=1&pageSize=100", {
+    headers,
+  });
   expect(teamsResponse.ok()).toBeTruthy();
   const teams = (await teamsResponse.json()) as {
-    items?: Array<{ id: string; name: string; members?: Array<{ agentId: string; roleId?: string }> }>;
+    items?: Array<{
+      id: string;
+      name: string;
+      members?: Array<{ agentId: string; roleId?: string }>;
+    }>;
   };
   const seedTeam = teams.items?.find((team) => team.name === "vteam开发团队");
-  expect(seedTeam, "seed 团队 vteam开发团队 不存在，先跑 server seed").toBeTruthy();
+  expect(
+    seedTeam,
+    "seed 团队 vteam开发团队 不存在，先跑 server seed",
+  ).toBeTruthy();
 
   const teamResponse = await request.post("/api/v1/teams", {
     headers,
@@ -84,9 +90,23 @@ async function createFixture(request: APIRequestContext): Promise<void> {
       name: `e2e-external-webhook-${STAMP}`,
       type: "generic_webhook",
       config: {
-        fieldMappings: {
-          _default: { content: "{{text}}", user: "{{sender.name}}" },
-        },
+        messagePolicyRules: [
+          {
+            id: "rule_e2e_external",
+            event: "e2e_external",
+            enabled: true,
+            filters: [],
+            defaultAction: "deliver",
+            template: {
+              variables: [
+                { id: "v_content", name: "content", path: "text" },
+                { id: "v_user", name: "user", path: "sender.name" },
+              ],
+              content: "{{content}}",
+            },
+            targets: { mode: "teams", teams: [], route: "main" },
+          },
+        ],
       },
       secrets: { secret: WEBHOOK_SECRET },
     },
@@ -122,6 +142,7 @@ async function createFixture(request: APIRequestContext): Promise<void> {
         headers: {
           "Content-Type": "application/json",
           "x-vteam-signature": signature,
+          "x-vteam-event": "e2e_external",
           "x-vteam-event-id": `e2e-ext-${STAMP}-${index}`,
         },
         data: rawBody,
@@ -216,7 +237,12 @@ test.describe("外部渠道用户管理（/chat 外部用户 Tab）", () => {
     await expect(page.getByTestId("external-user-readonly-hint")).toBeVisible();
     await expect(page.getByTestId("chat-input")).toHaveCount(0);
     await page.screenshot({
-      path: path.join(process.cwd(), "..", "e2e-evidence", "external-users-conversation.png"),
+      path: path.join(
+        process.cwd(),
+        "..",
+        "e2e-evidence",
+        "external-users-conversation.png",
+      ),
       fullPage: true,
     });
 
@@ -236,7 +262,12 @@ test.describe("外部渠道用户管理（/chat 外部用户 Tab）", () => {
       page.getByTestId("external-user-item").filter({ hasText: PROFILE.name }),
     ).toBeVisible();
     await page.screenshot({
-      path: path.join(process.cwd(), "..", "e2e-evidence", "external-users-profile-saved.png"),
+      path: path.join(
+        process.cwd(),
+        "..",
+        "e2e-evidence",
+        "external-users-profile-saved.png",
+      ),
       fullPage: true,
     });
 
@@ -245,7 +276,9 @@ test.describe("外部渠道用户管理（/chat 外部用户 Tab）", () => {
     await expect(page.getByTestId("external-user-conversation")).toContainText(
       PROFILE.name,
     );
-    await expect(page.getByTestId("external-user-name")).toHaveValue(PROFILE.name);
+    await expect(page.getByTestId("external-user-name")).toHaveValue(
+      PROFILE.name,
+    );
     await expect(page.getByTestId("external-user-position")).toHaveValue(
       PROFILE.position,
     );

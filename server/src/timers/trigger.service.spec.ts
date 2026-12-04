@@ -173,6 +173,24 @@ describe('TriggerService（通用定时器基础设施，mocked PrismaService，
       svc.onModuleDestroy();
     });
 
+    it('带 reason 取消 → 原因写入 skipReason（页面可展示「取消原因」）', async () => {
+      const { svc, prisma } = makeService();
+      prisma.timer.update.mockResolvedValue(
+        dueRow({ status: TRIGGER_STATUS.CANCELLED }),
+      );
+
+      await svc.cancel('tmr_0000000001', '会话已完成本轮（已收到回复）');
+
+      expect(prisma.timer.update).toHaveBeenCalledWith({
+        where: { id: 'tmr_0000000001' },
+        data: {
+          status: TRIGGER_STATUS.CANCELLED,
+          skipReason: '会话已完成本轮（已收到回复）',
+        },
+      });
+      svc.onModuleDestroy();
+    });
+
     it('id 未命中（P2025）→ 回退按 dedupKey 取消', async () => {
       const { svc, prisma } = makeService();
       const notFound = Object.assign(new Error('not found'), {

@@ -7,6 +7,7 @@ import { RealtimeModule } from '../realtime/realtime.module';
 import { TimersModule } from '../timers/timers.module';
 import { WorkersModule } from '../workers/workers.module';
 import { ChatController } from './chat.controller';
+import { HooksController } from './hooks.controller';
 import { ChatService } from './chat.service';
 import { MessageDispatcher } from './message-dispatcher';
 import { MessageReceiptsService } from './message-receipts.service';
@@ -44,7 +45,7 @@ import { WorkerDispatcher } from './worker-dispatcher';
     ExecutionPoliciesModule,
     PlatformConfigModule,
   ],
-  controllers: [ChatController],
+  controllers: [ChatController, HooksController],
   providers: [
     ChatService,
     MessageReceiptsService,

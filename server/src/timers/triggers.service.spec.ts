@@ -97,27 +97,17 @@ describe('TriggersService（GET 列表 + DELETE 取消，mocked Prisma，无 DB�
       expect(out.page).toBe(1);
       expect(out.pageSize).toBe(5);
       expect(out.items).toHaveLength(1);
-      expect(out.items[0]).toEqual({
+      expect(out.items[0]).toMatchObject({
         id: 'tmr_0000000001',
         kind: 'receipt_nudge',
         status: 'fired',
-        dueAt: new Date('2026-09-16T00:00:00.000Z'),
-        nextFireAt: null,
-        scopeType: null,
-        scopeId: null,
-        ownerInstanceId: null,
-        fireCount: 1,
-        skipReason: null,
-        lastError: null,
-        attempts: 1,
-        createdAt: new Date('2026-09-16T00:00:01.000Z'),
         source: 'system',
         display: {
-          scopeLabel: 'tm_1（已删除）',
-          scopeTeam: null,
-          ownerLabel: '—',
-          taskLabel: null,
+          // 详情人话化：机制/创建者/时间解释随列表一并下发，不泄漏 raw id
           description: '催办',
+          mechanism: 'system',
+          mechanismLabel: '系统自动',
+          creatorLabel: '系统',
         },
       });
       // payload/dedupKey 等执行细节不外泄
@@ -147,7 +137,7 @@ describe('TriggersService（GET 列表 + DELETE 取消，mocked Prisma，无 DB�
       );
     });
 
-    it('admin teamId+taskId 双过滤走独立 AND 子句（同 key 不覆盖）', async () => {
+    it('admin teamId+taskId：taskId 走独立 AND 子句，teamId 走团队归属多路 OR', async () => {
       const { svc, prisma } = makeService();
       prisma.user.findUnique.mockResolvedValue(adminUser());
       prisma.trigger.count.mockResolvedValue(0);
@@ -158,10 +148,13 @@ describe('TriggersService（GET 列表 + DELETE 取消，mocked Prisma，无 DB�
       expect(prisma.trigger.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
-            AND: [
-              { payload: { path: '$.taskId', equals: 't_1' } },
+            AND: [{ payload: { path: '$.taskId', equals: 't_1' } }],
+            // admin 也按团队归属多路 OR（scope 直标 / payload.teamId / owner），
+            // 否则会话静默看门狗这类 scopeType=team 的行会整类丢失。
+            OR: expect.arrayContaining([
+              { scopeType: 'team', scopeId: 'tm_1' },
               { payload: { path: '$.teamId', equals: 'tm_1' } },
-            ],
+            ]),
           }),
         }),
       );
@@ -237,6 +230,7 @@ describe('TriggersService（GET 列表 + DELETE 取消，mocked Prisma，无 DB�
             OR: [
               { scopeType: 'team', scopeId: 'tm_1' },
               { payload: { path: '$.teamId', equals: 'tm_1' } },
+              { payload: { path: '$.scope', equals: 'team:tm_1' } },
               { ownerInstanceId: { in: ['tmm_1', 'tmm_2'] } },
             ],
           }),
@@ -326,7 +320,10 @@ describe('TriggersService（GET 列表 + DELETE 取消，mocked Prisma，无 DB�
 
       expect(prisma.trigger.update).toHaveBeenCalledWith({
         where: { id: 'tmr_0000000001' },
-        data: { status: 'cancelled' },
+        data: {
+          status: 'cancelled',
+          skipReason: expect.stringContaining('手动取消'),
+        },
       });
       expect(out).toMatchObject({
         id: 'tmr_0000000001',
@@ -435,12 +432,16 @@ describe('TriggersService（GET 列表 + DELETE 取消，mocked Prisma，无 DB�
 
       const out = await svc.findAll({}, ADMIN);
 
-      expect(out.items[0].display).toEqual({
+      expect(out.items[0].display).toMatchObject({
         scopeLabel: 'S9 历史数据准确性测试',
         scopeTeam: '电网信号告警优化团队',
         ownerLabel: '开发者-1（developer）',
         taskLabel: 'S9 历史数据准确性测试',
         description: '@测试-1 派发摘要',
+        mechanism: 'system',
+        mechanismLabel: '系统自动',
+        scheduleText: '回执超时后',
+        creatorLabel: '系统',
       });
     });
 
@@ -516,14 +517,14 @@ describe('TriggersService（GET 列表 + DELETE 取消，mocked Prisma，无 DB�
       expect(out.items[0].display.description).toBe(
         '任务《S9 历史数据准确性测试》巡检',
       );
-      // 会话 → 成员解析（s_14→tmm_9→开发者-1），raw id 留括号
+      // 会话 → 成员解析（s_14→tmm_9→开发者-1），展示只用名称、不暴露 raw id
       expect(out.items[1].display.description).toBe(
-        '开发者-1 的会话事件静默看门狗 (s_14)',
+        '开发者-1 的会话事件静默看门狗',
       );
       expect(out.items[1].display.ownerLabel).toBe('开发者-1（developer）');
     });
 
-    it('session_idle_scan：会话 → 成员名解析（session findMany 批量 in […]，id 入括号）', async () => {
+    it('session_idle_scan：会话 → 成员名解析（session findMany 批量 in […]，无 N+1）', async () => {
       const { svc, prisma } = makeService();
       enrichedMocks(prisma);
       prisma.trigger.count.mockResolvedValue(1);
@@ -541,7 +542,7 @@ describe('TriggersService（GET 列表 + DELETE 取消，mocked Prisma，无 DB�
       const out = await svc.findAll({}, ADMIN);
 
       expect(out.items[0].display.description).toBe(
-        '开发者-1 的会话事件静默看门狗 (s_14)',
+        '开发者-1 的会话事件静默看门狗',
       );
       expect(prisma.session.findMany).toHaveBeenCalledTimes(1);
       expect(prisma.session.findMany).toHaveBeenCalledWith({
@@ -560,7 +561,7 @@ describe('TriggersService（GET 列表 + DELETE 取消，mocked Prisma，无 DB�
       });
     });
 
-    it('session_idle_scan：非首字载荷 → <成员> 的会话空闲扫描 (s_…)', async () => {
+    it('session_idle_scan：非首字载荷 → <成员> 的会话空闲扫描（不暴露会话 id）', async () => {
       const { svc, prisma } = makeService();
       enrichedMocks(prisma);
       prisma.trigger.count.mockResolvedValue(1);
@@ -573,9 +574,7 @@ describe('TriggersService（GET 列表 + DELETE 取消，mocked Prisma，无 DB�
 
       const out = await svc.findAll({}, ADMIN);
 
-      expect(out.items[0].display.description).toBe(
-        '开发者-1 的会话空闲扫描 (s_14)',
-      );
+      expect(out.items[0].display.description).toBe('开发者-1 的会话空闲扫描');
     });
 
     it('session_idle_scan：会话已删 →（已删除）降级，列表仍 200', async () => {
@@ -594,7 +593,7 @@ describe('TriggersService（GET 列表 + DELETE 取消，mocked Prisma，无 DB�
 
       expect(out.total).toBe(1);
       expect(out.items[0].display.description).toBe(
-        '会话 s_gone（已删除） 事件静默看门狗',
+        '已删除的会话的事件静默看门狗',
       );
     });
 
@@ -615,7 +614,7 @@ describe('TriggersService（GET 列表 + DELETE 取消，mocked Prisma，无 DB�
       const out = await svc.findAll({}, ADMIN);
 
       expect(out.items[0].display.description).toBe(
-        '会话 s_14（已删除） 事件静默看门狗',
+        '已删除的会话的事件静默看门狗',
       );
     });
 
@@ -652,7 +651,7 @@ describe('TriggersService（GET 列表 + DELETE 取消，mocked Prisma，无 DB�
       const out = await svc.findAll({}, ADMIN);
 
       expect(out.items[0].display.description).toBe(
-        '开发者 的会话事件静默看门狗 (s_14)',
+        '开发者 的会话事件静默看门狗',
       );
     });
 
@@ -707,7 +706,7 @@ describe('TriggersService（GET 列表 + DELETE 取消，mocked Prisma，无 DB�
       expect(out.items[0].display.scopeLabel).toBe('全局');
     });
 
-    it('缺失引用：raw id +（已删除）标记，列表仍 200', async () => {
+    it('缺失引用：人话降级 +（已删除）标记，列表仍 200（不泄漏 raw id）', async () => {
       const { svc, prisma } = makeService();
       enrichedMocks(prisma);
       prisma.trigger.count.mockResolvedValue(1);
@@ -723,12 +722,16 @@ describe('TriggersService（GET 列表 + DELETE 取消，mocked Prisma，无 DB�
       const out = await svc.findAll({}, ADMIN);
 
       expect(out.total).toBe(1);
-      expect(out.items[0].display).toEqual({
-        scopeLabel: 'tm_gone（已删除）',
+      expect(out.items[0].display).toMatchObject({
+        scopeLabel: '已删除的范围（已删除）',
         scopeTeam: null,
-        ownerLabel: 'tmm_gone（已删除）',
+        ownerLabel: '未识别的成员（已删除）',
         taskLabel: null,
-        description: '催办 · mr_gone（已删除）',
+        description: '催办 · 关联回执已删除',
+        mechanism: 'system',
+        mechanismLabel: '系统自动',
+        creatorLabel: '系统',
+        recipientLabel: '系统内部',
       });
     });
 

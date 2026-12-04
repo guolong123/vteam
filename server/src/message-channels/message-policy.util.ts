@@ -1,7 +1,7 @@
 /**
  * 消息处理策略（入站 Webhook 消息过滤/模板/路由）。
- * 按事件从渠道 config.messagePolicies[event] 加载策略；
- * 依赖 field-template.util.ts 的过滤/提取/渲染工具。
+ * 唯一存储结构：渠道 config.messagePolicyRules[]（一条规则一个事件类型），
+ * 旧 messagePolicies[event] 已废弃、不再读取；依赖 field-template.util.ts 的过滤/提取/渲染工具。
  */
 import {
   evaluateFilter,
@@ -66,9 +66,23 @@ export function collectRequestInfo(req: any): {
   };
 }
 
-/** 丢弃（discard）动作的补充信息 */
+/**
+ * 跳过原因码（写入投递日志 meta.reasonCode，便于区分「规则丢弃」与「未配置策略」）。
+ * - POLICY_DISCARD：策略命中 discard 规则
+ * - NO_MATCHING_POLICY：该事件没有配置消息策略（彻底废弃 fieldMapping 兜底后一律不发送）
+ * - EMPTY_POLICY_RENDER：策略放行但模板渲染结果为空
+ */
+export const MESSAGE_SKIP_REASONS = {
+  POLICY_DISCARD: 'POLICY_DISCARD',
+  NO_MATCHING_POLICY: 'NO_MATCHING_POLICY',
+  EMPTY_POLICY_RENDER: 'EMPTY_POLICY_RENDER',
+} as const;
+
+/** 丢弃（discard）/未匹配策略的补充信息 */
 export interface MessagePolicySkip {
   reason: string;
+  /** 结构化原因码，写入投递日志 meta */
+  reasonCode?: string;
   matchedRuleId?: string;
   /** 原始 Webhook JSON（供前端「开始监听」采集测试来源数据） */
   rawPayload?: any;
@@ -81,26 +95,60 @@ export interface MessagePolicyExecResult extends MessagePolicyResult {
   skip?: MessagePolicySkip;
 }
 
-/** 加载事件的消息策略（无配置/策略关闭时返回 null，caller 走旧 fieldMapping 链路） */
+/**
+ * 事件名归一化：Gitee 头里发的是 "Note Hook" / "Issue Hook" 这类空格写法，
+ * 渠道配置里用的是 note_hooks / issue_hooks。策略匹配必须先精确、再归一化，
+ * 否则策略会因事件名格式差异静默失效（用户配了规则却走旧兜底、监听采不到 body）。
+ */
+export function normalizePolicyEventKey(event: string): string {
+  const e = (event || '').toLowerCase().trim();
+  if (!e) return '';
+  if (e.includes('tag_push')) return 'tag_push_hooks';
+  if (
+    e.includes('merge_request') ||
+    e.includes('pull_request') ||
+    e.includes('merge request')
+  )
+    return 'merge_request_hooks';
+  if (e.includes('issue')) return 'issue_hooks';
+  if (e.includes('note') || e.includes('comment')) return 'note_hooks';
+  if (e === 'push' || e.includes('push')) return 'push_hooks';
+  return e.replace(/[\s-]+/g, '_');
+}
+
+/**
+ * 加载事件的消息策略（无配置/策略关闭时返回 null；caller 不再走任何兜底链路，直接 skip）。
+ *
+ * 唯一结构为规则数组 `config.messagePolicyRules`，一条规则只声明一个事件类型；
+ * 旧 `config.messagePolicies[event]` 已彻底移除，不再兼容。
+ */
 export function loadMessagePolicy(
   channel: { config?: any } | null | undefined,
   event: string,
 ): MessagePolicyConfig | null {
   if (!channel || !event) return null;
-  const policies = (channel as any).config?.messagePolicies;
-  if (!policies || typeof policies !== 'object' || Array.isArray(policies))
-    return null;
-  const key = Object.keys(policies).find(
-    (k) => k === event || k.toLowerCase() === event.toLowerCase(),
+  const config = (channel as any).config ?? {};
+  const normalized = normalizePolicyEventKey(event);
+  const isValid = (candidate: unknown): MessagePolicyConfig | null => {
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate))
+      return null;
+    const cfg = candidate as MessagePolicyConfig;
+    if (cfg.enabled === false) return null;
+    if (!Array.isArray(cfg.filters)) return null;
+    if (!Array.isArray(cfg.template?.variables)) return null;
+    return cfg;
+  };
+
+  const rules = config.messagePolicyRules;
+  if (!Array.isArray(rules)) return null;
+  const rule = rules.find(
+    (r: any) =>
+      r &&
+      (r.event === event ||
+        String(r.event ?? '').toLowerCase() === event.toLowerCase() ||
+        normalizePolicyEventKey(String(r.event ?? '')) === normalized),
   );
-  const policy = key ? policies[key] : undefined;
-  if (!policy || typeof policy !== 'object' || Array.isArray(policy))
-    return null;
-  const cfg = policy as MessagePolicyConfig;
-  if (cfg.enabled === false) return null;
-  if (!Array.isArray(cfg.filters)) return null;
-  if (!Array.isArray(cfg.template?.variables)) return null;
-  return cfg;
+  return rule ? isValid(rule) : null;
 }
 
 /** 归一化投递目标（防御非对象/缺省/非法字段） */
@@ -128,7 +176,8 @@ export function executeMessagePolicy(
   const deliveryTarget = normalizeTarget(policy.targets);
   const filters = policy.filters ?? [];
   const defaultAction =
-    policy.defaultAction === 'discard' ? 'discard' : 'deliver';
+    // 默认丢弃：只有显式配置 deliver 才放行（未设置/非法值一律 discard）
+    policy.defaultAction === 'deliver' ? 'deliver' : 'discard';
   const variables: MessagePolicyVar[] = policy.template?.variables ?? [];
   const content =
     typeof policy.template?.content === 'string' ? policy.template.content : '';
@@ -179,10 +228,12 @@ export interface PolicyInboundResult {
 }
 
 /**
- * 按事件加载消息策略并构建入站结果：
- * - skip：策略命中 discard → adapter 返回 skip 指令
- * - deliver：策略放行且模板有内容 → adapter 返回带 deliveryMeta 的 post_message
- * - null：无策略（或政策放行但模板为空→回退旧链路）
+ * 按事件加载消息策略并构建入站结果（所有入站渠道统一）：
+ * - skip：策略命中 discard / 事件无策略 / 模板渲染为空 → adapter 返回 skip 指令，
+ *   由投递层写 skipped 记录并在 meta 注明原因码与原因；**不再发送任何消息**。
+ * - deliver：策略放行且模板有内容 → adapter 返回带 deliveryMeta 的 post_message。
+ *
+ * 彻底废弃 fieldMapping / _default / legacy / 内置模板兜底：没有匹配策略就不发消息。
  */
 export function buildPolicyInbound(
   channel: { config?: any } | null | undefined,
@@ -190,15 +241,39 @@ export function buildPolicyInbound(
   data: any,
   dedupKey?: string,
   req?: any,
-): PolicyInboundResult | null {
+): PolicyInboundResult {
   const r = runMessagePolicy(channel, event, data);
-  if (!r) return null;
   const requestInfo = req ? collectRequestInfo(req) : undefined;
+  if (!r) {
+    return {
+      skip: {
+        reason: `未匹配到消息策略：事件 "${event || '(空)'}" 未在渠道 messagePolicyRules 中配置，已停止发送（不再走 fieldMapping 兜底）`,
+        reasonCode: MESSAGE_SKIP_REASONS.NO_MATCHING_POLICY,
+        rawPayload: data,
+        requestInfo,
+      },
+    };
+  }
   if (r.skip) {
-    return { skip: { ...r.skip, rawPayload: data, requestInfo } };
+    return {
+      skip: {
+        ...r.skip,
+        reasonCode: MESSAGE_SKIP_REASONS.POLICY_DISCARD,
+        rawPayload: data,
+        requestInfo,
+      },
+    };
   }
   if (!r.rendered) {
-    return null;
+    return {
+      skip: {
+        reason:
+          '消息策略放行但模板渲染结果为空，已停止发送（请检查字段提取路径与 {{变量}} 配置）',
+        reasonCode: MESSAGE_SKIP_REASONS.EMPTY_POLICY_RENDER,
+        rawPayload: data,
+        requestInfo,
+      },
+    };
   }
   return {
     deliver: {

@@ -24,7 +24,11 @@ import {
   conversationsApi,
   type ConversationItemDto,
 } from "@/src/api/conversations";
-import { membersApi, type MemberDetailDto, type MemberDto } from "@/src/api/members";
+import {
+  membersApi,
+  type MemberDetailDto,
+  type MemberDto,
+} from "@/src/api/members";
 import { externalUsersApi } from "@/src/api/external-users";
 import { teamsApi, type TeamDto, type TeamMemberDto } from "@/src/api/teams";
 import { agentRolesApi } from "@/src/api/agent-roles";
@@ -37,7 +41,11 @@ import {
   type MemberPresence,
 } from "@/lib/member-presence";
 import { TeamSessionView } from "@/src/features/team-session/TeamSessionView";
-import { PanelExpandRail, PanelGutter, PanelShell } from "@/src/components/layout";
+import {
+  PanelExpandRail,
+  PanelGutter,
+  PanelShell,
+} from "@/src/components/layout";
 import { useSidePanel } from "@/src/hooks/use-side-panel";
 import { useChatCompact } from "@/src/hooks/use-chat-compact";
 import {
@@ -80,7 +88,10 @@ function toRoleKey(key: string | null | undefined): RoleKey {
  * 让「谁在干活」尽量排在可见的前 5 位（见 group-header-avatars 注释）。
  */
 function headerPresenceRank(seat: {
-  sessionStatus?: { busyState?: string; lastTurnOutcome?: string | null } | null;
+  sessionStatus?: {
+    busyState?: string;
+    lastTurnOutcome?: string | null;
+  } | null;
 }): number {
   const status = seat.sessionStatus;
   if (!status) return 2;
@@ -90,11 +101,14 @@ function headerPresenceRank(seat: {
 
 function ChatPageContent() {
   const user = useAuthStore((s) => s.user);
+  const isAdmin = user?.roleName === "admin";
   const router = useRouter();
   const searchParams = useSearchParams();
   const selected = searchParams.get("c") ?? "";
   const queryClient = useQueryClient();
   const [input, setInput] = useState("");
+  /** 群聊历史整理开关（放在群头，不额外占一行）。 */
+  const [organizing, setOrganizing] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [showDmPicker, setShowDmPicker] = useState(false);
   const [dmSearch, setDmSearch] = useState("");
@@ -112,7 +126,9 @@ function ChatPageContent() {
   const [filterMemberId, setFilterMemberId] = useState<string | null>(null);
   const compactHeight = useChatCompact(900);
   /** 右栏视图：full = 旧完整任务面板（默认，保留全部既有功能）；compact = 原型三 Tab。 */
-  const [rightPanelMode, setRightPanelMode] = useState<"full" | "compact">("full");
+  const [rightPanelMode, setRightPanelMode] = useState<"full" | "compact">(
+    "full",
+  );
   const [showNewGroup, setShowNewGroup] = useState(false);
   const [groupName, setGroupName] = useState("");
   const [groupMemberIds, setGroupMemberIds] = useState<string[]>([]);
@@ -210,10 +226,10 @@ function ChatPageContent() {
   // 中间区被误渲染成群聊/私聊，外部用户消息流根本轮不到。
   const active = externalUserId
     ? null
-    : items.find((item) => item.id === selected) ?? items[0] ?? null;
+    : (items.find((item) => item.id === selected) ?? items[0] ?? null);
   const isGroup = active?.type === "group";
-  const teamId = isGroup ? active?.id.replace("group:", "") ?? "" : "";
-  const memberId = !isGroup ? active?.id.replace("dm:", "") ?? "" : "";
+  const teamId = isGroup ? (active?.id.replace("group:", "") ?? "") : "";
+  const memberId = !isGroup ? (active?.id.replace("dm:", "") ?? "") : "";
 
   const teamQuery = useQuery({
     queryKey: ["team", teamId],
@@ -303,7 +319,8 @@ function ChatPageContent() {
 
   const pickerMembersQuery = useQuery({
     queryKey: ["members", "dm-picker"],
-    queryFn: () => membersApi.list({ page: 1, pageSize: 100, status: "active" }),
+    queryFn: () =>
+      membersApi.list({ page: 1, pageSize: 100, status: "active" }),
     enabled: !!user?.id && showDmPicker,
   });
   const pickerMembers = useMemo<MemberDto[]>(
@@ -459,7 +476,7 @@ function ChatPageContent() {
     const map = new Map<string, { name: string; role: RoleKey }>();
     for (const member of teamQuery.data?.members ?? []) {
       const role = toRoleKey(
-        member.roleId ? member.member?.defaultRoleId ?? null : null,
+        member.roleId ? (member.member?.defaultRoleId ?? null) : null,
       );
       if (member.member?.id) {
         map.set(member.member.id, { name: member.member.name, role });
@@ -487,11 +504,13 @@ function ChatPageContent() {
   /** 选中席位的状态（与成员切换条 chip 的角标同一判定来源，避免两处口径漂移）。 */
   const selectedSeatPresence: MemberPresence | null = useMemo(() => {
     if (!selectedSeat) return null;
-    const seatMemberSession = memberById.get(selectedSeat.memberId ?? "")?.session ?? null;
+    const seatMemberSession =
+      memberById.get(selectedSeat.memberId ?? "")?.session ?? null;
     return resolveMemberPresence(
       selectedSeat.sessionStatus,
       seatMemberSession,
-      seatMemberSession?.currentTeamId && seatMemberSession.currentTeamId !== team?.id
+      seatMemberSession?.currentTeamId &&
+        seatMemberSession.currentTeamId !== team?.id
         ? "正在其他群执行"
         : "正在执行",
     );
@@ -562,9 +581,11 @@ function ChatPageContent() {
       (!!lastDmMessage &&
         lastDmMessage.senderType !== "agent" &&
         Date.now() - Date.parse(lastDmMessage.createdAt) < 120_000));
-  const dmStreaming = active?.processing === true || lastDmMessage?.status === "processing";
+  const dmStreaming =
+    active?.processing === true || lastDmMessage?.status === "processing";
   const busyTeamName = (memberId: string): string | null => {
-    const currentTeamId = memberById.get(memberId)?.session?.currentTeamId ?? null;
+    const currentTeamId =
+      memberById.get(memberId)?.session?.currentTeamId ?? null;
     return currentTeamId ? (teamNameById.get(currentTeamId) ?? null) : null;
   };
   /**
@@ -574,12 +595,21 @@ function ChatPageContent() {
    */
   const runningWhere = (seat: { memberId?: string | null }): string => {
     const otherTeam = busyTeamName(seat.memberId ?? "");
-    if (otherTeam && otherTeam !== team?.name) return `正在「${otherTeam}」处理消息`;
+    if (otherTeam && otherTeam !== team?.name)
+      return `正在「${otherTeam}」处理消息`;
     return "正在本群处理消息";
   };
 
   return (
-    <main style={{ flex: 1, minHeight: 0, display: "flex", position: "relative", backgroundColor: "var(--color-bg, #F8FAFC)" }}>
+    <main
+      style={{
+        flex: 1,
+        minHeight: 0,
+        display: "flex",
+        position: "relative",
+        backgroundColor: "var(--color-bg, #F8FAFC)",
+      }}
+    >
       {/* 左侧会话列表：可拖拽调宽（PanelGutter 的分隔条）+ 可收起（‹ 按钮 / 窄屏默认收起） */}
       {convPanel.collapsed ? (
         <PanelExpandRail
@@ -591,13 +621,79 @@ function ChatPageContent() {
         />
       ) : (
         <>
-          <aside data-testid="conversation-list-panel" style={{ width: convPanel.width, flexShrink: 0, borderRight: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", display: "flex", flexDirection: "column", minHeight: 0 }}>
-            <div style={{ padding: `${space.lg}px ${space.lg}px ${space.sm}px`, display: "flex", flexDirection: "column", gap: space.sm }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <div style={{ fontSize: fontSize.lg, fontWeight: 700, color: neutral[900] }}>会话</div>
+          <aside
+            data-testid="conversation-list-panel"
+            style={{
+              width: convPanel.width,
+              flexShrink: 0,
+              borderRight: `1px solid ${neutral[200]}`,
+              backgroundColor: "var(--color-surface)",
+              display: "flex",
+              flexDirection: "column",
+              minHeight: 0,
+            }}
+          >
+            <div
+              style={{
+                padding: `${space.lg}px ${space.lg}px ${space.sm}px`,
+                display: "flex",
+                flexDirection: "column",
+                gap: space.sm,
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: fontSize.lg,
+                    fontWeight: 700,
+                    color: neutral[900],
+                  }}
+                >
+                  会话
+                </div>
                 <div style={{ display: "flex", gap: 6 }}>
-                  <button type="button" data-testid="new-group-chat" title="新建群聊" onClick={() => setShowNewGroup(true)} style={{ border: `1px solid ${neutral[200]}`, background: "var(--color-surface)", color: "var(--color-accent-text)", borderRadius: radius.sm, padding: "2px 8px", fontSize: fontSize.xs, cursor: "pointer", fontFamily: fontFamily.body }}>＋ 群聊</button>
-                  <button type="button" data-testid="new-dm-button" title="发起新私聊" onClick={() => setShowDmPicker(true)} style={{ border: `1px solid ${neutral[200]}`, background: "var(--color-surface)", color: "var(--color-accent-text)", borderRadius: radius.sm, padding: "2px 8px", fontSize: fontSize.xs, cursor: "pointer", fontFamily: fontFamily.body }}>＋ 私聊</button>
+                  <button
+                    type="button"
+                    data-testid="new-group-chat"
+                    title="新建群聊"
+                    onClick={() => setShowNewGroup(true)}
+                    style={{
+                      border: `1px solid ${neutral[200]}`,
+                      background: "var(--color-surface)",
+                      color: "var(--color-accent-text)",
+                      borderRadius: radius.sm,
+                      padding: "2px 8px",
+                      fontSize: fontSize.xs,
+                      cursor: "pointer",
+                      fontFamily: fontFamily.body,
+                    }}
+                  >
+                    ＋ 群聊
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="new-dm-button"
+                    title="发起新私聊"
+                    onClick={() => setShowDmPicker(true)}
+                    style={{
+                      border: `1px solid ${neutral[200]}`,
+                      background: "var(--color-surface)",
+                      color: "var(--color-accent-text)",
+                      borderRadius: radius.sm,
+                      padding: "2px 8px",
+                      fontSize: fontSize.xs,
+                      cursor: "pointer",
+                      fontFamily: fontFamily.body,
+                    }}
+                  >
+                    ＋ 私聊
+                  </button>
                 </div>
               </div>
               <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
@@ -608,33 +704,99 @@ function ChatPageContent() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="搜索群聊 / 成员 / 外部用户"
-                style={{ width: "100%", boxSizing: "border-box", padding: `6px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, fontSize: fontSize.sm, fontFamily: fontFamily.body, outline: "none", backgroundColor: neutral[50] }}
+                style={{
+                  width: "100%",
+                  boxSizing: "border-box",
+                  padding: `6px ${space.md}px`,
+                  borderRadius: radius.md,
+                  border: `1px solid ${neutral[200]}`,
+                  fontSize: fontSize.sm,
+                  fontFamily: fontFamily.body,
+                  outline: "none",
+                  backgroundColor: neutral[50],
+                }}
               />
-              <div style={{ display: "flex", gap: 4, padding: 3, borderRadius: radius.md, backgroundColor: neutral[100], border: `1px solid ${neutral[200]}` }}>
-                {([
-                  { key: "all", label: "全部", count: items.length },
-                  { key: "group", label: "群聊", count: groupCount },
-                  { key: "dm", label: "成员", count: dmCount },
-                  { key: "external", label: "外部用户", count: externalTotal },
-                ] as const).map((tab) => (
+              <div
+                style={{
+                  display: "flex",
+                  gap: 4,
+                  padding: 3,
+                  borderRadius: radius.md,
+                  backgroundColor: neutral[100],
+                  border: `1px solid ${neutral[200]}`,
+                }}
+              >
+                {(
+                  [
+                    { key: "all", label: "全部", count: items.length },
+                    { key: "group", label: "群聊", count: groupCount },
+                    { key: "dm", label: "成员", count: dmCount },
+                    {
+                      key: "external",
+                      label: "外部用户",
+                      count: externalTotal,
+                    },
+                  ] as const
+                ).map((tab) => (
                   <button
                     key={tab.key}
                     type="button"
                     data-testid={`conversation-filter-${tab.key}`}
                     onClick={() => setConvFilter(tab.key)}
-                    style={{ flex: 1, padding: "4px 0", border: "none", borderRadius: radius.sm, cursor: "pointer", fontSize: fontSize.xs, fontWeight: 600, fontFamily: fontFamily.body, backgroundColor: convFilter === tab.key ? "var(--color-surface)" : "transparent", color: convFilter === tab.key ? "var(--color-accent-text)" : neutral[500], boxShadow: convFilter === tab.key ? shadow.sm : undefined }}
+                    style={{
+                      flex: 1,
+                      padding: "4px 0",
+                      border: "none",
+                      borderRadius: radius.sm,
+                      cursor: "pointer",
+                      fontSize: fontSize.xs,
+                      fontWeight: 600,
+                      fontFamily: fontFamily.body,
+                      backgroundColor:
+                        convFilter === tab.key
+                          ? "var(--color-surface)"
+                          : "transparent",
+                      color:
+                        convFilter === tab.key
+                          ? "var(--color-accent-text)"
+                          : neutral[500],
+                      boxShadow: convFilter === tab.key ? shadow.sm : undefined,
+                    }}
                   >
                     {tab.label} {tab.count}
                   </button>
                 ))}
               </div>
             </div>
-            <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: `0 8px ${space.md}px` }}>
+            <div
+              style={{
+                flex: 1,
+                minHeight: 0,
+                overflow: "auto",
+                padding: `0 8px ${space.md}px`,
+              }}
+            >
               {convFilter === "external" ? (
                 externalUsersQuery.isPending ? (
-                  <div style={{ padding: space.lg, color: neutral[400], fontSize: fontSize.sm }}>加载中…</div>
+                  <div
+                    style={{
+                      padding: space.lg,
+                      color: neutral[400],
+                      fontSize: fontSize.sm,
+                    }}
+                  >
+                    加载中…
+                  </div>
                 ) : filteredExternalUsers.length === 0 ? (
-                  <div data-testid="external-user-empty" style={{ padding: space.lg, color: neutral[400], fontSize: fontSize.sm, lineHeight: 1.7 }}>
+                  <div
+                    data-testid="external-user-empty"
+                    style={{
+                      padding: space.lg,
+                      color: neutral[400],
+                      fontSize: fontSize.sm,
+                      lineHeight: 1.7,
+                    }}
+                  >
                     {externalUsers.length === 0
                       ? "暂无外部用户：外部渠道（企微等）用户发消息后会自动汇总到这里。"
                       : "没有匹配的外部用户"}
@@ -645,42 +807,98 @@ function ChatPageContent() {
                     activeId={externalUserId || null}
                     onSelect={(id) => {
                       setSendError(null);
-                      router.replace(`/chat?c=${encodeURIComponent(`external:${id}`)}`);
+                      router.replace(
+                        `/chat?c=${encodeURIComponent(`external:${id}`)}`,
+                      );
                     }}
                   />
                 )
               ) : conversationsQuery.isPending ? (
-                <div style={{ padding: space.lg, color: neutral[400], fontSize: fontSize.sm }}>加载中…</div>
+                <div
+                  style={{
+                    padding: space.lg,
+                    color: neutral[400],
+                    fontSize: fontSize.sm,
+                  }}
+                >
+                  加载中…
+                </div>
               ) : filteredItems.length === 0 ? (
-                <div style={{ padding: space.lg, color: neutral[400], fontSize: fontSize.sm }}>
-                  {items.length === 0 ? "还没有会话：先加入一个团队，或在成员库中发起私聊。" : "没有匹配的会话"}
+                <div
+                  style={{
+                    padding: space.lg,
+                    color: neutral[400],
+                    fontSize: fontSize.sm,
+                  }}
+                >
+                  {items.length === 0
+                    ? "还没有会话：先加入一个团队，或在成员库中发起私聊。"
+                    : "没有匹配的会话"}
                 </div>
               ) : (
                 <>
                   {pinnedItems.length > 0 && (
                     <>
-                      <div style={{ padding: `${space.sm}px ${space.sm}px 4px`, fontSize: 10, color: neutral[400], fontWeight: 600 }}>置顶</div>
+                      <div
+                        style={{
+                          padding: `${space.sm}px ${space.sm}px 4px`,
+                          fontSize: 10,
+                          color: neutral[400],
+                          fontWeight: 600,
+                        }}
+                      >
+                        置顶
+                      </div>
                       {pinnedItems.map((item) => (
                         <ConversationRow
                           key={item.id}
                           item={item}
                           active={active?.id === item.id}
                           roleKey={conversationRole(item, memberById)}
-                          busy={item.type === "dm" && (item.processing === true || memberById.get(item.id.replace("dm:", ""))?.session?.busyState === "running")}
-                          onClick={() => { setSendError(null); router.replace(`/chat?c=${encodeURIComponent(item.id)}`); }}
+                          busy={
+                            item.type === "dm" &&
+                            (item.processing === true ||
+                              memberById.get(item.id.replace("dm:", ""))
+                                ?.session?.busyState === "running")
+                          }
+                          onClick={() => {
+                            setSendError(null);
+                            router.replace(
+                              `/chat?c=${encodeURIComponent(item.id)}`,
+                            );
+                          }}
                         />
                       ))}
                     </>
                   )}
-                  <div style={{ padding: `${space.sm}px ${space.sm}px 4px`, fontSize: 10, color: neutral[400], fontWeight: 600 }}>{pinnedItems.length > 0 ? "全部会话" : "会话"}</div>
+                  <div
+                    style={{
+                      padding: `${space.sm}px ${space.sm}px 4px`,
+                      fontSize: 10,
+                      color: neutral[400],
+                      fontWeight: 600,
+                    }}
+                  >
+                    {pinnedItems.length > 0 ? "全部会话" : "会话"}
+                  </div>
                   {restItems.map((item) => (
                     <ConversationRow
                       key={item.id}
                       item={item}
                       active={active?.id === item.id}
                       roleKey={conversationRole(item, memberById)}
-                      busy={item.type === "dm" && (item.processing === true || memberById.get(item.id.replace("dm:", ""))?.session?.busyState === "running")}
-                      onClick={() => { setSendError(null); router.replace(`/chat?c=${encodeURIComponent(item.id)}`); }}
+                      busy={
+                        item.type === "dm" &&
+                        (item.processing === true ||
+                          memberById.get(item.id.replace("dm:", ""))?.session
+                            ?.busyState === "running")
+                      }
+                      onClick={() => {
+                        setSendError(null);
+                        router.replace(
+                          `/chat?c=${encodeURIComponent(item.id)}`,
+                        );
+                      }}
                     />
                   ))}
                 </>
@@ -701,28 +919,102 @@ function ChatPageContent() {
 
       {isGroup && teamId ? (
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex" }}>
-          <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
-            <header style={{ padding: compactHeight ? `${space.sm}px ${space.md}px` : `${space.md}px ${space.lg}px`, borderBottom: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", display: "flex", alignItems: "center", gap: space.sm }}>
-              <AgentAvatar role="product" size={compactHeight ? "sm" : "md"} shape="square" dot={false} initials={title.slice(0, 1)} style={groupAvatarPalette(title)} />
+          <div
+            style={{
+              flex: 1,
+              minWidth: 0,
+              minHeight: 0,
+              display: "flex",
+              flexDirection: "column",
+            }}
+          >
+            <header
+              style={{
+                padding: compactHeight
+                  ? `${space.sm}px ${space.md}px`
+                  : `${space.md}px ${space.lg}px`,
+                borderBottom: `1px solid ${neutral[200]}`,
+                backgroundColor: "var(--color-surface)",
+                display: "flex",
+                alignItems: "center",
+                gap: space.sm,
+              }}
+            >
+              <AgentAvatar
+                role="product"
+                size={compactHeight ? "sm" : "md"}
+                shape="square"
+                dot={false}
+                initials={title.slice(0, 1)}
+                style={groupAvatarPalette(title)}
+              />
               <div style={{ minWidth: 0 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <span style={{ fontSize: fontSize.md, fontWeight: 700, color: neutral[900], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{title}</span>
+                  <span
+                    style={{
+                      fontSize: fontSize.md,
+                      fontWeight: 700,
+                      color: neutral[900],
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {title}
+                  </span>
                   {(() => {
                     const running = teamTasks.find(
-                      (t) => t.status === "in_progress" || t.status === "blocked",
+                      (t) =>
+                        t.status === "in_progress" || t.status === "blocked",
                     );
                     if (!running) return null;
                     return (
-                      <span style={{ fontSize: 10, fontWeight: 700, color: running.status === "blocked" ? "var(--color-danger-text)" : "var(--color-accent-text)", backgroundColor: running.status === "blocked" ? "var(--color-danger-soft)" : "var(--color-accent-soft)", border: `1px solid ${running.status === "blocked" ? "rgba(239,68,68,0.25)" : "rgba(13,148,136,0.22)"}`, borderRadius: radius.pill, padding: "1px 8px" }}>
+                      <span
+                        style={{
+                          fontSize: 10,
+                          fontWeight: 700,
+                          color:
+                            running.status === "blocked"
+                              ? "var(--color-danger-text)"
+                              : "var(--color-accent-text)",
+                          backgroundColor:
+                            running.status === "blocked"
+                              ? "var(--color-danger-soft)"
+                              : "var(--color-accent-soft)",
+                          border: `1px solid ${running.status === "blocked" ? "rgba(239,68,68,0.25)" : "rgba(13,148,136,0.22)"}`,
+                          borderRadius: radius.pill,
+                          padding: "1px 8px",
+                        }}
+                      >
                         {running.status === "blocked" ? "阻塞中" : "进行中"}
                       </span>
                     );
                   })()}
                 </div>
-                <div style={{ display: compactHeight ? "none" : undefined, fontSize: fontSize.xs, color: neutral[500], whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>群聊 · {team?.members.length ?? active?.memberCount ?? 0} 个成员 · 仅被 @ 的成员会收到消息</div>
+                <div
+                  style={{
+                    display: compactHeight ? "none" : undefined,
+                    fontSize: fontSize.xs,
+                    color: neutral[500],
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                  }}
+                >
+                  群聊 · {team?.members.length ?? active?.memberCount ?? 0}{" "}
+                  个成员 · 仅被 @ 的成员会收到消息
+                </div>
               </div>
               <span style={{ flex: 1 }} />
-              <div data-testid="group-header-avatars" style={{ display: "flex", alignItems: "center", gap: -4, marginRight: space.sm }}>
+              <div
+                data-testid="group-header-avatars"
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: -4,
+                  marginRight: space.sm,
+                }}
+              >
                 {/*
                   只展示前 5 个席位，但**按工作状态优先排序**：否则正在执行的成员一旦排在
                   第 6 位以后就不会出现在顶部头像组，用户看不到他头像上的黄点。
@@ -732,41 +1024,132 @@ function ChatPageContent() {
                   .sort((a, b) => headerPresenceRank(a) - headerPresenceRank(b))
                   .slice(0, 5)
                   .map((seat) => {
-                  const presence = resolveMemberPresence(
-                    seat.sessionStatus,
-                    memberById.get(seat.memberId ?? "")?.session ?? null,
-                  );
-                  return (
-                    <span key={seat.id} style={{ marginLeft: -6, position: "relative", display: "inline-flex" }} title={`${seat.alias ?? seat.member?.name ?? "成员"}${seat.member?.name && seat.alias ? `（${seat.member.name}）` : ""} · ${presence.label}`}>
-                      <AgentAvatar role={toRoleKey(roleKeyById.get(seat.roleId ?? "") ?? null)} size="sm" />
-                      {presence.tone !== "idle" && (
-                        <span
-                          data-testid={`group-header-presence-${presence.tone}`}
-                          aria-label={presence.label}
-                          style={{
-                            position: "absolute", right: -1, top: -1,
-                            width: 8, height: 8, borderRadius: "50%",
-                            backgroundColor: PRESENCE_COLOR[presence.tone],
-                            border: "1.5px solid #FFF",
-                          }}
+                    const presence = resolveMemberPresence(
+                      seat.sessionStatus,
+                      memberById.get(seat.memberId ?? "")?.session ?? null,
+                    );
+                    return (
+                      <span
+                        key={seat.id}
+                        style={{
+                          marginLeft: -6,
+                          position: "relative",
+                          display: "inline-flex",
+                        }}
+                        title={`${seat.alias ?? seat.member?.name ?? "成员"}${seat.member?.name && seat.alias ? `（${seat.member.name}）` : ""} · ${presence.label}`}
+                      >
+                        <AgentAvatar
+                          role={toRoleKey(
+                            roleKeyById.get(seat.roleId ?? "") ?? null,
+                          )}
+                          size="sm"
                         />
-                      )}
-                    </span>
-                  );
-                })}
+                        {presence.tone !== "idle" && (
+                          <span
+                            data-testid={`group-header-presence-${presence.tone}`}
+                            aria-label={presence.label}
+                            style={{
+                              position: "absolute",
+                              right: -1,
+                              top: -1,
+                              width: 8,
+                              height: 8,
+                              borderRadius: "50%",
+                              backgroundColor: PRESENCE_COLOR[presence.tone],
+                              border: "1.5px solid #FFF",
+                            }}
+                          />
+                        )}
+                      </span>
+                    );
+                  })}
               </div>
               {compactHeight && busySeats.length > 0 && (
                 <span
                   data-testid="group-busy-banner"
-                  title={busySeats.map((s) => `${memberById.get(s.memberId ?? "")?.name ?? s.alias} ${runningWhere(s)}`).join("；")}
-                  style={{ display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0, padding: "1px 7px", borderRadius: radius.pill, backgroundColor: "#FFFBEB", border: "1px solid #FDE68A", fontSize: 10, color: "#92400E", whiteSpace: "nowrap" }}
+                  title={busySeats
+                    .map(
+                      (s) =>
+                        `${memberById.get(s.memberId ?? "")?.name ?? s.alias} ${runningWhere(s)}`,
+                    )
+                    .join("；")}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                    flexShrink: 0,
+                    padding: "1px 7px",
+                    borderRadius: radius.pill,
+                    backgroundColor: "#FFFBEB",
+                    border: "1px solid #FDE68A",
+                    fontSize: 10,
+                    color: "#92400E",
+                    whiteSpace: "nowrap",
+                  }}
                 >
                   <span style={{ color: "#F59E0B" }}>●</span>
                   {busySeats.length} 执行中
                 </span>
               )}
-              <button type="button" onClick={() => setRightPanelMode((v) => (v === "full" ? "compact" : "full"))} style={{ fontSize: fontSize.xs, color: neutral[600], border: `1px solid ${neutral[200]}`, borderRadius: radius.md, padding: compactHeight ? "2px 8px" : "3px 10px", background: "var(--color-surface)", cursor: "pointer", fontFamily: fontFamily.body }}>{rightPanelMode === "full" ? "精简面板" : "完整面板"}</button>
-              <button type="button" data-testid="group-settings-button" onClick={() => setShowMembersDrawer(true)} style={{ fontSize: fontSize.xs, color: "var(--color-accent-text)", border: `1px solid ${neutral[200]}`, borderRadius: radius.md, padding: "3px 10px", background: "var(--color-surface)", cursor: "pointer", fontFamily: fontFamily.body }}>群设置</button>
+              {isAdmin && isGroup && (
+                <button
+                  type="button"
+                  data-testid="team-session-organize"
+                  onClick={() => setOrganizing((v) => !v)}
+                  style={{
+                    fontSize: fontSize.xs,
+                    color: organizing
+                      ? "var(--color-accent-text)"
+                      : neutral[600],
+                    border: `1px solid ${organizing ? "rgba(13,148,136,0.45)" : neutral[200]}`,
+                    borderRadius: radius.md,
+                    padding: compactHeight ? "2px 8px" : "3px 10px",
+                    background: organizing
+                      ? "var(--color-accent-soft)"
+                      : "var(--color-surface)",
+                    cursor: "pointer",
+                    fontFamily: fontFamily.body,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {organizing ? "退出整理" : "整理历史"}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() =>
+                  setRightPanelMode((v) => (v === "full" ? "compact" : "full"))
+                }
+                style={{
+                  fontSize: fontSize.xs,
+                  color: neutral[600],
+                  border: `1px solid ${neutral[200]}`,
+                  borderRadius: radius.md,
+                  padding: compactHeight ? "2px 8px" : "3px 10px",
+                  background: "var(--color-surface)",
+                  cursor: "pointer",
+                  fontFamily: fontFamily.body,
+                }}
+              >
+                {rightPanelMode === "full" ? "精简面板" : "完整面板"}
+              </button>
+              <button
+                type="button"
+                data-testid="group-settings-button"
+                onClick={() => setShowMembersDrawer(true)}
+                style={{
+                  fontSize: fontSize.xs,
+                  color: "var(--color-accent-text)",
+                  border: `1px solid ${neutral[200]}`,
+                  borderRadius: radius.md,
+                  padding: "3px 10px",
+                  background: "var(--color-surface)",
+                  cursor: "pointer",
+                  fontFamily: fontFamily.body,
+                }}
+              >
+                群设置
+              </button>
             </header>
 
             {/*
@@ -774,28 +1157,117 @@ function ChatPageContent() {
               「太拥挤，右边还有很多空间」）。改为 gap=22 且加大上下留白，名字列也放宽，
               让每个成员成为一个呼吸感更强的最小单元；仍保留横向滚动以容纳多成员。
             */}
-            <div data-testid="group-member-switcher" style={{ display: "flex", alignItems: compactHeight ? "center" : "flex-start", gap: compactHeight ? 12 : 22, padding: compactHeight ? `${space.sm}px ${space.lg}px` : `${space.md}px ${space.xl}px`, borderBottom: `1px solid ${neutral[100]}`, backgroundColor: "var(--color-surface)", overflowX: "auto" }}>
-              <span style={{ display: compactHeight ? "none" : undefined, fontSize: 10, color: neutral[400], whiteSpace: "nowrap", alignSelf: "center", letterSpacing: "0.02em" }}>成员切换</span>
-              <button type="button" onClick={() => setFilterMemberId(null)} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2, border: "none", background: "none", cursor: "pointer", padding: 0, fontFamily: fontFamily.body }}>
-                <span style={{ width: 28, height: 28, borderRadius: "50%", backgroundColor: !filterMemberId ? "var(--color-brand-fill)" : neutral[100], color: !filterMemberId ? "#FFF" : neutral[500], display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700 }}>全</span>
-                <span style={{ display: compactHeight ? "none" : undefined, fontSize: 10, color: !filterMemberId ? "var(--color-accent-text)" : neutral[500], fontWeight: !filterMemberId ? 700 : 400 }}>全部</span>
+            <div
+              data-testid="group-member-switcher"
+              style={{
+                display: "flex",
+                alignItems: compactHeight ? "center" : "flex-start",
+                gap: compactHeight ? 12 : 22,
+                padding: compactHeight
+                  ? `${space.sm}px ${space.lg}px`
+                  : `${space.md}px ${space.xl}px`,
+                borderBottom: `1px solid ${neutral[100]}`,
+                backgroundColor: "var(--color-surface)",
+                overflowX: "auto",
+              }}
+            >
+              <span
+                style={{
+                  display: compactHeight ? "none" : undefined,
+                  fontSize: 10,
+                  color: neutral[400],
+                  whiteSpace: "nowrap",
+                  alignSelf: "center",
+                  letterSpacing: "0.02em",
+                }}
+              >
+                成员切换
+              </span>
+              <button
+                type="button"
+                onClick={() => setFilterMemberId(null)}
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  gap: 2,
+                  border: "none",
+                  background: "none",
+                  cursor: "pointer",
+                  padding: 0,
+                  fontFamily: fontFamily.body,
+                }}
+              >
+                <span
+                  style={{
+                    width: 28,
+                    height: 28,
+                    borderRadius: "50%",
+                    backgroundColor: !filterMemberId
+                      ? "var(--color-brand-fill)"
+                      : neutral[100],
+                    color: !filterMemberId ? "#FFF" : neutral[500],
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: 11,
+                    fontWeight: 700,
+                  }}
+                >
+                  全
+                </span>
+                <span
+                  style={{
+                    display: compactHeight ? "none" : undefined,
+                    fontSize: 10,
+                    color: !filterMemberId
+                      ? "var(--color-accent-text)"
+                      : neutral[500],
+                    fontWeight: !filterMemberId ? 700 : 400,
+                  }}
+                >
+                  全部
+                </span>
               </button>
               {(team?.members ?? []).map((seat) => {
                 const memberId = seat.memberId ?? "";
-                const roleKey = toRoleKey(roleKeyById.get(seat.roleId ?? "") ?? null);
+                const roleKey = toRoleKey(
+                  roleKeyById.get(seat.roleId ?? "") ?? null,
+                );
                 const memberSession = memberById.get(memberId)?.session ?? null;
                 // 席位维度状态是主来源（老席位 memberId 为 null，成员库查不到也能显示）；
                 // 成员库状态作为补充（跨群忙碌提示）。
                 const presence = resolveMemberPresence(
                   seat.sessionStatus,
                   memberSession,
-                  memberSession?.currentTeamId && memberSession.currentTeamId !== team?.id
+                  memberSession?.currentTeamId &&
+                    memberSession.currentTeamId !== team?.id
                     ? "正在其他群执行"
                     : "正在执行",
                 );
                 const selected = filterMemberId === seat.id;
                 return (
-                  <button key={seat.id} type="button" data-testid="group-member-chip" data-presence={presence.tone} aria-label={`${seat.alias ?? seat.member?.name ?? "成员"} · ${presence.label}`} title={`${seat.alias ?? seat.member?.name ?? "成员"}${seat.member?.name && seat.alias ? `（${seat.member.name}）` : ""} · ${presence.label}`} onClick={() => setFilterMemberId(selected ? null : seat.id)} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2, border: "none", background: "none", cursor: "pointer", padding: 0, fontFamily: fontFamily.body, opacity: 1 }}>
+                  <button
+                    key={seat.id}
+                    type="button"
+                    data-testid="group-member-chip"
+                    data-presence={presence.tone}
+                    aria-label={`${seat.alias ?? seat.member?.name ?? "成员"} · ${presence.label}`}
+                    title={`${seat.alias ?? seat.member?.name ?? "成员"}${seat.member?.name && seat.alias ? `（${seat.member.name}）` : ""} · ${presence.label}`}
+                    onClick={() => setFilterMemberId(selected ? null : seat.id)}
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      gap: 2,
+                      border: "none",
+                      background: "none",
+                      cursor: "pointer",
+                      padding: 0,
+                      fontFamily: fontFamily.body,
+                      opacity: 1,
+                    }}
+                  >
                     <span style={{ position: "relative" }}>
                       <AgentAvatar role={roleKey} size="sm" />
                       {presence.tone !== "idle" && (
@@ -804,35 +1276,82 @@ function ChatPageContent() {
                           aria-label={presence.label}
                           title={presence.label}
                           style={{
-                            position: "absolute", right: -1, top: -1,
-                            width: 8, height: 8, borderRadius: "50%",
+                            position: "absolute",
+                            right: -1,
+                            top: -1,
+                            width: 8,
+                            height: 8,
+                            borderRadius: "50%",
                             backgroundColor: PRESENCE_COLOR[presence.tone],
                             border: "1.5px solid #FFF",
-                            boxShadow: presence.tone === "running" ? `0 0 0 2px ${PRESENCE_COLOR.running}44` : undefined,
+                            boxShadow:
+                              presence.tone === "running"
+                                ? `0 0 0 2px ${PRESENCE_COLOR.running}44`
+                                : undefined,
                           }}
                         />
                       )}
                     </span>
-                    <span style={{ display: compactHeight ? "none" : undefined, fontSize: 10, color: selected ? "var(--color-accent-text)" : neutral[500], fontWeight: selected ? 700 : 400, maxWidth: 132, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{memberChipLabel(seat)}</span>
+                    <span
+                      style={{
+                        display: compactHeight ? "none" : undefined,
+                        fontSize: 10,
+                        color: selected
+                          ? "var(--color-accent-text)"
+                          : neutral[500],
+                        fontWeight: selected ? 700 : 400,
+                        maxWidth: 132,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {memberChipLabel(seat)}
+                    </span>
                   </button>
                 );
               })}
-              <span style={{ display: compactHeight ? "none" : undefined, marginLeft: "auto", fontSize: 10, color: neutral[400], whiteSpace: "nowrap" }}>
-                <span style={{ color: PRESENCE_COLOR.running }}>●</span> 执行中 ·{" "}
-                <span style={{ color: PRESENCE_COLOR.done }}>●</span> 有新输出
+              <span
+                style={{
+                  display: compactHeight ? "none" : undefined,
+                  marginLeft: "auto",
+                  fontSize: 10,
+                  color: neutral[400],
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <span style={{ color: PRESENCE_COLOR.running }}>●</span> 执行中
+                · <span style={{ color: PRESENCE_COLOR.done }}>●</span> 有新输出
               </span>
             </div>
 
             {!compactHeight && busySeats.length > 0 && (
-              <div data-testid="group-busy-banner" style={{ display: "flex", alignItems: "center", gap: 8, padding: `${space.xs + 2}px ${space.lg}px`, backgroundColor: "#FFFBEB", borderBottom: "1px solid #FDE68A", fontSize: fontSize.xs, color: "#92400E" }}>
+              <div
+                data-testid="group-busy-banner"
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  padding: `${space.xs + 2}px ${space.lg}px`,
+                  backgroundColor: "#FFFBEB",
+                  borderBottom: "1px solid #FDE68A",
+                  fontSize: fontSize.xs,
+                  color: "#92400E",
+                }}
+              >
                 <span>⏳</span>
                 <span style={{ fontWeight: 600 }}>
-                  {busySeats.map((s) => {
-                    const name = memberById.get(s.memberId ?? "")?.name ?? s.alias;
-                    return `${name} ${runningWhere(s)}`;
-                  }).join("；")}
+                  {busySeats
+                    .map((s) => {
+                      const name =
+                        memberById.get(s.memberId ?? "")?.name ?? s.alias;
+                      return `${name} ${runningWhere(s)}`;
+                    })
+                    .join("；")}
                 </span>
-                <span style={{ color: "var(--color-warn-text)" }}>消息照常送达，不拦截，成员自行安排先后</span>
+                <span style={{ color: "var(--color-warn-text)" }}>
+                  消息照常送达，不拦截，成员自行安排先后
+                </span>
               </div>
             )}
 
@@ -848,7 +1367,16 @@ function ChatPageContent() {
                 成员视角下 hideRightPanel 恒为 true：右栏改由 GroupMemberContextPanel
                 承载「这个成员是谁」，团队/任务面板不再占位（否则两块信息打架）。
               */}
-              <TeamSessionView key={teamId} teamId={teamId} embedded hideRightPanel={rightPanelMode !== "full" || !!selectedSeat} filterMemberId={filterMemberId} externalUserNameById={externalUserNameById} />
+              <TeamSessionView
+                key={teamId}
+                teamId={teamId}
+                embedded
+                hideRightPanel={rightPanelMode !== "full" || !!selectedSeat}
+                filterMemberId={filterMemberId}
+                externalUserNameById={externalUserNameById}
+                organizeMode={organizing}
+                onOrganizeModeChange={setOrganizing}
+              />
             </div>
           </div>
 
@@ -895,7 +1423,9 @@ function ChatPageContent() {
                     roleKeyById={roleKeyById}
                     memberById={memberById}
                     filterMemberId={filterMemberId}
-                    onFilterMember={(seatId: string | null) => setFilterMemberId(seatId)}
+                    onFilterMember={(seatId: string | null) =>
+                      setFilterMemberId(seatId)
+                    }
                   />
                 )}
               </PanelShell>
@@ -904,33 +1434,142 @@ function ChatPageContent() {
         </div>
       ) : memberId && dmTeamId ? (
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex" }}>
-          <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
-            <header style={{ padding: `${space.md}px ${space.lg}px`, borderBottom: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", display: "flex", alignItems: "center", gap: space.sm }}>
+          <div
+            style={{
+              flex: 1,
+              minWidth: 0,
+              minHeight: 0,
+              display: "flex",
+              flexDirection: "column",
+            }}
+          >
+            <header
+              style={{
+                padding: `${space.md}px ${space.lg}px`,
+                borderBottom: `1px solid ${neutral[200]}`,
+                backgroundColor: "var(--color-surface)",
+                display: "flex",
+                alignItems: "center",
+                gap: space.sm,
+              }}
+            >
               <AgentAvatar role={memberRole} size="sm" />
               <div style={{ minWidth: 0 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <span style={{ fontSize: fontSize.md, fontWeight: 700, color: neutral[900] }}>{member?.name ?? title}</span>
-                  <span style={{ fontSize: 10, color: member?.status === "active" ? "var(--color-accent-text)" : neutral[400], backgroundColor: member?.status === "active" ? "var(--color-accent-soft)" : neutral[100], borderRadius: radius.pill, padding: "1px 8px" }}>
+                  <span
+                    style={{
+                      fontSize: fontSize.md,
+                      fontWeight: 700,
+                      color: neutral[900],
+                    }}
+                  >
+                    {member?.name ?? title}
+                  </span>
+                  <span
+                    style={{
+                      fontSize: 10,
+                      color:
+                        member?.status === "active"
+                          ? "var(--color-accent-text)"
+                          : neutral[400],
+                      backgroundColor:
+                        member?.status === "active"
+                          ? "var(--color-accent-soft)"
+                          : neutral[100],
+                      borderRadius: radius.pill,
+                      padding: "1px 8px",
+                    }}
+                  >
                     {member?.status === "active" ? "启用中" : "已停用"}
                   </span>
                 </div>
                 <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
-                  私聊 · 全局会话：{member?.session ? (member.session.busyState === "running" ? "处理中" : "空闲") : "未建立"}
+                  私聊 · 全局会话：
+                  {member?.session
+                    ? member.session.busyState === "running"
+                      ? "处理中"
+                      : "空闲"
+                    : "未建立"}
                   {dmTeamName ? ` · 最近活跃群：${dmTeamName}` : ""}
                 </div>
               </div>
               <span style={{ flex: 1 }} />
-              {dmNotice && <span style={{ fontSize: 10, color: "var(--color-accent-text)", maxWidth: 320, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{dmNotice}</span>}
-              {(member?.session?.busyState === "running" || dmWaiting) && (
-                <span data-testid="dm-processing" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: fontSize.xs, color: "var(--color-warn-text)", backgroundColor: "#FFFBEB", border: "1px solid #FDE68A", borderRadius: radius.pill, padding: "2px 10px" }}>
-                  <span style={{ width: 6, height: 6, borderRadius: "50%", backgroundColor: "#F59E0B", animation: "pulse 1.2s infinite" }} />
-                  {member?.session?.busyState === "running" || dmStreaming ? "处理中…" : "已发送，等待回复…"}
+              {dmNotice && (
+                <span
+                  style={{
+                    fontSize: 10,
+                    color: "var(--color-accent-text)",
+                    maxWidth: 320,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {dmNotice}
                 </span>
               )}
-              <button type="button" disabled={resetSessionMutation.isPending} onClick={() => { if (window.confirm("确认重置该成员的全局会话？消息与记忆不受影响。")) resetSessionMutation.mutate(); }} style={{ border: `1px solid ${neutral[200]}`, background: "var(--color-surface)", color: neutral[600], borderRadius: radius.md, padding: "3px 10px", fontSize: fontSize.xs, cursor: "pointer", fontFamily: fontFamily.body }}>{resetSessionMutation.isPending ? "重置中…" : "重置会话"}</button>
+              {(member?.session?.busyState === "running" || dmWaiting) && (
+                <span
+                  data-testid="dm-processing"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    fontSize: fontSize.xs,
+                    color: "var(--color-warn-text)",
+                    backgroundColor: "#FFFBEB",
+                    border: "1px solid #FDE68A",
+                    borderRadius: radius.pill,
+                    padding: "2px 10px",
+                  }}
+                >
+                  <span
+                    style={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: "50%",
+                      backgroundColor: "#F59E0B",
+                      animation: "pulse 1.2s infinite",
+                    }}
+                  />
+                  {member?.session?.busyState === "running" || dmStreaming
+                    ? "处理中…"
+                    : "已发送，等待回复…"}
+                </span>
+              )}
+              <button
+                type="button"
+                disabled={resetSessionMutation.isPending}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      "确认重置该成员的全局会话？消息与记忆不受影响。",
+                    )
+                  )
+                    resetSessionMutation.mutate();
+                }}
+                style={{
+                  border: `1px solid ${neutral[200]}`,
+                  background: "var(--color-surface)",
+                  color: neutral[600],
+                  borderRadius: radius.md,
+                  padding: "3px 10px",
+                  fontSize: fontSize.xs,
+                  cursor: "pointer",
+                  fontFamily: fontFamily.body,
+                }}
+              >
+                {resetSessionMutation.isPending ? "重置中…" : "重置会话"}
+              </button>
             </header>
             <div style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
-              <TeamSessionView teamId={dmTeamId} embedded hideRightPanel privateMemberId={memberId} hideInlineStatus />
+              <TeamSessionView
+                teamId={dmTeamId}
+                embedded
+                hideRightPanel
+                privateMemberId={memberId}
+                hideInlineStatus
+              />
             </div>
           </div>
           <PanelShell
@@ -946,7 +1585,14 @@ function ChatPageContent() {
                 member={member}
                 session={member?.session ?? null}
                 teamName={dmTeamName}
-                onReset={() => { if (window.confirm("确认重置该成员的全局会话？消息与记忆不受影响。")) resetSessionMutation.mutate(); }}
+                onReset={() => {
+                  if (
+                    window.confirm(
+                      "确认重置该成员的全局会话？消息与记忆不受影响。",
+                    )
+                  )
+                    resetSessionMutation.mutate();
+                }}
                 resetting={resetSessionMutation.isPending}
               />
             )}
@@ -963,166 +1609,463 @@ function ChatPageContent() {
             testId="external-user-profile-shell"
             railHint="用户资料"
           >
-            {(width) => <ExternalUserProfilePanel userId={externalUserId} width={width} />}
+            {(width) => (
+              <ExternalUserProfilePanel userId={externalUserId} width={width} />
+            )}
           </PanelShell>
         </div>
       ) : (
-      <>
-      {/* 中间消息区 */}
-      <section style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", minHeight: 0 }}>
-        <header style={{ padding: `${space.md}px ${space.lg}px`, borderBottom: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
-            <AgentAvatar role={isGroup ? "product" : memberRole} size="sm" />
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: fontSize.md, fontWeight: 700, color: neutral[900], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{title}</div>
-              <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>{subtitle}</div>
-            </div>
-            {active?.pinned && <span style={{ marginLeft: "auto", fontSize: 10, color: "var(--color-warn-text)", backgroundColor: "var(--color-warn-bg)", borderRadius: radius.pill, padding: "1px 8px" }}>置顶</span>}
-          </div>
-        </header>
-
-        {isGroup && (team?.members.length ?? 0) > 0 && (
-          <div style={{ display: "flex", gap: 10, padding: `${space.sm}px ${space.lg}px`, borderBottom: `1px solid ${neutral[100]}`, backgroundColor: "var(--color-surface)", overflowX: "auto" }}>
-            <MemberChip name="全部" role="product" active />
-            {team?.members.map((seat) => (
-              <MemberChip
-                key={seat.id}
-                name={seat.member?.name ?? seat.alias}
-                role={toRoleKey(roleKeyById.get(seat.roleId ?? "") ?? null)}
-                active={false}
-              />
-            ))}
-          </div>
-        )}
-
-        <div ref={listRef} style={{ flex: 1, minHeight: 0, overflow: "auto", padding: `${space.lg}px ${space.xl}px`, display: "flex", flexDirection: "column", gap: space.md }}>
-          {messagesQuery.isPending ? (
-            <div style={{ color: neutral[400], fontSize: fontSize.sm }}>加载消息中…</div>
-          ) : messages.length === 0 ? (
-            <div style={{ margin: "auto", color: neutral[400], fontSize: fontSize.sm }}>
-              {isGroup ? "还没有消息，@ 一位成员开始协作" : `和「${title}」的私聊还没有消息`}
-            </div>
-          ) : (
-            messages.map((msg) => {
-              const text = typeof msg.content === "string" ? msg.content : msg.content?.text ?? "";
-              const parts = typeof msg.content === "object" && msg.content?.parts ? msg.content.parts : [];
-              if (msg.senderType === "system") {
-                return (
-                  <div key={msg.id} style={{ alignSelf: "center", fontSize: fontSize.xs, color: neutral[400], backgroundColor: neutral[100], borderRadius: radius.pill, padding: "2px 10px" }}>
-                    {text || "系统消息"}
-                  </div>
-                );
-              }
-              if (msg.senderType === "agent") {
-                const sender = msg.senderInstanceId
-                  ? roleBySender.get(msg.senderInstanceId)
-                  : msg.senderId
-                    ? roleBySender.get(msg.senderId)
-                    : undefined;
-                const role = sender?.role ?? (isGroup ? "developer" : memberRole);
-                return (
-                  <MsgParts
-                    key={msg.id}
-                    parts={parts}
-                    bodyText={text}
-                    author={sender?.name ?? (isGroup ? "Agent" : title)}
-                    role={role}
-                    time={formatClockTime(msg.createdAt)}
-                    messageStatus={msg.status}
-                  />
-                );
-              }
-              return (
-                <ChatBubble
-                  key={msg.id}
-                  text={text}
-                  type="user"
-                  time={formatClockTime(msg.createdAt)}
-                  status={msg.status}
-                />
-              );
-            })
-          )}
-        </div>
-
-        <footer style={{ borderTop: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", padding: `${space.sm}px ${space.lg}px ${space.md}px` }}>
-          {sendError && <div style={{ fontSize: fontSize.xs, color: "var(--color-danger-text)", marginBottom: 6 }}>{sendError}</div>}
-          <div style={{ display: "flex", gap: space.sm, alignItems: "flex-end" }}>
-            <textarea
-              data-testid="chat-input"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  submit();
-                }
+        <>
+          {/* 中间消息区 */}
+          <section
+            style={{
+              flex: 1,
+              minWidth: 0,
+              display: "flex",
+              flexDirection: "column",
+              minHeight: 0,
+            }}
+          >
+            <header
+              style={{
+                padding: `${space.md}px ${space.lg}px`,
+                borderBottom: `1px solid ${neutral[200]}`,
+                backgroundColor: "var(--color-surface)",
               }}
-              placeholder={isGroup ? "输入消息，@ 提及群内成员…" : `发送私聊消息给 ${title}…`}
-              rows={2}
-              style={{ flex: 1, resize: "none", padding: `${space.sm}px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, fontSize: fontSize.sm, fontFamily: fontFamily.body, outline: "none" }}
-            />
-            <button
-              type="button"
-              data-testid="chat-send"
-              disabled={!input.trim() || sendMutation.isPending}
-              onClick={submit}
-              style={{ padding: `${space.sm + 2}px ${space.lg}px`, borderRadius: radius.md, border: "none", backgroundColor: input.trim() ? "var(--color-brand-fill)" : neutral[200], color: "#FFF", fontWeight: 600, fontSize: fontSize.sm, cursor: input.trim() ? "pointer" : "default", fontFamily: fontFamily.body }}
             >
-              {sendMutation.isPending ? "发送中…" : "发送"}
-            </button>
-          </div>
-        </footer>
-      </section>
+              <div
+                style={{ display: "flex", alignItems: "center", gap: space.sm }}
+              >
+                <AgentAvatar
+                  role={isGroup ? "product" : memberRole}
+                  size="sm"
+                />
+                <div style={{ minWidth: 0 }}>
+                  <div
+                    style={{
+                      fontSize: fontSize.md,
+                      fontWeight: 700,
+                      color: neutral[900],
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {title}
+                  </div>
+                  <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
+                    {subtitle}
+                  </div>
+                </div>
+                {active?.pinned && (
+                  <span
+                    style={{
+                      marginLeft: "auto",
+                      fontSize: 10,
+                      color: "var(--color-warn-text)",
+                      backgroundColor: "var(--color-warn-bg)",
+                      borderRadius: radius.pill,
+                      padding: "1px 8px",
+                    }}
+                  >
+                    置顶
+                  </span>
+                )}
+              </div>
+            </header>
 
-      {/* 右侧栏（无选中会话时的兜底成员概览）：同样可收起 + 可拖宽 */}
-      <PanelShell
-        side="right"
-        controller={rightSidePanel}
-        label="调整成员概览宽度"
-        testId="member-side-shell"
-        railHint="成员概览"
-      >
-        {(width) => (
-          <aside style={{ width, flexShrink: 0, borderLeft: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", minHeight: 0, overflow: "auto", padding: space.lg }}>
-            <MemberSidePanel member={member} fallbackTitle={title} />
-          </aside>
-        )}
-      </PanelShell>
+            {isGroup && (team?.members.length ?? 0) > 0 && (
+              <div
+                style={{
+                  display: "flex",
+                  gap: 10,
+                  padding: `${space.sm}px ${space.lg}px`,
+                  borderBottom: `1px solid ${neutral[100]}`,
+                  backgroundColor: "var(--color-surface)",
+                  overflowX: "auto",
+                }}
+              >
+                <MemberChip name="全部" role="product" active />
+                {team?.members.map((seat) => (
+                  <MemberChip
+                    key={seat.id}
+                    name={seat.member?.name ?? seat.alias}
+                    role={toRoleKey(roleKeyById.get(seat.roleId ?? "") ?? null)}
+                    active={false}
+                  />
+                ))}
+              </div>
+            )}
 
-      </>
+            <div
+              ref={listRef}
+              style={{
+                flex: 1,
+                minHeight: 0,
+                overflow: "auto",
+                padding: `${space.lg}px ${space.xl}px`,
+                display: "flex",
+                flexDirection: "column",
+                gap: space.md,
+              }}
+            >
+              {messagesQuery.isPending ? (
+                <div style={{ color: neutral[400], fontSize: fontSize.sm }}>
+                  加载消息中…
+                </div>
+              ) : messages.length === 0 ? (
+                <div
+                  style={{
+                    margin: "auto",
+                    color: neutral[400],
+                    fontSize: fontSize.sm,
+                  }}
+                >
+                  {isGroup
+                    ? "还没有消息，@ 一位成员开始协作"
+                    : `和「${title}」的私聊还没有消息`}
+                </div>
+              ) : (
+                messages.map((msg) => {
+                  const text =
+                    typeof msg.content === "string"
+                      ? msg.content
+                      : (msg.content?.text ?? "");
+                  const parts =
+                    typeof msg.content === "object" && msg.content?.parts
+                      ? msg.content.parts
+                      : [];
+                  if (msg.senderType === "system") {
+                    return (
+                      <div
+                        key={msg.id}
+                        style={{
+                          alignSelf: "center",
+                          fontSize: fontSize.xs,
+                          color: neutral[400],
+                          backgroundColor: neutral[100],
+                          borderRadius: radius.pill,
+                          padding: "2px 10px",
+                        }}
+                      >
+                        {text || "系统消息"}
+                      </div>
+                    );
+                  }
+                  if (msg.senderType === "agent") {
+                    const sender = msg.senderInstanceId
+                      ? roleBySender.get(msg.senderInstanceId)
+                      : msg.senderId
+                        ? roleBySender.get(msg.senderId)
+                        : undefined;
+                    const role =
+                      sender?.role ?? (isGroup ? "developer" : memberRole);
+                    return (
+                      <MsgParts
+                        key={msg.id}
+                        parts={parts}
+                        bodyText={text}
+                        author={sender?.name ?? (isGroup ? "Agent" : title)}
+                        role={role}
+                        time={formatClockTime(msg.createdAt)}
+                        messageStatus={msg.status}
+                      />
+                    );
+                  }
+                  return (
+                    <ChatBubble
+                      key={msg.id}
+                      text={text}
+                      type="user"
+                      time={formatClockTime(msg.createdAt)}
+                      status={msg.status}
+                    />
+                  );
+                })
+              )}
+            </div>
+
+            <footer
+              style={{
+                borderTop: `1px solid ${neutral[200]}`,
+                backgroundColor: "var(--color-surface)",
+                padding: `${space.sm}px ${space.lg}px ${space.md}px`,
+              }}
+            >
+              {sendError && (
+                <div
+                  style={{
+                    fontSize: fontSize.xs,
+                    color: "var(--color-danger-text)",
+                    marginBottom: 6,
+                  }}
+                >
+                  {sendError}
+                </div>
+              )}
+              <div
+                style={{
+                  display: "flex",
+                  gap: space.sm,
+                  alignItems: "flex-end",
+                }}
+              >
+                <textarea
+                  data-testid="chat-input"
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      submit();
+                    }
+                  }}
+                  placeholder={
+                    isGroup
+                      ? "输入消息，@ 提及群内成员…"
+                      : `发送私聊消息给 ${title}…`
+                  }
+                  rows={2}
+                  style={{
+                    flex: 1,
+                    resize: "none",
+                    padding: `${space.sm}px ${space.md}px`,
+                    borderRadius: radius.md,
+                    border: `1px solid ${neutral[200]}`,
+                    fontSize: fontSize.sm,
+                    fontFamily: fontFamily.body,
+                    outline: "none",
+                  }}
+                />
+                <button
+                  type="button"
+                  data-testid="chat-send"
+                  disabled={!input.trim() || sendMutation.isPending}
+                  onClick={submit}
+                  style={{
+                    padding: `${space.sm + 2}px ${space.lg}px`,
+                    borderRadius: radius.md,
+                    border: "none",
+                    backgroundColor: input.trim()
+                      ? "var(--color-brand-fill)"
+                      : neutral[200],
+                    color: "#FFF",
+                    fontWeight: 600,
+                    fontSize: fontSize.sm,
+                    cursor: input.trim() ? "pointer" : "default",
+                    fontFamily: fontFamily.body,
+                  }}
+                >
+                  {sendMutation.isPending ? "发送中…" : "发送"}
+                </button>
+              </div>
+            </footer>
+          </section>
+
+          {/* 右侧栏（无选中会话时的兜底成员概览）：同样可收起 + 可拖宽 */}
+          <PanelShell
+            side="right"
+            controller={rightSidePanel}
+            label="调整成员概览宽度"
+            testId="member-side-shell"
+            railHint="成员概览"
+          >
+            {(width) => (
+              <aside
+                style={{
+                  width,
+                  flexShrink: 0,
+                  borderLeft: `1px solid ${neutral[200]}`,
+                  backgroundColor: "var(--color-surface)",
+                  minHeight: 0,
+                  overflow: "auto",
+                  padding: space.lg,
+                }}
+              >
+                <MemberSidePanel member={member} fallbackTitle={title} />
+              </aside>
+            )}
+          </PanelShell>
+        </>
       )}
 
       {showMembersDrawer && isGroup && (
-        <div style={{ position: "absolute", inset: 0, backgroundColor: "rgba(15,23,42,0.28)", display: "flex", justifyContent: "flex-end", zIndex: 45 }} onClick={() => setShowMembersDrawer(false)}>
-          <div data-testid="group-members-drawer" onClick={(e) => e.stopPropagation()} style={{ width: 380, height: "100%", display: "flex", flexDirection: "column", backgroundColor: "var(--color-surface)", boxShadow: shadow.lg }}>
-            <div style={{ padding: `${space.md}px ${space.lg}px`, borderBottom: `1px solid ${neutral[100]}`, display: "flex", alignItems: "center" }}>
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: "rgba(15,23,42,0.28)",
+            display: "flex",
+            justifyContent: "flex-end",
+            zIndex: 45,
+          }}
+          onClick={() => setShowMembersDrawer(false)}
+        >
+          <div
+            data-testid="group-members-drawer"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: 380,
+              height: "100%",
+              display: "flex",
+              flexDirection: "column",
+              backgroundColor: "var(--color-surface)",
+              boxShadow: shadow.lg,
+            }}
+          >
+            <div
+              style={{
+                padding: `${space.md}px ${space.lg}px`,
+                borderBottom: `1px solid ${neutral[100]}`,
+                display: "flex",
+                alignItems: "center",
+              }}
+            >
               <div>
-                <div style={{ fontSize: fontSize.md, fontWeight: 700, color: neutral[900] }}>成员管理</div>
-                <div style={{ fontSize: fontSize.xs, color: neutral[400], marginTop: 2 }}>{team?.name} · {team?.members.length ?? 0} 位成员</div>
+                <div
+                  style={{
+                    fontSize: fontSize.md,
+                    fontWeight: 700,
+                    color: neutral[900],
+                  }}
+                >
+                  成员管理
+                </div>
+                <div
+                  style={{
+                    fontSize: fontSize.xs,
+                    color: neutral[400],
+                    marginTop: 2,
+                  }}
+                >
+                  {team?.name} · {team?.members.length ?? 0} 位成员
+                </div>
               </div>
               <span style={{ flex: 1 }} />
-              <button type="button" onClick={() => setShowMembersDrawer(false)} style={{ border: "none", background: "none", fontSize: fontSize.lg, color: neutral[400], cursor: "pointer" }}>×</button>
+              <button
+                type="button"
+                onClick={() => setShowMembersDrawer(false)}
+                style={{
+                  border: "none",
+                  background: "none",
+                  fontSize: fontSize.lg,
+                  color: neutral[400],
+                  cursor: "pointer",
+                }}
+              >
+                ×
+              </button>
             </div>
-            <div style={{ padding: space.md, borderBottom: `1px solid ${neutral[100]}` }}>
-              <a href={`/teams/${teamId}`} style={{ display: "block", textAlign: "center", padding: "6px 0", borderRadius: radius.md, border: `1px solid ${neutral[200]}`, color: "var(--color-accent-text)", fontSize: fontSize.xs, fontWeight: 600, textDecoration: "none" }}>＋ 添加成员 / 完整管理 →</a>
+            <div
+              style={{
+                padding: space.md,
+                borderBottom: `1px solid ${neutral[100]}`,
+              }}
+            >
+              <a
+                href={`/teams/${teamId}`}
+                style={{
+                  display: "block",
+                  textAlign: "center",
+                  padding: "6px 0",
+                  borderRadius: radius.md,
+                  border: `1px solid ${neutral[200]}`,
+                  color: "var(--color-accent-text)",
+                  fontSize: fontSize.xs,
+                  fontWeight: 600,
+                  textDecoration: "none",
+                }}
+              >
+                ＋ 添加成员 / 完整管理 →
+              </a>
             </div>
-            <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: space.md, display: "flex", flexDirection: "column", gap: 6 }}>
+            <div
+              style={{
+                flex: 1,
+                minHeight: 0,
+                overflow: "auto",
+                padding: space.md,
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+              }}
+            >
               {(team?.members ?? []).map((seat) => {
                 const m = memberById.get(seat.memberId ?? "");
                 const busy = m?.session?.busyState === "running";
                 const groupName = busyTeamName(seat.memberId ?? "");
                 return (
-                  <div key={seat.id} style={{ display: "flex", alignItems: "center", gap: space.sm, padding: `${space.sm}px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}` }}>
-                    <AgentAvatar role={toRoleKey(roleKeyById.get(seat.roleId ?? "") ?? null)} size="sm" />
+                  <div
+                    key={seat.id}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: space.sm,
+                      padding: `${space.sm}px ${space.md}px`,
+                      borderRadius: radius.md,
+                      border: `1px solid ${neutral[200]}`,
+                    }}
+                  >
+                    <AgentAvatar
+                      role={toRoleKey(
+                        roleKeyById.get(seat.roleId ?? "") ?? null,
+                      )}
+                      size="sm"
+                    />
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m?.name ?? seat.member?.name ?? seat.alias}</div>
-                      <div style={{ fontSize: 10, color: busy ? "var(--color-warn-text)" : neutral[400] }}>
-                        {m?.role?.name ?? "成员"} · {busy ? (groupName ? `正在「${groupName}」处理` : "其他群处理中") : "空闲"}
+                      <div
+                        style={{
+                          fontSize: fontSize.sm,
+                          fontWeight: 600,
+                          color: neutral[800],
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {m?.name ?? seat.member?.name ?? seat.alias}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: 10,
+                          color: busy ? "var(--color-warn-text)" : neutral[400],
+                        }}
+                      >
+                        {m?.role?.name ?? "成员"} ·{" "}
+                        {busy
+                          ? groupName
+                            ? `正在「${groupName}」处理`
+                            : "其他群处理中"
+                          : "空闲"}
                       </div>
                     </div>
                     {seat.memberId && (
-                      <button type="button" disabled={resetMemberSessionMutation.isPending} onClick={() => { if (window.confirm(`确认重置成员「${m?.name ?? seat.alias}」的全局会话？消息/记忆保留。`)) resetMemberSessionMutation.mutate(seat.memberId as string); }} style={{ border: `1px solid ${neutral[200]}`, background: "var(--color-surface)", color: "var(--color-warn-text)", borderRadius: radius.sm, padding: "2px 8px", fontSize: 10, cursor: "pointer", fontFamily: fontFamily.body }}>重置会话</button>
+                      <button
+                        type="button"
+                        disabled={resetMemberSessionMutation.isPending}
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              `确认重置成员「${m?.name ?? seat.alias}」的全局会话？消息/记忆保留。`,
+                            )
+                          )
+                            resetMemberSessionMutation.mutate(
+                              seat.memberId as string,
+                            );
+                        }}
+                        style={{
+                          border: `1px solid ${neutral[200]}`,
+                          background: "var(--color-surface)",
+                          color: "var(--color-warn-text)",
+                          borderRadius: radius.sm,
+                          padding: "2px 8px",
+                          fontSize: 10,
+                          cursor: "pointer",
+                          fontFamily: fontFamily.body,
+                        }}
+                      >
+                        重置会话
+                      </button>
                     )}
                   </div>
                 );
@@ -1133,72 +2076,424 @@ function ChatPageContent() {
       )}
 
       {showNewGroup && (
-        <div style={{ position: "absolute", inset: 0, backgroundColor: "rgba(15,23,42,0.35)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50 }}>
-          <div style={{ width: 520, maxHeight: "82%", display: "flex", flexDirection: "column", backgroundColor: "var(--color-surface)", borderRadius: radius.lg, boxShadow: shadow.lg, overflow: "hidden" }}>
-            <div style={{ padding: `${space.md}px ${space.lg}px`, borderBottom: `1px solid ${neutral[100]}`, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: "rgba(15,23,42,0.35)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 50,
+          }}
+        >
+          <div
+            style={{
+              width: 520,
+              maxHeight: "82%",
+              display: "flex",
+              flexDirection: "column",
+              backgroundColor: "var(--color-surface)",
+              borderRadius: radius.lg,
+              boxShadow: shadow.lg,
+              overflow: "hidden",
+            }}
+          >
+            <div
+              style={{
+                padding: `${space.md}px ${space.lg}px`,
+                borderBottom: `1px solid ${neutral[100]}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
               <div>
-                <div style={{ fontSize: fontSize.md, fontWeight: 700, color: neutral[900] }}>新建群聊</div>
-                <div style={{ fontSize: fontSize.xs, color: neutral[400], marginTop: 2 }}>选择成员库里的成员，创建后即可开始群聊</div>
+                <div
+                  style={{
+                    fontSize: fontSize.md,
+                    fontWeight: 700,
+                    color: neutral[900],
+                  }}
+                >
+                  新建群聊
+                </div>
+                <div
+                  style={{
+                    fontSize: fontSize.xs,
+                    color: neutral[400],
+                    marginTop: 2,
+                  }}
+                >
+                  选择成员库里的成员，创建后即可开始群聊
+                </div>
               </div>
-              <button type="button" onClick={() => { setShowNewGroup(false); setGroupError(null); }} style={{ border: "none", background: "none", fontSize: fontSize.lg, color: neutral[400], cursor: "pointer" }}>×</button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowNewGroup(false);
+                  setGroupError(null);
+                }}
+                style={{
+                  border: "none",
+                  background: "none",
+                  fontSize: fontSize.lg,
+                  color: neutral[400],
+                  cursor: "pointer",
+                }}
+              >
+                ×
+              </button>
             </div>
-            <div style={{ padding: space.md, display: "flex", flexDirection: "column", gap: space.sm }}>
-              <input data-testid="new-group-name" value={groupName} onChange={(e) => setGroupName(e.target.value)} placeholder="群聊名称（例如：通知中心迭代）" style={{ width: "100%", boxSizing: "border-box", padding: `8px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, fontSize: fontSize.sm, fontFamily: fontFamily.body, outline: "none" }} />
-              <input value={dmSearch} onChange={(e) => setDmSearch(e.target.value)} placeholder="搜索成员" style={{ width: "100%", boxSizing: "border-box", padding: `6px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, fontSize: fontSize.xs, fontFamily: fontFamily.body, outline: "none", backgroundColor: neutral[50] }} />
+            <div
+              style={{
+                padding: space.md,
+                display: "flex",
+                flexDirection: "column",
+                gap: space.sm,
+              }}
+            >
+              <input
+                data-testid="new-group-name"
+                value={groupName}
+                onChange={(e) => setGroupName(e.target.value)}
+                placeholder="群聊名称（例如：通知中心迭代）"
+                style={{
+                  width: "100%",
+                  boxSizing: "border-box",
+                  padding: `8px ${space.md}px`,
+                  borderRadius: radius.md,
+                  border: `1px solid ${neutral[200]}`,
+                  fontSize: fontSize.sm,
+                  fontFamily: fontFamily.body,
+                  outline: "none",
+                }}
+              />
+              <input
+                value={dmSearch}
+                onChange={(e) => setDmSearch(e.target.value)}
+                placeholder="搜索成员"
+                style={{
+                  width: "100%",
+                  boxSizing: "border-box",
+                  padding: `6px ${space.md}px`,
+                  borderRadius: radius.md,
+                  border: `1px solid ${neutral[200]}`,
+                  fontSize: fontSize.xs,
+                  fontFamily: fontFamily.body,
+                  outline: "none",
+                  backgroundColor: neutral[50],
+                }}
+              />
             </div>
-            <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: `0 ${space.md}px ${space.md}px`, display: "flex", flexDirection: "column", gap: 6 }}>
-              {(directoryQuery.isPending ? [] : directory.filter((m) => !dmSearch.trim() || m.name.toLowerCase().includes(dmSearch.trim().toLowerCase()))).map((member) => {
+            <div
+              style={{
+                flex: 1,
+                minHeight: 0,
+                overflow: "auto",
+                padding: `0 ${space.md}px ${space.md}px`,
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+              }}
+            >
+              {(directoryQuery.isPending
+                ? []
+                : directory.filter(
+                    (m) =>
+                      !dmSearch.trim() ||
+                      m.name
+                        .toLowerCase()
+                        .includes(dmSearch.trim().toLowerCase()),
+                  )
+              ).map((member) => {
                 const checked = groupMemberIds.includes(member.id);
                 return (
-                  <label key={member.id} style={{ display: "flex", alignItems: "center", gap: space.sm, padding: `${space.sm}px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${checked ? "var(--color-accent-text)" : neutral[200]}`, backgroundColor: checked ? "rgba(13,148,136,0.06)" : "var(--color-surface)", cursor: "pointer" }}>
-                    <input type="checkbox" checked={checked} onChange={(e) => setGroupMemberIds((prev) => e.target.checked ? [...prev, member.id] : prev.filter((id) => id !== member.id))} />
-                    <AgentAvatar role={toRoleKey(member.role?.key ?? null)} size="sm" />
+                  <label
+                    key={member.id}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: space.sm,
+                      padding: `${space.sm}px ${space.md}px`,
+                      borderRadius: radius.md,
+                      border: `1px solid ${checked ? "var(--color-accent-text)" : neutral[200]}`,
+                      backgroundColor: checked
+                        ? "rgba(13,148,136,0.06)"
+                        : "var(--color-surface)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) =>
+                        setGroupMemberIds((prev) =>
+                          e.target.checked
+                            ? [...prev, member.id]
+                            : prev.filter((id) => id !== member.id),
+                        )
+                      }
+                    />
+                    <AgentAvatar
+                      role={toRoleKey(member.role?.key ?? null)}
+                      size="sm"
+                    />
                     <span style={{ flex: 1, minWidth: 0 }}>
-                      <span style={{ display: "block", fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>{member.name}</span>
-                      <span style={{ display: "block", fontSize: 10, color: neutral[400] }}>{member.role?.name ?? "成员"} · 已在 {member.groupCount} 个群</span>
+                      <span
+                        style={{
+                          display: "block",
+                          fontSize: fontSize.sm,
+                          fontWeight: 600,
+                          color: neutral[800],
+                        }}
+                      >
+                        {member.name}
+                      </span>
+                      <span
+                        style={{
+                          display: "block",
+                          fontSize: 10,
+                          color: neutral[400],
+                        }}
+                      >
+                        {member.role?.name ?? "成员"} · 已在 {member.groupCount}{" "}
+                        个群
+                      </span>
                     </span>
                   </label>
                 );
               })}
             </div>
-            {groupError && <div style={{ padding: `0 ${space.md}px`, fontSize: fontSize.xs, color: "var(--color-danger-text)" }}>{groupError}</div>}
-            <div style={{ padding: space.md, borderTop: `1px solid ${neutral[100]}`, display: "flex", alignItems: "center", gap: space.sm }}>
-              <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>已选 {groupMemberIds.length} 位成员</span>
+            {groupError && (
+              <div
+                style={{
+                  padding: `0 ${space.md}px`,
+                  fontSize: fontSize.xs,
+                  color: "var(--color-danger-text)",
+                }}
+              >
+                {groupError}
+              </div>
+            )}
+            <div
+              style={{
+                padding: space.md,
+                borderTop: `1px solid ${neutral[100]}`,
+                display: "flex",
+                alignItems: "center",
+                gap: space.sm,
+              }}
+            >
+              <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                已选 {groupMemberIds.length} 位成员
+              </span>
               <span style={{ flex: 1 }} />
-              <button type="button" onClick={() => setShowNewGroup(false)} style={{ padding: `${space.sm}px ${space.lg}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", color: neutral[600], fontSize: fontSize.sm, cursor: "pointer", fontFamily: fontFamily.body }}>取消</button>
-              <button type="button" data-testid="create-group-submit" disabled={createGroupMutation.isPending} onClick={() => { if (!groupName.trim()) { setGroupError("请输入群聊名称"); return; } if (groupMemberIds.length === 0) { setGroupError("至少选择一位成员"); return; } createGroupMutation.mutate(); }} style={{ padding: `${space.sm}px ${space.lg}px`, borderRadius: radius.md, border: "none", backgroundColor: "var(--color-brand-fill)", color: "#FFF", fontSize: fontSize.sm, fontWeight: 600, cursor: createGroupMutation.isPending ? "default" : "pointer", fontFamily: fontFamily.body }}>{createGroupMutation.isPending ? "创建中…" : "创建群聊"}</button>
+              <button
+                type="button"
+                onClick={() => setShowNewGroup(false)}
+                style={{
+                  padding: `${space.sm}px ${space.lg}px`,
+                  borderRadius: radius.md,
+                  border: `1px solid ${neutral[200]}`,
+                  backgroundColor: "var(--color-surface)",
+                  color: neutral[600],
+                  fontSize: fontSize.sm,
+                  cursor: "pointer",
+                  fontFamily: fontFamily.body,
+                }}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                data-testid="create-group-submit"
+                disabled={createGroupMutation.isPending}
+                onClick={() => {
+                  if (!groupName.trim()) {
+                    setGroupError("请输入群聊名称");
+                    return;
+                  }
+                  if (groupMemberIds.length === 0) {
+                    setGroupError("至少选择一位成员");
+                    return;
+                  }
+                  createGroupMutation.mutate();
+                }}
+                style={{
+                  padding: `${space.sm}px ${space.lg}px`,
+                  borderRadius: radius.md,
+                  border: "none",
+                  backgroundColor: "var(--color-brand-fill)",
+                  color: "#FFF",
+                  fontSize: fontSize.sm,
+                  fontWeight: 600,
+                  cursor: createGroupMutation.isPending ? "default" : "pointer",
+                  fontFamily: fontFamily.body,
+                }}
+              >
+                {createGroupMutation.isPending ? "创建中…" : "创建群聊"}
+              </button>
             </div>
           </div>
         </div>
       )}
 
       {showDmPicker && (
-        <div style={{ position: "absolute", inset: 0, backgroundColor: "rgba(15,23,42,0.35)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50 }}>
-          <div style={{ width: 480, maxHeight: "80%", display: "flex", flexDirection: "column", backgroundColor: "var(--color-surface)", borderRadius: radius.lg, boxShadow: shadow.lg, overflow: "hidden" }}>
-            <div style={{ padding: `${space.md}px ${space.lg}px`, borderBottom: `1px solid ${neutral[100]}`, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: "rgba(15,23,42,0.35)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 50,
+          }}
+        >
+          <div
+            style={{
+              width: 480,
+              maxHeight: "80%",
+              display: "flex",
+              flexDirection: "column",
+              backgroundColor: "var(--color-surface)",
+              borderRadius: radius.lg,
+              boxShadow: shadow.lg,
+              overflow: "hidden",
+            }}
+          >
+            <div
+              style={{
+                padding: `${space.md}px ${space.lg}px`,
+                borderBottom: `1px solid ${neutral[100]}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
               <div>
-                <div style={{ fontSize: fontSize.md, fontWeight: 700, color: neutral[900] }}>发起新私聊</div>
-                <div style={{ fontSize: fontSize.xs, color: neutral[400], marginTop: 2 }}>从成员库选择一位成员；已有私聊会直接打开</div>
+                <div
+                  style={{
+                    fontSize: fontSize.md,
+                    fontWeight: 700,
+                    color: neutral[900],
+                  }}
+                >
+                  发起新私聊
+                </div>
+                <div
+                  style={{
+                    fontSize: fontSize.xs,
+                    color: neutral[400],
+                    marginTop: 2,
+                  }}
+                >
+                  从成员库选择一位成员；已有私聊会直接打开
+                </div>
               </div>
-              <button type="button" onClick={() => { setShowDmPicker(false); setDmSearch(""); }} style={{ border: "none", background: "none", fontSize: fontSize.lg, color: neutral[400], cursor: "pointer" }}>×</button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowDmPicker(false);
+                  setDmSearch("");
+                }}
+                style={{
+                  border: "none",
+                  background: "none",
+                  fontSize: fontSize.lg,
+                  color: neutral[400],
+                  cursor: "pointer",
+                }}
+              >
+                ×
+              </button>
             </div>
             <div style={{ padding: space.md }}>
-              <input data-testid="dm-picker-search" value={dmSearch} onChange={(e) => setDmSearch(e.target.value)} placeholder="搜索成员名 / Agent" style={{ width: "100%", boxSizing: "border-box", padding: `${space.sm}px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, fontSize: fontSize.sm, fontFamily: fontFamily.body, outline: "none" }} />
+              <input
+                data-testid="dm-picker-search"
+                value={dmSearch}
+                onChange={(e) => setDmSearch(e.target.value)}
+                placeholder="搜索成员名 / Agent"
+                style={{
+                  width: "100%",
+                  boxSizing: "border-box",
+                  padding: `${space.sm}px ${space.md}px`,
+                  borderRadius: radius.md,
+                  border: `1px solid ${neutral[200]}`,
+                  fontSize: fontSize.sm,
+                  fontFamily: fontFamily.body,
+                  outline: "none",
+                }}
+              />
             </div>
-            <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: `0 ${space.md}px ${space.md}px`, display: "flex", flexDirection: "column", gap: 6 }}>
+            <div
+              style={{
+                flex: 1,
+                minHeight: 0,
+                overflow: "auto",
+                padding: `0 ${space.md}px ${space.md}px`,
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+              }}
+            >
               {pickerMembersQuery.isPending ? (
-                <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>加载中…</span>
+                <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                  加载中…
+                </span>
               ) : filteredPickerMembers.length === 0 ? (
-                <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>没有匹配的成员</span>
+                <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                  没有匹配的成员
+                </span>
               ) : (
                 filteredPickerMembers.map((member) => (
-                  <button key={member.id} type="button" data-testid="dm-picker-member" disabled={startDmMutation.isPending} onClick={() => startDmMutation.mutate(member.id)} style={{ textAlign: "left", display: "flex", alignItems: "center", gap: space.sm, padding: `${space.sm}px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", cursor: "pointer", fontFamily: fontFamily.body }}>
-                    <AgentAvatar role={toRoleKey(member.role?.key ?? null)} size="sm" />
+                  <button
+                    key={member.id}
+                    type="button"
+                    data-testid="dm-picker-member"
+                    disabled={startDmMutation.isPending}
+                    onClick={() => startDmMutation.mutate(member.id)}
+                    style={{
+                      textAlign: "left",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: space.sm,
+                      padding: `${space.sm}px ${space.md}px`,
+                      borderRadius: radius.md,
+                      border: `1px solid ${neutral[200]}`,
+                      backgroundColor: "var(--color-surface)",
+                      cursor: "pointer",
+                      fontFamily: fontFamily.body,
+                    }}
+                  >
+                    <AgentAvatar
+                      role={toRoleKey(member.role?.key ?? null)}
+                      size="sm"
+                    />
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>{member.name}</div>
-                      <div style={{ fontSize: 10, color: neutral[400] }}>{member.role?.name ?? "成员"} · 已在 {member.groupCount} 个群</div>
+                      <div
+                        style={{
+                          fontSize: fontSize.sm,
+                          fontWeight: 600,
+                          color: neutral[800],
+                        }}
+                      >
+                        {member.name}
+                      </div>
+                      <div style={{ fontSize: 10, color: neutral[400] }}>
+                        {member.role?.name ?? "成员"} · 已在 {member.groupCount}{" "}
+                        个群
+                      </div>
                     </div>
-                    <span style={{ fontSize: 10, color: "var(--color-accent-text)" }}>发起私聊 →</span>
+                    <span
+                      style={{
+                        fontSize: 10,
+                        color: "var(--color-accent-text)",
+                      }}
+                    >
+                      发起私聊 →
+                    </span>
                   </button>
                 ))
               )}
@@ -1232,7 +2527,16 @@ export default function ChatPage() {
   return (
     <Suspense
       fallback={
-        <main style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", color: neutral[400], fontSize: fontSize.sm }}>
+        <main
+          style={{
+            flex: 1,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            color: neutral[400],
+            fontSize: fontSize.sm,
+          }}
+        >
           加载会话…
         </main>
       }
@@ -1267,7 +2571,8 @@ function groupAvatarPalette(title: string): {
     { from: "#A78BFA", to: "#7C3AED" },
   ];
   let hash = 0;
-  for (let i = 0; i < title.length; i += 1) hash = (hash * 31 + title.charCodeAt(i)) >>> 0;
+  for (let i = 0; i < title.length; i += 1)
+    hash = (hash * 31 + title.charCodeAt(i)) >>> 0;
   const p = palettes[hash % palettes.length];
   return {
     backgroundImage: `linear-gradient(135deg, ${p.from}, ${p.to})`,
@@ -1304,11 +2609,32 @@ function ConversationRow({
       onClick={onClick}
       data-testid="conversation-item"
       data-conv-id={item.id}
-      style={{ width: "100%", textAlign: "left", border: "none", cursor: "pointer", display: "flex", gap: space.sm, alignItems: "center", padding: `${space.sm}px ${space.sm}px`, borderRadius: radius.md, backgroundColor: active ? "var(--color-accent-soft)" : "transparent", fontFamily: fontFamily.body }}
+      style={{
+        width: "100%",
+        textAlign: "left",
+        border: "none",
+        cursor: "pointer",
+        display: "flex",
+        gap: space.sm,
+        alignItems: "center",
+        padding: `${space.sm}px ${space.sm}px`,
+        borderRadius: radius.md,
+        backgroundColor: active ? "var(--color-accent-soft)" : "transparent",
+        fontFamily: fontFamily.body,
+      }}
     >
-      <span style={{ position: "relative", display: "inline-flex", flexShrink: 0 }}>
+      <span
+        style={{ position: "relative", display: "inline-flex", flexShrink: 0 }}
+      >
         {item.type === "group" ? (
-          <AgentAvatar role="product" size="md" shape="square" dot={false} initials={item.title.slice(0, 1)} style={groupAvatarPalette(item.title)} />
+          <AgentAvatar
+            role="product"
+            size="md"
+            shape="square"
+            dot={false}
+            initials={item.title.slice(0, 1)}
+            style={groupAvatarPalette(item.title)}
+          />
         ) : (
           <AgentAvatar role={roleKey} size="md" />
         )}
@@ -1338,19 +2664,75 @@ function ConversationRow({
       </span>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.title}</span>
-          <span style={{ flexShrink: 0, fontSize: 10, color: item.type === "group" ? "var(--color-accent-text)" : "#7C3AED", backgroundColor: item.type === "group" ? "var(--color-accent-soft)" : "rgba(124,58,237,0.10)", borderRadius: radius.pill, padding: "0 6px" }}>
+          <span
+            style={{
+              fontSize: fontSize.sm,
+              fontWeight: 600,
+              color: neutral[800],
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {item.title}
+          </span>
+          <span
+            style={{
+              flexShrink: 0,
+              fontSize: 10,
+              color:
+                item.type === "group" ? "var(--color-accent-text)" : "#7C3AED",
+              backgroundColor:
+                item.type === "group"
+                  ? "var(--color-accent-soft)"
+                  : "rgba(124,58,237,0.10)",
+              borderRadius: radius.pill,
+              padding: "0 6px",
+            }}
+          >
             {item.badge}
           </span>
-          {item.pinned && <span style={{ fontSize: 10, color: "var(--color-warn-text)" }}>置顶</span>}
-          <span style={{ marginLeft: "auto", fontSize: 10, color: neutral[400] }}>{item.lastMessage ? formatClockTime(item.lastMessage.createdAt) : ""}</span>
+          {item.pinned && (
+            <span style={{ fontSize: 10, color: "var(--color-warn-text)" }}>
+              置顶
+            </span>
+          )}
+          <span
+            style={{ marginLeft: "auto", fontSize: 10, color: neutral[400] }}
+          >
+            {item.lastMessage
+              ? formatClockTime(item.lastMessage.createdAt)
+              : ""}
+          </span>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <span style={{ fontSize: fontSize.xs, color: neutral[400], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          <span
+            style={{
+              fontSize: fontSize.xs,
+              color: neutral[400],
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
             {conversationPreviewText(item)}
           </span>
           {item.unreadCount > 0 && (
-            <span style={{ marginLeft: "auto", minWidth: 18, height: 18, borderRadius: 9, backgroundColor: "var(--color-danger-text)", color: "#FFF", fontSize: 10, display: "inline-flex", alignItems: "center", justifyContent: "center", padding: "0 4px" }}>
+            <span
+              style={{
+                marginLeft: "auto",
+                minWidth: 18,
+                height: 18,
+                borderRadius: 9,
+                backgroundColor: "var(--color-danger-text)",
+                color: "#FFF",
+                fontSize: 10,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: "0 4px",
+              }}
+            >
               {item.unreadCount > 99 ? "99+" : item.unreadCount}
             </span>
           )}
@@ -1360,11 +2742,39 @@ function ConversationRow({
   );
 }
 
-function MemberChip({ name, role, active }: { name: string; role: RoleKey; active: boolean }) {
+function MemberChip({
+  name,
+  role,
+  active,
+}: {
+  name: string;
+  role: RoleKey;
+  active: boolean;
+}) {
   return (
-    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2, minWidth: 44 }}>
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        gap: 2,
+        minWidth: 44,
+      }}
+    >
       <AgentAvatar role={role} size="sm" />
-      <span style={{ fontSize: 10, color: active ? "var(--color-accent-text)" : neutral[500], fontWeight: active ? 700 : 400, maxWidth: 52, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>
+      <span
+        style={{
+          fontSize: 10,
+          color: active ? "var(--color-accent-text)" : neutral[500],
+          fontWeight: active ? 700 : 400,
+          maxWidth: 52,
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {name}
+      </span>
     </div>
   );
 }
@@ -1430,27 +2840,119 @@ function GroupContextPanel({
     { key: "outputs", label: "产出" },
   ];
   return (
-    <aside data-testid="group-context-panel" style={{ width, flexShrink: 0, minHeight: 0, display: "flex", flexDirection: "column", backgroundColor: "var(--color-surface)", borderLeft: `1px solid ${neutral[200]}` }}>
-      <div style={{ display: "flex", borderBottom: `1px solid ${neutral[100]}`, flexShrink: 0 }}>
+    <aside
+      data-testid="group-context-panel"
+      style={{
+        width,
+        flexShrink: 0,
+        minHeight: 0,
+        display: "flex",
+        flexDirection: "column",
+        backgroundColor: "var(--color-surface)",
+        borderLeft: `1px solid ${neutral[200]}`,
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          borderBottom: `1px solid ${neutral[100]}`,
+          flexShrink: 0,
+        }}
+      >
         {tabs.map((t) => (
-          <button key={t.key} type="button" data-testid={`group-context-tab-${t.key}`} onClick={() => setTab(t.key)} style={{ flex: 1, padding: `${space.md}px 0`, border: "none", borderBottom: tab === t.key ? "2px solid var(--color-brand-fill)" : "2px solid transparent", background: "none", cursor: "pointer", fontSize: fontSize.sm, fontWeight: tab === t.key ? 700 : 500, color: tab === t.key ? "var(--color-accent-text)" : neutral[500], fontFamily: fontFamily.body }}>{t.label}</button>
+          <button
+            key={t.key}
+            type="button"
+            data-testid={`group-context-tab-${t.key}`}
+            onClick={() => setTab(t.key)}
+            style={{
+              flex: 1,
+              padding: `${space.md}px 0`,
+              border: "none",
+              borderBottom:
+                tab === t.key
+                  ? "2px solid var(--color-brand-fill)"
+                  : "2px solid transparent",
+              background: "none",
+              cursor: "pointer",
+              fontSize: fontSize.sm,
+              fontWeight: tab === t.key ? 700 : 500,
+              color: tab === t.key ? "var(--color-accent-text)" : neutral[500],
+              fontFamily: fontFamily.body,
+            }}
+          >
+            {t.label}
+          </button>
         ))}
       </div>
 
-      <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: space.lg, display: "flex", flexDirection: "column", gap: space.md }}>
+      <div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          overflow: "auto",
+          padding: space.lg,
+          display: "flex",
+          flexDirection: "column",
+          gap: space.md,
+        }}
+      >
         {tab === "tasks" && (
           <>
-            <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>关联任务</div>
+            <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+              关联任务
+            </div>
             {tasksLoading ? (
-              <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>加载中…</span>
+              <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                加载中…
+              </span>
             ) : tasks.length === 0 ? (
-              <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>暂无任务</span>
+              <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                暂无任务
+              </span>
             ) : (
               tasks.slice(0, 6).map((task) => (
-                <div key={task.id} style={{ display: "flex", flexDirection: "column", gap: 4, padding: `${space.sm}px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)" }}>
-                  <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{task.title}</span>
-                  <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 10, color: statusColor(task.status) }}>
-                    <span style={{ width: 6, height: 6, borderRadius: "50%", backgroundColor: statusColor(task.status) }} />
+                <div
+                  key={task.id}
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 4,
+                    padding: `${space.sm}px ${space.md}px`,
+                    borderRadius: radius.md,
+                    border: `1px solid ${neutral[200]}`,
+                    backgroundColor: "var(--color-surface)",
+                  }}
+                >
+                  <span
+                    style={{
+                      fontSize: fontSize.sm,
+                      fontWeight: 600,
+                      color: neutral[800],
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {task.title}
+                  </span>
+                  <span
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 6,
+                      fontSize: 10,
+                      color: statusColor(task.status),
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: "50%",
+                        backgroundColor: statusColor(task.status),
+                      }}
+                    />
                     {statusLabel(task.status)}
                   </span>
                 </div>
@@ -1461,17 +2963,61 @@ function GroupContextPanel({
 
         {tab === "members" && (
           <>
-            <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>参与成员 · {team?.members.length ?? 0}</div>
+            <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+              参与成员 · {team?.members.length ?? 0}
+            </div>
             {(team?.members ?? []).map((seat) => {
               const member = memberById.get(seat.memberId ?? "");
               const busy = member?.session?.busyState === "running";
               const selected = filterMemberId === seat.id;
               return (
-                <button key={seat.id} type="button" onClick={() => onFilterMember(selected ? null : seat.id)} style={{ display: "flex", alignItems: "center", gap: space.sm, padding: `${space.sm}px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${selected ? "var(--color-accent-text)" : neutral[200]}`, backgroundColor: selected ? "rgba(13,148,136,0.06)" : "var(--color-surface)", cursor: "pointer", textAlign: "left", fontFamily: fontFamily.body }}>
-                  <AgentAvatar role={toRoleKey(roleKeyById.get(seat.roleId ?? "") ?? null)} size="sm" />
+                <button
+                  key={seat.id}
+                  type="button"
+                  onClick={() => onFilterMember(selected ? null : seat.id)}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: space.sm,
+                    padding: `${space.sm}px ${space.md}px`,
+                    borderRadius: radius.md,
+                    border: `1px solid ${selected ? "var(--color-accent-text)" : neutral[200]}`,
+                    backgroundColor: selected
+                      ? "rgba(13,148,136,0.06)"
+                      : "var(--color-surface)",
+                    cursor: "pointer",
+                    textAlign: "left",
+                    fontFamily: fontFamily.body,
+                  }}
+                >
+                  <AgentAvatar
+                    role={toRoleKey(roleKeyById.get(seat.roleId ?? "") ?? null)}
+                    size="sm"
+                  />
                   <span style={{ flex: 1, minWidth: 0 }}>
-                    <span style={{ display: "block", fontSize: fontSize.sm, fontWeight: 600, color: neutral[800], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{member?.name ?? seat.member?.name ?? seat.alias}</span>
-                    <span style={{ display: "block", fontSize: 10, color: busy ? "var(--color-warn-text)" : neutral[400] }}>{member?.role?.name ?? "成员"} · {busy ? "其他群处理中" : "在线/空闲"}</span>
+                    <span
+                      style={{
+                        display: "block",
+                        fontSize: fontSize.sm,
+                        fontWeight: 600,
+                        color: neutral[800],
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {member?.name ?? seat.member?.name ?? seat.alias}
+                    </span>
+                    <span
+                      style={{
+                        display: "block",
+                        fontSize: 10,
+                        color: busy ? "var(--color-warn-text)" : neutral[400],
+                      }}
+                    >
+                      {member?.role?.name ?? "成员"} ·{" "}
+                      {busy ? "其他群处理中" : "在线/空闲"}
+                    </span>
                   </span>
                 </button>
               );
@@ -1481,30 +3027,108 @@ function GroupContextPanel({
 
         {tab === "outputs" && (
           <>
-            <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>产出物{activeTask ? ` · ${activeTask.title}` : ""}</div>
+            <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+              产出物{activeTask ? ` · ${activeTask.title}` : ""}
+            </div>
             {!activeTask ? (
-              <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>暂无进行中任务</div>
+              <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                暂无进行中任务
+              </div>
             ) : outputsQuery.isPending ? (
-              <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>加载中…</div>
+              <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                加载中…
+              </div>
             ) : (outputsQuery.data?.items ?? []).length === 0 ? (
-              <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>该任务暂无产出物</div>
+              <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                该任务暂无产出物
+              </div>
             ) : (
               (outputsQuery.data?.items ?? []).slice(0, 8).map((item) => (
-                <a key={item.id} href={`/docs/${activeTask.id}`} style={{ textDecoration: "none", display: "flex", flexDirection: "column", gap: 2, padding: `${space.sm}px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}` }}>
-                  <span style={{ fontSize: fontSize.xs, fontWeight: 600, color: neutral[800], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.title}</span>
-                  <span style={{ fontSize: 10, color: neutral[400] }}>{item.type}</span>
+                <a
+                  key={item.id}
+                  href={`/docs/${activeTask.id}`}
+                  style={{
+                    textDecoration: "none",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 2,
+                    padding: `${space.sm}px ${space.md}px`,
+                    borderRadius: radius.md,
+                    border: `1px solid ${neutral[200]}`,
+                  }}
+                >
+                  <span
+                    style={{
+                      fontSize: fontSize.xs,
+                      fontWeight: 600,
+                      color: neutral[800],
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {item.title}
+                  </span>
+                  <span style={{ fontSize: 10, color: neutral[400] }}>
+                    {item.type}
+                  </span>
                 </a>
               ))
             )}
-            <a href={`/docs?teamId=${team?.id ?? active?.contextTeamId ?? ""}`} style={{ textAlign: "center", padding: "6px 0", borderRadius: radius.md, border: `1px solid ${neutral[200]}`, color: "var(--color-accent-text)", fontSize: fontSize.xs, fontWeight: 600, textDecoration: "none" }}>打开团队文档站 →</a>
+            <a
+              href={`/docs?teamId=${team?.id ?? active?.contextTeamId ?? ""}`}
+              style={{
+                textAlign: "center",
+                padding: "6px 0",
+                borderRadius: radius.md,
+                border: `1px solid ${neutral[200]}`,
+                color: "var(--color-accent-text)",
+                fontSize: fontSize.xs,
+                fontWeight: 600,
+                textDecoration: "none",
+              }}
+            >
+              打开团队文档站 →
+            </a>
           </>
         )}
       </div>
 
-      <div style={{ flexShrink: 0, margin: space.md, padding: space.md, borderRadius: radius.md, border: `1px dashed ${neutral[300]}`, display: "flex", flexDirection: "column", gap: 6 }}>
-        <div style={{ fontSize: fontSize.xs, fontWeight: 700, color: neutral[700] }}>查看 Agent 会话</div>
-        <div style={{ fontSize: 10, color: neutral[400], lineHeight: 1.6 }}>Agent 内部推理过程不广播到群聊，仅最终回复展示。</div>
-        <a href={`/chat?c=${encodeURIComponent(`dm:${(team?.members ?? [])[0]?.memberId ?? ""}`)}`} style={{ fontSize: fontSize.xs, color: "var(--color-accent-text)", textDecoration: "none", fontWeight: 600 }}>打开成员会话 →</a>
+      <div
+        style={{
+          flexShrink: 0,
+          margin: space.md,
+          padding: space.md,
+          borderRadius: radius.md,
+          border: `1px dashed ${neutral[300]}`,
+          display: "flex",
+          flexDirection: "column",
+          gap: 6,
+        }}
+      >
+        <div
+          style={{
+            fontSize: fontSize.xs,
+            fontWeight: 700,
+            color: neutral[700],
+          }}
+        >
+          查看 Agent 会话
+        </div>
+        <div style={{ fontSize: 10, color: neutral[400], lineHeight: 1.6 }}>
+          Agent 内部推理过程不广播到群聊，仅最终回复展示。
+        </div>
+        <a
+          href={`/chat?c=${encodeURIComponent(`dm:${(team?.members ?? [])[0]?.memberId ?? ""}`)}`}
+          style={{
+            fontSize: fontSize.xs,
+            color: "var(--color-accent-text)",
+            textDecoration: "none",
+            fontWeight: 600,
+          }}
+        >
+          打开成员会话 →
+        </a>
       </div>
     </aside>
   );
@@ -1551,12 +3175,24 @@ function GroupMemberContextPanel({
         borderTop: `1px solid ${neutral[100]}`,
       }}
     >
-      <span style={{ fontSize: fontSize.xs, color: neutral[400], width: 58, flexShrink: 0 }}>
+      <span
+        style={{
+          fontSize: fontSize.xs,
+          color: neutral[400],
+          width: 58,
+          flexShrink: 0,
+        }}
+      >
         {label}
       </span>
       <span
         data-testid={testid}
-        style={{ fontSize: fontSize.xs, color: neutral[700], minWidth: 0, wordBreak: "break-all" }}
+        style={{
+          fontSize: fontSize.xs,
+          color: neutral[700],
+          minWidth: 0,
+          wordBreak: "break-all",
+        }}
       >
         {value}
       </span>
@@ -1642,7 +3278,10 @@ function GroupMemberContextPanel({
           gap: space.sm,
           padding: `${space.sm}px ${space.md}px`,
           borderRadius: radius.md,
-          backgroundColor: presence.tone === "idle" ? neutral[50] : `${PRESENCE_COLOR[presence.tone]}14`,
+          backgroundColor:
+            presence.tone === "idle"
+              ? neutral[50]
+              : `${PRESENCE_COLOR[presence.tone]}14`,
           border: `1px solid ${presence.tone === "idle" ? neutral[200] : `${PRESENCE_COLOR[presence.tone]}44`}`,
         }}
       >
@@ -1652,12 +3291,24 @@ function GroupMemberContextPanel({
             height: 8,
             borderRadius: "50%",
             flexShrink: 0,
-            backgroundColor: presence.tone === "idle" ? neutral[300] : PRESENCE_COLOR[presence.tone],
+            backgroundColor:
+              presence.tone === "idle"
+                ? neutral[300]
+                : PRESENCE_COLOR[presence.tone],
           }}
         />
-        <span style={{ fontSize: fontSize.xs, color: neutral[700] }}>{presence.label}</span>
+        <span style={{ fontSize: fontSize.xs, color: neutral[700] }}>
+          {presence.label}
+        </span>
         {lastActive && (
-          <span style={{ marginLeft: "auto", fontSize: 10, color: neutral[400], flexShrink: 0 }}>
+          <span
+            style={{
+              marginLeft: "auto",
+              fontSize: 10,
+              color: neutral[400],
+              flexShrink: 0,
+            }}
+          >
             {formatClockTime(lastActive)}
           </span>
         )}
@@ -1702,10 +3353,18 @@ function MemberContextPanel({
     setAgentId(member?.agentId ?? "");
     setModelId(member?.defaultModelId ?? "");
     setWorkerId(member?.preferredWorkerId ?? "");
-  }, [member?.id, member?.agentId, member?.defaultModelId, member?.preferredWorkerId]);
+  }, [
+    member?.id,
+    member?.agentId,
+    member?.defaultModelId,
+    member?.preferredWorkerId,
+  ]);
   const agentsQuery = useQuery({
     queryKey: ["agents", "chat-member-panel"],
-    queryFn: () => api.get<{ items: Array<{ id: string; name: string; agentKey: string | null }> }>("/agents", { query: { page: 1, pageSize: 100 } }),
+    queryFn: () =>
+      api.get<{
+        items: Array<{ id: string; name: string; agentKey: string | null }>;
+      }>("/agents", { query: { page: 1, pageSize: 100 } }),
     enabled: !!member,
   });
   const modelsQuery = useQuery({
@@ -1715,13 +3374,20 @@ function MemberContextPanel({
   });
   const workersQuery = useQuery({
     queryKey: ["workers", "chat-member-panel"],
-    queryFn: () => api.get<Array<{ id: string; name: string | null; status: string }>>("/workers"),
+    queryFn: () =>
+      api.get<Array<{ id: string; name: string | null; status: string }>>(
+        "/workers",
+      ),
     enabled: !!member,
   });
-  const currentWorker = (workersQuery.data ?? []).find((w) => w.id === session?.workerId) ?? null;
+  const currentWorker =
+    (workersQuery.data ?? []).find((w) => w.id === session?.workerId) ?? null;
   const saveMemberConfig = useMutation({
-    mutationFn: (updates: { agentId?: string; defaultModelId?: string; preferredWorkerId?: string }) =>
-      membersApi.update(member!.id, updates),
+    mutationFn: (updates: {
+      agentId?: string;
+      defaultModelId?: string;
+      preferredWorkerId?: string;
+    }) => membersApi.update(member!.id, updates),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["member", member?.id] });
       qc.invalidateQueries({ queryKey: ["members"] });
@@ -1729,47 +3395,170 @@ function MemberContextPanel({
     },
   });
 
-
   return (
-    <aside data-testid="member-context-panel" style={{ width, flexShrink: 0, minHeight: 0, overflow: "auto", backgroundColor: "var(--color-surface)", borderLeft: `1px solid ${neutral[200]}`, padding: space.lg, display: "flex", flexDirection: "column", gap: space.md }}>
-      <div style={{ display: "flex", alignItems: "center", gap: space.sm, padding: space.md, borderRadius: radius.lg, backgroundColor: neutral[50], border: `1px solid ${neutral[200]}` }}>
+    <aside
+      data-testid="member-context-panel"
+      style={{
+        width,
+        flexShrink: 0,
+        minHeight: 0,
+        overflow: "auto",
+        backgroundColor: "var(--color-surface)",
+        borderLeft: `1px solid ${neutral[200]}`,
+        padding: space.lg,
+        display: "flex",
+        flexDirection: "column",
+        gap: space.md,
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: space.sm,
+          padding: space.md,
+          borderRadius: radius.lg,
+          backgroundColor: neutral[50],
+          border: `1px solid ${neutral[200]}`,
+        }}
+      >
         <AgentAvatar role={toRoleKey(member?.role?.key ?? null)} size="md" />
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: fontSize.md, fontWeight: 700, color: neutral[900] }}>{member?.name ?? "成员"}</div>
-          <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>{member?.role?.name ?? "成员"} · {member?.status === "active" ? "启用中" : "已停用"}</div>
+          <div
+            style={{
+              fontSize: fontSize.md,
+              fontWeight: 700,
+              color: neutral[900],
+            }}
+          >
+            {member?.name ?? "成员"}
+          </div>
+          <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
+            {member?.role?.name ?? "成员"} ·{" "}
+            {member?.status === "active" ? "启用中" : "已停用"}
+          </div>
         </div>
       </div>
 
-      <div style={{ borderTop: `1px solid ${neutral[100]}`, paddingTop: space.sm, display: "flex", flexDirection: "column", gap: 6 }}>
-        <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>全局会话（只读）</div>
-        <div style={{ display: "grid", gridTemplateColumns: "76px 1fr", gap: "4px 8px", fontSize: fontSize.xs }}>
+      <div
+        style={{
+          borderTop: `1px solid ${neutral[100]}`,
+          paddingTop: space.sm,
+          display: "flex",
+          flexDirection: "column",
+          gap: 6,
+        }}
+      >
+        <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+          全局会话（只读）
+        </div>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "76px 1fr",
+            gap: "4px 8px",
+            fontSize: fontSize.xs,
+          }}
+        >
           <span style={{ color: neutral[400] }}>状态</span>
-          <span style={{ color: session?.busyState === "running" ? "var(--color-warn-text)" : "var(--color-accent-text)" }}>{session ? (session.busyState === "running" ? "处理中" : "空闲") : "未建立"}</span>
+          <span
+            style={{
+              color:
+                session?.busyState === "running"
+                  ? "var(--color-warn-text)"
+                  : "var(--color-accent-text)",
+            }}
+          >
+            {session
+              ? session.busyState === "running"
+                ? "处理中"
+                : "空闲"
+              : "未建立"}
+          </span>
           <span style={{ color: neutral[400] }}>会话 id</span>
-          <span style={{ color: neutral[700], fontFamily: fontFamily.mono, wordBreak: "break-all" }}>{session?.id ?? "—"}</span>
+          <span
+            style={{
+              color: neutral[700],
+              fontFamily: fontFamily.mono,
+              wordBreak: "break-all",
+            }}
+          >
+            {session?.id ?? "—"}
+          </span>
           <span style={{ color: neutral[400] }}>最近活跃群</span>
           <span style={{ color: neutral[700] }}>
-            {member?.groups?.find((g) => g.teamId === session?.currentTeamId)?.teamName ?? teamName ?? "—"}
+            {member?.groups?.find((g) => g.teamId === session?.currentTeamId)
+              ?.teamName ??
+              teamName ??
+              "—"}
           </span>
           <span style={{ color: neutral[400] }}>最近结果</span>
-          <span style={{ color: neutral[700] }}>{session?.lastTurnOutcome ?? "—"}</span>
+          <span style={{ color: neutral[700] }}>
+            {session?.lastTurnOutcome ?? "—"}
+          </span>
         </div>
-        <div style={{ fontSize: 10, color: neutral[400], lineHeight: 1.6 }}>跨群共享同一会话；会话不随任务完成自动重置，只可手动重置。</div>
+        <div style={{ fontSize: 10, color: neutral[400], lineHeight: 1.6 }}>
+          跨群共享同一会话；会话不随任务完成自动重置，只可手动重置。
+        </div>
       </div>
 
-      <div style={{ borderTop: `1px solid ${neutral[100]}`, paddingTop: space.sm, display: "flex", flexDirection: "column", gap: 8 }}>
+      <div
+        style={{
+          borderTop: `1px solid ${neutral[100]}`,
+          paddingTop: space.sm,
+          display: "flex",
+          flexDirection: "column",
+          gap: 8,
+        }}
+      >
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <span style={{ fontSize: fontSize.xs, fontWeight: 700, color: neutral[700] }}>运行配置</span>
+          <span
+            style={{
+              fontSize: fontSize.xs,
+              fontWeight: 700,
+              color: neutral[700],
+            }}
+          >
+            运行配置
+          </span>
           <span style={{ flex: 1 }} />
-          <span data-testid="member-config-autosave" style={{ fontSize: 10, color: saveMemberConfig.isPending ? "var(--color-warn-text)" : neutral[400] }}>
+          <span
+            data-testid="member-config-autosave"
+            style={{
+              fontSize: 10,
+              color: saveMemberConfig.isPending
+                ? "var(--color-warn-text)"
+                : neutral[400],
+            }}
+          >
             {saveMemberConfig.isPending ? "保存中…" : "修改自动保存"}
           </span>
         </div>
         <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
           <span style={{ fontSize: 10, color: neutral[400] }}>执行 Agent</span>
-          <select value={agentId} onChange={(e) => { const v = e.target.value; setAgentId(v); if (member) saveMemberConfig.mutate({ agentId: v || undefined }); }} style={{ padding: "5px 8px", borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", fontSize: fontSize.xs, color: neutral[700], fontFamily: fontFamily.body }}>
+          <select
+            value={agentId}
+            onChange={(e) => {
+              const v = e.target.value;
+              setAgentId(v);
+              if (member) saveMemberConfig.mutate({ agentId: v || undefined });
+            }}
+            style={{
+              padding: "5px 8px",
+              borderRadius: radius.md,
+              border: `1px solid ${neutral[200]}`,
+              backgroundColor: "var(--color-surface)",
+              fontSize: fontSize.xs,
+              color: neutral[700],
+              fontFamily: fontFamily.body,
+            }}
+          >
             {!agentId && <option value="">跟随岗位默认</option>}
-            {(agentsQuery.data?.items ?? []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            {(agentsQuery.data?.items ?? []).map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
           </select>
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
@@ -1777,7 +3566,11 @@ function MemberContextPanel({
           <SearchableSelect
             testId="member-model-select"
             value={modelId}
-            onChange={(v) => { setModelId(v); if (member) saveMemberConfig.mutate({ defaultModelId: v || undefined }); }}
+            onChange={(v) => {
+              setModelId(v);
+              if (member)
+                saveMemberConfig.mutate({ defaultModelId: v || undefined });
+            }}
             placeholder="跟随 Agent / Worker"
             searchPlaceholder="搜索模型 / provider"
             options={[
@@ -1791,29 +3584,109 @@ function MemberContextPanel({
           />
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-          <span style={{ fontSize: 10, color: neutral[400] }}>首选 Worker 节点</span>
-          <select value={workerId} onChange={(e) => { const v = e.target.value; setWorkerId(v); if (member) saveMemberConfig.mutate({ preferredWorkerId: v || undefined }); }} style={{ padding: "5px 8px", borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", fontSize: fontSize.xs, color: neutral[700], fontFamily: fontFamily.body }}>
+          <span style={{ fontSize: 10, color: neutral[400] }}>
+            首选 Worker 节点
+          </span>
+          <select
+            value={workerId}
+            onChange={(e) => {
+              const v = e.target.value;
+              setWorkerId(v);
+              if (member)
+                saveMemberConfig.mutate({ preferredWorkerId: v || undefined });
+            }}
+            style={{
+              padding: "5px 8px",
+              borderRadius: radius.md,
+              border: `1px solid ${neutral[200]}`,
+              backgroundColor: "var(--color-surface)",
+              fontSize: fontSize.xs,
+              color: neutral[700],
+              fontFamily: fontFamily.body,
+            }}
+          >
             <option value="">自动调度</option>
-            {(workersQuery.data ?? []).map((w) => <option key={w.id} value={w.id}>{w.name ?? w.id}{w.status !== "online" ? "（离线）" : ""}</option>)}
+            {(workersQuery.data ?? []).map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.name ?? w.id}
+                {w.status !== "online" ? "（离线）" : ""}
+              </option>
+            ))}
           </select>
         </label>
-        <div style={{ display: "grid", gridTemplateColumns: "76px 1fr", gap: "4px 8px", fontSize: fontSize.xs }}>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "76px 1fr",
+            gap: "4px 8px",
+            fontSize: fontSize.xs,
+          }}
+        >
           <span style={{ color: neutral[400] }}>当前节点</span>
-          <span style={{ color: neutral[700] }}>{currentWorker ? `${currentWorker.name ?? currentWorker.id}（${currentWorker.status}）` : session?.workerId ?? "尚未绑定"}</span>
+          <span style={{ color: neutral[700] }}>
+            {currentWorker
+              ? `${currentWorker.name ?? currentWorker.id}（${currentWorker.status}）`
+              : (session?.workerId ?? "尚未绑定")}
+          </span>
           <span style={{ color: neutral[400] }}>私有目录</span>
-          <span style={{ color: neutral[700], fontFamily: fontFamily.mono, wordBreak: "break-all" }}>{member?.privateWorkDir ?? "—"}</span>
+          <span
+            style={{
+              color: neutral[700],
+              fontFamily: fontFamily.mono,
+              wordBreak: "break-all",
+            }}
+          >
+            {member?.privateWorkDir ?? "—"}
+          </span>
           <span style={{ color: neutral[400] }}>所在群聊</span>
-          <span style={{ color: neutral[700] }}>{member?.groupCount ?? 0} 个</span>
+          <span style={{ color: neutral[700] }}>
+            {member?.groupCount ?? 0} 个
+          </span>
         </div>
-        {saveMemberConfig.isError && <span style={{ fontSize: 10, color: "var(--color-danger-text)" }}>{errorText(saveMemberConfig.error)}</span>}
+        {saveMemberConfig.isError && (
+          <span style={{ fontSize: 10, color: "var(--color-danger-text)" }}>
+            {errorText(saveMemberConfig.error)}
+          </span>
+        )}
       </div>
 
       {(member?.groups ?? []).length > 0 && (
-        <div style={{ borderTop: `1px solid ${neutral[100]}`, paddingTop: space.sm, display: "flex", flexDirection: "column", gap: 6 }}>
-          <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>所在群聊</div>
+        <div
+          style={{
+            borderTop: `1px solid ${neutral[100]}`,
+            paddingTop: space.sm,
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+          }}
+        >
+          <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+            所在群聊
+          </div>
           {(member?.groups ?? []).map((g) => (
-            <a key={g.teamId} href={`/chat?c=${encodeURIComponent(`group:${g.teamId}`)}`} style={{ textDecoration: "none", display: "flex", justifyContent: "space-between", fontSize: fontSize.xs, color: "var(--color-accent-text)", padding: "4px 8px", borderRadius: radius.sm, backgroundColor: "rgba(13,148,136,0.06)" }}>
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{g.teamName ?? g.teamId}</span>
+            <a
+              key={g.teamId}
+              href={`/chat?c=${encodeURIComponent(`group:${g.teamId}`)}`}
+              style={{
+                textDecoration: "none",
+                display: "flex",
+                justifyContent: "space-between",
+                fontSize: fontSize.xs,
+                color: "var(--color-accent-text)",
+                padding: "4px 8px",
+                borderRadius: radius.sm,
+                backgroundColor: "rgba(13,148,136,0.06)",
+              }}
+            >
+              <span
+                style={{
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {g.teamName ?? g.teamId}
+              </span>
               <span style={{ color: neutral[400] }}>#{g.seq}</span>
             </a>
           ))}
@@ -1821,40 +3694,165 @@ function MemberContextPanel({
       )}
 
       {(member?.notificationChannels ?? []).length > 0 && (
-        <div style={{ borderTop: `1px solid ${neutral[100]}`, paddingTop: space.sm, display: "flex", flexDirection: "column", gap: 4 }}>
-          <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>通知渠道</div>
+        <div
+          style={{
+            borderTop: `1px solid ${neutral[100]}`,
+            paddingTop: space.sm,
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+          }}
+        >
+          <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+            通知渠道
+          </div>
           {(member?.notificationChannels ?? []).map((ch) => (
-            <span key={ch.id} style={{ fontSize: fontSize.xs, color: ch.enabled ? neutral[700] : neutral[400] }}>{ch.name} <span style={{ color: neutral[400] }}>({ch.type})</span></span>
+            <span
+              key={ch.id}
+              style={{
+                fontSize: fontSize.xs,
+                color: ch.enabled ? neutral[700] : neutral[400],
+              }}
+            >
+              {ch.name} <span style={{ color: neutral[400] }}>({ch.type})</span>
+            </span>
           ))}
         </div>
       )}
 
-      <div style={{ marginTop: "auto", borderTop: `1px solid ${neutral[100]}`, paddingTop: space.sm, display: "flex", flexDirection: "column", gap: 6 }}>
-        <a href={`/tasks/new?teamId=${member?.groups?.[0]?.teamId ?? ""}`} style={{ textAlign: "center", padding: "6px 10px", borderRadius: radius.md, border: "none", backgroundColor: "#2563EB", color: "#FFF", fontSize: fontSize.xs, fontWeight: 700, textDecoration: "none" }}>发任务</a>
-        <button type="button" data-testid="reset-global-session" disabled={resetting} onClick={onReset} style={{ padding: "6px 10px", borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", color: "var(--color-warn-text)", fontSize: fontSize.xs, fontWeight: 600, cursor: resetting ? "default" : "pointer", fontFamily: fontFamily.body }}>{resetting ? "重置中…" : "重置全局会话"}</button>
-        <a href="/members" style={{ textAlign: "center", padding: "6px 10px", borderRadius: radius.md, border: `1px solid ${neutral[200]}`, color: "var(--color-accent-text)", fontSize: fontSize.xs, fontWeight: 600, textDecoration: "none" }}>打开成员库 →</a>
+      <div
+        style={{
+          marginTop: "auto",
+          borderTop: `1px solid ${neutral[100]}`,
+          paddingTop: space.sm,
+          display: "flex",
+          flexDirection: "column",
+          gap: 6,
+        }}
+      >
+        <a
+          href={`/tasks/new?teamId=${member?.groups?.[0]?.teamId ?? ""}`}
+          style={{
+            textAlign: "center",
+            padding: "6px 10px",
+            borderRadius: radius.md,
+            border: "none",
+            backgroundColor: "#2563EB",
+            color: "#FFF",
+            fontSize: fontSize.xs,
+            fontWeight: 700,
+            textDecoration: "none",
+          }}
+        >
+          发任务
+        </a>
+        <button
+          type="button"
+          data-testid="reset-global-session"
+          disabled={resetting}
+          onClick={onReset}
+          style={{
+            padding: "6px 10px",
+            borderRadius: radius.md,
+            border: `1px solid ${neutral[200]}`,
+            backgroundColor: "var(--color-surface)",
+            color: "var(--color-warn-text)",
+            fontSize: fontSize.xs,
+            fontWeight: 600,
+            cursor: resetting ? "default" : "pointer",
+            fontFamily: fontFamily.body,
+          }}
+        >
+          {resetting ? "重置中…" : "重置全局会话"}
+        </button>
+        <a
+          href="/members"
+          style={{
+            textAlign: "center",
+            padding: "6px 10px",
+            borderRadius: radius.md,
+            border: `1px solid ${neutral[200]}`,
+            color: "var(--color-accent-text)",
+            fontSize: fontSize.xs,
+            fontWeight: 600,
+            textDecoration: "none",
+          }}
+        >
+          打开成员库 →
+        </a>
       </div>
     </aside>
   );
 }
 
-function MemberSidePanel({ member, fallbackTitle }: { member?: MemberDetailDto; fallbackTitle: string }) {
+function MemberSidePanel({
+  member,
+  fallbackTitle,
+}: {
+  member?: MemberDetailDto;
+  fallbackTitle: string;
+}) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: space.md }}>
       <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
         <AgentAvatar role={toRoleKey(member?.role?.key ?? null)} size="md" />
         <div>
-          <div style={{ fontSize: fontSize.md, fontWeight: 700, color: neutral[900] }}>{member?.name ?? fallbackTitle}</div>
-          <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>{member?.role?.name ?? "成员"} · {member?.status === "active" ? "启用中" : "已停用"}</div>
+          <div
+            style={{
+              fontSize: fontSize.md,
+              fontWeight: 700,
+              color: neutral[900],
+            }}
+          >
+            {member?.name ?? fallbackTitle}
+          </div>
+          <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
+            {member?.role?.name ?? "成员"} ·{" "}
+            {member?.status === "active" ? "启用中" : "已停用"}
+          </div>
         </div>
       </div>
-      <div style={{ borderTop: `1px solid ${neutral[100]}`, paddingTop: space.sm, display: "grid", gridTemplateColumns: "76px 1fr", gap: "6px 8px", fontSize: fontSize.xs }}>
-        <span style={{ color: neutral[400] }}>绑定 Agent</span><span style={{ color: neutral[700] }}>{member?.agent?.name ?? "—"}</span>
-        <span style={{ color: neutral[400] }}>默认模型</span><span style={{ color: neutral[700] }}>{member?.defaultModel?.name ?? "—"}</span>
-        <span style={{ color: neutral[400] }}>私有目录</span><span style={{ color: neutral[700], fontFamily: fontFamily.mono, wordBreak: "break-all" }}>{member?.privateWorkDir ?? "—"}</span>
-        <span style={{ color: neutral[400] }}>所在群聊</span><span style={{ color: neutral[700] }}>{member?.groupCount ?? 0} 个</span>
+      <div
+        style={{
+          borderTop: `1px solid ${neutral[100]}`,
+          paddingTop: space.sm,
+          display: "grid",
+          gridTemplateColumns: "76px 1fr",
+          gap: "6px 8px",
+          fontSize: fontSize.xs,
+        }}
+      >
+        <span style={{ color: neutral[400] }}>绑定 Agent</span>
+        <span style={{ color: neutral[700] }}>
+          {member?.agent?.name ?? "—"}
+        </span>
+        <span style={{ color: neutral[400] }}>默认模型</span>
+        <span style={{ color: neutral[700] }}>
+          {member?.defaultModel?.name ?? "—"}
+        </span>
+        <span style={{ color: neutral[400] }}>私有目录</span>
+        <span
+          style={{
+            color: neutral[700],
+            fontFamily: fontFamily.mono,
+            wordBreak: "break-all",
+          }}
+        >
+          {member?.privateWorkDir ?? "—"}
+        </span>
+        <span style={{ color: neutral[400] }}>所在群聊</span>
+        <span style={{ color: neutral[700] }}>
+          {member?.groupCount ?? 0} 个
+        </span>
       </div>
-      <div style={{ fontSize: 10, color: neutral[400], borderTop: `1px solid ${neutral[100]}`, paddingTop: space.sm }}>
+      <div
+        style={{
+          fontSize: 10,
+          color: neutral[400],
+          borderTop: `1px solid ${neutral[100]}`,
+          paddingTop: space.sm,
+        }}
+      >
         全局会话状态、重置入口与通知渠道绑定将在 P3/P5 接入。
       </div>
     </div>
