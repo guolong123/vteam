@@ -321,6 +321,7 @@ export function TeamSessionView({
   externalUserNameById = {},
   /** 整理模式（由 /chat 群头控制，避免开关单独占一行）。 */
   organizeMode,
+  onOrganizeModeChange,
 }: {
   teamId?: string;
   embedded?: boolean;
@@ -330,6 +331,7 @@ export function TeamSessionView({
   hideInlineStatus?: boolean;
   externalUserNameById?: Record<string, string>;
   organizeMode?: boolean;
+  onOrganizeModeChange?: (next: boolean) => void;
 } = {}) {
   const params = useParams<{ id: string }>();
   const teamId = teamIdProp ?? params?.id ?? "";
@@ -569,10 +571,12 @@ export function TeamSessionView({
   const organizing = organizeMode ?? false;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [organizeError, setOrganizeError] = useState<string | null>(null);
+  const [clearAllChecked, setClearAllChecked] = useState(false);
   useEffect(() => {
     if (!organizing) {
       setSelectedIds(new Set());
       setOrganizeError(null);
+      setClearAllChecked(false);
     }
   }, [organizing]);
 
@@ -602,6 +606,40 @@ export function TeamSessionView({
     },
     onError: (err) =>
       setOrganizeError(isApiError(err) ? err.message : "删除失败"),
+  });
+
+  /** 清空整个群聊历史：消息 + 该团队各 Agent 在 vteam 的会话（只删不建、不动私聊）。 */
+  const clearAllMut = useMutation({
+    mutationFn: () => messagesApi.clearAll(channelId),
+    onSuccess: (res) => {
+      setSelectedIds(new Set());
+      setClearAllChecked(false);
+      setOrganizeError(null);
+      setNotice({
+        kind: "success",
+        text: `已清空：${res.messages} 条消息、${res.sessions} 个 Agent 会话`,
+      });
+      for (const key of [
+        ["channel", channelId, "messages"],
+        ["channel", visibleChannelId, "messages"],
+      ]) {
+        queryClient.setQueryData<{ items: RealtimeChatMessage[] }>(
+          key,
+          (old) => (old ? { ...old, items: [], nextCursor: null } : old),
+        );
+      }
+      void queryClient.invalidateQueries({
+        queryKey: ["channel", channelId, "messages"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["channel", channelId, "member-history"],
+      });
+      onOrganizeModeChange?.(false);
+    },
+    onError: (err) => {
+      setOrganizeError(isApiError(err) ? err.message : "清空失败");
+      setClearAllChecked(false);
+    },
   });
 
   /* ---------- 消息历史 ---------- */
@@ -3264,6 +3302,50 @@ export function TeamSessionView({
                 >
                   删除选中
                 </button>
+                <label
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 4,
+                    fontSize: fontSize.xs,
+                    color: "var(--color-danger-text)",
+                    whiteSpace: "nowrap",
+                    cursor: clearAllMut.isPending ? "default" : "pointer",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    data-testid="session-organize-clear-all"
+                    checked={clearAllChecked}
+                    disabled={clearAllMut.isPending}
+                    onChange={(e) => {
+                      if (!e.target.checked) {
+                        setClearAllChecked(false);
+                        return;
+                      }
+                      const ok = window.confirm(
+                        [
+                          "确认清空整个群聊历史？",
+                          "",
+                          "• 删除该群全部消息（物理删除，不可恢复）",
+                          "• 删除该团队各 Agent 在 vteam 的会话记录（轮次一并删除，只删不建）",
+                          "• 不影响成员私聊，也不删除 opencode 侧会话",
+                          "",
+                          "此操作不可撤销。",
+                        ].join("\n"),
+                      );
+                      if (!ok) {
+                        setClearAllChecked(false);
+                        return;
+                      }
+                      setClearAllChecked(true);
+                      clearAllMut.mutate();
+                    }}
+                  />
+                  {clearAllMut.isPending
+                    ? "清空中…"
+                    : "清理所有（群聊 + 各 Agent 会话）"}
+                </label>
                 <span
                   style={{
                     fontSize: fontSize.xs,

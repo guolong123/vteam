@@ -2277,6 +2277,70 @@ export class ChatService {
   }
 
   /**
+   * 群聊历史整理：清空整个团队群的历史。
+   * - 物理删除该频道全部消息；
+   * - 删除该团队所有席位在 vteam 的 Session（SessionTurn 由 DB 级联删除），只删不重建；
+   * - 软移除这些会话绑定的 TaskGroupInstance，避免残留引擎实例绑定。
+   * 不触碰 opencode 侧会话，也不删除成员私聊频道的消息。
+   */
+  async clearChannelHistory(channelId: string, userId: string) {
+    void userId; // 权限由路由守卫（chats.delete）保证
+    const channel = await this.prisma.chatChannel.findFirst({
+      where: { id: channelId, deletedAt: null },
+      select: { id: true, teamId: true, type: true },
+    });
+    if (
+      !channel ||
+      channel.type !== CHANNEL_TYPE.team_group ||
+      !channel.teamId
+    ) {
+      throw new NotFoundException({
+        code: 'CHANNEL_NOT_FOUND',
+        message: `team group channel ${channelId} not found`,
+      });
+    }
+    const teamId = channel.teamId;
+    const members = await this.prisma.teamMember.findMany({
+      where: { teamId },
+      select: { id: true },
+    });
+    return this.prisma.$transaction(async (tx) => {
+      const messages = await tx.message.deleteMany({ where: { channelId } });
+      if (members.length === 0) {
+        return { messages: messages.count, sessions: 0 };
+      }
+      const sessions = await tx.session.findMany({
+        where: { teamMemberId: { in: members.map((m) => m.id) } },
+        select: {
+          id: true,
+          workerId: true,
+          instanceRef: true,
+          teamMemberId: true,
+        },
+      });
+      for (const s of sessions) {
+        if (s.workerId && s.instanceRef) {
+          await tx.taskGroupInstance.updateMany({
+            where: {
+              teamId,
+              teamMemberId: s.teamMemberId,
+              workerId: s.workerId,
+              instanceId: s.instanceRef,
+              removedAt: null,
+            },
+            data: { removedAt: new Date() },
+          });
+        }
+      }
+      const ids = sessions.map((s) => s.id);
+      if (ids.length > 0) {
+        await tx.session.deleteMany({ where: { id: { in: ids } } });
+      }
+      return { messages: messages.count, sessions: ids.length };
+    });
+  }
+
+  /**
    * 置顶/取消置顶（UX-09 PATCH /channels/:id {pinned}）：
    * pinned=true 置顶（列表排序优先），false 取消；返回更新后频道 DTO。
    */

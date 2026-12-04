@@ -355,6 +355,21 @@ export class ChatController {
   }
 
   /**
+   * 群聊历史整理：清空整个团队群历史（消息 + 该团队各席位在 vteam 的会话）。
+   * DELETE /api/v1/channels/:id/messages/all → {messages, sessions}
+   */
+  @Delete('channels/:id/messages/all')
+  @UseGuards(PermissionGuard)
+  @RequirePermission('chats.delete')
+  @ApiOperation({ summary: '清空团队群历史：消息 + 各 Agent 在 vteam 的会话' })
+  clearChannelHistory(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.chatService.clearChannelHistory(id, user.id);
+  }
+
+  /**
    * 置顶/取消置顶（UX-09）。
    * PATCH /api/v1/channels/:id {pinned: boolean} → 更新后频道 DTO
    */

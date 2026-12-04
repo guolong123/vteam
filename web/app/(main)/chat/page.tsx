@@ -1375,6 +1375,7 @@ function ChatPageContent() {
                 filterMemberId={filterMemberId}
                 externalUserNameById={externalUserNameById}
                 organizeMode={organizing}
+                onOrganizeModeChange={setOrganizing}
               />
             </div>
           </div>
