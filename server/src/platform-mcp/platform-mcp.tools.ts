@@ -1062,7 +1062,7 @@ const hookRegisterSchema = z
     kind: z
       .enum(['time', 'all_idle'])
       .describe(
-        '唤醒类型：time=定时唤醒（需 dueAt/delayMs）/ all_idle=团队静默时唤醒（由全局 poll 评估）',
+        '唤醒类型：time=定时唤醒（需 dueAt/delayMs，可带 repeatIntervalMs 做每日/每周重复）/ all_idle=团队静默时唤醒（由全局 poll 评估）',
       ),
     wakeText: z
       .string()
@@ -1081,11 +1081,30 @@ const hookRegisterSchema = z
       .positive()
       .optional()
       .describe('相对延迟毫秒（与 dueAt 二选一，仅 time 有效）'),
+    repeatIntervalMs: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe(
+        '重复周期毫秒（仅 time 有效）：86400000=每天、604800000=每周、3600000=每小时；不传=一次性。首次仍需 dueAt/delayMs',
+      ),
+    repeatMaxFires: z
+      .number()
+      .int()
+      .positive()
+      .max(366)
+      .optional()
+      .describe(
+        '重复唤醒次数上限（缺省不限，仍受 expiresInMs 约束；周期任务建议显式传）',
+      ),
     expiresInMs: z
       .number()
       .positive()
       .optional()
-      .describe('hook 生命周期毫秒（缺省 24h；到期未触发则 expired）'),
+      .describe(
+        'hook 生命周期毫秒（一次性缺省 24h，周期缺省 30d；周期上限 90d，到期未触发则 expired）',
+      ),
     graceMs: z
       .number()
       .positive()
@@ -1115,7 +1134,16 @@ const hookRegisterSchema = z
   .refine((d) => d.dueAt === undefined || d.delayMs === undefined, {
     message: 'dueAt 与 delayMs 二选一，不可同传',
     path: ['delayMs'],
-  });
+  })
+  .refine(
+    (d) =>
+      d.kind === 'time' ||
+      (d.repeatIntervalMs === undefined && d.repeatMaxFires === undefined),
+    {
+      message: '重复周期仅 time hook 有效（all_idle 由全局 poll 评估）',
+      path: ['repeatIntervalMs'],
+    },
+  );
 
 type HookRegisterArgs = z.infer<typeof hookRegisterSchema>;
 
@@ -1764,7 +1792,7 @@ function buildToolList(service: PlatformMcpService): PlatformMcpTool[] {
     {
       name: 'hook_register',
       description:
-        '注册稍后唤醒（agent 自助 delay/wake）：time=到期在同会话唤醒（需 dueAt/delayMs 二选一），all_idle=团队静默时唤醒（全局 poll 评估）。所有者=调用方自身（服务端取身份，防冒充）。返回 {hookId, status, kind, dueAt, expiresAt}。',
+        '注册稍后唤醒（agent 自助 delay/wake）：time=到期在同会话唤醒（需 dueAt/delayMs 二选一；带 repeatIntervalMs=86400000 即每天同一时刻重复，repeatMaxFires 限制次数），all_idle=团队静默时唤醒（全局 poll 评估）。所有者=调用方自身（服务端取身份，防冒充）。返回 {hookId, status, kind, dueAt, expiresAt, repeatIntervalMs}。',
       inputSchema: hookRegisterSchema,
       handler: (ctx, args) =>
         service.hookRegister(ctx, args as HookRegisterArgs),

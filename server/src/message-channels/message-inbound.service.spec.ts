@@ -280,7 +280,10 @@ describe('MessageInboundService', () => {
     });
 
     it('wecom directed: prefixes chat text with [WeCom:name|from 群聊] and stores wecom meta', async () => {
-      prisma.messageChannel.findUnique.mockResolvedValue(baseChannel);
+      prisma.messageChannel.findUnique.mockResolvedValue({
+        ...baseChannel,
+        type: 'wecom_aibot',
+      });
       prisma.teamMessageChannel.findMany.mockResolvedValue([{ teamId }]);
       prisma.chatChannel.findFirst.mockResolvedValue({
         id: groupChannelId,
@@ -323,9 +326,45 @@ describe('MessageInboundService', () => {
       expect(res.results[0].ok).toBe(true);
     });
 
+    it('非企微渠道（Gitee webhook）不带 [WeCom:] 前缀，避免误注入企微提示词', async () => {
+      prisma.messageChannel.findUnique.mockResolvedValue({
+        ...baseChannel,
+        type: 'gitee_webhook',
+      });
+      prisma.teamMessageChannel.findMany.mockResolvedValue([{ teamId }]);
+      prisma.chatChannel.findFirst.mockResolvedValue({
+        id: groupChannelId,
+        type: 'team_group',
+        teamId,
+      });
+      chatService.createMessage.mockResolvedValue({
+        message: { id: 'm_gitee' },
+        triggers: [],
+      });
+      const text = '[xishuhq/keta-apps] guojongg: /review';
+      await service.submitInbound(channelId, [
+        {
+          kind: 'post_message',
+          text,
+          dedupKey: 'k_gitee_no_wecom',
+          senderExternalId: 'guojongg',
+          senderName: 'guojongg',
+        } as any,
+      ]);
+      expect(chatService.createMessage).toHaveBeenCalledWith(
+        groupChannelId,
+        '__external__',
+        { text },
+        { senderType: SENDER_TYPE.external, senderId: 'guojongg' },
+      );
+    });
+
     describe('externalChatId = 主动推送会话锚点（群聊 chatid / 私聊发送者 userid）', () => {
       beforeEach(() => {
-        prisma.messageChannel.findUnique.mockResolvedValue(baseChannel);
+        prisma.messageChannel.findUnique.mockResolvedValue({
+          ...baseChannel,
+          type: 'wecom_aibot',
+        });
         prisma.teamMessageChannel.findMany.mockResolvedValue([{ teamId }]);
         prisma.chatChannel.findFirst.mockResolvedValue({
           id: groupChannelId,
@@ -424,7 +463,10 @@ describe('MessageInboundService', () => {
     });
 
     it('wecom single chattype → 前缀为 from 私聊（chattype 缺失亦按私聊）', async () => {
-      prisma.messageChannel.findUnique.mockResolvedValue(baseChannel);
+      prisma.messageChannel.findUnique.mockResolvedValue({
+        ...baseChannel,
+        type: 'wecom_aibot',
+      });
       prisma.teamMessageChannel.findMany.mockResolvedValue([{ teamId }]);
       prisma.chatChannel.findFirst.mockResolvedValue({
         id: groupChannelId,
@@ -524,6 +566,43 @@ describe('MessageInboundService', () => {
         'skipped',
         expect.objectContaining({ error: 'duplicate' }),
       );
+    });
+
+    it('策略未匹配的 skip 指令 → 写 skipped 投递记录且注明原因码与原因', async () => {
+      prisma.messageChannel.findUnique.mockResolvedValue(baseChannel);
+      const rawPayload = { hook_name: 'Issue Hook' };
+      const reason =
+        '未匹配到消息策略：事件 "Issue Hook" 未在渠道 messagePolicyRules 中配置，已停止发送';
+
+      const res = await service.submitInbound(channelId, [
+        {
+          kind: 'skip',
+          reason,
+          dedupKey: 'dedup_no_policy',
+          deliveryMeta: {
+            reasonCode: 'NO_MATCHING_POLICY',
+            rawPayload,
+            requestInfo: { method: 'POST', headers: {} },
+          },
+        } as any,
+      ]);
+
+      expect(delivery.log).toHaveBeenCalledWith(
+        expect.any(String),
+        'post_message',
+        'skipped',
+        expect.objectContaining({
+          error: expect.stringContaining('未匹配到消息策略'),
+          meta: expect.objectContaining({
+            reasonCode: 'NO_MATCHING_POLICY',
+            ruleReason: expect.stringContaining('未匹配到消息策略'),
+            action: 'skip',
+            rawPayload,
+          }),
+        }),
+      );
+      expect(res.results[0].ok).toBe(false);
+      expect(chatService.createMessage).not.toHaveBeenCalled();
     });
 
     it('logs skipped when no teams bound', async () => {

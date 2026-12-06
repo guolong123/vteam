@@ -148,6 +148,7 @@ import { HookService } from '../triggers/hook.service';
 import {
   buildHookDedupKey,
   HOOK_KIND,
+  HOOK_REPEAT_DEFAULT_TTL_MS,
   isHookKind,
 } from '../triggers/hook.constants';
 
@@ -1141,6 +1142,8 @@ export class PlatformMcpService implements OnModuleInit {
       targetInstanceId?: string;
       dueAt?: string;
       delayMs?: number;
+      repeatIntervalMs?: number;
+      repeatMaxFires?: number;
       expiresInMs?: number;
       graceMs?: number;
       dedupKey?: string;
@@ -1151,6 +1154,7 @@ export class PlatformMcpService implements OnModuleInit {
     kind: string;
     dueAt: string | null;
     expiresAt: string;
+    repeatIntervalMs: number | null;
   }> {
     const exec = await this.resolveExecContext(ctx, args);
     const hooks = this.requireHookService();
@@ -1171,7 +1175,19 @@ export class PlatformMcpService implements OnModuleInit {
         'all_idle hook 不接受 dueAt/delayMs（静默由全局 poll 评估）',
       );
     }
-    const expiresInMs = args.expiresInMs ?? HOOK_DEFAULT_EXPIRES_MS;
+    const repeatIntervalMs =
+      typeof args.repeatIntervalMs === 'number' &&
+      Number.isFinite(args.repeatIntervalMs) &&
+      args.repeatIntervalMs > 0
+        ? Math.floor(args.repeatIntervalMs)
+        : null;
+    // 周期 hook 缺省活 30d（一次性仍 24h）；显式 expiresInMs 由 HookService
+    // 按一次性 7d / 周期 90d 的上界复核。
+    const expiresInMs =
+      args.expiresInMs ??
+      (repeatIntervalMs !== null
+        ? HOOK_REPEAT_DEFAULT_TTL_MS
+        : HOOK_DEFAULT_EXPIRES_MS);
     if (!Number.isFinite(expiresInMs) || expiresInMs <= 0) {
       throw new BadRequestException('expiresInMs 须为正数（毫秒）');
     }
@@ -1232,6 +1248,8 @@ export class PlatformMcpService implements OnModuleInit {
         },
         dueAt,
         graceMs: args.graceMs ?? null,
+        repeatIntervalMs,
+        repeatMaxFires: args.repeatMaxFires ?? null,
         expiresAt,
         dedupKey,
       });
@@ -1262,6 +1280,7 @@ export class PlatformMcpService implements OnModuleInit {
         row?.expiresAt != null
           ? new Date(row.expiresAt).toISOString()
           : expiresAt.toISOString(),
+      repeatIntervalMs,
     };
   }
 

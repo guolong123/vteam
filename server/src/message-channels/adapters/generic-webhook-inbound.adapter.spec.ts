@@ -79,8 +79,8 @@ describe('GenericWebhookInboundAdapter', () => {
     });
   });
 
-  describe('normalizeInbound with fieldMapping template', () => {
-    it('renders fieldMapping templates and builds text [source] user: content', async () => {
+  describe('normalizeInbound — 无消息策略统一 skip（废弃 fieldMapping 兜底）', () => {
+    it('显式 fieldMapping 也不再兜底发送 → skip', async () => {
       const ch: any = {
         ...channel,
         config: {
@@ -103,12 +103,17 @@ describe('GenericWebhookInboundAdapter', () => {
       };
       const cmds = await adapter.normalizeInbound(req, ch);
       expect(cmds).toHaveLength(1);
-      expect((cmds[0] as any).text).toBe('[github] Alice: hello world');
-      expect((cmds[0] as any).senderName).toBe('Alice');
-      expect((cmds[0] as any).dedupKey).toBe('evt_123');
+      expect(cmds[0]).toMatchObject({
+        kind: 'skip',
+        deliveryMeta: expect.objectContaining({
+          reasonCode: 'NO_MATCHING_POLICY',
+          rawPayload: body,
+        }),
+      });
+      expect((cmds[0] as any).text).toBeUndefined();
     });
 
-    it('source/user optional', async () => {
+    it('source/user 缺省时无策略 → skip', async () => {
       const ch: any = {
         ...channel,
         config: {
@@ -119,8 +124,15 @@ describe('GenericWebhookInboundAdapter', () => {
       const rawBody = Buffer.from(JSON.stringify(body), 'utf-8');
       const req: any = { headers: {}, rawBody, body };
       const cmds = await adapter.normalizeInbound(req, ch);
-      expect((cmds[0] as any).text).toBe('only content');
-      expect((cmds[0] as any).senderName).toBeUndefined();
+      expect(cmds).toHaveLength(1);
+      expect(cmds[0]).toMatchObject({
+        kind: 'skip',
+        deliveryMeta: expect.objectContaining({
+          reasonCode: 'NO_MATCHING_POLICY',
+          rawPayload: body,
+        }),
+      });
+      expect((cmds[0] as any).text).toBeUndefined();
     });
 
     it('fallback dedupKey is sha1(rawBody) when header missing', async () => {
@@ -132,14 +144,20 @@ describe('GenericWebhookInboundAdapter', () => {
       expect((cmds[0] as any).dedupKey).toBe(expected);
     });
 
-    it('without fieldMapping falls back to body.text', async () => {
+    it('无 fieldMapping 且无策略 → skip（不回退 body.text）', async () => {
       const body = { text: 'hello', sender: { id: 'u1', name: 'Bob' } };
       const rawBody = Buffer.from(JSON.stringify(body), 'utf-8');
       const req: any = { headers: {}, rawBody, body };
       const cmds = await adapter.normalizeInbound(req, channel);
-      expect((cmds[0] as any).text).toBe('hello');
-      expect((cmds[0] as any).senderExternalId).toBe('u1');
-      expect((cmds[0] as any).senderName).toBe('Bob');
+      expect(cmds).toHaveLength(1);
+      expect(cmds[0]).toMatchObject({
+        kind: 'skip',
+        deliveryMeta: expect.objectContaining({
+          reasonCode: 'NO_MATCHING_POLICY',
+          rawPayload: body,
+        }),
+      });
+      expect((cmds[0] as any).text).toBeUndefined();
     });
   });
 });

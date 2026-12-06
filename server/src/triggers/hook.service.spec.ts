@@ -12,6 +12,7 @@ import {
   HOOK_POLL_DEDUP_KEY,
   HOOK_STATUS,
   HOOK_WAKE_TEXT_MAX,
+  nextRepeatDueAt,
 } from './hook.constants';
 import {
   HookService,
@@ -32,6 +33,15 @@ describe('hook.constants（dedup/前缀/唤醒词组装）', () => {
 
   it('grace 缺省 4min（plan 3–5min 区间内，todo-10 PoC 定终值）', () => {
     expect(HOOK_ALL_IDLE_GRACE_MS_DEFAULT).toBe(4 * 60 * 1000);
+  });
+
+  it('nextRepeatDueAt：从首次时刻精确递推，错过周期不追补', () => {
+    const first = new Date('2026-12-02T01:00:00.000Z'); // 北京 09:00
+    const day = 86_400_000;
+    const now = new Date(first.getTime() + 2.5 * day);
+    expect(nextRepeatDueAt(first, day, now).getTime()).toBe(
+      first.getTime() + 3 * day,
+    );
   });
 });
 
@@ -305,6 +315,41 @@ describe('HookService（agent-hook 域，todo-11）', () => {
       expect(fireData['expiresAt']).toBeUndefined();
     });
 
+    it('周期 hook：repeat 字段落库，TTL 可超一次性 7d 上界（30d 合法）', async () => {
+      const dueAt = new Date(Date.now() + 60_000);
+      const expiresAt = new Date(Date.now() + 30 * 86_400_000);
+      await svc.registerHook(
+        timeInput({
+          dueAt,
+          expiresAt,
+          repeatIntervalMs: 86_400_000,
+          repeatMaxFires: 30,
+        }),
+      );
+      const data = txHookCreate.mock.calls[0][0].data as Record<
+        string,
+        unknown
+      >;
+      expect(data['repeatIntervalMs']).toBe(86_400_000);
+      expect(data['repeatMaxFires']).toBe(30);
+      expect(data['expiresAt']).toBe(expiresAt);
+    });
+
+    it('周期 < 60s / all_idle 带 repeat → loud 拒绝', async () => {
+      await expect(
+        svc.registerHook(timeInput({ repeatIntervalMs: 1000 })),
+      ).rejects.toThrow('重复周期过短');
+      await expect(
+        svc.registerHook(
+          timeInput({
+            kind: HOOK_KIND.ALL_IDLE,
+            dueAt: null,
+            repeatIntervalMs: 86_400_000,
+          }),
+        ),
+      ).rejects.toThrow('不接受 dueAt/repeatIntervalMs');
+    });
+
     it('all_idle：hook 行 dueAt=NULL + graceMs 落缺省，fire 行定于 expiresAt', async () => {
       const expiresAt = new Date(Date.now() + 3600_000);
       await svc.registerHook({
@@ -435,6 +480,58 @@ describe('HookService（agent-hook 域，todo-11）', () => {
         where: { id: 'hks_0000000001' },
         data: { status: HOOK_STATUS.FIRED, fireCount: { increment: 1 } },
       });
+    });
+
+    it('周期 hook：唤醒后保持 pending，fire 行精确重排下一次（不 cancel）', async () => {
+      const interval = 86_400_000;
+      const dueAt = new Date(Date.now() - 23 * 60 * 60 * 1000); // 昨天的 09:00 附近
+      prisma.hook.findUnique.mockResolvedValue(
+        hookRow({
+          dueAt,
+          repeatIntervalMs: interval,
+          repeatMaxFires: null,
+          expiresAt: new Date(Date.now() + 90 * interval),
+          fireCount: 0,
+        }),
+      );
+      mockTargetOk();
+
+      const out = await svc.handleHookFire(fireCtx('hks_0000000001'));
+
+      expect(dispatcher.dispatchAgentMention).toHaveBeenCalledTimes(1);
+      expect(triggers.cancel).not.toHaveBeenCalled(); // cancel 会断周期链
+      expect(out).toMatchObject({ rescheduleAt: expect.any(Date) });
+      const next = (out as { rescheduleAt: Date }).rescheduleAt;
+      expect(next.getTime()).toBeGreaterThan(Date.now());
+      expect((next.getTime() - dueAt.getTime()) % interval).toBe(0); // 不漂移
+      expect(prisma.hook.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ fireCount: { increment: 1 } }),
+        }),
+      );
+    });
+
+    it('周期 hook 达到 repeatMaxFires → 最后一次唤醒后 fired，不再重排', async () => {
+      prisma.hook.findUnique.mockResolvedValue(
+        hookRow({
+          dueAt: new Date(Date.now() - 1000),
+          repeatIntervalMs: 86_400_000,
+          repeatMaxFires: 1,
+          expiresAt: new Date(Date.now() + 86_400_000),
+          fireCount: 0,
+        }),
+      );
+      mockTargetOk();
+
+      const out = await svc.handleHookFire(fireCtx('hks_0000000001'));
+
+      expect(dispatcher.dispatchAgentMention).toHaveBeenCalledTimes(1);
+      expect(out).toEqual({ done: true });
+      expect(prisma.hook.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ status: HOOK_STATUS.FIRED }),
+        }),
+      );
     });
 
     it('行缺失 / 已 cancelled → no-op（cancelled hook 永不触发）', async () => {
@@ -610,9 +707,11 @@ describe('HookService（agent-hook 域，todo-11）', () => {
       // 唤醒后配套 fire 兜底行被 cancel
       expect(triggers.cancel).toHaveBeenCalledWith(
         buildHookFireDedupKey('hks_0000000001'),
+        'hook 已触发完成，配套触发器行结束',
       );
       expect(triggers.cancel).not.toHaveBeenCalledWith(
         buildHookFireDedupKey('hks_0000000002'),
+        expect.anything(),
       );
     });
 
@@ -727,6 +826,7 @@ describe('HookService（agent-hook 域，todo-11）', () => {
       });
       expect(triggers.cancel).toHaveBeenCalledWith(
         buildHookFireDedupKey('hks_0000000001'),
+        'hook 已取消（所有者或主 Agent 操作）',
       );
     });
 

@@ -454,6 +454,22 @@ export class MessageChannelsController {
         });
       }
 
+      // 原始 HTTP 请求 body 随每条指令落进投递日志 meta：
+      // 策略路径的 rawPayload 是解析后的 JSON，用户要看「请求的 body 原文」需另存 rawBody。
+      // 旧 fieldMapping 路径此前完全没有原始数据，这是「监听采不到 body」的根因之一。
+      const rawBodyText = Buffer.isBuffer(req.rawBody)
+        ? req.rawBody.toString('utf8')
+        : typeof req.body === 'string'
+          ? req.body
+          : JSON.stringify(req.body ?? {});
+      for (const cmd of commands) {
+        const c = cmd as { deliveryMeta?: Record<string, unknown> };
+        c.deliveryMeta = {
+          ...(c.deliveryMeta ?? {}),
+          rawBody: rawBodyText.slice(0, 20_000),
+        };
+      }
+
       const { results } = await this.registry.submitInbound(
         channel.id,
         commands,

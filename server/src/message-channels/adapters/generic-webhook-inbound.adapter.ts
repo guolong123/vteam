@@ -13,7 +13,6 @@ import {
   MESSAGE_CHANNEL_TYPES,
   INTEGRATIONS_ERRORS,
 } from '../message-channel.constants';
-import { renderFieldTemplate } from '../field-template.util';
 import { buildPolicyInbound } from '../message-policy.util';
 
 /**
@@ -99,59 +98,6 @@ export class GenericWebhookInboundAdapter extends MessageAdapter {
     }
   }
 
-  private resolveFieldMapping(
-    event: string,
-    config: Record<string, any>,
-  ): Record<string, string> | undefined {
-    const fieldMappings = (config as any)?.fieldMappings as
-      Record<string, any> | undefined;
-    if (
-      fieldMappings &&
-      typeof fieldMappings === 'object' &&
-      !Array.isArray(fieldMappings)
-    ) {
-      // direct event lookup, case-sensitive + lowercased variant
-      const perEvent =
-        fieldMappings[event] ??
-        fieldMappings[event?.toLowerCase?.()] ??
-        undefined;
-      if (
-        perEvent &&
-        typeof perEvent === 'object' &&
-        !Array.isArray(perEvent)
-      ) {
-        return perEvent as Record<string, string>;
-      }
-      const def = fieldMappings['_default'];
-      if (def && typeof def === 'object' && !Array.isArray(def)) {
-        return def as Record<string, string>;
-      }
-      // if fieldMappings itself looks like a mapping (has content/source/user), treat as _default
-      if (
-        typeof (fieldMappings as any).content === 'string' ||
-        typeof (fieldMappings as any).source === 'string' ||
-        typeof (fieldMappings as any).user === 'string'
-      ) {
-        return fieldMappings as unknown as Record<string, string>;
-      }
-      // fieldMappings present but no match → if legacy exists, return legacy via fallback below
-      if (perEvent === undefined && def === undefined) {
-        const legacy = (config as any)?.fieldMapping as
-          Record<string, string> | undefined;
-        if (legacy && typeof legacy === 'object' && !Array.isArray(legacy)) {
-          return legacy;
-        }
-        return undefined;
-      }
-    }
-    const legacy = (config as any)?.fieldMapping as
-      Record<string, string> | undefined;
-    if (legacy && typeof legacy === 'object' && !Array.isArray(legacy)) {
-      return legacy;
-    }
-    return undefined;
-  }
-
   private resolveEventName(req: any, parsed: any): string {
     return (
       this.getHeader(req, 'x-github-event') ??
@@ -230,6 +176,7 @@ export class GenericWebhookInboundAdapter extends MessageAdapter {
             matchedRuleId: policyInbound.skip.matchedRuleId,
             dedupKey,
             deliveryMeta: {
+              reasonCode: policyInbound.skip.reasonCode,
               rawPayload: policyInbound.skip.rawPayload,
               requestInfo: policyInbound.skip.requestInfo,
             },
@@ -249,84 +196,8 @@ export class GenericWebhookInboundAdapter extends MessageAdapter {
       }
     }
 
-    const fieldMapping = this.resolveFieldMapping(
-      eventName,
-      (channel.config ?? {}) as Record<string, any>,
-    );
-
-    if (fieldMapping && typeof fieldMapping === 'object') {
-      const contentTpl = (fieldMapping as any).content;
-      const sourceTpl = (fieldMapping as any).source;
-      const userTpl = (fieldMapping as any).user;
-
-      const content =
-        typeof contentTpl === 'string'
-          ? renderFieldTemplate(contentTpl, parsed)
-          : '';
-      const source =
-        typeof sourceTpl === 'string'
-          ? renderFieldTemplate(sourceTpl, parsed)
-          : '';
-      const user =
-        typeof userTpl === 'string' ? renderFieldTemplate(userTpl, parsed) : '';
-
-      // When fieldMapping present, content is derived from templates; if empty and no templates, fallback to body.text
-      let finalContent = content;
-      if (!finalContent) {
-        if (typeof parsed?.text === 'string') finalContent = parsed.text;
-        else if (typeof parsed?.content === 'string')
-          finalContent = parsed.content;
-        else finalContent = '';
-      }
-      if (!finalContent) {
-        throw new BadRequestException({
-          code: 'BAD_REQUEST',
-          message: 'content is required and must be a string',
-        });
-      }
-      if (finalContent.length > 8000) {
-        throw new BadRequestException({
-          code: 'BAD_REQUEST',
-          message: 'text exceeds 8000 characters',
-        });
-      }
-
-      const prefixSource = source ? `[${source}] ` : '';
-      const prefixUser = user ? `${user}: ` : '';
-      const text = `${prefixSource}${prefixUser}${finalContent}`;
-
-      const cmd: InboundCommand = {
-        kind: 'post_message',
-        text,
-        senderName: user || undefined,
-        dedupKey,
-      };
-      // optional senderExternalId from user mapping fallback - not derived, keep undefined
-      return [cmd];
-    }
-
-    // fallback to body.text
-    const text = parsed?.text;
-    if (typeof text !== 'string') {
-      throw new BadRequestException({
-        code: 'BAD_REQUEST',
-        message: 'text is required and must be a string',
-      });
-    }
-    if (text.length > 8000) {
-      throw new BadRequestException({
-        code: 'BAD_REQUEST',
-        message: 'text exceeds 8000 characters',
-      });
-    }
-    const sender = parsed?.sender;
-    const cmd: InboundCommand = {
-      kind: 'post_message',
-      text,
-      senderExternalId: sender?.id?.toString() ?? undefined,
-      senderName: sender?.name?.toString() ?? undefined,
-      dedupKey,
-    };
-    return [cmd];
+    // 无匹配策略由 buildPolicyInbound 统一返回 skip（写 skipped 投递记录并注明原因）；
+    // fieldMapping / _default / legacy / 内置模板兜底已彻底废弃，不再发送任何消息。
+    return [];
   }
 }

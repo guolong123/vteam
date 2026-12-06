@@ -9,7 +9,11 @@ import { teamsApi, type TeamDto } from "@/src/api/teams";
 import { fetchAllAvailableModels } from "@/src/api/models";
 import { useSSE } from "@/hooks/use-sse";
 import { STATUS_LABEL } from "@/src/types/task-status";
-import { AgentAvatar, ConfirmDialog, SearchableSelect } from "@/src/components/ui";
+import {
+  AgentAvatar,
+  ConfirmDialog,
+  SearchableSelect,
+} from "@/src/components/ui";
 import { TaskStatusActions } from "@/src/components/tasks/task-status-actions";
 import {
   PlanDocModal,
@@ -17,6 +21,12 @@ import {
 } from "@/src/components/teams/PlanDocModal";
 import { ArtifactDocModal } from "@/src/components/teams/ArtifactDocModal";
 import { TriggerDetailModal } from "@/src/components/teams/TriggerDetailModal";
+import {
+  triggerMechanismLabel,
+  triggerRecipient,
+  triggerScheduleText,
+  type TriggerMechanism,
+} from "@/src/components/teams/trigger-display";
 import { TeamMemoriesTab } from "@/src/components/teams/TeamMemoriesTab";
 import { TeamStatsTab } from "@/src/components/teams/TeamStatsTab";
 import { TeamMembersTab } from "@/src/components/teams/TeamMembersTab";
@@ -69,7 +79,10 @@ function sortTeamTaskItems(items: TeamTaskListItem[]): TeamTaskListItem[] {
     archived: 5,
   };
   const ts = (t: TeamTaskListItem) =>
-    new Date((t.status === "pending_review" ? t.pendingReviewAt : t.startedAt) ?? t.createdAt).getTime();
+    new Date(
+      (t.status === "pending_review" ? t.pendingReviewAt : t.startedAt) ??
+        t.createdAt,
+    ).getTime();
   return items.slice().sort((a, b) => {
     const ra = rank[a.status] ?? 4;
     const rb = rank[b.status] ?? 4;
@@ -79,13 +92,36 @@ function sortTeamTaskItems(items: TeamTaskListItem[]): TeamTaskListItem[] {
 }
 
 /** 状态徽标主题（teal 描边=活跃执行，对齐会话页顶栏「进行中」胶囊）。 */
-const TEAM_TASK_STATUS_THEME: Record<TaskApiStatus, { color: string; bg: string; border: string }> = {
-  in_progress: { color: "#0D9488", bg: "rgba(13,148,136,0.08)", border: "rgba(13,148,136,0.28)" },
-  blocked: { color: "var(--color-danger-text)", bg: "rgba(239,68,68,0.08)", border: "rgba(239,68,68,0.22)" },
-  pending_review: { color: "#D97706", bg: "rgba(245,158,11,0.10)", border: "rgba(245,158,11,0.22)" },
+const TEAM_TASK_STATUS_THEME: Record<
+  TaskApiStatus,
+  { color: string; bg: string; border: string }
+> = {
+  in_progress: {
+    color: "#0D9488",
+    bg: "rgba(13,148,136,0.08)",
+    border: "rgba(13,148,136,0.28)",
+  },
+  blocked: {
+    color: "var(--color-danger-text)",
+    bg: "rgba(239,68,68,0.08)",
+    border: "rgba(239,68,68,0.22)",
+  },
+  pending_review: {
+    color: "#D97706",
+    bg: "rgba(245,158,11,0.10)",
+    border: "rgba(245,158,11,0.22)",
+  },
   pending: { color: neutral[600], bg: neutral[100], border: neutral[300] },
-  completed: { color: "var(--color-success-text)", bg: "rgba(5,150,105,0.08)", border: "rgba(5,150,105,0.22)" },
-  queued: { color: "#D97706", bg: "rgba(245,158,11,0.10)", border: "rgba(245,158,11,0.22)" },
+  completed: {
+    color: "var(--color-success-text)",
+    bg: "rgba(5,150,105,0.08)",
+    border: "rgba(5,150,105,0.22)",
+  },
+  queued: {
+    color: "#D97706",
+    bg: "rgba(245,158,11,0.10)",
+    border: "rgba(245,158,11,0.22)",
+  },
   archived: { color: neutral[400], bg: neutral[100], border: neutral[200] },
 };
 
@@ -133,8 +169,13 @@ export function TeamTaskListCard({
 
   /** 行内快捷动作：pending→start / pending_review→accept+reject（对齐 TaskStatusActions 端点）。 */
   const quickActionMutation = useMutation({
-    mutationFn: ({ taskId, action }: { taskId: string; action: "start" | "accept" | "reject" }) =>
-      api.post(`/tasks/${taskId}/${action}`),
+    mutationFn: ({
+      taskId,
+      action,
+    }: {
+      taskId: string;
+      action: "start" | "accept" | "reject";
+    }) => api.post(`/tasks/${taskId}/${action}`),
     onError: (err) => {
       // TEAM_PARALLEL_LIMIT 409：服务端 message 已附上限文案（"并行任务数已达上限 N"）
       setActionError(isApiError(err) ? err.message : "操作失败，请稍后重试");
@@ -204,16 +245,30 @@ export function TeamTaskListCard({
         </span>
       </div>
       {tasksQuery.isPending ? (
-        <div style={{ fontSize: fontSize.xs, color: neutral[400], padding: `${space.md}px`, textAlign: "center" }}>
+        <div
+          style={{
+            fontSize: fontSize.xs,
+            color: neutral[400],
+            padding: `${space.md}px`,
+            textAlign: "center",
+          }}
+        >
           加载中…
         </div>
       ) : tasksQuery.isError ? (
         <div
           data-testid="team-task-list-error"
           role="alert"
-          style={{ fontSize: fontSize.xs, color: "var(--color-danger-text)", padding: `${space.sm}px`, textAlign: "center" }}
+          style={{
+            fontSize: fontSize.xs,
+            color: "var(--color-danger-text)",
+            padding: `${space.sm}px`,
+            textAlign: "center",
+          }}
         >
-          {isApiError(tasksQuery.error) ? tasksQuery.error.message : "任务列表加载失败"}
+          {isApiError(tasksQuery.error)
+            ? tasksQuery.error.message
+            : "任务列表加载失败"}
         </div>
       ) : rows.length === 0 ? (
         <div
@@ -230,14 +285,25 @@ export function TeamTaskListCard({
           暂无任务
         </div>
       ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
+        <div
+          style={{ display: "flex", flexDirection: "column", gap: space.xs }}
+        >
           {rows.map((row) => {
-            const theme = TEAM_TASK_STATUS_THEME[row.status] ?? TEAM_TASK_STATUS_THEME.pending;
-            const isActiveStatus = row.status === "in_progress" || row.status === "blocked";
+            const theme =
+              TEAM_TASK_STATUS_THEME[row.status] ??
+              TEAM_TASK_STATUS_THEME.pending;
+            const isActiveStatus =
+              row.status === "in_progress" || row.status === "blocked";
             const selected = row.id === selectedTaskId;
             const meta = [
               `创建于 ${formatDateOnly(row.createdAt)}`,
-              row.completedAt ? `完成于 ${formatDateOnly(row.completedAt)}` : row.pendingReviewAt ? `提交于 ${formatDateOnly(row.pendingReviewAt)}` : row.startedAt ? `开始于 ${formatDateOnly(row.startedAt)}` : null,
+              row.completedAt
+                ? `完成于 ${formatDateOnly(row.completedAt)}`
+                : row.pendingReviewAt
+                  ? `提交于 ${formatDateOnly(row.pendingReviewAt)}`
+                  : row.startedAt
+                    ? `开始于 ${formatDateOnly(row.startedAt)}`
+                    : null,
             ].filter(Boolean) as string[];
             return (
               <div
@@ -246,7 +312,11 @@ export function TeamTaskListCard({
                 data-task-id={row.id}
                 data-status={row.status}
                 data-selected={selected ? "true" : "false"}
-                onClick={() => (isActiveStatus && onOpenTaskDetail ? onOpenTaskDetail(row.id) : onSelectTask?.(row.id))}
+                onClick={() =>
+                  isActiveStatus && onOpenTaskDetail
+                    ? onOpenTaskDetail(row.id)
+                    : onSelectTask?.(row.id)
+                }
                 style={{
                   // 两行自适应：①状态徽标+标题（标题单行省略）②元信息+行内快捷操作。
                   // 面板默认仅 300px 宽，单行排布时固定子项（徽标42+按钮100+时间174+gaps≈340px）
@@ -269,7 +339,8 @@ export function TeamTaskListCard({
                         ? "rgba(13,148,136,0.22)"
                         : neutral[200]
                   }`,
-                  cursor: onOpenTaskDetail || onSelectTask ? "pointer" : "default",
+                  cursor:
+                    onOpenTaskDetail || onSelectTask ? "pointer" : "default",
                   minWidth: 0,
                 }}
               >
@@ -304,8 +375,12 @@ export function TeamTaskListCard({
                         height: 6,
                         borderRadius: "50%",
                         flexShrink: 0,
-                        backgroundColor: row.status === "blocked" ? "var(--color-danger-text)" : "#10B981",
-                        animation: "team-task-breathe 1.6s ease-in-out infinite",
+                        backgroundColor:
+                          row.status === "blocked"
+                            ? "var(--color-danger-text)"
+                            : "#10B981",
+                        animation:
+                          "team-task-breathe 1.6s ease-in-out infinite",
                       }}
                     />
                   )}
@@ -371,7 +446,10 @@ export function TeamTaskListCard({
                       onClick={(e) => {
                         e.stopPropagation();
                         setActionError(null);
-                        quickActionMutation.mutate({ taskId: row.id, action: "start" });
+                        quickActionMutation.mutate({
+                          taskId: row.id,
+                          action: "start",
+                        });
                       }}
                       style={{
                         padding: "2px 8px",
@@ -381,17 +459,28 @@ export function TeamTaskListCard({
                         color: "#FFF",
                         fontSize: 10,
                         fontWeight: 600,
-                        cursor: quickActionMutation.isPending ? "default" : "pointer",
+                        cursor: quickActionMutation.isPending
+                          ? "default"
+                          : "pointer",
                         opacity: quickActionMutation.isPending ? 0.6 : 1,
                         fontFamily: fontFamily.body,
                         flexShrink: 0,
                       }}
                     >
-                      {quickActionMutation.isPending && quickActionMutation.variables?.taskId === row.id ? "启动中…" : "开始"}
+                      {quickActionMutation.isPending &&
+                      quickActionMutation.variables?.taskId === row.id
+                        ? "启动中…"
+                        : "开始"}
                     </button>
                   )}
                   {row.status === "pending_review" && (
-                    <span style={{ display: "inline-flex", gap: space.xs, flexShrink: 0 }}>
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        gap: space.xs,
+                        flexShrink: 0,
+                      }}
+                    >
                       <button
                         type="button"
                         data-testid="team-task-accept"
@@ -399,7 +488,10 @@ export function TeamTaskListCard({
                         onClick={(e) => {
                           e.stopPropagation();
                           setActionError(null);
-                          quickActionMutation.mutate({ taskId: row.id, action: "accept" });
+                          quickActionMutation.mutate({
+                            taskId: row.id,
+                            action: "accept",
+                          });
                         }}
                         style={{
                           padding: "2px 8px",
@@ -409,7 +501,9 @@ export function TeamTaskListCard({
                           color: "var(--color-success-text)",
                           fontSize: 10,
                           fontWeight: 600,
-                          cursor: quickActionMutation.isPending ? "default" : "pointer",
+                          cursor: quickActionMutation.isPending
+                            ? "default"
+                            : "pointer",
                           fontFamily: fontFamily.body,
                         }}
                       >
@@ -422,7 +516,10 @@ export function TeamTaskListCard({
                         onClick={(e) => {
                           e.stopPropagation();
                           setActionError(null);
-                          quickActionMutation.mutate({ taskId: row.id, action: "reject" });
+                          quickActionMutation.mutate({
+                            taskId: row.id,
+                            action: "reject",
+                          });
                         }}
                         style={{
                           padding: "2px 8px",
@@ -432,7 +529,9 @@ export function TeamTaskListCard({
                           color: "#D97706",
                           fontSize: 10,
                           fontWeight: 600,
-                          cursor: quickActionMutation.isPending ? "default" : "pointer",
+                          cursor: quickActionMutation.isPending
+                            ? "default"
+                            : "pointer",
                           fontFamily: fontFamily.body,
                         }}
                       >
@@ -498,7 +597,11 @@ function TaskPickerSelect({
     );
     const recentDone = items
       .filter((t) => t.status === "completed")
-      .sort((a, b) => new Date(b.completedAt ?? b.createdAt).getTime() - new Date(a.completedAt ?? a.createdAt).getTime())
+      .sort(
+        (a, b) =>
+          new Date(b.completedAt ?? b.createdAt).getTime() -
+          new Date(a.completedAt ?? a.createdAt).getTime(),
+      )
       .slice(0, 5);
     const merged = [...activeFirst, ...recentDone];
     if (selectedTaskId && !merged.some((t) => t.id === selectedTaskId)) {
@@ -529,7 +632,9 @@ function TaskPickerSelect({
       }}
     >
       {!selectedTaskId && <option value="">未指定（显示兜底任务）</option>}
-      {options.length === 0 && selectedTaskId != null && <option value="">暂无任务</option>}
+      {options.length === 0 && selectedTaskId != null && (
+        <option value="">暂无任务</option>
+      )}
       {options.map((t) => (
         <option key={t.id} value={t.id}>
           [{STATUS_LABEL[t.status]}] {t.title}
@@ -709,7 +814,10 @@ export function TeamMemoryCard({
         </div>
       )}
       {error && (
-        <span role="alert" style={{ fontSize: fontSize.xs, color: "var(--color-danger-text)" }}>
+        <span
+          role="alert"
+          style={{ fontSize: fontSize.xs, color: "var(--color-danger-text)" }}
+        >
           {error}
         </span>
       )}
@@ -1427,7 +1535,10 @@ function TeamSubTabs({
               {settingError && (
                 <div
                   role="alert"
-                  style={{ fontSize: fontSize.xs, color: "var(--color-danger-text)" }}
+                  style={{
+                    fontSize: fontSize.xs,
+                    color: "var(--color-danger-text)",
+                  }}
                 >
                   {settingError}
                 </div>
@@ -1514,10 +1625,7 @@ function TeamSubTabs({
           </div>
         )}
         {subTab === "memories" && (
-          <TeamMemoriesTab
-            teamId={team?.id ?? ""}
-            teamName={team?.name}
-          />
+          <TeamMemoriesTab teamId={team?.id ?? ""} teamName={team?.name} />
         )}
         {subTab === "stats" && (
           <TeamStatsTab teamId={team?.id ?? ""} teamName={team?.name} />
@@ -2281,6 +2389,13 @@ export interface TriggerDisplay {
   ownerLabel?: string | null;
   taskLabel?: string | null;
   description?: string | null;
+  mechanism?: TriggerMechanism;
+  mechanismLabel?: string;
+  scheduleText?: string;
+  creatorLabel?: string;
+  recipientLabel?: string;
+  recipientChannel?: string | null;
+  repeatText?: string | null;
 }
 
 /** 触发器行（对齐 GET /triggers → items[] 白名单字段 + 派生 source，todo-18 只读消费）。 */
@@ -2312,14 +2427,18 @@ interface TriggersResponse {
 }
 
 /**
- * 触发器列表查询键（todo-18）：任务选中时按 taskId 作用域，否则回退 teamId。
+ * 触发器列表查询键（todo-18）：按当前任务/团队缓存。
  * 会话页实时桥尚无 trigger 事件族，沿用 30s 轮询与计划/产出查询同节奏。
  */
 export function triggersQueryKey(taskId: string, teamId: string): string[] {
   return taskId ? ["task", taskId, "triggers"] : ["team", teamId, "triggers"];
 }
 
-/** 触发器列表共享查询（badge 与面板同 key，单次请求共享缓存）。 */
+/**
+ * 触发器列表共享查询（badge 与面板同 key）。
+ * 任务 + 团队两路合并去重：会话静默看门狗按 scopeType=team 归属，payload 里
+ * 没有 taskId，只按 taskId 查会让「任务 › 触发」Tab 看不到本会话产生的看门狗。
+ */
 function useTaskTriggers(taskId: string, teamId: string) {
   return useQuery({
     queryKey: triggersQueryKey(taskId, teamId),
@@ -2356,6 +2475,9 @@ const TRIGGER_STATUS_THEME: Record<string, { label: string; color: string }> = {
  * 前缀「应于」——否则过去的绝对时间戳会被误读成「已触发」。
  */
 function triggerTimeLabel(t: TriggerItem): string {
+  // 周期任务由服务端给出「每天 09:00（北京时间）」等人话，不再只显示裸时间戳。
+  const schedule = triggerScheduleText(t);
+  if (schedule) return schedule;
   const iso = t.nextFireAt ?? t.dueAt;
   if (!iso) return "—";
   const ms = new Date(iso).getTime();
@@ -2384,26 +2506,18 @@ function localDateTimeLabel(iso: string | null | undefined): string | null {
   return new Date(ms).toLocaleString("zh-CN");
 }
 
-/**
- * kind → 中文标签（未知 kind 原样，调用方 `?? kind`）。
- * 必须与 server/src/common/constants/trigger.constants.ts `TRIGGER_KIND_LABEL`
- * 及 web/app/(main)/system/triggers/page.tsx `KIND_LABEL` 同值，改一处同步另两处。
- */
-const TRIGGER_KIND_LABEL: Record<string, string> = {
-  receipt_nudge: "催办",
-  review_round_timeout: "评审超时",
-  progression_patrol: "进度巡检",
-  session_idle_scan: "空闲扫描",
-  hook_fire: "定时",
-  hook_poll: "条件",
-  memory_maintenance: "记忆整理",
-};
-
-/** 行标题：display.description（人话）优先，缺失回退中文 kind 标签；永不为空、永不用 raw id/raw kind。 */
+/** 行标题：display.description（人话）优先，缺失回退「机制 · 时间 · 接收者」；永不用 raw id/raw kind。 */
 function triggerTitleOf(t: TriggerItem): string {
   const desc = t.display?.description?.trim();
   if (desc) return desc;
-  return TRIGGER_KIND_LABEL[t.kind] ?? "触发器";
+  // 描述缺失时也给人话：机制 · 时间 · 接收者，永不暴露 raw id / raw kind。
+  return [
+    triggerMechanismLabel(t),
+    triggerScheduleText(t) ?? triggerTimeLabel(t),
+    triggerRecipient(t),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /**
@@ -2607,6 +2721,10 @@ function TaskTriggersBlock({
                     color: neutral[400],
                   }}
                 >
+                  <span>{triggerMechanismLabel(t)}</span>
+                  <span aria-hidden style={{ color: neutral[300] }}>
+                    ·
+                  </span>
                   <span>{t.source === "agent" ? "Agent" : "系统"}</span>
                   <span aria-hidden style={{ color: neutral[300] }}>
                     ·
@@ -2650,19 +2768,22 @@ function TaskTriggersBlock({
                     </button>
                   )}
                 </div>
-                {t.skipReason && (
+                {(t.skipReason || t.status === "cancelled") && (
                   <div
                     data-testid="trigger-skip-reason"
                     style={{
                       paddingLeft: 15,
                       fontSize: 10,
-                      color: "#D97706",
+                      color: t.skipReason
+                        ? "var(--color-warn-text)"
+                        : neutral[400],
                       overflow: "hidden",
                       textOverflow: "ellipsis",
                       whiteSpace: "nowrap",
                     }}
                   >
-                    跳过原因：{t.skipReason}
+                    {t.status === "cancelled" ? "取消原因" : "跳过原因"}：
+                    {t.skipReason ?? "未记录（历史数据）"}
                   </div>
                 )}
               </div>
@@ -2701,7 +2822,7 @@ function TaskTriggersBlock({
         title="取消触发器"
         description={
           confirmItem
-            ? `确定取消触发器「${triggerTitleOf(confirmItem)}」（${confirmItem.id}）吗？取消后不再触发。`
+            ? `确定取消触发器「${triggerTitleOf(confirmItem)}」吗？取消后不再触发。`
             : undefined
         }
         confirmLabel="确认取消"
@@ -2953,7 +3074,13 @@ function TaskSubTabs({
               gap: space.xs,
             }}
           >
-            <span style={{ fontSize: fontSize.xs, color: neutral[400], flexShrink: 0 }}>
+            <span
+              style={{
+                fontSize: fontSize.xs,
+                color: neutral[400],
+                flexShrink: 0,
+              }}
+            >
               查看任务
             </span>
             <TaskPickerSelect
@@ -4149,21 +4276,42 @@ function TeamRuntimeConfig({ team }: { team: any }) {
   });
   const workersQuery = useQuery({
     queryKey: ["workers", "team-runtime-config"],
-    queryFn: () => api.get<Array<{ id: string; name: string | null; status: string }>>("/workers"),
+    queryFn: () =>
+      api.get<Array<{ id: string; name: string | null; status: string }>>(
+        "/workers",
+      ),
     enabled: !!team?.id,
   });
   const save = useMutation({
-    mutationFn: (payload: { defaultModelId?: string | null; preferredWorkerId?: string | null }) =>
-      teamsApi.update(team.id, payload),
+    mutationFn: (payload: {
+      defaultModelId?: string | null;
+      preferredWorkerId?: string | null;
+    }) => teamsApi.update(team.id, payload),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["team", team.id] });
       qc.invalidateQueries({ queryKey: ["teams"] });
     },
   });
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "12px 14px", borderRadius: 10, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)" }}>
-      <div style={{ fontSize: fontSize.sm, fontWeight: 700, color: neutral[800] }}>运行配置</div>
-      <div style={{ fontSize: 10, color: neutral[400] }}>群聊默认；成员单独配置的模型/Worker 优先。</div>
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 8,
+        padding: "12px 14px",
+        borderRadius: 10,
+        border: `1px solid ${neutral[200]}`,
+        backgroundColor: "var(--color-surface)",
+      }}
+    >
+      <div
+        style={{ fontSize: fontSize.sm, fontWeight: 700, color: neutral[800] }}
+      >
+        运行配置
+      </div>
+      <div style={{ fontSize: 10, color: neutral[400] }}>
+        群聊默认；成员单独配置的模型/Worker 优先。
+      </div>
       <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
         <span style={{ fontSize: 10, color: neutral[400] }}>默认模型</span>
         <SearchableSelect
@@ -4174,7 +4322,11 @@ function TeamRuntimeConfig({ team }: { team: any }) {
           searchPlaceholder="搜索模型 / provider"
           options={[
             { value: "", label: "跟随 Agent / Worker" },
-            ...((modelsQuery.data ?? []).map((m) => ({ value: m.id, label: `${m.providerID} · ${m.name}`, keywords: `${m.providerID} ${m.name}` }))),
+            ...(modelsQuery.data ?? []).map((m) => ({
+              value: m.id,
+              label: `${m.providerID} · ${m.name}`,
+              keywords: `${m.providerID} ${m.name}`,
+            })),
           ]}
         />
       </label>
@@ -4188,12 +4340,22 @@ function TeamRuntimeConfig({ team }: { team: any }) {
           searchPlaceholder="搜索 Worker"
           options={[
             { value: "", label: "自动调度" },
-            ...((workersQuery.data ?? []).map((w) => ({ value: w.id, label: `${w.name ?? w.id}${w.status !== "online" ? "（离线）" : ""}`, keywords: w.name ?? w.id }))),
+            ...(workersQuery.data ?? []).map((w) => ({
+              value: w.id,
+              label: `${w.name ?? w.id}${w.status !== "online" ? "（离线）" : ""}`,
+              keywords: w.name ?? w.id,
+            })),
           ]}
         />
       </label>
-      {save.isError && <span style={{ fontSize: 10, color: "var(--color-danger-text)" }}>{isApiError(save.error) ? save.error.message : "保存失败"}</span>}
-      <span style={{ fontSize: 9, color: neutral[400] }}>{save.isPending ? "保存中…" : "修改自动保存"}</span>
+      {save.isError && (
+        <span style={{ fontSize: 10, color: "var(--color-danger-text)" }}>
+          {isApiError(save.error) ? save.error.message : "保存失败"}
+        </span>
+      )}
+      <span style={{ fontSize: 9, color: neutral[400] }}>
+        {save.isPending ? "保存中…" : "修改自动保存"}
+      </span>
     </div>
   );
 }

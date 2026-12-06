@@ -68,7 +68,7 @@ describe('GiteeWebhookAdapter', () => {
       return { headers: { 'x-gitee-event': event }, rawBody, body };
     }
 
-    it('push hook default mapping', async () => {
+    it('push hook 无策略 → skip，不再走 fieldMapping 兜底', async () => {
       const body = {
         project: { path_with_namespace: 'owner/repo' },
         pusher: { name: 'ZhangSan' },
@@ -77,11 +77,18 @@ describe('GiteeWebhookAdapter', () => {
       };
       const req = makeReq(body, 'Push Hook');
       const cmds = await adapter.normalizeInbound(req, channel);
-      expect((cmds[0] as any).text).toBe('[owner/repo] ZhangSan: commit msg');
-      expect((cmds[0] as any).senderName).toBe('ZhangSan');
+      expect(cmds).toHaveLength(1);
+      expect(cmds[0]).toMatchObject({
+        kind: 'skip',
+        deliveryMeta: expect.objectContaining({
+          reasonCode: 'NO_MATCHING_POLICY',
+          rawPayload: body,
+        }),
+      });
+      expect((cmds[0] as any).text).toBeUndefined();
     });
 
-    it('Issue Hook default mapping', async () => {
+    it('Issue Hook 无策略 → skip', async () => {
       const body = {
         project: { path_with_namespace: 'owner/repo' },
         sender: { login: 'alice' },
@@ -89,10 +96,18 @@ describe('GiteeWebhookAdapter', () => {
       };
       const req = makeReq(body, 'Issue Hook');
       const cmds = await adapter.normalizeInbound(req, channel);
-      expect((cmds[0] as any).text).toBe('[owner/repo] alice: Gitee issue');
+      expect(cmds).toHaveLength(1);
+      expect(cmds[0]).toMatchObject({
+        kind: 'skip',
+        deliveryMeta: expect.objectContaining({
+          reasonCode: 'NO_MATCHING_POLICY',
+          rawPayload: body,
+        }),
+      });
+      expect((cmds[0] as any).text).toBeUndefined();
     });
 
-    it('custom fieldMapping overrides default', async () => {
+    it('显式 fieldMapping 也不再兜底发送 → skip', async () => {
       const ch: any = {
         ...channel,
         config: {
@@ -109,7 +124,15 @@ describe('GiteeWebhookAdapter', () => {
       };
       const req = makeReq(body, 'Push Hook');
       const cmds = await adapter.normalizeInbound(req, ch);
-      expect((cmds[0] as any).text).toBe('[gitee] Li: my gitee content');
+      expect(cmds).toHaveLength(1);
+      expect(cmds[0]).toMatchObject({
+        kind: 'skip',
+        deliveryMeta: expect.objectContaining({
+          reasonCode: 'NO_MATCHING_POLICY',
+          rawPayload: body,
+        }),
+      });
+      expect((cmds[0] as any).text).toBeUndefined();
     });
 
     it('dedupKey sha1 fallback', async () => {

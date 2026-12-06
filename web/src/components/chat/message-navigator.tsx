@@ -40,6 +40,12 @@ export interface MessageNavigatorProps {
   anchors: MessageNavAnchor[];
   /** 依赖项：消息数量/内容变化时触发重新量取。 */
   measureKey?: unknown;
+  /** 整理模式：轨道支持拖拽框选时间范围（点击跳转禁用）。 */
+  selectionMode?: boolean;
+  /** 当前选中的消息 id，用于高亮刻度。 */
+  selectedIds?: Set<string>;
+  /** 拖拽框选结束回调：区间两端的消息 id（按消息顺序）。 */
+  onBrush?: (startId: string, endId: string) => void;
 }
 
 /** 刻度数量上限（超出则按比例抽样，保证轨道可读且 DOM 不爆）。 */
@@ -59,11 +65,23 @@ const ROLE_COLOR: Record<MessageNavAnchor["role"], string> = {
   external: "#A78BFA",
 };
 
-export function MessageNavigator({ scrollRef, anchors, measureKey }: MessageNavigatorProps) {
+export function MessageNavigator({
+  scrollRef,
+  anchors,
+  measureKey,
+  selectionMode = false,
+  selectedIds,
+  onBrush,
+}: MessageNavigatorProps) {
   const [marks, setMarks] = useState<Mark[]>([]);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [visible, setVisible] = useState(false);
+  /** 拖拽框选中：起点索引 + 当前终点索引。 */
+  const [brush, setBrush] = useState<{ start: number; end: number } | null>(
+    null,
+  );
+  const brushStartRef = useRef<number | null>(null);
   const hoverTimer = useRef<number | null>(null);
   /**
    * 浏览器滚动条宽度：导航轨道必须**让开它**，否则刻度和滚动条叠在一起
@@ -91,9 +109,7 @@ export function MessageNavigator({ scrollRef, anchors, measureKey }: MessageNavi
     const total = el.scrollHeight || 1;
     const raw: Mark[] = [];
     for (const a of anchors) {
-      const node = el.querySelector<HTMLElement>(
-        `[data-msg-nav-id="${a.id}"]`,
-      );
+      const node = el.querySelector<HTMLElement>(`[data-msg-nav-id="${a.id}"]`);
       if (!node) continue;
       const rect = node.getBoundingClientRect();
       const top = rect.top - containerRect.top + scrollOffset;
@@ -212,7 +228,44 @@ export function MessageNavigator({ scrollRef, anchors, measureKey }: MessageNavi
       : 8;
   /** 预览卡片跟随 hover 刻度的纵向位置（并夹在轨道范围内）。 */
   const hoverPreviewTop =
-    hoverIndex >= 0 ? Math.max(40, Math.min(trackHeight - 40, hoverIndex * gap)) : 0;
+    hoverIndex >= 0
+      ? Math.max(40, Math.min(trackHeight - 40, hoverIndex * gap))
+      : 0;
+
+  /** 拖拽框选：把指针 y 位置换算成轨道刻度索引。 */
+  const indexFromPointer = (e: React.PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const y = e.clientY - rect.top;
+    return Math.max(0, Math.min(marks.length - 1, Math.round(y / gap)));
+  };
+  const onBrushPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!selectionMode || marks.length === 0) return;
+    if (hoverTimer.current) window.clearTimeout(hoverTimer.current);
+    setHoveredId(null);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // 合成事件/边缘浏览器不支持捕获时忽略：拖动仍由容器上的 pointermove 处理
+    }
+    const i = indexFromPointer(e);
+    brushStartRef.current = i;
+    setBrush({ start: i, end: i });
+  };
+  const onBrushPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (brushStartRef.current === null) return;
+    const i = indexFromPointer(e);
+    setBrush({ start: brushStartRef.current, end: i });
+  };
+  const onBrushPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (brushStartRef.current === null) return;
+    const end = indexFromPointer(e);
+    const start = brushStartRef.current;
+    brushStartRef.current = null;
+    setBrush(null);
+    const a = marks[Math.min(start, end)];
+    const b = marks[Math.max(start, end)];
+    if (a && b) onBrush?.(a.id, b.id);
+  };
 
   return (
     <div
@@ -222,6 +275,14 @@ export function MessageNavigator({ scrollRef, anchors, measureKey }: MessageNavi
         setVisible(false);
         setHoveredId(null);
       }}
+      onPointerDown={onBrushPointerDown}
+      onPointerMove={onBrushPointerMove}
+      onPointerUp={onBrushPointerUp}
+      onPointerCancel={() => {
+        brushStartRef.current = null;
+        setBrush(null);
+      }}
+      title={selectionMode ? "拖动框选时间范围" : undefined}
       style={{
         position: "absolute",
         // 集中居中：轨道只占中间一段高度（DSH 风格），不再撑满整列
@@ -235,12 +296,28 @@ export function MessageNavigator({ scrollRef, anchors, measureKey }: MessageNavi
          * 保底 12px 偏移保证任何平台轨道都不会压在滚动条上。
          */
         right: Math.max(scrollbarWidth, 12) + 6,
-        // 容器加宽到 22px：刻度本身仍细，但整条轨道是更大的 hover 命中面
-        // （用户反馈「太窄很难选中」）
-        width: 22,
+        // 整理模式加宽到 30px，方便拖动框选；平时 22px 保持轻量
+        width: selectionMode ? 30 : 22,
+        cursor: selectionMode ? "crosshair" : undefined,
+        touchAction: selectionMode ? "none" : undefined,
         zIndex: 20,
       }}
     >
+      {selectionMode && (
+        <span
+          style={{
+            position: "absolute",
+            top: -22,
+            right: 0,
+            fontSize: 10,
+            color: "var(--color-accent-text)",
+            whiteSpace: "nowrap",
+            pointerEvents: "none",
+          }}
+        >
+          拖动框选
+        </span>
+      )}
       {/* 轨道 */}
       <div
         style={{
@@ -256,9 +333,31 @@ export function MessageNavigator({ scrollRef, anchors, measureKey }: MessageNavi
           transition: "opacity 120ms ease",
         }}
       />
+      {/* 拖拽框选的区间高亮（画在刻度下方） */}
+      {brush && (
+        <div
+          data-testid="message-nav-brush"
+          style={{
+            position: "absolute",
+            left: -2,
+            right: -2,
+            top: Math.min(brush.start, brush.end) * gap - 4,
+            height: Math.abs(brush.start - brush.end) * gap + 18,
+            borderRadius: 4,
+            backgroundColor: "rgba(13,148,136,0.18)",
+            border: "1px solid rgba(13,148,136,0.55)",
+            pointerEvents: "none",
+          }}
+        />
+      )}
       {marks.map((m, i) => {
         const isActive = m.id === activeId;
         const isHovered = m.id === hoveredId;
+        const isSelected = !!selectedIds?.has(m.id);
+        const inBrush =
+          !!brush &&
+          i >= Math.min(brush.start, brush.end) &&
+          i <= Math.max(brush.start, brush.end);
         return (
           <button
             key={m.id}
@@ -267,14 +366,21 @@ export function MessageNavigator({ scrollRef, anchors, measureKey }: MessageNavi
             data-role={m.role}
             aria-label={anchorById.get(m.id)?.label ?? ""}
             onMouseEnter={() => {
-              if (hoverTimer.current) window.clearTimeout(hoverTimer.current);
+              if (selectionMode || hoverTimer.current) {
+                if (hoverTimer.current) window.clearTimeout(hoverTimer.current);
+                return;
+              }
               hoverTimer.current = window.setTimeout(
                 () => setHoveredId(m.id),
                 60,
               );
             }}
-            onMouseLeave={() => setHoveredId(null)}
-            onClick={() => jumpTo(m.id)}
+            onMouseLeave={() => {
+              if (!selectionMode) setHoveredId(null);
+            }}
+            onClick={() => {
+              if (!selectionMode) jumpTo(m.id);
+            }}
             style={{
               position: "absolute",
               // 等距密排（DSH 风格）：不再按真实位置分散，而是集中在轨道内均匀铺开，
@@ -287,7 +393,7 @@ export function MessageNavigator({ scrollRef, anchors, measureKey }: MessageNavi
               border: "none",
               padding: 0,
               background: "transparent",
-              cursor: "pointer",
+              cursor: selectionMode ? "crosshair" : "pointer",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -295,11 +401,15 @@ export function MessageNavigator({ scrollRef, anchors, measureKey }: MessageNavi
           >
             <span
               style={{
-                width: isHovered || isActive ? 14 : 9,
-                height: 2,
+                width: isHovered || isActive || isSelected || inBrush ? 14 : 9,
+                height: isSelected || inBrush ? 3 : 2,
                 borderRadius: 1,
-                backgroundColor: ROLE_COLOR[m.role],
-                opacity: isActive || isHovered ? 1 : 0.75,
+                backgroundColor:
+                  isSelected || inBrush
+                    ? "var(--color-accent-text)"
+                    : ROLE_COLOR[m.role],
+                opacity:
+                  isActive || isHovered || isSelected || inBrush ? 1 : 0.75,
                 transition: "width 100ms ease, opacity 100ms ease",
               }}
             />
@@ -307,8 +417,8 @@ export function MessageNavigator({ scrollRef, anchors, measureKey }: MessageNavi
         );
       })}
 
-      {/* hover 预览卡片 */}
-      {hovered && (
+      {/* hover 预览卡片（整理模式让位给框选） */}
+      {hovered && !selectionMode && (
         <div
           data-testid="message-nav-preview"
           style={{

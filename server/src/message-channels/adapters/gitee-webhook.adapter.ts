@@ -13,7 +13,6 @@ import {
   MESSAGE_CHANNEL_TYPES,
   INTEGRATIONS_ERRORS,
 } from '../message-channel.constants';
-import { renderFieldTemplate } from '../field-template.util';
 import { buildPolicyInbound } from '../message-policy.util';
 
 /**
@@ -157,50 +156,6 @@ export class GiteeWebhookAdapter extends MessageAdapter {
     };
   }
 
-  private resolveFieldMapping(
-    event: string,
-    config: Record<string, any>,
-  ): Record<string, string> {
-    const fieldMappings = (config as any)?.fieldMappings as
-      Record<string, any> | undefined;
-    if (
-      fieldMappings &&
-      typeof fieldMappings === 'object' &&
-      !Array.isArray(fieldMappings)
-    ) {
-      const key = this.normalizeEventKey(event);
-      // try exact event, normalized, and raw lower
-      const candidates = [event, key, (event || '').toLowerCase()];
-      for (const c of candidates) {
-        const perEvent = fieldMappings[c];
-        if (
-          perEvent &&
-          typeof perEvent === 'object' &&
-          !Array.isArray(perEvent)
-        ) {
-          return perEvent as Record<string, string>;
-        }
-      }
-      const def = fieldMappings['_default'];
-      if (def && typeof def === 'object' && !Array.isArray(def)) {
-        return def as Record<string, string>;
-      }
-      if (
-        typeof (fieldMappings as any).content === 'string' ||
-        typeof (fieldMappings as any).source === 'string' ||
-        typeof (fieldMappings as any).user === 'string'
-      ) {
-        return fieldMappings as unknown as Record<string, string>;
-      }
-    }
-    const legacy = (config as any)?.fieldMapping as
-      Record<string, string> | undefined;
-    if (legacy && typeof legacy === 'object' && !Array.isArray(legacy)) {
-      return legacy;
-    }
-    return this.defaultFieldMapping(event);
-  }
-
   async normalizeInbound(
     req: any,
     channel: MessageChannelResolved,
@@ -274,6 +229,7 @@ export class GiteeWebhookAdapter extends MessageAdapter {
             matchedRuleId: policyInbound.skip.matchedRuleId,
             dedupKey,
             deliveryMeta: {
+              reasonCode: policyInbound.skip.reasonCode,
               rawPayload: policyInbound.skip.rawPayload,
               requestInfo: policyInbound.skip.requestInfo,
             },
@@ -293,81 +249,8 @@ export class GiteeWebhookAdapter extends MessageAdapter {
       }
     }
 
-    const mapping = this.resolveFieldMapping(
-      event,
-      (channel.config ?? {}) as Record<string, any>,
-    );
-
-    const contentTpl = (mapping as any).content;
-    const sourceTpl = (mapping as any).source;
-    const userTpl = (mapping as any).user;
-
-    let content =
-      typeof contentTpl === 'string'
-        ? renderFieldTemplate(contentTpl, parsed)
-        : '';
-    let source =
-      typeof sourceTpl === 'string'
-        ? renderFieldTemplate(sourceTpl, parsed)
-        : '';
-    let user =
-      typeof userTpl === 'string' ? renderFieldTemplate(userTpl, parsed) : '';
-
-    if (!content) {
-      if (Array.isArray(parsed?.commits) && parsed.commits[0]?.message)
-        content = String(parsed.commits[0].message);
-      else if (typeof parsed?.head_commit?.message === 'string')
-        content = parsed.head_commit.message;
-      else if (typeof parsed?.issue?.title === 'string')
-        content = parsed.issue.title;
-      else if (typeof parsed?.pull_request?.title === 'string')
-        content = parsed.pull_request.title;
-      else if (typeof parsed?.comment?.body === 'string')
-        content = parsed.comment.body;
-      else if (typeof parsed?.ref === 'string') content = parsed.ref;
-      else if (typeof parsed?.action === 'string') content = parsed.action;
-      else if (typeof parsed?.text === 'string') content = parsed.text;
-      else {
-        try {
-          content = JSON.stringify(parsed).slice(0, 2000);
-        } catch {
-          content = event || 'gitee event';
-        }
-      }
-    }
-    if (!source) {
-      if (typeof parsed?.project?.path_with_namespace === 'string')
-        source = parsed.project.path_with_namespace;
-      else if (typeof parsed?.repository?.full_name === 'string')
-        source = parsed.repository.full_name;
-      else if (typeof parsed?.project?.name === 'string')
-        source = parsed.project.name;
-      else source = 'gitee';
-    }
-    if (!user) {
-      if (typeof parsed?.pusher?.name === 'string') user = parsed.pusher.name;
-      else if (typeof parsed?.sender?.login === 'string')
-        user = parsed.sender.login;
-      else if (typeof parsed?.user?.name === 'string') user = parsed.user.name;
-    }
-
-    if (content.length > 8000) {
-      throw new BadRequestException({
-        code: 'BAD_REQUEST',
-        message: 'text exceeds 8000 characters',
-      });
-    }
-
-    const prefixSource = source ? `[${source}] ` : '';
-    const prefixUser = user ? `${user}: ` : '';
-    const text = `${prefixSource}${prefixUser}${content}`;
-
-    const cmd: InboundCommand = {
-      kind: 'post_message',
-      text,
-      senderName: user || undefined,
-      dedupKey,
-    };
-    return [cmd];
+    // 无匹配策略由 buildPolicyInbound 统一返回 skip（写 skipped 投递记录并注明原因）；
+    // fieldMapping / _default / legacy / 内置模板兜底已彻底废弃，不再发送任何消息。
+    return [];
   }
 }

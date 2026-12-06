@@ -11,40 +11,91 @@
  * - 右侧 TaskRightTabs（状态/配置/产出三 Tab，effectivePanelTaskId 驱动；队列与记忆已在状态 Tab 内展示）
  * - 实时：team: + channel:（群聊/私聊） + global（会话统一团队域后不再订阅 task:）
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { CSSProperties } from "react";
-import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
+import {
+  useParams,
+  usePathname,
+  useRouter,
+  useSearchParams,
+} from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { isApiError } from "@/lib/errors";
 import { isGroupedWithPrevious } from "@/lib/message-grouping";
 import { toolProducedMessageIds } from "@/lib/tool-summary";
-import { dateSeparatorFlags, formatDateSeparatorLabel, localDateKey } from "@/lib/date-separator";
+import {
+  dateSeparatorFlags,
+  formatDateSeparatorLabel,
+  localDateKey,
+} from "@/lib/date-separator";
 import { resolveDisplayAuthor } from "@/lib/display-author";
 import { messageInitials } from "@/lib/message-initials";
 import { shouldHideInjectedOnlyMessage } from "@/lib/message-visibility";
 import { useAuthStore } from "@/lib/stores/authStore";
+import { messagesApi } from "@/src/api/messages";
 import { useChatPrefsStore } from "@/lib/stores/chat-prefs-store";
-import { upsertMessage, useRealtimeEvents, type RealtimeChatMessage } from "@/hooks/use-realtime";
-import type { AgentStatusEvent, ChannelMessagesCache, RealtimeQuestionEvent, SessionUpdatedEvent } from "@/hooks/use-realtime";
+import {
+  upsertMessage,
+  useRealtimeEvents,
+  type RealtimeChatMessage,
+} from "@/hooks/use-realtime";
+import type {
+  AgentStatusEvent,
+  ChannelMessagesCache,
+  RealtimeQuestionEvent,
+  SessionUpdatedEvent,
+} from "@/hooks/use-realtime";
 import { AgentAvatar, ChatBubble, MessageInput } from "@/src/components/ui";
 import type { MessageInputHandle } from "@/src/components/ui/message-input";
 import { useFileDrop } from "@/hooks/use-file-drop";
-import type { ChatBubbleAttachment, MentionableAgent, SendMessagePayload } from "@/src/components/ui";
+import type {
+  ChatBubbleAttachment,
+  MentionableAgent,
+  SendMessagePayload,
+} from "@/src/components/ui";
 import { teamsApi, type TeamDto, type TeamMemberDto } from "@/src/api/teams";
-import { LoadingIndicator, MsgError, QuestionModal, MsgParts, SystemMarker, SYSTEM_MARKER_COLLAPSE_THRESHOLD } from "@/src/components/chat";
-import type { QuestionModalData, QuestionModalSubmitPayload } from "@/src/components/chat";
+import {
+  LoadingIndicator,
+  MsgError,
+  QuestionModal,
+  MsgParts,
+  SystemMarker,
+  SYSTEM_MARKER_COLLAPSE_THRESHOLD,
+} from "@/src/components/chat";
+import type {
+  QuestionModalData,
+  QuestionModalSubmitPayload,
+} from "@/src/components/chat";
 import { IssueDetailModal } from "@/src/components/tasks/issue-detail-modal";
 import { TaskDetailDrawer } from "@/src/components/tasks/TaskDetailDrawer";
 import { TaskInfoEditModal } from "@/src/components/tasks/TaskInfoEditModal";
-import { TeamMembersPanel, roleOptionsOf, customAgentsOf, type AgentItem, type AddInstancePayload } from "@/src/components/teams/TeamMembersPanel";
+import {
+  TeamMembersPanel,
+  roleOptionsOf,
+  customAgentsOf,
+  type AgentItem,
+  type AddInstancePayload,
+} from "@/src/components/teams/TeamMembersPanel";
 import { PanelGutter, PanelExpandRail } from "@/src/components/layout";
 import { TeamSwitcher } from "@/src/components/teams/TeamSwitcher";
 import { stripInjectedContext } from "@/lib/strip-injected-context";
 import { stripExternalChannelPrefix } from "@/lib/strip-external-channel";
-import { TaskRightTabs, type PlanStepItem } from "@/src/components/teams/TeamRightPanel";
+import {
+  TaskRightTabs,
+  type PlanStepItem,
+} from "@/src/components/teams/TeamRightPanel";
 import { MemberProcessAggregate } from "@/src/components/chat/dsh/member-process-aggregate";
-import { MessageNavigator, type MessageNavAnchor } from "@/src/components/chat/message-navigator";
+import {
+  MessageNavigator,
+  type MessageNavAnchor,
+} from "@/src/components/chat/message-navigator";
 import { useSidePanel } from "@/src/hooks/use-side-panel";
 import { useChatCompact } from "@/src/hooks/use-chat-compact";
 import type {
@@ -54,7 +105,17 @@ import type {
   ArtifactsResponse,
 } from "@/src/components/tasks/task-detail-types";
 import { docIdFor } from "@/src/components/tasks/task-detail-types";
-import { type RoleKey, ROLE_KEYS, neutral, space, radius, fontSize, fontFamily, messageFontSize, shadow } from "@/src/theme/tokens";
+import {
+  type RoleKey,
+  ROLE_KEYS,
+  neutral,
+  space,
+  radius,
+  fontSize,
+  fontFamily,
+  messageFontSize,
+  shadow,
+} from "@/src/theme/tokens";
 import { formatClockTime } from "@/lib/datetime-format";
 
 const baseFont: CSSProperties = { fontFamily: fontFamily.body };
@@ -73,22 +134,27 @@ type SessionAgent = {
   currentWorkerId: string | null;
 };
 
-function taskInstancesToSessionAgents(instances: TaskInstance[]): SessionAgent[] {
+function taskInstancesToSessionAgents(
+  instances: TaskInstance[],
+): SessionAgent[] {
   return instances.map((instance) => {
-    const role = instance.role && (ROLE_KEYS as readonly string[]).includes(instance.role)
-      ? (instance.role as RoleKey)
-      : toRole(instance.agentId) ?? "developer";
+    const role =
+      instance.role && (ROLE_KEYS as readonly string[]).includes(instance.role)
+        ? (instance.role as RoleKey)
+        : (toRole(instance.agentId) ?? "developer");
     // 任务实例 DTO 的成员级首选 worker（服务端 tasks.service 投影与团队 DTO 同值返回）；
     // TaskInstance 类型未声明该字段（成员展示形状 MemberView 才有），照抄上一行 in 收窄读法，缺一层即回显丢失。
     const preferredWorkerId =
-      "preferredWorkerId" in instance && typeof instance.preferredWorkerId === "string"
+      "preferredWorkerId" in instance &&
+      typeof instance.preferredWorkerId === "string"
         ? instance.preferredWorkerId
         : null;
     // 会话当前实际绑定的 worker 节点：与上面的「首选」可能不同——服务端在下一次派发时
     // 才把会话迁到首选节点，且仅当目标节点当前可用。沿用同样的 in 收窄读法，
     // 服务端未下发该字段时回退 null（成员尚未跑过），不静默丢值。
     const currentWorkerId =
-      "currentWorkerId" in instance && typeof instance.currentWorkerId === "string"
+      "currentWorkerId" in instance &&
+      typeof instance.currentWorkerId === "string"
         ? instance.currentWorkerId
         : null;
     return {
@@ -134,19 +200,26 @@ type RawMessageAttachment = {
  * - 两者都没有 → 空数组，调用方按「无附件」处理（不渲染附件区）。
  * 非对象 / url 非字符串的元素直接丢弃（脏数据不让整条消息渲染崩掉）。
  */
-function resolveMessageAttachments(msg: RealtimeChatMessage): ChatBubbleAttachment[] {
+function resolveMessageAttachments(
+  msg: RealtimeChatMessage,
+): ChatBubbleAttachment[] {
   const raw = (msg as unknown as { attachments?: unknown }).attachments;
   if (Array.isArray(raw) && raw.length > 0) {
     return raw
       .filter(
         (item): item is RawMessageAttachment =>
-          typeof item === "object" && item !== null && typeof (item as RawMessageAttachment).url === "string",
+          typeof item === "object" &&
+          item !== null &&
+          typeof (item as RawMessageAttachment).url === "string",
       )
       .map((item) => {
         const attachment: ChatBubbleAttachment = {
           url: item.url,
           // name 缺失时回落 url（与后端历史兜底口径一致）
-          name: typeof item.name === "string" && item.name.length > 0 ? item.name : item.url,
+          name:
+            typeof item.name === "string" && item.name.length > 0
+              ? item.name
+              : item.url,
           ext: typeof item.ext === "string" ? item.ext : "",
         };
         if (typeof item.size === "number") attachment.size = item.size;
@@ -246,6 +319,9 @@ export function TeamSessionView({
   /** 外部用户目录 id→最新姓名：外部渠道消息的 senderId 只是入站时展示名快照，
    *  改名后应显示目录里的最新姓名（群聊身份行）。缺省时退回 senderId。 */
   externalUserNameById = {},
+  /** 整理模式（由 /chat 群头控制，避免开关单独占一行）。 */
+  organizeMode,
+  onOrganizeModeChange,
 }: {
   teamId?: string;
   embedded?: boolean;
@@ -254,6 +330,8 @@ export function TeamSessionView({
   privateMemberId?: string | null;
   hideInlineStatus?: boolean;
   externalUserNameById?: Record<string, string>;
+  organizeMode?: boolean;
+  onOrganizeModeChange?: (next: boolean) => void;
 } = {}) {
   const params = useParams<{ id: string }>();
   const teamId = teamIdProp ?? params?.id ?? "";
@@ -262,6 +340,7 @@ export function TeamSessionView({
   const streamStyle = useChatPrefsStore((s) => s.streamStyle);
   const compactHeight = useChatCompact(900);
   const user = useAuthStore((s) => s.user);
+  const isAdmin = user?.roleName === "admin";
   const queryClient = useQueryClient();
   const listRef = useRef<HTMLDivElement | null>(null);
   /** 用户是否贴在底部：上翻阅读历史时不再被流式输出强制拉回底部。 */
@@ -271,15 +350,23 @@ export function TeamSessionView({
 
   const [input, setInput] = useState("");
   const [delivered, setDelivered] = useState(false);
-  const [loadingByAgent, setLoadingByAgent] = useState<Record<string, string>>({});
+  const [loadingByAgent, setLoadingByAgent] = useState<Record<string, string>>(
+    {},
+  );
   // loading key 最后更新时间（与 loadingByAgent 同 key；staleness 兜底 + 正常删除都同步维护）。
   const loadingSeenRef = useRef<Record<string, number>>({});
   const [errorByAgent, setErrorByAgent] = useState<Record<string, string>>({});
-  const [errorTypeByAgent, setErrorTypeByAgent] = useState<Record<string, string>>({});
-  const [sessionByAgent, setSessionByAgent] = useState<Record<string, string>>({});
+  const [errorTypeByAgent, setErrorTypeByAgent] = useState<
+    Record<string, string>
+  >({});
+  const [sessionByAgent, setSessionByAgent] = useState<Record<string, string>>(
+    {},
+  );
   // DM Tab 未读红点（内存态，页面生命周期内有效；不持久化、不落 localStorage）：
   // key 为 Tab 键（instanceId ?? agentId），value 恒 true；切到该 Tab 时清除。
-  const [unreadByInstance, setUnreadByInstance] = useState<Record<string, true>>({});
+  const [unreadByInstance, setUnreadByInstance] = useState<
+    Record<string, true>
+  >({});
   const agentIdBySessionRef = useRef<Record<string, string>>({});
   const instanceIdBySessionRef = useRef<Record<string, string | null>>({});
   const [loadingMore, setLoadingMore] = useState(false);
@@ -301,7 +388,9 @@ export function TeamSessionView({
   const planUploadInputRef = useRef<HTMLInputElement | null>(null);
   const [planUploadError, setPlanUploadError] = useState<string | null>(null);
   // 会话操作反馈条（success=重置成功 / error=重置失败或找不到成员）；3s 自动消失（对齐 integrations/skills 页）。
-  const [notice, setNotice] = useState<{ kind: string; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ kind: string; text: string } | null>(
+    null,
+  );
 
   useEffect(() => {
     if (!notice) return;
@@ -346,7 +435,9 @@ export function TeamSessionView({
 
   const searchParams = useSearchParams();
   const requestedTaskParam = searchParams.get("task");
-  const requestedTaskId = isTaskParam(requestedTaskParam) ? requestedTaskParam : null;
+  const requestedTaskId = isTaskParam(requestedTaskParam)
+    ? requestedTaskParam
+    : null;
   const requestedTaskQuery = useQuery({
     queryKey: ["task", requestedTaskId],
     queryFn: () => api.get<TaskDetail>(`/tasks/${requestedTaskId}`),
@@ -357,42 +448,60 @@ export function TeamSessionView({
   /** 团队任务列表（与 teams/[id]/tasks 与右侧面板共用 ["team-tasks", teamId] 缓存）。 */
   const teamTasksQuery = useQuery({
     queryKey: ["team-tasks", teamId],
-    queryFn: () => api.get<TeamTaskListResponse>("/tasks", { query: { teamId, page: 1, pageSize: 100 } }),
+    queryFn: () =>
+      api.get<TeamTaskListResponse>("/tasks", {
+        query: { teamId, page: 1, pageSize: 100 },
+      }),
     enabled: !!teamId && !!user?.id,
   });
-  const teamTaskItems = useMemo(() => teamTasksQuery.data?.items ?? [], [teamTasksQuery.data]);
+  const teamTaskItems = useMemo(
+    () => teamTasksQuery.data?.items ?? [],
+    [teamTasksQuery.data],
+  );
 
   /** 兜底聚焦任务（并行化后不依赖 team.currentTaskId 调度语义）：
    *  优先级：最近 in_progress → blocked → pending_review → pending → null；同级按相关时间倒序。 */
   const fallbackPanelTaskId = useMemo(() => {
-    const inList = (statuses: string[]) => teamTaskItems.filter((t) => statuses.includes(t.status));
-    const ts = (t: TeamTaskListItem, key: "startedAt" | "pendingReviewAt" | "createdAt") =>
-      new Date((t[key] as string | null) ?? t.createdAt).getTime();
-    const pick = (statuses: string[], key: "startedAt" | "pendingReviewAt" | "createdAt") =>
-      inList(statuses).sort((a, b) => ts(b, key) - ts(a, key))[0] ?? null;
+    const inList = (statuses: string[]) =>
+      teamTaskItems.filter((t) => statuses.includes(t.status));
+    const ts = (
+      t: TeamTaskListItem,
+      key: "startedAt" | "pendingReviewAt" | "createdAt",
+    ) => new Date((t[key] as string | null) ?? t.createdAt).getTime();
+    const pick = (
+      statuses: string[],
+      key: "startedAt" | "pendingReviewAt" | "createdAt",
+    ) => inList(statuses).sort((a, b) => ts(b, key) - ts(a, key))[0] ?? null;
     return (
-      pick(["in_progress"], "startedAt") ??
-      pick(["blocked"], "startedAt") ??
-      pick(["pending_review"], "pendingReviewAt") ??
-      pick(["pending"], "createdAt")
-    )?.id ?? null;
+      (
+        pick(["in_progress"], "startedAt") ??
+        pick(["blocked"], "startedAt") ??
+        pick(["pending_review"], "pendingReviewAt") ??
+        pick(["pending"], "createdAt")
+      )?.id ?? null
+    );
   }, [teamTaskItems]);
 
   const effectivePanelTaskId =
     pickedTaskId ??
-    (requestedTaskId && requestedTaskQuery.isSuccess && requestedTaskBelongsToTeam
+    (requestedTaskId &&
+    requestedTaskQuery.isSuccess &&
+    requestedTaskBelongsToTeam
       ? requestedTaskId
       : null) ??
     fallbackPanelTaskId;
-  const handleSelectPanelTask = useCallback((taskId: string) => {
-    setPickedTaskId(taskId);
-    // /chat 是唯一聊天页；旧 /teams/:id/session 现在只是重定向，且会丢掉 ?task=，
-    // 在 /chat 里切任务必须把 c + task 一起带上，否则会来回重定向/页面异常。
-    const target = pathname.startsWith("/chat")
-      ? `/chat?c=${encodeURIComponent(`group:${teamId}`)}&task=${encodeURIComponent(taskId)}`
-      : `/teams/${teamId}/session?task=${encodeURIComponent(taskId)}`;
-    router.replace(target, { scroll: false });
-  }, [pathname, router, teamId]);
+  const handleSelectPanelTask = useCallback(
+    (taskId: string) => {
+      setPickedTaskId(taskId);
+      // /chat 是唯一聊天页；旧 /teams/:id/session 现在只是重定向，且会丢掉 ?task=，
+      // 在 /chat 里切任务必须把 c + task 一起带上，否则会来回重定向/页面异常。
+      const target = pathname.startsWith("/chat")
+        ? `/chat?c=${encodeURIComponent(`group:${teamId}`)}&task=${encodeURIComponent(taskId)}`
+        : `/teams/${teamId}/session?task=${encodeURIComponent(taskId)}`;
+      router.replace(target, { scroll: false });
+    },
+    [pathname, router, teamId],
+  );
   const panelTaskQuery = useQuery({
     queryKey: ["task", effectivePanelTaskId],
     queryFn: () => api.get<TaskDetail>(`/tasks/${effectivePanelTaskId}`),
@@ -401,7 +510,8 @@ export function TeamSessionView({
   const panelTask = panelTaskQuery.data ?? null;
   /** 面板聚焦任务活跃判据（群聊 pinned taskId / 任务列表“查看详情”以此为准）。 */
   const panelTaskActive =
-    !!panelTask && (panelTask.status === "in_progress" || panelTask.status === "blocked");
+    !!panelTask &&
+    (panelTask.status === "in_progress" || panelTask.status === "blocked");
   const taskParamError =
     requestedTaskParam === null
       ? null
@@ -416,12 +526,17 @@ export function TeamSessionView({
   /* ---------- 群聊频道 ---------- */
   const channelsQuery = useQuery({
     queryKey: ["channels", "team_group", teamId],
-    queryFn: () => api.get<{ items: ChannelItem[]; total: number }>("/channels", { query: { teamId } }),
+    queryFn: () =>
+      api.get<{ items: ChannelItem[]; total: number }>("/channels", {
+        query: { teamId },
+      }),
     enabled: !!teamId && !!user?.id,
   });
   const channel = useMemo(() => {
     const items = channelsQuery.data?.items ?? [];
-    const teamGroup = items.find((c) => c.type === "team_group" && (c.teamId ?? null) === teamId);
+    const teamGroup = items.find(
+      (c) => c.type === "team_group" && (c.teamId ?? null) === teamId,
+    );
     if (teamGroup) return teamGroup;
     if (items.length === 1) return items[0];
     return items.find((c) => (c.teamId ?? null) === teamId) ?? items[0] ?? null;
@@ -440,18 +555,100 @@ export function TeamSessionView({
 
   /* ---------- 私聊 Tabs（teamMember 维度） ---------- */
   const [activeTab, setActiveTab] = useState<string>("group");
-  const [privateChannelMap, setPrivateChannelMap] = useState<Map<string, string>>(new Map());
+  const [privateChannelMap, setPrivateChannelMap] = useState<
+    Map<string, string>
+  >(new Map());
   const [dmError, setDmError] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
-  const activePrivateId = activeTab.startsWith("private:") ? activeTab.slice(8) : null;
+  const activePrivateId = activeTab.startsWith("private:")
+    ? activeTab.slice(8)
+    : null;
   const isGroupTab = activeTab === "group";
   /** 当前可见频道：群聊 Tab 为群频道，私聊 Tab 为选中私聊频道（滚动门控 / delta 补拉的唯一判据）。 */
   const visibleChannelId = isGroupTab ? channelId : activePrivateId;
 
+  /* ---------- 群聊历史整理（管理员，物理删除） ---------- */
+  const organizing = organizeMode ?? false;
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [organizeError, setOrganizeError] = useState<string | null>(null);
+  const [clearAllChecked, setClearAllChecked] = useState(false);
+  useEffect(() => {
+    if (!organizing) {
+      setSelectedIds(new Set());
+      setOrganizeError(null);
+      setClearAllChecked(false);
+    }
+  }, [organizing]);
+
+  const dropMessagesFromCache = (ids: Set<string>) => {
+    if (ids.size === 0) return;
+    for (const key of [
+      ["channel", channelId, "messages"],
+      ["channel", visibleChannelId, "messages"],
+    ]) {
+      queryClient.setQueryData<{ items: RealtimeChatMessage[] }>(key, (old) => {
+        if (!old?.items) return old;
+        return { ...old, items: old.items.filter((m) => !ids.has(m.id)) };
+      });
+    }
+  };
+
+  const deleteSelectedMut = useMutation({
+    mutationFn: () => messagesApi.deleteMany([...selectedIds]),
+    onSuccess: (res) => {
+      dropMessagesFromCache(selectedIds);
+      setSelectedIds(new Set());
+      setOrganizeError(null);
+      setNotice({ kind: "success", text: `已删除 ${res.deleted} 条消息` });
+      void queryClient.invalidateQueries({
+        queryKey: ["channel", channelId, "messages"],
+      });
+    },
+    onError: (err) =>
+      setOrganizeError(isApiError(err) ? err.message : "删除失败"),
+  });
+
+  /** 清空整个群聊历史：消息 + 该团队各 Agent 在 vteam 的会话（只删不建、不动私聊）。 */
+  const clearAllMut = useMutation({
+    mutationFn: () => messagesApi.clearAll(channelId),
+    onSuccess: (res) => {
+      setSelectedIds(new Set());
+      setClearAllChecked(false);
+      setOrganizeError(null);
+      setNotice({
+        kind: "success",
+        text: `已清空：${res.messages} 条消息、${res.sessions} 个 Agent 会话`,
+      });
+      for (const key of [
+        ["channel", channelId, "messages"],
+        ["channel", visibleChannelId, "messages"],
+      ]) {
+        queryClient.setQueryData<{ items: RealtimeChatMessage[] }>(
+          key,
+          (old) => (old ? { ...old, items: [], nextCursor: null } : old),
+        );
+      }
+      void queryClient.invalidateQueries({
+        queryKey: ["channel", channelId, "messages"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["channel", channelId, "member-history"],
+      });
+      onOrganizeModeChange?.(false);
+    },
+    onError: (err) => {
+      setOrganizeError(isApiError(err) ? err.message : "清空失败");
+      setClearAllChecked(false);
+    },
+  });
+
   /* ---------- 消息历史 ---------- */
   const messagesQuery = useQuery({
     queryKey: ["channel", channelId, "messages"],
-    queryFn: () => api.get<MessagesResponse>(`/channels/${channelId}/messages`, { query: { limit: 50 } }),
+    queryFn: () =>
+      api.get<MessagesResponse>(`/channels/${channelId}/messages`, {
+        query: { limit: 50 },
+      }),
     enabled: !!channelId && !!user?.id && isGroupTab,
     refetchInterval: 30_000,
   });
@@ -477,11 +674,16 @@ export function TeamSessionView({
       if (!channelId || !filterMemberId) {
         return { items: [], nextCursor: null } as MessagesResponse;
       }
-      const res = await api.get<{ items: RealtimeChatMessage[]; nextCursor: string | null }>(
-        `/channels/${channelId}/session-history`,
-        { query: { limit: 50, teamMemberId: filterMemberId } },
-      );
-      return { items: res.items, nextCursor: res.nextCursor ?? null } as MessagesResponse;
+      const res = await api.get<{
+        items: RealtimeChatMessage[];
+        nextCursor: string | null;
+      }>(`/channels/${channelId}/session-history`, {
+        query: { limit: 50, teamMemberId: filterMemberId },
+      });
+      return {
+        items: res.items,
+        nextCursor: res.nextCursor ?? null,
+      } as MessagesResponse;
     },
     enabled: !!channelId && !!filterMemberId && !!user?.id && isGroupTab,
     refetchInterval: 30_000,
@@ -489,20 +691,32 @@ export function TeamSessionView({
   const privateMessagesQuery = useQuery({
     queryKey: ["channel", activePrivateId, "messages"],
     queryFn: async () => {
-      if (!activePrivateId) return { items: [], nextCursor: null } as MessagesResponse;
+      if (!activePrivateId)
+        return { items: [], nextCursor: null } as MessagesResponse;
       try {
         // ⚠️ 必须带分页：不带 limit 时服务端会把整个会话历史（含全部 tool/reasoning
         // parts）一次性返回 —— 实测单频道 2391 条 / 14.6MB / 31.9s，切一次私聊卡半分钟。
         // 带 limit=50 后服务端只取最近窗口（worker 侧同样按 limit 拉），并返回
         // nextCursor 供「加载更多」；更老的历史走平台 messages 表分页。
-        const res = await api.get<{ items: RealtimeChatMessage[]; nextCursor: string | null }>(
-          `/channels/${activePrivateId}/session-history`,
+        const res = await api.get<{
+          items: RealtimeChatMessage[];
+          nextCursor: string | null;
+        }>(`/channels/${activePrivateId}/session-history`, {
+          query: { limit: 50 },
+        });
+        return {
+          items: res.items,
+          nextCursor: res.nextCursor ?? null,
+        } as MessagesResponse;
+      } catch (e) {
+        console.error("[TeamSession] session-history fallback to messages", {
+          channelId: activePrivateId,
+          error: e,
+        });
+        return api.get<MessagesResponse>(
+          `/channels/${activePrivateId}/messages`,
           { query: { limit: 50 } },
         );
-        return { items: res.items, nextCursor: res.nextCursor ?? null } as MessagesResponse;
-      } catch (e) {
-        console.error("[TeamSession] session-history fallback to messages", { channelId: activePrivateId, error: e });
-        return api.get<MessagesResponse>(`/channels/${activePrivateId}/messages`, { query: { limit: 50 } });
       }
     },
     enabled: !!activePrivateId && !!user?.id,
@@ -535,7 +749,13 @@ export function TeamSessionView({
         items = readItems(effectivePanelTaskId);
       }
       const target = items.find((a) => a.id === artifactId);
-      console.log('[DBG resolveArtifactDoc]', { artifactId, taskId, panelTask: effectivePanelTaskId, itemCount: items.length, found: !!target });
+      console.log("[DBG resolveArtifactDoc]", {
+        artifactId,
+        taskId,
+        panelTask: effectivePanelTaskId,
+        itemCount: items.length,
+        found: !!target,
+      });
       if (!target) {
         /**
          * 两个缓存都没有 → 预取（不阻塞渲染）。
@@ -568,12 +788,17 @@ export function TeamSessionView({
    * 返回链路也不对。统一到文档站后，两个入口是同一套界面、同一条返回路径。
    * 文档站无对应文档时至少能看到该团队全部产出物，比孤立预览页有用。
    */
-  const fallbackDocsHref = teamId ? `/docs?teamId=${encodeURIComponent(teamId)}` : null;
+  const fallbackDocsHref = teamId
+    ? `/docs?teamId=${encodeURIComponent(teamId)}`
+    : null;
 
   /* ---------- 当前任务派生查询（三 Tab 数据源） ---------- */
   const artifactsQuery = useQuery({
     queryKey: ["task", effectivePanelTaskId, "artifacts"],
-    queryFn: () => api.get<ArtifactsResponse>(`/tasks/${effectivePanelTaskId}/artifacts`, { query: { pageSize: 50 } }),
+    queryFn: () =>
+      api.get<ArtifactsResponse>(`/tasks/${effectivePanelTaskId}/artifacts`, {
+        query: { pageSize: 50 },
+      }),
     enabled: !!effectivePanelTaskId && !!user?.id,
     refetchInterval: 30_000,
   });
@@ -584,7 +809,10 @@ export function TeamSessionView({
    */
   const planArtifactsQuery = useQuery({
     queryKey: ["task", effectivePanelTaskId, "plan-artifacts"],
-    queryFn: () => api.get<ArtifactsResponse>(`/tasks/${effectivePanelTaskId}/artifacts`, { query: { category: "计划", pageSize: 50 } }),
+    queryFn: () =>
+      api.get<ArtifactsResponse>(`/tasks/${effectivePanelTaskId}/artifacts`, {
+        query: { category: "计划", pageSize: 50 },
+      }),
     enabled: !!effectivePanelTaskId,
     refetchInterval: 30_000,
   });
@@ -597,9 +825,11 @@ export function TeamSessionView({
    */
   const planDocsQuery = useQuery({
     queryKey: ["task", effectivePanelTaskId, "plan-docs"],
-    queryFn: () => api.get<PlanDocsResponse>(`/tasks/${effectivePanelTaskId}/plan-docs`),
+    queryFn: () =>
+      api.get<PlanDocsResponse>(`/tasks/${effectivePanelTaskId}/plan-docs`),
     enabled: !!effectivePanelTaskId,
-    refetchInterval: (query) => (query.state.status === "error" ? false : 10_000),
+    refetchInterval: (query) =>
+      query.state.status === "error" ? false : 10_000,
   });
   /**
    * 上传计划文件：写进任务目录 `.opencode/plans/<name>`，agent 同目录可读——
@@ -622,9 +852,15 @@ export function TeamSessionView({
    */
   const planStepsQuery = useQuery({
     queryKey: ["task", effectivePanelTaskId, "plan-steps"],
-    queryFn: () => api.get<{ steps: PlanStepItem[]; workerId: string | null; degraded: boolean }>(`/tasks/${effectivePanelTaskId}/plan-steps`),
+    queryFn: () =>
+      api.get<{
+        steps: PlanStepItem[];
+        workerId: string | null;
+        degraded: boolean;
+      }>(`/tasks/${effectivePanelTaskId}/plan-steps`),
     enabled: !!effectivePanelTaskId,
-    refetchInterval: (query) => (query.state.status === "error" ? false : 30_000),
+    refetchInterval: (query) =>
+      query.state.status === "error" ? false : 30_000,
   });
   /**
    * 选择本地 .md 文件 → 读文本 → POST /tasks/:id/plan-docs（写进任务目录）。
@@ -650,7 +886,10 @@ export function TeamSessionView({
 
   const issuesQuery = useQuery({
     queryKey: ["task-issues", effectivePanelTaskId],
-    queryFn: () => api.get("/issues", { query: { taskId: effectivePanelTaskId!, page: 1, pageSize: 100 } }),
+    queryFn: () =>
+      api.get("/issues", {
+        query: { taskId: effectivePanelTaskId!, page: 1, pageSize: 100 },
+      }),
     enabled: !!effectivePanelTaskId && !!user?.id,
     refetchInterval: 30_000,
   });
@@ -693,10 +932,12 @@ export function TeamSessionView({
     const instances = panelTask?.instances ?? [];
     if (instances.length > 0) return taskInstancesToSessionAgents(instances);
     return (team?.members ?? []).map((m: TeamMemberDto) => {
-      const role = m.agent?.role && (ROLE_KEYS as readonly string[]).includes(m.agent.role)
-        ? (m.agent.role as RoleKey)
-        : toRole(m.agentId) ?? "developer";
-      const isMain = !!team?.mainAgentMemberId && team.mainAgentMemberId === m.id;
+      const role =
+        m.agent?.role && (ROLE_KEYS as readonly string[]).includes(m.agent.role)
+          ? (m.agent.role as RoleKey)
+          : (toRole(m.agentId) ?? "developer");
+      const isMain =
+        !!team?.mainAgentMemberId && team.mainAgentMemberId === m.id;
       return {
         id: m.agentId,
         instanceId: m.id,
@@ -714,7 +955,9 @@ export function TeamSessionView({
 
   const panelAgentMembers = useMemo(() => {
     const instances = panelTask?.instances ?? [];
-    return instances.length > 0 ? taskInstancesToSessionAgents(instances) : teamAgentMembers;
+    return instances.length > 0
+      ? taskInstancesToSessionAgents(instances)
+      : teamAgentMembers;
   }, [panelTask, teamAgentMembers]);
 
   const agentMap = useMemo(() => {
@@ -736,9 +979,10 @@ export function TeamSessionView({
   const teamMemberById = useMemo(() => {
     const map = new Map<string, { name: string; role: RoleKey }>();
     for (const m of team?.members ?? []) {
-      const role = m.agent?.role && (ROLE_KEYS as readonly string[]).includes(m.agent.role)
-        ? (m.agent.role as RoleKey)
-        : toRole(m.agentId) ?? "developer";
+      const role =
+        m.agent?.role && (ROLE_KEYS as readonly string[]).includes(m.agent.role)
+          ? (m.agent.role as RoleKey)
+          : (toRole(m.agentId) ?? "developer");
       map.set(m.id, { name: m.alias ?? m.agent?.name ?? m.agentId, role });
     }
     return map;
@@ -752,7 +996,9 @@ export function TeamSessionView({
   // 10min 无更新兜底见下方 LOADING_STALE_MS interval。
   const agentKeysFor = useCallback(
     (payload: { instanceId?: string | null; agentId?: string | null }) => {
-      const seeds = [payload.instanceId, payload.agentId].filter((k): k is string => !!k);
+      const seeds = [payload.instanceId, payload.agentId].filter(
+        (k): k is string => !!k,
+      );
       const out = new Set<string>(seeds);
       for (const key of seeds) {
         for (const a of teamAgentMembers) {
@@ -792,7 +1038,10 @@ export function TeamSessionView({
   const pendingSecretKeys = useMemo(() => {
     const keys = new Set<string>();
     const pending = questionQueue.filter(
-      (q) => q.kind === "secret_input" && !q.managedMode && (!q.status || q.status === "pending"),
+      (q) =>
+        q.kind === "secret_input" &&
+        !q.managedMode &&
+        (!q.status || q.status === "pending"),
     );
     if (pending.length === 0) return keys;
     const instBySession = new Map<string, TaskInstance>();
@@ -802,8 +1051,10 @@ export function TeamSessionView({
     for (const q of pending) {
       const inst = q.sessionId ? instBySession.get(q.sessionId) : undefined;
       const agentId = q.agentId || inst?.agentId || "";
-      const instanceId = inst && (!agentId || inst.agentId === agentId) ? inst.id : null;
-      for (const key of agentKeysFor({ instanceId, agentId: agentId || null })) keys.add(key);
+      const instanceId =
+        inst && (!agentId || inst.agentId === agentId) ? inst.id : null;
+      for (const key of agentKeysFor({ instanceId, agentId: agentId || null }))
+        keys.add(key);
     }
     return keys;
   }, [questionQueue, panelTask, agentKeysFor]);
@@ -811,7 +1062,8 @@ export function TeamSessionView({
   /** 该消息发送方是否命中 pending secret_input 会话（空键集合恒 false，不产生额外渲染）。 */
   const secretAwaitingFor = useCallback(
     (senderId?: string | null, senderInstanceId?: string | null) =>
-      pendingSecretKeys.has(senderId ?? "") || pendingSecretKeys.has(senderInstanceId ?? ""),
+      pendingSecretKeys.has(senderId ?? "") ||
+      pendingSecretKeys.has(senderInstanceId ?? ""),
     [pendingSecretKeys],
   );
   // loading 全量删除（含 loadingSeenRef 同步清理；key 不存在时返回原引用，不触发重渲染）。
@@ -880,7 +1132,8 @@ export function TeamSessionView({
         const next = { ...prev };
         delete next[instanceId];
         return next;
-      });      if (!user?.id) return;
+      });
+      if (!user?.id) return;
       const cached = privateChannelMap.get(instanceId);
       if (cached) {
         setActiveTab(`private:${cached}`);
@@ -888,14 +1141,22 @@ export function TeamSessionView({
       }
       // 实例 id → 团队成员 id：任务实例（ta_）按 agentId+seq 匹配 team.members，
       // 团队成员来源时 id 本身即 tmm_ 可直接用
-      const member = teamAgentMembers.find((a) => (a.instanceId ?? a.id) === instanceId);
+      const member = teamAgentMembers.find(
+        (a) => (a.instanceId ?? a.id) === instanceId,
+      );
       const directTmm = instanceId.startsWith("tmm_") ? instanceId : null;
-      const matched = directTmm
-        ?? team?.members.find((m) => m.agentId === member?.id && m.seq === member?.seq)?.id
-        ?? team?.members.find((m) => m.agentId === member?.id)?.id
-        ?? instanceId;
+      const matched =
+        directTmm ??
+        team?.members.find(
+          (m) => m.agentId === member?.id && m.seq === member?.seq,
+        )?.id ??
+        team?.members.find((m) => m.agentId === member?.id)?.id ??
+        instanceId;
       try {
-        const ch = await api.post<{ id: string }>("/dm-channels", { teamId, teamMemberId: matched });
+        const ch = await api.post<{ id: string }>("/dm-channels", {
+          teamId,
+          teamMemberId: matched,
+        });
         setPrivateChannelMap((prev) => {
           const next = new Map(prev);
           next.set(instanceId, ch.id);
@@ -904,7 +1165,12 @@ export function TeamSessionView({
         setActiveTab(`private:${ch.id}`);
         setDmError(null);
       } catch (e) {
-        console.error("[TeamSession] create dm channel failed", { teamId, instanceId, teamMemberId: matched, error: e });
+        console.error("[TeamSession] create dm channel failed", {
+          teamId,
+          instanceId,
+          teamMemberId: matched,
+          error: e,
+        });
         setDmError(isApiError(e) ? e.message : "发起私聊失败");
       }
     },
@@ -920,7 +1186,9 @@ export function TeamSessionView({
     }
     if (forcedPrivateRef.current === privateMemberId) return;
     const seat = (team?.members ?? []).find(
-      (m) => (m as unknown as { memberId?: string | null }).memberId === privateMemberId,
+      (m) =>
+        (m as unknown as { memberId?: string | null }).memberId ===
+        privateMemberId,
     );
     if (!seat) return;
     const bySeat = privateChannelMap.get(seat.id);
@@ -937,7 +1205,13 @@ export function TeamSessionView({
     () =>
       (isGroupTab ? teamAgentMembers : [])
         .filter((a) => (a as { enabled?: boolean | null }).enabled !== false)
-        .map((a) => ({ id: a.id, agentId: a.id, instanceId: a.instanceId, name: a.name, role: a.role })),
+        .map((a) => ({
+          id: a.id,
+          agentId: a.id,
+          instanceId: a.instanceId,
+          name: a.name,
+          role: a.role,
+        })),
     [teamAgentMembers, isGroupTab],
   );
   const issueModalAgents = useMemo(
@@ -981,16 +1255,24 @@ export function TeamSessionView({
     return keys;
   }, [teamAgentMembers, team]);
 
-  const loadingAgentIds = useMemo(() => new Set(Object.keys(loadingByAgent)), [loadingByAgent]);
+  const loadingAgentIds = useMemo(
+    () => new Set(Object.keys(loadingByAgent)),
+    [loadingByAgent],
+  );
   const loadingLabel = useMemo(() => {
     // 同一道团队边界：只展示本团队的状态键（见 knownStateKeys 注释）
-    const entries = Object.entries(loadingByAgent).filter(([key]) => knownStateKeys.has(key));
+    const entries = Object.entries(loadingByAgent).filter(([key]) =>
+      knownStateKeys.has(key),
+    );
     if (entries.length === 0) return null;
     const [agentId, phase] = entries[0];
     const name = stateName(agentId);
     return phase === "operating" ? `${name} 操作中` : `${name} 思考中`;
   }, [loadingByAgent, stateName, knownStateKeys]);
-  const errorLabel = useMemo<{ kind: "retry" | "quota" | "failed"; detail: string } | null>(() => {
+  const errorLabel = useMemo<{
+    kind: "retry" | "quota" | "failed";
+    detail: string;
+  } | null>(() => {
     const entries = Object.entries(errorByAgent);
     if (entries.length === 0) return null;
     const [agentId, detail] = entries[0];
@@ -1071,7 +1353,9 @@ export function TeamSessionView({
     const el = listRef.current;
     requestAnimationFrame(() => {
       el.scrollTop = el.scrollHeight;
-      setTimeout(() => { el.scrollTop = el.scrollHeight; }, 150);
+      setTimeout(() => {
+        el.scrollTop = el.scrollHeight;
+      }, 150);
     });
   }, [
     isMemberView,
@@ -1084,19 +1368,46 @@ export function TeamSessionView({
     privateMessagesQuery.data,
   ]);
 
-  const invalidateTaskCaches = useCallback((taskId: string) => {
-    queryClient.invalidateQueries({ queryKey: ["task", taskId], exact: true });
-    queryClient.invalidateQueries({ queryKey: ["task", taskId, "artifacts"], exact: true });
-    queryClient.invalidateQueries({ queryKey: ["task", taskId, "plan-docs"], exact: true });
-    queryClient.invalidateQueries({ queryKey: ["task", taskId, "plan-steps"], exact: true });
-    queryClient.invalidateQueries({ queryKey: ["task-issues", taskId], exact: true });
-    queryClient.invalidateQueries({ queryKey: ["questions", taskId, "pending"], exact: true });
-    queryClient.invalidateQueries({ queryKey: ["plans", taskId], exact: true });
-  }, [queryClient]);
+  const invalidateTaskCaches = useCallback(
+    (taskId: string) => {
+      queryClient.invalidateQueries({
+        queryKey: ["task", taskId],
+        exact: true,
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["task", taskId, "artifacts"],
+        exact: true,
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["task", taskId, "plan-docs"],
+        exact: true,
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["task", taskId, "plan-steps"],
+        exact: true,
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["task-issues", taskId],
+        exact: true,
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["questions", taskId, "pending"],
+        exact: true,
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["plans", taskId],
+        exact: true,
+      });
+    },
+    [queryClient],
+  );
 
   const invalidateRouteTeamCaches = useCallback(() => {
     queryClient.invalidateQueries({ queryKey: ["team", teamId], exact: true });
-    queryClient.invalidateQueries({ queryKey: ["team-tasks", teamId], exact: true });
+    queryClient.invalidateQueries({
+      queryKey: ["team-tasks", teamId],
+      exact: true,
+    });
   }, [queryClient, teamId]);
 
   const scrollToBottom = useCallback((force = false) => {
@@ -1147,25 +1458,35 @@ export function TeamSessionView({
    * onMessage / onMessagePartDelta 共用，保证其他频道事件的未读/状态收敛不因滚动门控丢失。
    */
   const markUnreadForChannel = useCallback(
-    (m: { channelId: string; senderId?: string | null; senderInstanceId?: string | null }) => {
+    (m: {
+      channelId: string;
+      senderId?: string | null;
+      senderInstanceId?: string | null;
+    }) => {
       const chId = m.channelId;
       if (!chId || chId === channelId) return;
       let instKey: string | null = null;
       for (const [k, v] of privateChannelMap.entries()) {
-        if (v === chId) { instKey = k; break; }
+        if (v === chId) {
+          instKey = k;
+          break;
+        }
       }
       if (!instKey) {
         const senderInst = m.senderInstanceId ?? null;
-        const hit = teamAgentMembers.find((a) =>
-          (senderInst && (a.instanceId ?? a.id) === senderInst) ||
-          a.id === m.senderId ||
-          (a.instanceId ?? a.id) === m.senderId,
+        const hit = teamAgentMembers.find(
+          (a) =>
+            (senderInst && (a.instanceId ?? a.id) === senderInst) ||
+            a.id === m.senderId ||
+            (a.instanceId ?? a.id) === m.senderId,
         );
         instKey = hit ? (hit.instanceId ?? hit.id) : null;
       }
       if (!instKey || chId === activePrivateId) return;
       const markKey = instKey;
-      setUnreadByInstance((prev) => (prev[markKey] ? prev : { ...prev, [markKey]: true }));
+      setUnreadByInstance((prev) =>
+        prev[markKey] ? prev : { ...prev, [markKey]: true },
+      );
     },
     [channelId, privateChannelMap, teamAgentMembers, activePrivateId],
   );
@@ -1179,7 +1500,10 @@ export function TeamSessionView({
   /** chat.message.new / delta 都可能早于 REST cache；无缓存时补拉一次，避免首条消息丢失。 */
   const refetchPrivateHistoryIfUncached = useCallback(
     (messageChannelId: string) => {
-      if (messageChannelId !== activePrivateId || deltaRefetchChannelRef.current === messageChannelId) {
+      if (
+        messageChannelId !== activePrivateId ||
+        deltaRefetchChannelRef.current === messageChannelId
+      ) {
         return;
       }
       const cached = queryClient.getQueryData<ChannelMessagesCache>([
@@ -1207,7 +1531,12 @@ export function TeamSessionView({
         message.channelId === privateChannelId ||
         message.senderInstanceId === filterMemberId;
       if (!belongsToMember) return;
-      const queryKey = ["channel", channelId, "member-history", filterMemberId] as const;
+      const queryKey = [
+        "channel",
+        channelId,
+        "member-history",
+        filterMemberId,
+      ] as const;
       const cached = queryClient.getQueryData<MessagesResponse>(queryKey);
       if (!cached) {
         void memberHistoryQuery.refetch();
@@ -1259,7 +1588,10 @@ export function TeamSessionView({
    * - 两者都缺失 → 无法判定归属，放行（保持向后兼容，不静默丢事件）。
    */
   const belongsToThisTeam = useCallback(
-    (payload: { taskId?: string | null; teamId?: string | null } | null | undefined): boolean => {
+    (
+      payload:
+        { taskId?: string | null; teamId?: string | null } | null | undefined,
+    ): boolean => {
       const taskId = payload?.taskId ?? null;
       if (taskId && taskId.startsWith("team:")) {
         return taskId === `team:${teamId}`;
@@ -1267,7 +1599,10 @@ export function TeamSessionView({
       if (payload?.teamId) return payload.teamId === teamId;
       // 真实任务 id：确认该任务属于本团队（缓存里已有则直接判定）
       if (taskId) {
-        const cached = queryClient.getQueryData<{ teamId?: string | null }>(["task", taskId]);
+        const cached = queryClient.getQueryData<{ teamId?: string | null }>([
+          "task",
+          taskId,
+        ]);
         if (cached?.teamId) return cached.teamId === teamId;
       }
       return true;
@@ -1283,15 +1618,24 @@ export function TeamSessionView({
     onMessage: (payload) => {
       // 滚动门控：team 域放行其他频道消息，仅当前可见频道的事件推动当前列表滚动
       if (isVisibleMessageChannel(payload.message.channelId)) scrollToBottom();
-      if (effectivePanelTaskId) queryClient.invalidateQueries({ queryKey: ["plans", effectivePanelTaskId], exact: true });
+      if (effectivePanelTaskId)
+        queryClient.invalidateQueries({
+          queryKey: ["plans", effectivePanelTaskId],
+          exact: true,
+        });
       const m = payload.message;
       refetchPrivateHistoryIfUncached(m.channelId);
       upsertMemberHistoryMessage(m);
       if (m.senderType === "agent" && m.senderId) {
-        const senderInstanceId = (m as unknown as { senderInstanceId?: string }).senderInstanceId ?? null;
+        const senderInstanceId =
+          (m as unknown as { senderInstanceId?: string }).senderInstanceId ??
+          null;
         // 终结信号的 key 形式（senderInstanceId/ta_、senderId/agentId 或 tmm_）可能与起工时
         // 的 canonical key 不同，展开该 agent 全量 key 形式删除，否则残留永久 "操作中"。
-        const arrivedKeys = agentKeysFor({ instanceId: senderInstanceId, agentId: m.senderId });
+        const arrivedKeys = agentKeysFor({
+          instanceId: senderInstanceId,
+          agentId: m.senderId,
+        });
         removeLoadingKeys(arrivedKeys);
         setErrorByAgent((prev) => {
           let next: Record<string, string> | null = null;
@@ -1343,12 +1687,21 @@ export function TeamSessionView({
     },
     onAgentError: (payload) => {
       if (!belongsToThisTeam(payload)) return;
-      const p = payload as { sessionId?: string | null; error?: unknown; message?: unknown; errorType?: unknown };
+      const p = payload as {
+        sessionId?: string | null;
+        error?: unknown;
+        message?: unknown;
+        errorType?: unknown;
+      };
       if (p.sessionId) {
         agentIdBySessionRef.current[p.sessionId] = payload.agentId;
-        instanceIdBySessionRef.current[p.sessionId] = payload.instanceId ?? null;
+        instanceIdBySessionRef.current[p.sessionId] =
+          payload.instanceId ?? null;
       }
-      const detail = [p.error, p.message].map((x) => (typeof x === "string" && x.trim() ? x.trim() : null)).find(Boolean) ?? "agent error";
+      const detail =
+        [p.error, p.message]
+          .map((x) => (typeof x === "string" && x.trim() ? x.trim() : null))
+          .find(Boolean) ?? "agent error";
       const key = payload.instanceId ?? payload.agentId;
       setErrorByAgent((prev) => ({ ...prev, [key]: detail }));
       if (typeof p.errorType === "string" && p.errorType) {
@@ -1364,14 +1717,18 @@ export function TeamSessionView({
       if (!agentId) return;
       if (payload.sessionId) {
         agentIdBySessionRef.current[payload.sessionId] = agentId;
-        instanceIdBySessionRef.current[payload.sessionId] = payload.instanceId ?? null;
+        instanceIdBySessionRef.current[payload.sessionId] =
+          payload.instanceId ?? null;
       }
       const key = payload.instanceId ?? agentId;
       if (payload.status === "running") {
         loadingSeenRef.current[key] = Date.now();
         setLoadingByAgent((prev) => ({ ...prev, [key]: "operating" }));
         clearUnreadForStateKey(key);
-      } else if (payload.status === "completed" || payload.status === "failed") {
+      } else if (
+        payload.status === "completed" ||
+        payload.status === "failed"
+      ) {
         removeLoadingKeys(agentKeysFor(payload));
       }
     },
@@ -1381,8 +1738,18 @@ export function TeamSessionView({
       if (!agentId) return;
       const key = instanceIdBySessionRef.current[payload.sessionId] ?? agentId;
       setSessionByAgent((prev) => ({ ...prev, [key]: payload.status }));
-      if (payload.status === "idle" || payload.status === "frozen" || payload.status === "archived") {
-        removeLoadingKeys(agentKeysFor({ instanceId: instanceIdBySessionRef.current[payload.sessionId] ?? null, agentId }));
+      if (
+        payload.status === "idle" ||
+        payload.status === "frozen" ||
+        payload.status === "archived"
+      ) {
+        removeLoadingKeys(
+          agentKeysFor({
+            instanceId:
+              instanceIdBySessionRef.current[payload.sessionId] ?? null,
+            agentId,
+          }),
+        );
       }
     },
     onTeamChanged: (payload: any) => {
@@ -1392,51 +1759,82 @@ export function TeamSessionView({
       }
     },
     onTaskStatusChanged: (payload) => {
-      if (!effectivePanelTaskId || payload.taskId !== effectivePanelTaskId) return;
+      if (!effectivePanelTaskId || payload.taskId !== effectivePanelTaskId)
+        return;
       invalidateRouteTeamCaches();
       invalidateTaskCaches(effectivePanelTaskId);
     },
     onArtifactSubmitted: (payload) => {
       if (effectivePanelTaskId && payload.taskId === effectivePanelTaskId) {
-        queryClient.invalidateQueries({ queryKey: ["task", effectivePanelTaskId, "artifacts"], exact: true });
+        queryClient.invalidateQueries({
+          queryKey: ["task", effectivePanelTaskId, "artifacts"],
+          exact: true,
+        });
       }
     },
     onIssueChanged: (payload) => {
       if (effectivePanelTaskId && payload.taskId === effectivePanelTaskId) {
-        queryClient.invalidateQueries({ queryKey: ["task-issues", effectivePanelTaskId], exact: true });
+        queryClient.invalidateQueries({
+          queryKey: ["task-issues", effectivePanelTaskId],
+          exact: true,
+        });
       }
     },
     onReceiptAcked: (payload) => {
       if (payload.teamId !== teamId) return;
       if (effectivePanelTaskId) {
-        queryClient.invalidateQueries({ queryKey: ["plans", effectivePanelTaskId], exact: true });
+        queryClient.invalidateQueries({
+          queryKey: ["plans", effectivePanelTaskId],
+          exact: true,
+        });
       }
     },
     onReceiptExpired: (payload) => {
       if (payload.teamId !== teamId) return;
       if (effectivePanelTaskId) {
-        queryClient.invalidateQueries({ queryKey: ["plans", effectivePanelTaskId], exact: true });
+        queryClient.invalidateQueries({
+          queryKey: ["plans", effectivePanelTaskId],
+          exact: true,
+        });
       }
     },
     onRoundComplete: (payload) => {
       if (payload.teamId !== teamId) return;
       if (effectivePanelTaskId) {
-        queryClient.invalidateQueries({ queryKey: ["plans", effectivePanelTaskId], exact: true });
-        queryClient.invalidateQueries({ queryKey: ["task-issues", effectivePanelTaskId], exact: true });
+        queryClient.invalidateQueries({
+          queryKey: ["plans", effectivePanelTaskId],
+          exact: true,
+        });
+        queryClient.invalidateQueries({
+          queryKey: ["task-issues", effectivePanelTaskId],
+          exact: true,
+        });
       }
     },
     onRoundStale: (payload) => {
       if (payload.teamId !== teamId) return;
       if (effectivePanelTaskId) {
-        queryClient.invalidateQueries({ queryKey: ["plans", effectivePanelTaskId], exact: true });
-        queryClient.invalidateQueries({ queryKey: ["task-issues", effectivePanelTaskId], exact: true });
+        queryClient.invalidateQueries({
+          queryKey: ["plans", effectivePanelTaskId],
+          exact: true,
+        });
+        queryClient.invalidateQueries({
+          queryKey: ["task-issues", effectivePanelTaskId],
+          exact: true,
+        });
       }
     },
     onPlanStatusChanged: (payload) => {
       if (payload.teamId !== teamId) return;
       if (effectivePanelTaskId && payload.taskId === effectivePanelTaskId) {
-        queryClient.invalidateQueries({ queryKey: ["plans", effectivePanelTaskId], exact: true });
-        queryClient.invalidateQueries({ queryKey: ["task", effectivePanelTaskId], exact: true });
+        queryClient.invalidateQueries({
+          queryKey: ["plans", effectivePanelTaskId],
+          exact: true,
+        });
+        queryClient.invalidateQueries({
+          queryKey: ["task", effectivePanelTaskId],
+          exact: true,
+        });
       }
     },
     onAgentQuestion: (payload: RealtimeQuestionEvent) => {
@@ -1453,15 +1851,26 @@ export function TeamSessionView({
       };
       if (payload.resolved) {
         // 当前弹窗或队列中的该条被服务端/他人收敛 → 移出队列并补拉剩余 pending（队列继续往下走）。
-        setQuestionQueue((prev) => prev.filter((q) => q.id !== nextQuestion.id));
+        setQuestionQueue((prev) =>
+          prev.filter((q) => q.id !== nextQuestion.id),
+        );
         queryClient.invalidateQueries({ queryKey: ["questions"] });
         return;
       }
       if (payload.question.status !== "pending") return;
       // team 域放行：问题事件不再按当前任务过滤（与 onAgentStatus 同规则）。
-      if (payload.taskId && payload.taskId.startsWith("team:") && payload.taskId !== `team:${teamId}`) return;
+      if (
+        payload.taskId &&
+        payload.taskId.startsWith("team:") &&
+        payload.taskId !== `team:${teamId}`
+      )
+        return;
       if (payload.question.managedMode) return;
-      setQuestionQueue((prev) => (prev.some((q) => q.id === nextQuestion.id) ? prev : [...prev, nextQuestion]));
+      setQuestionQueue((prev) =>
+        prev.some((q) => q.id === nextQuestion.id)
+          ? prev
+          : [...prev, nextQuestion],
+      );
     },
   });
 
@@ -1473,7 +1882,10 @@ export function TeamSessionView({
    * 端点幂等（无运行中会话返回 aborted:false），故连点安全。
    */
   const abortMutation = useMutation({
-    mutationFn: async (target?: { teamMemberId?: string; agentId?: string }) => {
+    mutationFn: async (target?: {
+      teamMemberId?: string;
+      agentId?: string;
+    }) => {
       // 用外层已解析好的 visibleChannelId（群聊=团队频道，私聊=该成员频道），
       // 避免在 mutation 内遮蔽同名变量（会触发 TDZ 自引用）。
       const targetChannel = visibleChannelId;
@@ -1486,8 +1898,10 @@ export function TeamSessionView({
   });
 
   const questionReplyMutation = useMutation({
-    mutationFn: (input: { questionId: string; payload: QuestionModalSubmitPayload }) =>
-      api.post(`/questions/${input.questionId}/reply`, input.payload),
+    mutationFn: (input: {
+      questionId: string;
+      payload: QuestionModalSubmitPayload;
+    }) => api.post(`/questions/${input.questionId}/reply`, input.payload),
     onSuccess: (_data, input) => {
       setQuestionSubmitting(false);
       setQuestionQueue((prev) => prev.filter((q) => q.id !== input.questionId));
@@ -1495,12 +1909,20 @@ export function TeamSessionView({
     },
     onError: (err, input) => {
       setQuestionSubmitting(false);
-      if (isApiError(err) && (err.status === 410 || err.code === "QUESTION_EXPIRED")) {
+      if (
+        isApiError(err) &&
+        (err.status === 410 || err.code === "QUESTION_EXPIRED")
+      ) {
         // 已过期（超 TTL / 重复终态）→ 静默关闭当前条并补拉，让队列下一条继续。
-        setQuestionQueue((prev) => prev.filter((q) => q.id !== input.questionId));
+        setQuestionQueue((prev) =>
+          prev.filter((q) => q.id !== input.questionId),
+        );
         queryClient.invalidateQueries({ queryKey: ["questions"] });
       } else {
-        console.error("[TeamSession] question reply failed", { questionId: input.questionId, error: err });
+        console.error("[TeamSession] question reply failed", {
+          questionId: input.questionId,
+          error: err,
+        });
       }
     },
   });
@@ -1511,10 +1933,17 @@ export function TeamSessionView({
   };
 
   /* ---------- 发送（群聊/私聊路由） ---------- */
-  const targetChannelId = isGroupTab ? channelId : (activePrivateId ?? channelId);
-  const privateMentionTarget = !isGroupTab && activePrivateId
-    ? teamAgentMembers.find((a) => `private:${privateChannelMap.get(a.instanceId ?? a.id)}` === activeTab) ?? null
-    : null;
+  const targetChannelId = isGroupTab
+    ? channelId
+    : (activePrivateId ?? channelId);
+  const privateMentionTarget =
+    !isGroupTab && activePrivateId
+      ? (teamAgentMembers.find(
+          (a) =>
+            `private:${privateChannelMap.get(a.instanceId ?? a.id)}` ===
+            activeTab,
+        ) ?? null)
+      : null;
   const sendMutation = useMutation({
     mutationFn: (payload: SendMessagePayload) =>
       api.post(`/channels/${targetChannelId}/messages`, {
@@ -1526,7 +1955,9 @@ export function TeamSessionView({
                 agentId: m.id,
                 ...(m.instanceId ? { instanceId: m.instanceId } : {}),
               })),
-              ...(payload.text.includes("@all") ? [{ type: "all" as const }] : []),
+              ...(payload.text.includes("@all")
+                ? [{ type: "all" as const }]
+                : []),
             ]
           : privateMentionTarget
             ? [
@@ -1561,10 +1992,16 @@ export function TeamSessionView({
       setSendError(null);
       scrollToBottom(true);
       stickToBottomRef.current = true;
-      queryClient.invalidateQueries({ queryKey: ["channel", targetChannelId, "messages"] });
+      queryClient.invalidateQueries({
+        queryKey: ["channel", targetChannelId, "messages"],
+      });
     },
     onError: (err) => {
-      console.error("[TeamSession] send message failed", { teamId, channelId: targetChannelId, error: err });
+      console.error("[TeamSession] send message failed", {
+        teamId,
+        channelId: targetChannelId,
+        error: err,
+      });
       setSendError(isApiError(err) ? err.message : "发送失败，请稍后重试");
     },
   });
@@ -1579,10 +2016,16 @@ export function TeamSessionView({
     if (!targetChannelId) return;
     setSendError(null);
     const inst = privateMentionTarget;
-    if (inst && (inst as { enabled?: boolean | null }).enabled === false) return;
+    if (inst && (inst as { enabled?: boolean | null }).enabled === false)
+      return;
     for (const m of payload.mentions) {
-      const inst = teamAgentMembers.find((a) => a.id === m.id && (m.instanceId ? a.instanceId === m.instanceId : true));
-      if (inst && (inst as { enabled?: boolean | null }).enabled === false) return;
+      const inst = teamAgentMembers.find(
+        (a) =>
+          a.id === m.id &&
+          (m.instanceId ? a.instanceId === m.instanceId : true),
+      );
+      if (inst && (inst as { enabled?: boolean | null }).enabled === false)
+        return;
     }
     return sendMutation.mutateAsync(payload).then(() => {
       // P2 原型：发送成功给一个轻量「已送达」反馈（2s 后自动消失）。
@@ -1600,30 +2043,44 @@ export function TeamSessionView({
   const handleDroppedFiles = useCallback((files: File[]) => {
     messageInputRef.current?.addFiles(files);
   }, []);
-  const { dragActive: fileDragActive, handlers: fileDropHandlers } = useFileDrop(handleDroppedFiles);
+  const { dragActive: fileDragActive, handlers: fileDropHandlers } =
+    useFileDrop(handleDroppedFiles);
 
   /* ---------- 加载更多（群聊/私聊各自独立游标） ---------- */
   const handleLoadMore = useCallback(async () => {
     // 成员视角的数据源是该成员会话历史（可能与群聊同频道、不同 query key）
     if (isMemberView) {
-      if (!channelId || !memberHistoryQuery.data?.nextCursor || loadingMore) return;
+      if (!channelId || !memberHistoryQuery.data?.nextCursor || loadingMore)
+        return;
       setLoadingMore(true);
       try {
-        const next = await api.get<MessagesResponse>(`/channels/${channelId}/messages`, {
-          query: { cursor: memberHistoryQuery.data.nextCursor, limit: 50 },
-        });
+        const next = await api.get<MessagesResponse>(
+          `/channels/${channelId}/messages`,
+          {
+            query: { cursor: memberHistoryQuery.data.nextCursor, limit: 50 },
+          },
+        );
         queryClient.setQueryData<MessagesResponse>(
           ["channel", channelId, "member-history", filterMemberId],
           (old: MessagesResponse | undefined) =>
             old
               ? {
-                  items: [...next.items.filter((n) => !old.items.some((o) => o.id === n.id)), ...old.items],
+                  items: [
+                    ...next.items.filter(
+                      (n) => !old.items.some((o) => o.id === n.id),
+                    ),
+                    ...old.items,
+                  ],
                   nextCursor: next.nextCursor,
                 }
               : next,
         );
       } catch (e) {
-        console.error("[TeamSession] load more member history failed", { teamId, channelId, error: e });
+        console.error("[TeamSession] load more member history failed", {
+          teamId,
+          channelId,
+          error: e,
+        });
       } finally {
         setLoadingMore(false);
       }
@@ -1634,101 +2091,204 @@ export function TeamSessionView({
     if (!cid || !q.data?.nextCursor || loadingMore) return;
     setLoadingMore(true);
     try {
-      const next = await api.get<MessagesResponse>(`/channels/${cid}/messages`, {
-        query: { cursor: q.data.nextCursor, limit: 50 },
-      });
-      queryClient.setQueryData<MessagesResponse>(["channel", cid, "messages"], (old) =>
-        old
-          ? {
-              items: [...next.items.filter((n) => !old.items.some((o) => o.id === n.id)), ...old.items],
-              nextCursor: next.nextCursor,
-            }
-          : next,
+      const next = await api.get<MessagesResponse>(
+        `/channels/${cid}/messages`,
+        {
+          query: { cursor: q.data.nextCursor, limit: 50 },
+        },
+      );
+      queryClient.setQueryData<MessagesResponse>(
+        ["channel", cid, "messages"],
+        (old) =>
+          old
+            ? {
+                items: [
+                  ...next.items.filter(
+                    (n) => !old.items.some((o) => o.id === n.id),
+                  ),
+                  ...old.items,
+                ],
+                nextCursor: next.nextCursor,
+              }
+            : next,
       );
     } catch (e) {
-      console.error("[TeamSession] load more messages failed", { teamId, channelId: cid, error: e });
+      console.error("[TeamSession] load more messages failed", {
+        teamId,
+        channelId: cid,
+        error: e,
+      });
     } finally {
       setLoadingMore(false);
     }
-  }, [isGroupTab, messagesQuery, privateMessagesQuery, channelId, activePrivateId, loadingMore, queryClient, teamId, isMemberView, memberHistoryQuery, filterMemberId]);
+  }, [
+    isGroupTab,
+    messagesQuery,
+    privateMessagesQuery,
+    channelId,
+    activePrivateId,
+    loadingMore,
+    queryClient,
+    teamId,
+    isMemberView,
+    memberHistoryQuery,
+    filterMemberId,
+  ]);
 
   /* ---------- 成员管理（挂聚焦任务实例维度；无聚焦任务时只读） ---------- */
   const hasPanelTask = !!effectivePanelTaskId;
   const toggleEnabledMutation = useMutation({
-    mutationFn: ({ instanceId, enabled }: { instanceId: string; enabled: boolean }) =>
-      api.patch<TaskDetail>(`/tasks/${effectivePanelTaskId}/instances/${instanceId}`, { enabled }),
+    mutationFn: ({
+      instanceId,
+      enabled,
+    }: {
+      instanceId: string;
+      enabled: boolean;
+    }) =>
+      api.patch<TaskDetail>(
+        `/tasks/${effectivePanelTaskId}/instances/${instanceId}`,
+        { enabled },
+      ),
     onSuccess: (updated, variables) => {
-      queryClient.setQueryData<TaskDetail>(["task", effectivePanelTaskId], updated);
-      queryClient.invalidateQueries({ queryKey: ["task", effectivePanelTaskId] });
-      const name = teamAgentMembers.find((a) => (a.instanceId ?? a.id) === variables.instanceId)?.name;
-      setNotice({ kind: "success", text: name ? `${variables.enabled ? "已启用" : "已禁用"}「${name}」` : `已切换「${variables.instanceId}」状态` });
+      queryClient.setQueryData<TaskDetail>(
+        ["task", effectivePanelTaskId],
+        updated,
+      );
+      queryClient.invalidateQueries({
+        queryKey: ["task", effectivePanelTaskId],
+      });
+      const name = teamAgentMembers.find(
+        (a) => (a.instanceId ?? a.id) === variables.instanceId,
+      )?.name;
+      setNotice({
+        kind: "success",
+        text: name
+          ? `${variables.enabled ? "已启用" : "已禁用"}「${name}」`
+          : `已切换「${variables.instanceId}」状态`,
+      });
     },
     onError: (err) => {
-      console.error("[TeamSession] toggle instance failed", { teamId, taskId: effectivePanelTaskId, error: err });
-      setNotice({ kind: "error", text: isApiError(err) ? err.message : "切换成员状态失败，请稍后重试" });
+      console.error("[TeamSession] toggle instance failed", {
+        teamId,
+        taskId: effectivePanelTaskId,
+        error: err,
+      });
+      setNotice({
+        kind: "error",
+        text: isApiError(err) ? err.message : "切换成员状态失败，请稍后重试",
+      });
     },
   });
   const handleToggleEnabled = (instanceId: string, enabled: boolean) => {
-    if (toggleEnabledMutation.isPending && toggleEnabledMutation.variables?.instanceId === instanceId) return;
+    if (
+      toggleEnabledMutation.isPending &&
+      toggleEnabledMutation.variables?.instanceId === instanceId
+    )
+      return;
     toggleEnabledMutation.mutate({ instanceId, enabled });
   };
   const togglePendingInstanceId = toggleEnabledMutation.isPending
     ? (toggleEnabledMutation.variables?.instanceId ?? null)
     : null;
   const instanceModelMutation = useMutation({
-    mutationFn: ({ instanceId, modelId }: { instanceId: string; modelId: string | null }) =>
-      api.patch(`/teams/${teamId}/members/${instanceId}`, { overrideModelId: modelId ?? null }),
+    mutationFn: ({
+      instanceId,
+      modelId,
+    }: {
+      instanceId: string;
+      modelId: string | null;
+    }) =>
+      api.patch(`/teams/${teamId}/members/${instanceId}`, {
+        overrideModelId: modelId ?? null,
+      }),
     onSuccess: () => {
       // 会话页 teamAgentMembers 有任务实例时优先读聚焦任务实例（["task", effectivePanelTaskId]），
       // 仅失效 team 缓存 UI 不刷新——需同时失效 task 缓存（成员模型覆盖展示断链修复）。
       queryClient.invalidateQueries({ queryKey: ["team", teamId] });
       if (effectivePanelTaskId) {
-        queryClient.invalidateQueries({ queryKey: ["task", effectivePanelTaskId] });
+        queryClient.invalidateQueries({
+          queryKey: ["task", effectivePanelTaskId],
+        });
       }
     },
     onError: (err) => {
-      console.error("[TeamSession] change member model failed", { teamId, error: err });
+      console.error("[TeamSession] change member model failed", {
+        teamId,
+        error: err,
+      });
     },
   });
   const instanceWorkerMutation = useMutation({
-    mutationFn: ({ instanceId, workerId }: { instanceId: string; workerId: string | null }) =>
-      api.patch(`/teams/${teamId}/members/${instanceId}`, { preferredWorkerId: workerId ?? null }),
+    mutationFn: ({
+      instanceId,
+      workerId,
+    }: {
+      instanceId: string;
+      workerId: string | null;
+    }) =>
+      api.patch(`/teams/${teamId}/members/${instanceId}`, {
+        preferredWorkerId: workerId ?? null,
+      }),
     onSuccess: () => {
       // 会话页 teamAgentMembers 有任务实例时优先读聚焦任务实例（["task", effectivePanelTaskId]），
       // 仅失效 team 缓存 UI 不刷新——需同时失效 task 缓存（成员 worker 覆盖展示断链修复）。
       queryClient.invalidateQueries({ queryKey: ["team", teamId] });
       if (effectivePanelTaskId) {
-        queryClient.invalidateQueries({ queryKey: ["task", effectivePanelTaskId] });
+        queryClient.invalidateQueries({
+          queryKey: ["task", effectivePanelTaskId],
+        });
       }
     },
     onError: (err) => {
-      console.error("[TeamSession] change member worker failed", { teamId, error: err });
+      console.error("[TeamSession] change member worker failed", {
+        teamId,
+        error: err,
+      });
     },
   });
   const resetSessionMutation = useMutation({
     mutationFn: ({ memberId }: { instanceId: string; memberId: string }) =>
       api.post<{ teamId: string; memberId: string; session: unknown }>(
-        `/teams/${teamId}/members/${memberId}/reset-session`, {},
+        `/teams/${teamId}/members/${memberId}/reset-session`,
+        {},
       ),
     onSuccess: (_data, variables) => {
-      const name = teamAgentMembers.find((a) => (a.instanceId ?? a.id) === variables.instanceId)?.name;
-      setNotice({ kind: "success", text: name ? `已重置「${name}」的会话` : "已重置该成员的会话" });
+      const name = teamAgentMembers.find(
+        (a) => (a.instanceId ?? a.id) === variables.instanceId,
+      )?.name;
+      setNotice({
+        kind: "success",
+        text: name ? `已重置「${name}」的会话` : "已重置该成员的会话",
+      });
       queryClient.invalidateQueries({ queryKey: ["team", teamId] });
-      if (effectivePanelTaskId) queryClient.invalidateQueries({ queryKey: ["task", effectivePanelTaskId] });
+      if (effectivePanelTaskId)
+        queryClient.invalidateQueries({
+          queryKey: ["task", effectivePanelTaskId],
+        });
     },
     onError: (err) => {
-      console.error("[TeamSession] reset session failed", { teamId, error: err });
-      setNotice({ kind: "error", text: isApiError(err) ? err.message : "重置会话失败，请稍后重试" });
+      console.error("[TeamSession] reset session failed", {
+        teamId,
+        error: err,
+      });
+      setNotice({
+        kind: "error",
+        text: isApiError(err) ? err.message : "重置会话失败，请稍后重试",
+      });
     },
   });
   // 实例 key → 团队成员 id（tmm_）：团队成员来源时 instanceId 本身即 tmm_；
   // 任务实例来源时按 agentId+seq 匹配 team.members（与私聊建频道同规则）。
   // 解析不到 tmm_ 返回 null——绝不回退把非 tmm_ id 当成员 id POST（会打到错误/404 路由）。
   const resolveResetMemberId = (instanceId: string): string | null => {
-    const member = teamAgentMembers.find((a) => (a.instanceId ?? a.id) === instanceId);
+    const member = teamAgentMembers.find(
+      (a) => (a.instanceId ?? a.id) === instanceId,
+    );
     if (member?.instanceId?.startsWith("tmm_")) return member.instanceId;
-    const matched = team?.members.find((m) => m.agentId === member?.id && m.seq === member?.seq)
-      ?? team?.members.find((m) => m.agentId === member?.id);
+    const matched =
+      team?.members.find(
+        (m) => m.agentId === member?.id && m.seq === member?.seq,
+      ) ?? team?.members.find((m) => m.agentId === member?.id);
     return matched?.id?.startsWith("tmm_") ? matched.id : null;
   };
   const handleResetSession = (instanceId: string) => {
@@ -1757,19 +2317,30 @@ export function TeamSessionView({
       queryClient.setQueryData<TeamDto>(["team", teamId], updated);
       queryClient.invalidateQueries({ queryKey: ["team", teamId] });
       // 成员面板优先读聚焦任务 task.instances（服务端由团队成员派生），需刷新任务维度缓存。
-      if (effectivePanelTaskId) queryClient.invalidateQueries({ queryKey: ["task", effectivePanelTaskId] });
+      if (effectivePanelTaskId)
+        queryClient.invalidateQueries({
+          queryKey: ["task", effectivePanelTaskId],
+        });
     },
     onError: (err) => {
-      console.error("[TeamSession] add team member failed", { teamId, error: err });
+      console.error("[TeamSession] add team member failed", {
+        teamId,
+        error: err,
+      });
       setAddError(isApiError(err) ? err.message : "添加实例失败，请稍后重试");
     },
   });
-  const handleAddInstance = async (payload: AddInstancePayload): Promise<boolean> => {
+  const handleAddInstance = async (
+    payload: AddInstancePayload,
+  ): Promise<boolean> => {
     if (addTeamMemberMutation.isPending) return false;
     if (!payload.roleId && !payload.agentId) return false;
     setAddError(null);
     return new Promise((resolve) => {
-      const callbacks = { onSuccess: () => resolve(true), onError: () => resolve(false) };
+      const callbacks = {
+        onSuccess: () => resolve(true),
+        onError: () => resolve(false),
+      };
       // 成员增员是团队级操作，与任务状态无关，恒走 POST /teams/:id/members。
       addTeamMemberMutation.mutate(payload, callbacks);
     });
@@ -1777,28 +2348,38 @@ export function TeamSessionView({
 
   /* ---------- 当前任务开关 + 评审（托管模式为团队级：PATCH /teams/:id） ---------- */
   const managedModeMutation = useMutation({
-    mutationFn: (managed: boolean) => teamsApi.update(teamId, { managedMode: managed }),
+    mutationFn: (managed: boolean) =>
+      teamsApi.update(teamId, { managedMode: managed }),
     onSuccess: (updated) => {
       queryClient.setQueryData<TeamDto>(["team", teamId], updated);
       queryClient.invalidateQueries({ queryKey: ["team", teamId] });
     },
     onError: (err) => {
-      console.error("[TeamSession] toggle managed mode failed", { teamId, error: err });
+      console.error("[TeamSession] toggle managed mode failed", {
+        teamId,
+        error: err,
+      });
     },
   });
   const setMainAgentMutation = useMutation({
-    mutationFn: (memberId: string) => teamsApi.update(teamId, { mainAgentMemberId: memberId }),
+    mutationFn: (memberId: string) =>
+      teamsApi.update(teamId, { mainAgentMemberId: memberId }),
     onSuccess: (updated) => {
       queryClient.setQueryData<TeamDto>(["team", teamId], updated);
       queryClient.invalidateQueries({ queryKey: ["team", teamId] });
     },
     onError: (err) => {
-      console.error("[TeamSession] set main agent failed", { teamId, error: err });
+      console.error("[TeamSession] set main agent failed", {
+        teamId,
+        error: err,
+      });
     },
   });
   const selectedMemberKey = useMemo(() => {
     if (!activePrivateId) return null;
-    const hit = Array.from(privateChannelMap.entries()).find(([, cid]) => cid === activePrivateId)?.[0];
+    const hit = Array.from(privateChannelMap.entries()).find(
+      ([, cid]) => cid === activePrivateId,
+    )?.[0];
     return hit ?? null;
   }, [privateChannelMap, activePrivateId]);
   /** 当前成员/私聊视角对应的席位；其他 Agent 发来的私聊镜像对该视角而言是入站指令。 */
@@ -1806,28 +2387,102 @@ export function TeamSessionView({
 
   /* ---------- 渲染守卫 ---------- */
   if (teamQuery.isPending) {
-    return <div data-testid="team-session-loading" style={{ padding: space.xl, color: neutral[400], ...baseFont }}>加载团队中…</div>;
+    return (
+      <div
+        data-testid="team-session-loading"
+        style={{ padding: space.xl, color: neutral[400], ...baseFont }}
+      >
+        加载团队中…
+      </div>
+    );
   }
   if (teamQuery.isError || !team) {
-    const msg = teamQuery.isError && isApiError(teamQuery.error) ? teamQuery.error.message : "加载团队失败";
-    const is404 = teamQuery.isError && isApiError(teamQuery.error) && teamQuery.error.status === 404;
+    const msg =
+      teamQuery.isError && isApiError(teamQuery.error)
+        ? teamQuery.error.message
+        : "加载团队失败";
+    const is404 =
+      teamQuery.isError &&
+      isApiError(teamQuery.error) &&
+      teamQuery.error.status === 404;
     return (
-      <div data-testid="team-session-error" role="alert" style={{ padding: space.xl, ...baseFont }}>
-        <div style={{ color: "var(--color-danger-text)", fontSize: fontSize.md }}>{is404 ? "团队不存在" : msg}</div>
-        <button type="button" onClick={() => router.push("/teams")} style={{ marginTop: space.md, padding: `${space.sm}px ${space.lg}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, background: "var(--color-surface)", cursor: "pointer" }}>返回团队列表</button>
+      <div
+        data-testid="team-session-error"
+        role="alert"
+        style={{ padding: space.xl, ...baseFont }}
+      >
+        <div
+          style={{ color: "var(--color-danger-text)", fontSize: fontSize.md }}
+        >
+          {is404 ? "团队不存在" : msg}
+        </div>
+        <button
+          type="button"
+          onClick={() => router.push("/teams")}
+          style={{
+            marginTop: space.md,
+            padding: `${space.sm}px ${space.lg}px`,
+            borderRadius: radius.md,
+            border: `1px solid ${neutral[200]}`,
+            background: "var(--color-surface)",
+            cursor: "pointer",
+          }}
+        >
+          返回团队列表
+        </button>
       </div>
     );
   }
   if (channelsQuery.isPending) {
-    return <div data-testid="team-session-loading" style={{ padding: space.xl, color: neutral[400], ...baseFont }}>加载会话中…</div>;
+    return (
+      <div
+        data-testid="team-session-loading"
+        style={{ padding: space.xl, color: neutral[400], ...baseFont }}
+      >
+        加载会话中…
+      </div>
+    );
   }
   if (!channel) {
-    const isForbidden = channelsQuery.isError && isApiError(channelsQuery.error) && channelsQuery.error.status === 403;
+    const isForbidden =
+      channelsQuery.isError &&
+      isApiError(channelsQuery.error) &&
+      channelsQuery.error.status === 403;
     return (
-      <div data-testid="team-session-empty" style={{ padding: space.xl, ...baseFont }}>
-        <div style={{ color: neutral[600] }}>{isForbidden ? "无权访问该团队频道" : "暂无团队群聊频道（team_group）"}</div>
-        <div style={{ fontSize: fontSize.xs, color: neutral[400], marginTop: space.sm }}>{isForbidden ? "请联系团队管理员将您加入团队成员后重试" : "请确认团队已创建，稍后重试"}</div>
-        <button type="button" onClick={() => channelsQuery.refetch()} style={{ marginTop: space.md, padding: `${space.sm}px ${space.lg}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, background: "var(--color-surface)", cursor: "pointer" }}>重试</button>
+      <div
+        data-testid="team-session-empty"
+        style={{ padding: space.xl, ...baseFont }}
+      >
+        <div style={{ color: neutral[600] }}>
+          {isForbidden
+            ? "无权访问该团队频道"
+            : "暂无团队群聊频道（team_group）"}
+        </div>
+        <div
+          style={{
+            fontSize: fontSize.xs,
+            color: neutral[400],
+            marginTop: space.sm,
+          }}
+        >
+          {isForbidden
+            ? "请联系团队管理员将您加入团队成员后重试"
+            : "请确认团队已创建，稍后重试"}
+        </div>
+        <button
+          type="button"
+          onClick={() => channelsQuery.refetch()}
+          style={{
+            marginTop: space.md,
+            padding: `${space.sm}px ${space.lg}px`,
+            borderRadius: radius.md,
+            border: `1px solid ${neutral[200]}`,
+            background: "var(--color-surface)",
+            cursor: "pointer",
+          }}
+        >
+          重试
+        </button>
       </div>
     );
   }
@@ -1867,12 +2522,27 @@ export function TeamSessionView({
       out.push({
         id: (m as unknown as { id: string }).id,
         label: text.slice(0, 140),
-        author: inst ? nameByStateKey.get(inst) ?? undefined : undefined,
+        author: inst ? (nameByStateKey.get(inst) ?? undefined) : undefined,
         role,
       });
     }
     return out;
   })();
+
+  /** 右侧导航条拖拽框选：把两端锚点之间的所有消息（含过程消息）设为选中。 */
+  const handleOrganizeBrush = (startId: string, endId: string) => {
+    const ids = messages.map((m) => (m as unknown as { id: string }).id);
+    const a = ids.indexOf(startId);
+    const b = ids.indexOf(endId);
+    if (a < 0 || b < 0) return;
+    const picked = ids.slice(Math.min(a, b), Math.max(a, b) + 1);
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of picked) next.add(id);
+      return next;
+    });
+    setOrganizeError(null);
+  };
 
   /**
    * 成员视角的过程规模统计（用于**折叠历史过程**）。
@@ -1892,8 +2562,11 @@ export function TeamSessionView({
   /** 单条消息展示解析（角色/作者/缩写/parts/附件/@我/发送实例）：历史 map 与置底 live 行共用。 */
   const resolveMessage = (msg: RealtimeChatMessage) => {
     const agent = msg.senderId ? agentMap.get(msg.senderId) : undefined;
-    const memberHit = msg.senderId ? teamMemberById.get(msg.senderId) : undefined;
-    const senderInstanceId = (msg as unknown as { senderInstanceId?: string }).senderInstanceId;
+    const memberHit = msg.senderId
+      ? teamMemberById.get(msg.senderId)
+      : undefined;
+    const senderInstanceId = (msg as unknown as { senderInstanceId?: string })
+      .senderInstanceId;
     // 同 agent 多席位（如两个 tester 都是 a_tester）时，senderId 只能定位到 Agent 模板，
     // 必须优先用 senderInstanceId(tmm_) 定位具体席位，否则两个成员的回复都会被显示成
     // 第一个席位（实测：测试-2 的私聊消息头像/作者显示为测试-1）。
@@ -1904,7 +2577,8 @@ export function TeamSessionView({
     // message-inbound.service.ts），不是 agentId/成员 id —— 不可拿它查业务
     // 映射或推断角色，否则查不到就回落成硬编码 "developer"（曾把企微消息
     // 误显示为「开发者」）。此处直接用其作作者名，角色标签走中性 external。
-    const isExternal = (msg as unknown as { senderType: string }).senderType === "external";
+    const isExternal =
+      (msg as unknown as { senderType: string }).senderType === "external";
     const role: RoleKey =
       agent?.role ??
       senderInstanceMember?.role ??
@@ -1915,9 +2589,12 @@ export function TeamSessionView({
     // 全部落空时不传 author（由 MessageIdentity/ChatBubble 回落角色标签）。
     // 外部渠道消息优先用目录里的最新姓名：senderId 是入站当时的展示名快照，
     // 用户把外部用户改名后应显示新姓名，而不是历史快照（用户反馈的核心问题）。
-    const externalUserId = (msg as unknown as { externalUserId?: string | null }).externalUserId;
+    const externalUserId = (
+      msg as unknown as { externalUserId?: string | null }
+    ).externalUserId;
     const externalDisplayName = isExternal
-      ? (externalUserId ? externalUserNameById[externalUserId] : undefined) ?? msg.senderId
+      ? ((externalUserId ? externalUserNameById[externalUserId] : undefined) ??
+        msg.senderId)
       : undefined;
     // 顺序：具体席位(tmm) > 任务实例 > 外部发送者 > Agent 模板名 > senderId 成员。
     const author = resolveDisplayAuthor([
@@ -1937,162 +2614,396 @@ export function TeamSessionView({
     //   导致点了成员也看不到思考与工具卡片（用户反馈的核心问题）；
     // - 私聊：session-history，全量透传（后端已做 synthetic/过程 part 策展）。
     const richSource = !isGroupTab || isMemberView;
-    const rawParts = (msg as unknown as { content?: { parts?: unknown } })?.content?.parts;
+    const rawParts = (msg as unknown as { content?: { parts?: unknown } })
+      ?.content?.parts;
     const parts = Array.isArray(rawParts)
       ? richSource
         ? (rawParts as unknown[])
         : (rawParts as unknown[]).filter(
-            (p) => (p as { type?: string; synthetic?: boolean }).type === "text"
-              && !(p as { type?: string; synthetic?: boolean }).synthetic,
+            (p) =>
+              (p as { type?: string; synthetic?: boolean }).type === "text" &&
+              !(p as { type?: string; synthetic?: boolean }).synthetic,
           )
       : [];
-    const isMentionMe = Array.isArray((msg as unknown as { mentions?: unknown }).mentions) &&
-      (((msg as unknown as { mentions: { type?: string; userId?: string }[] }).mentions.some((m) => m.type === "user" && m.userId === useAuthStore.getState().user?.id) ||
-        (msg as unknown as { mentions: { type?: string }[] }).mentions.some((m) => m.type === "all")));
+    const isMentionMe =
+      Array.isArray((msg as unknown as { mentions?: unknown }).mentions) &&
+      ((
+        msg as unknown as { mentions: { type?: string; userId?: string }[] }
+      ).mentions.some(
+        (m) =>
+          m.type === "user" && m.userId === useAuthStore.getState().user?.id,
+      ) ||
+        (msg as unknown as { mentions: { type?: string }[] }).mentions.some(
+          (m) => m.type === "all",
+        ));
     const attachments = resolveMessageAttachments(msg);
-    return { isExternal, role, author, initials, parts, isMentionMe, attachments, senderInstanceId };
+    return {
+      isExternal,
+      role,
+      author,
+      initials,
+      parts,
+      isMentionMe,
+      attachments,
+      senderInstanceId,
+    };
   };
 
   return (
     <div
       data-testid="team-session-root"
       {...fileDropHandlers}
-      style={{ position: "relative", flex: 1, minHeight: 0, height: "100%", overflow: "hidden", display: "flex", flexDirection: "column", ...baseFont }}
+      style={{
+        position: "relative",
+        flex: 1,
+        minHeight: 0,
+        height: "100%",
+        overflow: "hidden",
+        display: "flex",
+        flexDirection: "column",
+        ...baseFont,
+      }}
     >
       {/* 顶栏：团队名 + 活跃任务胶囊组 + 活跃/待开始计数 + 刷新 + 头像组 */}
       {!embedded && (
-      <header style={{ height: 64, flexShrink: 0, display: "flex", alignItems: "center", gap: space.md, padding: `0 ${space.xl}px`, backgroundColor: "var(--color-surface)", borderBottom: `1px solid ${neutral[200]}` }}>
-        <style>{`@keyframes team-task-breathe { 0%,100%{opacity:.25} 50%{opacity:1} }`}</style>
-        <div style={{ minWidth: 0 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
-            <TeamSwitcher currentTeamId={teamId} currentTeamName={team.name} />
-            <span style={{ fontSize: fontSize.lg, fontWeight: 600, color: neutral[900] }}>· 团队会话</span>
-            {(() => {
-              const activeTasks = teamTaskItems
-                .filter((t) => t.status === "in_progress" || t.status === "blocked")
-                .sort((a, b) => new Date(b.startedAt ?? b.createdAt).getTime() - new Date(a.startedAt ?? a.createdAt).getTime());
-              const selectedNotInPills = !!panelTask && !activeTasks.some((t) => t.id === panelTask.id);
-              const pillBtnStyle = (selected: boolean): CSSProperties => ({
-                fontSize: fontSize.xs, color: "#0D9488", backgroundColor: selected ? "#0D9488" : "rgba(13,148,136,0.08)", border: `1px solid ${selected ? "#0D9488" : "rgba(13,148,136,0.22)"}`, padding: "1px 8px", borderRadius: radius.pill, cursor: "pointer", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 240, display: "inline-flex", alignItems: "center", gap: space.xs,
-              });
-              const openDetail = (taskId: string) => {
-                setTaskDetailTaskId(taskId);
-                setTaskDetailOpen(true);
-              };
-              return (
-                <>
-                  {selectedNotInPills && (
-                    <button
-                      type="button"
-                      data-testid="team-session-current-task"
-                      data-task-id={panelTask!.id}
-                      onClick={() => openDetail(panelTask!.id)}
-                      title="打开任务详情抽屉"
-                      style={{ fontSize: fontSize.xs, color: neutral[600], backgroundColor: "var(--color-surface)", border: `1px solid ${neutral[300]}`, padding: "1px 8px", borderRadius: radius.pill, cursor: "pointer", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 240 }}
-                    >
-                      {panelTask!.title}
-                    </button>
-                  )}
-                  {activeTasks.slice(0, 2).map((t) => {
-                    const selected = t.id === effectivePanelTaskId;
-                    return (
+        <header
+          style={{
+            height: 64,
+            flexShrink: 0,
+            display: "flex",
+            alignItems: "center",
+            gap: space.md,
+            padding: `0 ${space.xl}px`,
+            backgroundColor: "var(--color-surface)",
+            borderBottom: `1px solid ${neutral[200]}`,
+          }}
+        >
+          <style>{`@keyframes team-task-breathe { 0%,100%{opacity:.25} 50%{opacity:1} }`}</style>
+          <div style={{ minWidth: 0 }}>
+            <div
+              style={{ display: "flex", alignItems: "center", gap: space.sm }}
+            >
+              <TeamSwitcher
+                currentTeamId={teamId}
+                currentTeamName={team.name}
+              />
+              <span
+                style={{
+                  fontSize: fontSize.lg,
+                  fontWeight: 600,
+                  color: neutral[900],
+                }}
+              >
+                · 团队会话
+              </span>
+              {(() => {
+                const activeTasks = teamTaskItems
+                  .filter(
+                    (t) => t.status === "in_progress" || t.status === "blocked",
+                  )
+                  .sort(
+                    (a, b) =>
+                      new Date(b.startedAt ?? b.createdAt).getTime() -
+                      new Date(a.startedAt ?? a.createdAt).getTime(),
+                  );
+                const selectedNotInPills =
+                  !!panelTask &&
+                  !activeTasks.some((t) => t.id === panelTask.id);
+                const pillBtnStyle = (selected: boolean): CSSProperties => ({
+                  fontSize: fontSize.xs,
+                  color: "#0D9488",
+                  backgroundColor: selected
+                    ? "#0D9488"
+                    : "rgba(13,148,136,0.08)",
+                  border: `1px solid ${selected ? "#0D9488" : "rgba(13,148,136,0.22)"}`,
+                  padding: "1px 8px",
+                  borderRadius: radius.pill,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  maxWidth: 240,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: space.xs,
+                });
+                const openDetail = (taskId: string) => {
+                  setTaskDetailTaskId(taskId);
+                  setTaskDetailOpen(true);
+                };
+                return (
+                  <>
+                    {selectedNotInPills && (
                       <button
-                        key={t.id}
                         type="button"
-                        data-testid={selected ? "team-session-current-task" : "team-session-active-task"}
-                        data-task-id={t.id}
-                        data-status={t.status}
-                        onClick={() => openDetail(t.id)}
+                        data-testid="team-session-current-task"
+                        data-task-id={panelTask!.id}
+                        onClick={() => openDetail(panelTask!.id)}
                         title="打开任务详情抽屉"
-                        style={pillBtnStyle(selected)}
+                        style={{
+                          fontSize: fontSize.xs,
+                          color: neutral[600],
+                          backgroundColor: "var(--color-surface)",
+                          border: `1px solid ${neutral[300]}`,
+                          padding: "1px 8px",
+                          borderRadius: radius.pill,
+                          cursor: "pointer",
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          maxWidth: 240,
+                        }}
                       >
-                        <span
-                          aria-hidden
-                          style={{
-                            width: 7,
-                            height: 7,
-                            borderRadius: "50%",
-                            flexShrink: 0,
-                            backgroundColor: t.status === "blocked" ? "var(--color-danger-text)" : "#10B981",
-                            animation: t.status === "in_progress" ? "team-task-breathe 1.6s ease-in-out infinite" : undefined,
-                          }}
-                        />
-                        {t.title}
+                        {panelTask!.title}
                       </button>
-                    );
-                  })}
-                  {activeTasks.length > 2 && (
-                    <span style={{ position: "relative", display: "inline-flex" }}>
-                      <button
-                        type="button"
-                        data-testid="team-session-active-more"
-                        onClick={() => setActiveListOpen((o) => !o)}
-                        title="展开全部活跃任务"
-                        style={{ fontSize: fontSize.xs, color: "#0D9488", backgroundColor: "rgba(13,148,136,0.08)", border: "1px solid rgba(13,148,136,0.22)", padding: "1px 8px", borderRadius: radius.pill, cursor: "pointer", whiteSpace: "nowrap", fontWeight: 600 }}
+                    )}
+                    {activeTasks.slice(0, 2).map((t) => {
+                      const selected = t.id === effectivePanelTaskId;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          data-testid={
+                            selected
+                              ? "team-session-current-task"
+                              : "team-session-active-task"
+                          }
+                          data-task-id={t.id}
+                          data-status={t.status}
+                          onClick={() => openDetail(t.id)}
+                          title="打开任务详情抽屉"
+                          style={pillBtnStyle(selected)}
+                        >
+                          <span
+                            aria-hidden
+                            style={{
+                              width: 7,
+                              height: 7,
+                              borderRadius: "50%",
+                              flexShrink: 0,
+                              backgroundColor:
+                                t.status === "blocked"
+                                  ? "var(--color-danger-text)"
+                                  : "#10B981",
+                              animation:
+                                t.status === "in_progress"
+                                  ? "team-task-breathe 1.6s ease-in-out infinite"
+                                  : undefined,
+                            }}
+                          />
+                          {t.title}
+                        </button>
+                      );
+                    })}
+                    {activeTasks.length > 2 && (
+                      <span
+                        style={{ position: "relative", display: "inline-flex" }}
                       >
-                        +{activeTasks.length - 2}
-                      </button>
-                      {activeListOpen && (
-                        <div
-                          data-testid="team-session-active-list"
+                        <button
+                          type="button"
+                          data-testid="team-session-active-more"
+                          onClick={() => setActiveListOpen((o) => !o)}
+                          title="展开全部活跃任务"
                           style={{
-                            position: "absolute",
-                            top: "calc(100% + 4px)",
-                            left: 0,
-                            zIndex: 60,
-                            minWidth: 260,
-                            maxHeight: 280,
-                            overflowY: "auto",
-                            backgroundColor: "var(--color-surface)",
-                            border: `1px solid ${neutral[200]}`,
-                            borderRadius: radius.md,
-                            boxShadow: "0 8px 24px rgba(15,23,42,.12)",
-                            padding: space.sm,
-                            display: "flex",
-                            flexDirection: "column",
-                            gap: space.xs,
+                            fontSize: fontSize.xs,
+                            color: "#0D9488",
+                            backgroundColor: "rgba(13,148,136,0.08)",
+                            border: "1px solid rgba(13,148,136,0.22)",
+                            padding: "1px 8px",
+                            borderRadius: radius.pill,
+                            cursor: "pointer",
+                            whiteSpace: "nowrap",
+                            fontWeight: 600,
                           }}
                         >
-                          {activeTasks.map((t) => {
-                            const selected = t.id === effectivePanelTaskId;
-                            return (
-                              <button
-                                key={t.id}
-                                type="button"
-                                data-testid="team-session-active-list-item"
-                                data-task-id={t.id}
-                                onClick={() => {
-                                  setActiveListOpen(false);
-                                  openDetail(t.id);
-                                }}
-                                style={{ display: "flex", alignItems: "center", gap: space.xs, padding: `${space.xs}px ${space.sm}px`, borderRadius: radius.sm, border: `1px solid ${selected ? "rgba(13,148,136,0.28)" : neutral[200]}`, backgroundColor: selected ? "rgba(13,148,136,0.08)" : "var(--color-surface)", color: neutral[700], fontSize: fontSize.sm, cursor: "pointer", textAlign: "left", fontFamily: fontFamily.body, minWidth: 0 }}
-                              >
-                                <span aria-hidden style={{ width: 7, height: 7, borderRadius: "50%", flexShrink: 0, backgroundColor: t.status === "blocked" ? "var(--color-danger-text)" : "#10B981", animation: t.status === "in_progress" ? "team-task-breathe 1.6s ease-in-out infinite" : undefined }} />
-                                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{selected ? "✓ " : ""}{t.title}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </span>
-                  )}
-                  {activeTasks.length === 0 && !selectedNotInPills && (
-                    <span data-testid="team-session-idle" style={{ fontSize: fontSize.xs, color: neutral[400] }}>团队空闲</span>
-                  )}
-                </>
-              );
-            })()}
+                          +{activeTasks.length - 2}
+                        </button>
+                        {activeListOpen && (
+                          <div
+                            data-testid="team-session-active-list"
+                            style={{
+                              position: "absolute",
+                              top: "calc(100% + 4px)",
+                              left: 0,
+                              zIndex: 60,
+                              minWidth: 260,
+                              maxHeight: 280,
+                              overflowY: "auto",
+                              backgroundColor: "var(--color-surface)",
+                              border: `1px solid ${neutral[200]}`,
+                              borderRadius: radius.md,
+                              boxShadow: "0 8px 24px rgba(15,23,42,.12)",
+                              padding: space.sm,
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: space.xs,
+                            }}
+                          >
+                            {activeTasks.map((t) => {
+                              const selected = t.id === effectivePanelTaskId;
+                              return (
+                                <button
+                                  key={t.id}
+                                  type="button"
+                                  data-testid="team-session-active-list-item"
+                                  data-task-id={t.id}
+                                  onClick={() => {
+                                    setActiveListOpen(false);
+                                    openDetail(t.id);
+                                  }}
+                                  style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: space.xs,
+                                    padding: `${space.xs}px ${space.sm}px`,
+                                    borderRadius: radius.sm,
+                                    border: `1px solid ${selected ? "rgba(13,148,136,0.28)" : neutral[200]}`,
+                                    backgroundColor: selected
+                                      ? "rgba(13,148,136,0.08)"
+                                      : "var(--color-surface)",
+                                    color: neutral[700],
+                                    fontSize: fontSize.sm,
+                                    cursor: "pointer",
+                                    textAlign: "left",
+                                    fontFamily: fontFamily.body,
+                                    minWidth: 0,
+                                  }}
+                                >
+                                  <span
+                                    aria-hidden
+                                    style={{
+                                      width: 7,
+                                      height: 7,
+                                      borderRadius: "50%",
+                                      flexShrink: 0,
+                                      backgroundColor:
+                                        t.status === "blocked"
+                                          ? "var(--color-danger-text)"
+                                          : "#10B981",
+                                      animation:
+                                        t.status === "in_progress"
+                                          ? "team-task-breathe 1.6s ease-in-out infinite"
+                                          : undefined,
+                                    }}
+                                  />
+                                  <span
+                                    style={{
+                                      overflow: "hidden",
+                                      textOverflow: "ellipsis",
+                                      whiteSpace: "nowrap",
+                                      minWidth: 0,
+                                    }}
+                                  >
+                                    {selected ? "✓ " : ""}
+                                    {t.title}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </span>
+                    )}
+                    {activeTasks.length === 0 && !selectedNotInPills && (
+                      <span
+                        data-testid="team-session-idle"
+                        style={{ fontSize: fontSize.xs, color: neutral[400] }}
+                      >
+                        团队空闲
+                      </span>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
+            <div
+              style={{
+                fontSize: fontSize.xs,
+                color: neutral[400],
+                marginTop: 2,
+              }}
+            >
+              常驻群聊 · 按团队复用，切任务不切群 ·{" "}
+              {(team.members ?? []).length} 成员 · 进行中{" "}
+              {team.activeTaskCount ??
+                teamTaskItems.filter(
+                  (t) => t.status === "in_progress" || t.status === "blocked",
+                ).length}{" "}
+              · 待开始{" "}
+              {teamTaskItems.filter((t) => t.status === "pending").length}
+            </div>
           </div>
-          <div style={{ fontSize: fontSize.xs, color: neutral[400], marginTop: 2 }}>常驻群聊 · 按团队复用，切任务不切群 · {(team.members ?? []).length} 成员 · 进行中 {team.activeTaskCount ?? teamTaskItems.filter((t) => t.status === "in_progress" || t.status === "blocked").length} · 待开始 {teamTaskItems.filter((t) => t.status === "pending").length}</div>
-        </div>
-        <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: space.sm }}>
-          <button type="button" data-testid="team-session-refresh" aria-label="刷新会话" onClick={() => { queryClient.invalidateQueries({ queryKey: ["channel", channelId, "messages"] }); queryClient.invalidateQueries({ queryKey: ["channels", "team_group", teamId] }); queryClient.invalidateQueries({ queryKey: ["team", teamId] }); }} style={{ width: 32, height: 32, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, background: "var(--color-surface)", color: neutral[500], cursor: "pointer" }}>↻</button>
-          <div style={{ display: "flex" }}>{teamAgentMembers.slice(0, 5).map((a, i) => (<span key={a.instanceId ?? a.id} style={{ marginLeft: i === 0 ? 0 : -8 }}><AgentAvatar role={a.role} size="sm" style={{ border: "2px solid #FFF" }} /></span>))}</div>
-        </div>
-      </header>
+          <div
+            style={{
+              marginLeft: "auto",
+              display: "flex",
+              alignItems: "center",
+              gap: space.sm,
+            }}
+          >
+            <button
+              type="button"
+              data-testid="team-session-refresh"
+              aria-label="刷新会话"
+              onClick={() => {
+                queryClient.invalidateQueries({
+                  queryKey: ["channel", channelId, "messages"],
+                });
+                queryClient.invalidateQueries({
+                  queryKey: ["channels", "team_group", teamId],
+                });
+                queryClient.invalidateQueries({ queryKey: ["team", teamId] });
+              }}
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: radius.md,
+                border: `1px solid ${neutral[200]}`,
+                background: "var(--color-surface)",
+                color: neutral[500],
+                cursor: "pointer",
+              }}
+            >
+              ↻
+            </button>
+            <div style={{ display: "flex" }}>
+              {teamAgentMembers.slice(0, 5).map((a, i) => (
+                <span
+                  key={a.instanceId ?? a.id}
+                  style={{ marginLeft: i === 0 ? 0 : -8 }}
+                >
+                  <AgentAvatar
+                    role={a.role}
+                    size="sm"
+                    style={{ border: "2px solid #FFF" }}
+                  />
+                </span>
+              ))}
+            </div>
+          </div>
+        </header>
       )}
       {taskParamError && (
-        <div data-testid="session-task-param-error" role="alert" style={{ ...(compactHeight ? { position: "absolute", top: 8, left: 12, right: 12, zIndex: 40 } : { flexShrink: 0 }), padding: `${space.xs}px ${space.md}px`, backgroundColor: "rgba(220,38,38,0.08)", borderBottom: "1px solid rgba(220,38,38,0.20)", color: "var(--color-danger-text)", fontSize: fontSize.sm }}>
+        <div
+          data-testid="session-task-param-error"
+          role="alert"
+          style={{
+            ...(compactHeight
+              ? {
+                  position: "absolute",
+                  top: 8,
+                  left: 12,
+                  right: 12,
+                  zIndex: 40,
+                }
+              : { flexShrink: 0 }),
+            padding: `${space.xs}px ${space.md}px`,
+            backgroundColor: "rgba(220,38,38,0.08)",
+            borderBottom: "1px solid rgba(220,38,38,0.20)",
+            color: "var(--color-danger-text)",
+            fontSize: fontSize.sm,
+          }}
+        >
           {taskParamError}
         </div>
       )}
@@ -2102,67 +3013,128 @@ export function TeamSessionView({
           role="status"
           data-testid="session-notice"
           data-kind={notice.kind}
-          style={{ ...(compactHeight ? { position: "absolute", top: 8, left: 12, right: 12, zIndex: 40, margin: 0, boxShadow: "0 8px 24px rgba(15,23,42,.16)" } : { flexShrink: 0, margin: `${space.sm}px ${space.xl}px 0` }), padding: `${space.xs}px ${space.md}px`, borderRadius: radius.md, backgroundColor: notice.kind === "success" ? "rgba(16,185,129,0.10)" : "rgba(239,68,68,0.10)", border: "1px solid rgba(16,185,129,0.28)", color: notice.kind === "success" ? "#065F46" : "var(--color-danger-text)", fontSize: fontSize.sm }}
+          style={{
+            ...(compactHeight
+              ? {
+                  position: "absolute",
+                  top: 8,
+                  left: 12,
+                  right: 12,
+                  zIndex: 40,
+                  margin: 0,
+                  boxShadow: "0 8px 24px rgba(15,23,42,.16)",
+                }
+              : { flexShrink: 0, margin: `${space.sm}px ${space.xl}px 0` }),
+            padding: `${space.xs}px ${space.md}px`,
+            borderRadius: radius.md,
+            backgroundColor:
+              notice.kind === "success"
+                ? "rgba(16,185,129,0.10)"
+                : "rgba(239,68,68,0.10)",
+            border: "1px solid rgba(16,185,129,0.28)",
+            color:
+              notice.kind === "success"
+                ? "#065F46"
+                : "var(--color-danger-text)",
+            fontSize: fontSize.sm,
+          }}
         >
           {notice.text}
         </div>
       )}
 
-      <div style={{ flex: 1, minHeight: 0, overflow: "hidden", display: "flex", position: "relative" }}>
+      <div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          overflow: "hidden",
+          display: "flex",
+          position: "relative",
+        }}
+      >
         {/* 左侧完整成员面板（embedded 由 /chat 左列表承担，隐藏） */}
         {!embedded && (
-        <>
-        {membersPanel.collapsed ? (
-          <PanelExpandRail
-            side="left"
-            label="展开成员面板"
-            hint="成员"
-            testId="members-panel-rail"
-            onExpand={membersPanel.expand}
-          />
-        ) : (
-        <>
-        <TeamMembersPanel
-          agents={teamAgentMembers}
-          loadingAgentIds={loadingAgentIds}
-          sessionStatusByAgent={sessionByAgent}
-          agentOptions={roleOptionsOf(agentsQuery.data?.items ?? [])}
-          customAgents={customAgentsOf(agentsQuery.data?.items ?? [])}
-          adding={addTeamMemberMutation.isPending}
-          addError={addError}
-          onAddInstance={handleAddInstance}
-          width={membersPanel.width}
-          onToggleEnabled={hasPanelTask ? handleToggleEnabled : undefined}
-          togglePendingInstanceId={togglePendingInstanceId}
-          onResetSession={hasPanelTask ? handleResetSession : undefined}
-          resetPendingInstanceId={resetPendingInstanceId}
-          onChangeModel={(instanceId: string, modelId: string | null) => instanceModelMutation.mutate({ instanceId, modelId })}
-          onChangeWorker={(instanceId: string, workerId: string | null) => instanceWorkerMutation.mutate({ instanceId, workerId })}
-          teamPreferredWorkerId={team?.preferredWorkerId ?? null}
-          onSetMainAgent={(memberId: string) => { if (!setMainAgentMutation.isPending) setMainAgentMutation.mutate(memberId); }}
-          onSelectMember={(instanceId) => handlePrivateTab(instanceId)}
-          selectedKey={selectedMemberKey}
-          footerText={dmError ?? "点击成员进入与该实例的私聊"}
-        />
-        <PanelGutter
-          side="left"
-          testId="members-panel-gutter"
-          label="调整成员面板宽度"
-          width={membersPanel.width}
-          onResizeStart={membersPanel.onResizeStart}
-          onNudge={membersPanel.nudge}
-          onCollapse={membersPanel.collapse}
-        />
-        </>
-        )}
-        </>
+          <>
+            {membersPanel.collapsed ? (
+              <PanelExpandRail
+                side="left"
+                label="展开成员面板"
+                hint="成员"
+                testId="members-panel-rail"
+                onExpand={membersPanel.expand}
+              />
+            ) : (
+              <>
+                <TeamMembersPanel
+                  agents={teamAgentMembers}
+                  loadingAgentIds={loadingAgentIds}
+                  sessionStatusByAgent={sessionByAgent}
+                  agentOptions={roleOptionsOf(agentsQuery.data?.items ?? [])}
+                  customAgents={customAgentsOf(agentsQuery.data?.items ?? [])}
+                  adding={addTeamMemberMutation.isPending}
+                  addError={addError}
+                  onAddInstance={handleAddInstance}
+                  width={membersPanel.width}
+                  onToggleEnabled={
+                    hasPanelTask ? handleToggleEnabled : undefined
+                  }
+                  togglePendingInstanceId={togglePendingInstanceId}
+                  onResetSession={hasPanelTask ? handleResetSession : undefined}
+                  resetPendingInstanceId={resetPendingInstanceId}
+                  onChangeModel={(instanceId: string, modelId: string | null) =>
+                    instanceModelMutation.mutate({ instanceId, modelId })
+                  }
+                  onChangeWorker={(
+                    instanceId: string,
+                    workerId: string | null,
+                  ) => instanceWorkerMutation.mutate({ instanceId, workerId })}
+                  teamPreferredWorkerId={team?.preferredWorkerId ?? null}
+                  onSetMainAgent={(memberId: string) => {
+                    if (!setMainAgentMutation.isPending)
+                      setMainAgentMutation.mutate(memberId);
+                  }}
+                  onSelectMember={(instanceId) => handlePrivateTab(instanceId)}
+                  selectedKey={selectedMemberKey}
+                  footerText={dmError ?? "点击成员进入与该实例的私聊"}
+                />
+                <PanelGutter
+                  side="left"
+                  testId="members-panel-gutter"
+                  label="调整成员面板宽度"
+                  width={membersPanel.width}
+                  onResizeStart={membersPanel.onResizeStart}
+                  onNudge={membersPanel.nudge}
+                  onCollapse={membersPanel.collapse}
+                />
+              </>
+            )}
+          </>
         )}
 
         {/* 中央聊天区：私聊 Tabs + 消息列表 + 输入 */}
-        <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column", backgroundColor: neutral[50] }}>
+        <div
+          style={{
+            flex: 1,
+            minWidth: 0,
+            minHeight: 0,
+            overflow: "hidden",
+            display: "flex",
+            flexDirection: "column",
+            backgroundColor: neutral[50],
+          }}
+        >
           <div
             data-testid="dm-tabs"
-            style={{ display: embedded ? "none" : "flex", alignItems: "center", gap: space.sm, padding: `${space.sm}px ${space.xl}px`, borderBottom: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", overflowX: "auto", ...baseFont }}
+            style={{
+              display: embedded ? "none" : "flex",
+              alignItems: "center",
+              gap: space.sm,
+              padding: `${space.sm}px ${space.xl}px`,
+              borderBottom: `1px solid ${neutral[200]}`,
+              backgroundColor: "var(--color-surface)",
+              overflowX: "auto",
+              ...baseFont,
+            }}
           >
             <style>{`@keyframes dm-tab-spin { to { transform: rotate(360deg); } }`}</style>
             <button
@@ -2170,19 +3142,38 @@ export function TeamSessionView({
               data-testid="dm-tab-group"
               data-active={isGroupTab ? "true" : "false"}
               onClick={() => setActiveTab("group")}
-              style={{ padding: `${space.xs}px ${space.md}px`, borderRadius: radius.pill, border: `1px solid ${isGroupTab ? "#0D9488" : neutral[200]}`, backgroundColor: isGroupTab ? "#0D9488" : "var(--color-surface)", color: isGroupTab ? "#FFFFFF" : neutral[600], fontSize: fontSize.sm, fontWeight: isGroupTab ? 600 : 400, cursor: "pointer", whiteSpace: "nowrap", flexShrink: 0 }}
+              style={{
+                padding: `${space.xs}px ${space.md}px`,
+                borderRadius: radius.pill,
+                border: `1px solid ${isGroupTab ? "#0D9488" : neutral[200]}`,
+                backgroundColor: isGroupTab
+                  ? "#0D9488"
+                  : "var(--color-surface)",
+                color: isGroupTab ? "#FFFFFF" : neutral[600],
+                fontSize: fontSize.sm,
+                fontWeight: isGroupTab ? 600 : 400,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+                flexShrink: 0,
+              }}
             >
               群聊
             </button>
             {teamAgentMembers.map((m) => {
               const chanId = privateChannelMap.get(m.instanceId ?? m.id);
-              const isActive = chanId ? activeTab === `private:${chanId}` : false;
+              const isActive = chanId
+                ? activeTab === `private:${chanId}`
+                : false;
               const instKey = m.instanceId ?? m.id;
               // working 判定：loading key 可能是实例 id / agentId / 团队成员 id（tmm_），三路别名都查。
-              const tmmAlias = team?.members?.find((t) => t.agentId === m.id && t.seq === (m as { seq?: number }).seq)?.id;
-              const isTabLoading = loadingAgentIds.has(instKey)
-                || loadingAgentIds.has(m.id)
-                || (tmmAlias ? loadingAgentIds.has(tmmAlias) : false);
+              const tmmAlias = team?.members?.find(
+                (t) =>
+                  t.agentId === m.id && t.seq === (m as { seq?: number }).seq,
+              )?.id;
+              const isTabLoading =
+                loadingAgentIds.has(instKey) ||
+                loadingAgentIds.has(m.id) ||
+                (tmmAlias ? loadingAgentIds.has(tmmAlias) : false);
               // done-unread 红点：仅非 working 且有未读标记时展示；切 Tab 清除（见 handlePrivateTab）。
               const showUnread = !isTabLoading && !!unreadByInstance[instKey];
               return (
@@ -2192,7 +3183,23 @@ export function TeamSessionView({
                   data-testid={`dm-tab-private-${m.instanceId ?? m.id}`}
                   data-active={isActive ? "true" : "false"}
                   onClick={() => handlePrivateTab(m.instanceId ?? m.id)}
-                  style={{ display: "inline-flex", alignItems: "center", gap: space.xs, padding: `${space.xs}px ${space.md}px`, borderRadius: radius.pill, border: `1px solid ${isActive ? "#0D9488" : neutral[200]}`, backgroundColor: isActive ? "#0D9488" : "var(--color-surface)", color: isActive ? "#FFFFFF" : neutral[600], fontSize: fontSize.sm, fontWeight: isActive ? 600 : 400, cursor: "pointer", whiteSpace: "nowrap", flexShrink: 0 }}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: space.xs,
+                    padding: `${space.xs}px ${space.md}px`,
+                    borderRadius: radius.pill,
+                    border: `1px solid ${isActive ? "#0D9488" : neutral[200]}`,
+                    backgroundColor: isActive
+                      ? "#0D9488"
+                      : "var(--color-surface)",
+                    color: isActive ? "#FFFFFF" : neutral[600],
+                    fontSize: fontSize.sm,
+                    fontWeight: isActive ? 600 : 400,
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                    flexShrink: 0,
+                  }}
                 >
                   <span>私聊: {m.name}</span>
                   {isTabLoading ? (
@@ -2200,13 +3207,27 @@ export function TeamSessionView({
                       data-testid={`dm-tab-loading-${instKey}`}
                       role="status"
                       aria-label={`${m.name} 回复中`}
-                      style={{ width: space.md, height: space.md, borderRadius: "50%", border: `2px solid ${neutral[300]}`, borderTopColor: "currentColor", animation: "dm-tab-spin 0.8s linear infinite", flexShrink: 0 }}
+                      style={{
+                        width: space.md,
+                        height: space.md,
+                        borderRadius: "50%",
+                        border: `2px solid ${neutral[300]}`,
+                        borderTopColor: "currentColor",
+                        animation: "dm-tab-spin 0.8s linear infinite",
+                        flexShrink: 0,
+                      }}
                     />
                   ) : showUnread ? (
                     <span
                       data-testid={`dm-tab-unread-${instKey}`}
                       aria-label={`${m.name} 有新回复`}
-                      style={{ width: space.sm, height: space.sm, borderRadius: "50%", backgroundColor: "var(--color-danger-text)", flexShrink: 0 }}
+                      style={{
+                        width: space.sm,
+                        height: space.sm,
+                        borderRadius: "50%",
+                        backgroundColor: "var(--color-danger-text)",
+                        flexShrink: 0,
+                      }}
                       // tokens.ts 无 danger/error 语义 token：沿用本文件既有错误红 #DC2626（发送失败/加载失败同色）。
                     />
                   ) : null}
@@ -2215,225 +3236,556 @@ export function TeamSessionView({
             })}
           </div>
 
-          <div style={{ position: "relative", flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
-          <MessageNavigator scrollRef={listRef} anchors={navAnchors} measureKey={`${messages.length}:${isMemberView ? "m" : "g"}`} />
-          <div data-testid="chat-message-list" ref={listRef} onScroll={(e) => { const el = e.currentTarget; stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120; }} style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: compactHeight ? space.lg : space.xl, display: "flex", flexDirection: "column", gap: compactHeight ? space.md : space.lg }}>
-            <div style={{ display: "flex", alignItems: "center", gap: space.md }}>
-              <span style={{ flex: 1, height: 1, backgroundColor: neutral[200] }} />
-              <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
-                {isMemberView
-                  ? `成员过程 · ${nameByStateKey.get(filterMemberId ?? "") ?? "该成员"}的完整会话（含思考与工具）`
-                  : isGroupTab
-                    ? "团队会话 · 历史跨任务可见"
-                    : "私聊 · 仅你与该成员可见"}
-              </span>
-              <span style={{ flex: 1, height: 1, backgroundColor: neutral[200] }} />
-            </div>
-            {nextCursor && (
-              <div style={{ display: "flex", justifyContent: "center" }}>
-                <button type="button" data-testid="chat-load-more" disabled={loadingMore} onClick={handleLoadMore} style={{ padding: `${space.sm}px ${space.lg}px`, borderRadius: radius.pill, border: `1px solid ${neutral[200]}`, background: "var(--color-surface)", color: neutral[600], fontSize: fontSize.sm, cursor: loadingMore ? "default" : "pointer", opacity: loadingMore ? 0.6 : 1 }}> {loadingMore ? "加载中…" : "加载更多历史消息"}</button>
-              </div>
-            )}
-            {(() => {
-              /**
-               * 成员视角：**跨轮累积过程**，遇到正文才成组。
-               *
-               * 用户要的布局（2026-11-11 反馈）：不要顶部单独一条汇总，而是
-               * 「一段连续过程 → 就近聚合成一个折叠组」，遇到正文就断开、后面新起一组。
-               * 这样组数 = 正文块数（而非轮次数），既降噪又贴着正文。
-               */
-              const pendingProc: unknown[] = [];
-              /** 一段过程片段 = 一个独立折叠组；正文前后的过程各自成组，不跨正文累加。 */
-              const renderProcess = (agg: unknown[], keySuffix: string) => {
-                if (!isMemberView || agg.length === 0) return null;
-                return streamStyle === "dsh" ? (
-                  <MemberProcessAggregate key={`agg-${keySuffix}`} parts={agg} />
-                ) : (
-                  <MsgParts
-                    key={`agg-${keySuffix}`}
-                    parts={agg}
-                    variant="bubble"
-                    processOnly
-                    messageStatus="sent"
-                    role="developer"
-                    streaming={false}
+          <div
+            style={{
+              position: "relative",
+              flex: 1,
+              minHeight: 0,
+              display: "flex",
+              flexDirection: "column",
+            }}
+          >
+            {isAdmin && organizing && (
+              <div
+                data-testid="session-organize-bar"
+                style={{
+                  flexShrink: 0,
+                  padding: `${space.xs}px ${space.xl}px`,
+                  borderBottom: `1px solid ${neutral[200]}`,
+                  backgroundColor: "rgba(13,148,136,0.06)",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: space.md,
+                  ...baseFont,
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: fontSize.xs,
+                    color:
+                      selectedIds.size > 0
+                        ? "var(--color-accent-text)"
+                        : neutral[400],
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  已选 {selectedIds.size} 条 · 物理删除不可恢复
+                </span>
+                <button
+                  type="button"
+                  data-testid="session-organize-delete-selected"
+                  disabled={
+                    selectedIds.size === 0 || deleteSelectedMut.isPending
+                  }
+                  onClick={() => {
+                    if (
+                      !window.confirm(
+                        `确定物理删除选中的 ${selectedIds.size} 条消息？此操作不可恢复。`,
+                      )
+                    )
+                      return;
+                    deleteSelectedMut.mutate();
+                  }}
+                  style={{
+                    padding: `${space.xs}px ${space.md}px`,
+                    borderRadius: radius.pill,
+                    border: "none",
+                    backgroundColor:
+                      selectedIds.size > 0
+                        ? "var(--color-danger-text)"
+                        : neutral[200],
+                    color: selectedIds.size > 0 ? "#fff" : neutral[400],
+                    cursor: selectedIds.size > 0 ? "pointer" : "default",
+                    fontSize: fontSize.xs,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  删除选中
+                </button>
+                <label
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 4,
+                    fontSize: fontSize.xs,
+                    color: "var(--color-danger-text)",
+                    whiteSpace: "nowrap",
+                    cursor: clearAllMut.isPending ? "default" : "pointer",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    data-testid="session-organize-clear-all"
+                    checked={clearAllChecked}
+                    disabled={clearAllMut.isPending}
+                    onChange={(e) => {
+                      if (!e.target.checked) {
+                        setClearAllChecked(false);
+                        return;
+                      }
+                      const ok = window.confirm(
+                        [
+                          "确认清空整个群聊历史？",
+                          "",
+                          "• 删除该群全部消息（物理删除，不可恢复）",
+                          "• 删除该团队各 Agent 在 vteam 的会话记录（轮次一并删除，只删不建）",
+                          "• 不影响成员私聊，也不删除 opencode 侧会话",
+                          "",
+                          "此操作不可撤销。",
+                        ].join("\n"),
+                      );
+                      if (!ok) {
+                        setClearAllChecked(false);
+                        return;
+                      }
+                      setClearAllChecked(true);
+                      clearAllMut.mutate();
+                    }}
                   />
-                );
-              };
-              const flushProc = (keySuffix: string) =>
-                renderProcess(pendingProc.splice(0, pendingProc.length), keySuffix);
-              return messages.map((msg, index) => {
-              // 成员视角已切换数据源到该成员的会话历史（含其思考/工具过程），
-              // 不再需要按 sender 做客户端过滤——那样只会得到群聊消息的子集。
-              // B2 连续分组：仅与上一条比较，不重排、不过滤数据源
-              const grouped = isGroupedWithPrevious(index > 0 ? messages[index - 1] : undefined, msg);
-              // B3 跨天分隔：只在本地日键变化的那一条之前插入，消息顺序与数据源不动
-              const separatorKey = dateSeparatorFlagsByIndex[index] ? localDateKey(msg.createdAt) : null;
-              const withSeparator = (node: React.ReactElement): React.ReactNode => {
-                /**
-                 * 锚点容器：右侧导航按 `data-msg-nav-id` 量取每条消息的真实位置。
-                 * 用普通 div（不用 display:contents）——导航要 getBoundingClientRect，
-                 * 而 contents 元素没有布局盒，量不出位置。
-                 */
-                const anchored = (
-                  <div
-                    key={msg.id}
-                    data-msg-nav-id={msg.id}
-                    style={{ display: "flex", flexDirection: "column", minWidth: 0 }}
-                  >
-                    {node}
-                  </div>
-                );
-                /**
-                 * 轮次分组：**用户消息开启新一轮**（或连续用户发言的第一次），
-                 * 在其前面画一条「本轮起点」分隔。
-                 *
-                 * 目的（用户反馈）：长会话里 user 消息是时间锚点——看不出
-                 * 「哪句话触发了后面这一大段过程与结论」。分隔线把
-                 * 「用户消息 → 本轮过程/正文」在视觉上圈成一组，扫一眼就知道轮次边界。
-                 * 连续多条用户发言只在第一条前画（避免同一轮出现多条分隔）。
-                 */
-                const isTurnStart =
-                  msg.senderType === "user" &&
-                  (index === 0 || messages[index - 1]?.senderType !== "user");
-                const turnDivider = isTurnStart ? (
-                  <div
-                    key={`turn-${msg.id}`}
-                    data-testid="chat-turn-divider"
+                  {clearAllMut.isPending
+                    ? "清空中…"
+                    : "清理所有（群聊 + 各 Agent 会话）"}
+                </label>
+                <span
+                  style={{
+                    fontSize: fontSize.xs,
+                    color: neutral[400],
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  在右侧刻度条拖动框选可批量选中一段时间
+                </span>
+                {organizeError && (
+                  <span
+                    role="alert"
                     style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: space.md,
-                      marginTop: compactHeight ? space.md : space.xl,
-                      marginBottom: space.xs,
+                      fontSize: fontSize.xs,
+                      color: "var(--color-danger-text)",
                     }}
                   >
-                    <span style={{ flex: 1, height: 1, backgroundColor: neutral[200] }} />
-                    <span
-                      style={{
-                        fontSize: fontSize.xs,
-                        color: neutral[400],
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      新一轮 · {formatClockTime(msg.createdAt)}
-                    </span>
-                    <span style={{ flex: 1, height: 1, backgroundColor: neutral[200] }} />
-                  </div>
-                ) : null;
-                if (separatorKey === null) {
-                  return turnDivider ? (
-                    <React.Fragment key={msg.id}>
-                      {turnDivider}
-                      {anchored}
-                    </React.Fragment>
-                  ) : (
-                    anchored
-                  );
-                }
-                return (
-                  <React.Fragment key={msg.id}>
-                    <div
-                      key={`date-separator-${msg.id}`}
-                      data-testid="chat-date-separator"
-                      data-date-key={separatorKey}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: space.md,
-                        margin: `${space.xs}px ${space.sm}px`,
-                        padding: `${space.xs}px ${space.sm}px`,
-                        backgroundColor: neutral[50],
-                        ...baseFont,
-                      }}
-                    >
-                      <span style={{ flex: 1, height: 1, backgroundColor: neutral[200] }} />
-                      <span style={{ fontSize: messageFontSize.meta, color: neutral[500], whiteSpace: "nowrap" }}>
-                        {formatDateSeparatorLabel(separatorKey)}
-                      </span>
-                      <span style={{ flex: 1, height: 1, backgroundColor: neutral[200] }} />
-                    </div>
-                    {turnDivider}
-                    {anchored}
-                  </React.Fragment>
-                );
-              };
-              const { isExternal, role, author, initials, parts, isMentionMe, attachments, senderInstanceId } = resolveMessage(msg);
-              if (isExternal) {
-                return withSeparator(
-                  <ChatBubble
-                    key={msg.id}
-                    text={stripExternalChannelPrefix(stripInjectedContext((msg.content?.text ?? "") as string))}
-                    type="agent"
-                    author={author}
-                    role={undefined}
-                    time={formatClockTime(msg.createdAt)}
-                    senderType="external"
-                    attachments={attachments}
-                    resolveArtifactDoc={resolveArtifactDoc}
-                    fallbackDocsHref={fallbackDocsHref}
-                    initials={initials}
-                  />,
-                );
-              }
-              // Agent 消息：过程片段 + 正文置底（MsgParts）；status=processing 为流式中间态。
-              // 成员/私聊视角里，其他 Agent 的私聊镜像是发给当前席位的入站指令，
-              // 语义等同 user prompt：右侧用户气泡，不显示发送方 Agent 身份。
-              const incomingAgentInstruction =
-                msg.senderType === "agent" &&
-                !!currentSeatId &&
-                !!senderInstanceId &&
-                senderInstanceId !== currentSeatId;
-              const asUserMessage =
-                msg.senderType === "user" || incomingAgentInstruction;
-              if (msg.senderType === "agent" && !incomingAgentInstruction) {
-                const secretAwaiting = secretAwaitingFor(msg.senderId, senderInstanceId);
+                    {organizeError}
+                  </span>
+                )}
+              </div>
+            )}
+            <MessageNavigator
+              scrollRef={listRef}
+              anchors={navAnchors}
+              measureKey={`${messages.length}:${isMemberView ? "m" : "g"}`}
+              selectionMode={organizing}
+              selectedIds={selectedIds}
+              onBrush={handleOrganizeBrush}
+            />
+            <div
+              data-testid="chat-message-list"
+              ref={listRef}
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                stickToBottomRef.current =
+                  el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+              }}
+              style={{
+                flex: 1,
+                minHeight: 0,
+                overflowY: "auto",
+                padding: compactHeight ? space.lg : space.xl,
+                display: "flex",
+                flexDirection: "column",
+                gap: compactHeight ? space.md : space.lg,
+              }}
+            >
+              <div
+                style={{ display: "flex", alignItems: "center", gap: space.md }}
+              >
+                <span
+                  style={{ flex: 1, height: 1, backgroundColor: neutral[200] }}
+                />
+                <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                  {isMemberView
+                    ? `成员过程 · ${nameByStateKey.get(filterMemberId ?? "") ?? "该成员"}的完整会话（含思考与工具）`
+                    : isGroupTab
+                      ? "团队会话 · 历史跨任务可见"
+                      : "私聊 · 仅你与该成员可见"}
+                </span>
+                <span
+                  style={{ flex: 1, height: 1, backgroundColor: neutral[200] }}
+                />
+              </div>
+              {nextCursor && (
+                <div style={{ display: "flex", justifyContent: "center" }}>
+                  <button
+                    type="button"
+                    data-testid="chat-load-more"
+                    disabled={loadingMore}
+                    onClick={handleLoadMore}
+                    style={{
+                      padding: `${space.sm}px ${space.lg}px`,
+                      borderRadius: radius.pill,
+                      border: `1px solid ${neutral[200]}`,
+                      background: "var(--color-surface)",
+                      color: neutral[600],
+                      fontSize: fontSize.sm,
+                      cursor: loadingMore ? "default" : "pointer",
+                      opacity: loadingMore ? 0.6 : 1,
+                    }}
+                  >
+                    {" "}
+                    {loadingMore ? "加载中…" : "加载更多历史消息"}
+                  </button>
+                </div>
+              )}
+              {(() => {
                 /**
-                 * 成员视角的**历史轮次**只渲染正文，剥离 reasoning/tool：
-                 * 否则每个历史轮次都挂一条「过程 · 1 次工具调用 · 1 段思考」折叠行，
-                 * 满屏重复的缩略信息把正文挤没（用户实测反馈）。
-                 * 最新一条保留完整 parts（过程可展开），历史过程规模由顶部
-                 * `member-process-summary` 汇总提示说明。
+                 * 成员视角：**跨轮累积过程**，遇到正文才成组。
+                 *
+                 * 用户要的布局（2026-11-11 反馈）：不要顶部单独一条汇总，而是
+                 * 「一段连续过程 → 就近聚合成一个折叠组」，遇到正文就断开、后面新起一组。
+                 * 这样组数 = 正文块数（而非轮次数），既降噪又贴着正文。
                  */
-                const isLatestMessage = index === messages.length - 1;
-                if (isMemberView) {
-                  const procParts = parts.filter((x) => {
-                    const t = (x as { type?: string })?.type;
-                    return t === "tool" || t === "reasoning" || t === "thinking" || t === "error";
-                  });
-                  const textParts = parts.filter(
-                    (x) => (x as { type?: string })?.type === "text",
+                const pendingProc: unknown[] = [];
+                /** 一段过程片段 = 一个独立折叠组；正文前后的过程各自成组，不跨正文累加。 */
+                const renderProcess = (agg: unknown[], keySuffix: string) => {
+                  if (!isMemberView || agg.length === 0) return null;
+                  return streamStyle === "dsh" ? (
+                    <MemberProcessAggregate
+                      key={`agg-${keySuffix}`}
+                      parts={agg}
+                    />
+                  ) : (
+                    <MsgParts
+                      key={`agg-${keySuffix}`}
+                      parts={agg}
+                      variant="bubble"
+                      processOnly
+                      messageStatus="sent"
+                      role="developer"
+                      streaming={false}
+                    />
                   );
-                  if (!isLatestMessage) {
-                    // 历史轮次：正文是折叠边界——正文前的过程并入前一个折叠组，
-                    // 正文后的过程另起一个折叠组（此前全部累加到正文之前那一组，
-                    // 导致 25 次工具调用/19 段思考挤在同一个折叠里，正文失去分隔作用）。
-                    const firstTextIndex = parts.findIndex(
-                      (x) => (x as { type?: string })?.type === "text",
+                };
+                const flushProc = (keySuffix: string) =>
+                  renderProcess(
+                    pendingProc.splice(0, pendingProc.length),
+                    keySuffix,
+                  );
+                return messages.map((msg, index) => {
+                  // 成员视角已切换数据源到该成员的会话历史（含其思考/工具过程），
+                  // 不再需要按 sender 做客户端过滤——那样只会得到群聊消息的子集。
+                  // B2 连续分组：仅与上一条比较，不重排、不过滤数据源
+                  const grouped = isGroupedWithPrevious(
+                    index > 0 ? messages[index - 1] : undefined,
+                    msg,
+                  );
+                  // B3 跨天分隔：只在本地日键变化的那一条之前插入，消息顺序与数据源不动
+                  const separatorKey = dateSeparatorFlagsByIndex[index]
+                    ? localDateKey(msg.createdAt)
+                    : null;
+                  const withSeparator = (
+                    node: React.ReactElement,
+                  ): React.ReactNode => {
+                    /**
+                     * 锚点容器：右侧导航按 `data-msg-nav-id` 量取每条消息的真实位置。
+                     * 用普通 div（不用 display:contents）——导航要 getBoundingClientRect，
+                     * 而 contents 元素没有布局盒，量不出位置。
+                     */
+                    const anchored = (
+                      <div
+                        key={msg.id}
+                        data-msg-nav-id={msg.id}
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          minWidth: 0,
+                        }}
+                      >
+                        {organizing && (
+                          <label
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: space.sm,
+                              padding: `${space.xs}px ${space.md}px`,
+                              fontSize: fontSize.xs,
+                              color: neutral[500],
+                              cursor: "pointer",
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              data-testid="session-organize-check"
+                              checked={selectedIds.has(msg.id)}
+                              onChange={(e) => {
+                                setSelectedIds((prev) => {
+                                  const next = new Set(prev);
+                                  if (e.target.checked) next.add(msg.id);
+                                  else next.delete(msg.id);
+                                  return next;
+                                });
+                              }}
+                            />
+                            {new Date(msg.createdAt).toLocaleString("zh-CN")}
+                          </label>
+                        )}
+                        {node}
+                      </div>
                     );
-                    const isProcessPart = (x: unknown) => {
-                      const t = (x as { type?: string })?.type;
-                      return t === "tool" || t === "reasoning" || t === "thinking" || t === "error";
-                    };
-                    const procBefore =
-                      firstTextIndex < 0
-                        ? procParts
-                        : parts.slice(0, firstTextIndex).filter(isProcessPart);
-                    const procAfter =
-                      firstTextIndex < 0
-                        ? []
-                        : parts.slice(firstTextIndex + 1).filter(isProcessPart);
-                    pendingProc.push(...procBefore);
-                    if (textParts.length === 0) return null;
-                    return withSeparator(
+                    /**
+                     * 轮次分组：**用户消息开启新一轮**（或连续用户发言的第一次），
+                     * 在其前面画一条「本轮起点」分隔。
+                     *
+                     * 目的（用户反馈）：长会话里 user 消息是时间锚点——看不出
+                     * 「哪句话触发了后面这一大段过程与结论」。分隔线把
+                     * 「用户消息 → 本轮过程/正文」在视觉上圈成一组，扫一眼就知道轮次边界。
+                     * 连续多条用户发言只在第一条前画（避免同一轮出现多条分隔）。
+                     */
+                    const isTurnStart =
+                      msg.senderType === "user" &&
+                      (index === 0 ||
+                        messages[index - 1]?.senderType !== "user");
+                    const turnDivider = isTurnStart ? (
+                      <div
+                        key={`turn-${msg.id}`}
+                        data-testid="chat-turn-divider"
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: space.md,
+                          marginTop: compactHeight ? space.md : space.xl,
+                          marginBottom: space.xs,
+                        }}
+                      >
+                        <span
+                          style={{
+                            flex: 1,
+                            height: 1,
+                            backgroundColor: neutral[200],
+                          }}
+                        />
+                        <span
+                          style={{
+                            fontSize: fontSize.xs,
+                            color: neutral[400],
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          新一轮 · {formatClockTime(msg.createdAt)}
+                        </span>
+                        <span
+                          style={{
+                            flex: 1,
+                            height: 1,
+                            backgroundColor: neutral[200],
+                          }}
+                        />
+                      </div>
+                    ) : null;
+                    if (separatorKey === null) {
+                      return turnDivider ? (
+                        <React.Fragment key={msg.id}>
+                          {turnDivider}
+                          {anchored}
+                        </React.Fragment>
+                      ) : (
+                        anchored
+                      );
+                    }
+                    return (
                       <React.Fragment key={msg.id}>
+                        <div
+                          key={`date-separator-${msg.id}`}
+                          data-testid="chat-date-separator"
+                          data-date-key={separatorKey}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: space.md,
+                            margin: `${space.xs}px ${space.sm}px`,
+                            padding: `${space.xs}px ${space.sm}px`,
+                            backgroundColor: neutral[50],
+                            ...baseFont,
+                          }}
+                        >
+                          <span
+                            style={{
+                              flex: 1,
+                              height: 1,
+                              backgroundColor: neutral[200],
+                            }}
+                          />
+                          <span
+                            style={{
+                              fontSize: messageFontSize.meta,
+                              color: neutral[500],
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {formatDateSeparatorLabel(separatorKey)}
+                          </span>
+                          <span
+                            style={{
+                              flex: 1,
+                              height: 1,
+                              backgroundColor: neutral[200],
+                            }}
+                          />
+                        </div>
+                        {turnDivider}
+                        {anchored}
+                      </React.Fragment>
+                    );
+                  };
+                  const {
+                    isExternal,
+                    role,
+                    author,
+                    initials,
+                    parts,
+                    isMentionMe,
+                    attachments,
+                    senderInstanceId,
+                  } = resolveMessage(msg);
+                  if (isExternal) {
+                    return withSeparator(
+                      <ChatBubble
+                        key={msg.id}
+                        text={stripExternalChannelPrefix(
+                          stripInjectedContext(
+                            (msg.content?.text ?? "") as string,
+                          ),
+                        )}
+                        type="agent"
+                        author={author}
+                        role={undefined}
+                        time={formatClockTime(msg.createdAt)}
+                        senderType="external"
+                        attachments={attachments}
+                        resolveArtifactDoc={resolveArtifactDoc}
+                        fallbackDocsHref={fallbackDocsHref}
+                        initials={initials}
+                      />,
+                    );
+                  }
+                  // Agent 消息：过程片段 + 正文置底（MsgParts）；status=processing 为流式中间态。
+                  // 成员/私聊视角里，其他 Agent 的私聊镜像是发给当前席位的入站指令，
+                  // 语义等同 user prompt：右侧用户气泡，不显示发送方 Agent 身份。
+                  const incomingAgentInstruction =
+                    msg.senderType === "agent" &&
+                    !!currentSeatId &&
+                    !!senderInstanceId &&
+                    senderInstanceId !== currentSeatId;
+                  const asUserMessage =
+                    msg.senderType === "user" || incomingAgentInstruction;
+                  if (msg.senderType === "agent" && !incomingAgentInstruction) {
+                    const secretAwaiting = secretAwaitingFor(
+                      msg.senderId,
+                      senderInstanceId,
+                    );
+                    /**
+                     * 成员视角的**历史轮次**只渲染正文，剥离 reasoning/tool：
+                     * 否则每个历史轮次都挂一条「过程 · 1 次工具调用 · 1 段思考」折叠行，
+                     * 满屏重复的缩略信息把正文挤没（用户实测反馈）。
+                     * 最新一条保留完整 parts（过程可展开），历史过程规模由顶部
+                     * `member-process-summary` 汇总提示说明。
+                     */
+                    const isLatestMessage = index === messages.length - 1;
+                    if (isMemberView) {
+                      const procParts = parts.filter((x) => {
+                        const t = (x as { type?: string })?.type;
+                        return (
+                          t === "tool" ||
+                          t === "reasoning" ||
+                          t === "thinking" ||
+                          t === "error"
+                        );
+                      });
+                      const textParts = parts.filter(
+                        (x) => (x as { type?: string })?.type === "text",
+                      );
+                      if (!isLatestMessage) {
+                        // 历史轮次：正文是折叠边界——正文前的过程并入前一个折叠组，
+                        // 正文后的过程另起一个折叠组（此前全部累加到正文之前那一组，
+                        // 导致 25 次工具调用/19 段思考挤在同一个折叠里，正文失去分隔作用）。
+                        const firstTextIndex = parts.findIndex(
+                          (x) => (x as { type?: string })?.type === "text",
+                        );
+                        const isProcessPart = (x: unknown) => {
+                          const t = (x as { type?: string })?.type;
+                          return (
+                            t === "tool" ||
+                            t === "reasoning" ||
+                            t === "thinking" ||
+                            t === "error"
+                          );
+                        };
+                        const procBefore =
+                          firstTextIndex < 0
+                            ? procParts
+                            : parts
+                                .slice(0, firstTextIndex)
+                                .filter(isProcessPart);
+                        const procAfter =
+                          firstTextIndex < 0
+                            ? []
+                            : parts
+                                .slice(firstTextIndex + 1)
+                                .filter(isProcessPart);
+                        pendingProc.push(...procBefore);
+                        if (textParts.length === 0) return null;
+                        return withSeparator(
+                          <React.Fragment key={msg.id}>
+                            <MsgParts
+                              parts={textParts}
+                              variant={
+                                isGroupTab && !isMemberView
+                                  ? "bubble"
+                                  : streamStyle === "dsh"
+                                    ? "dsh"
+                                    : "bubble"
+                              }
+                              messageStatus={msg.status}
+                              secretAwaiting={secretAwaiting}
+                              bodyText={stripInjectedContext(
+                                ((
+                                  msg as unknown as {
+                                    content?: { text?: string };
+                                  }
+                                )?.content?.text ?? "") as string,
+                              )}
+                              author={author}
+                              role={role}
+                              time={formatClockTime(msg.createdAt)}
+                              streaming={msg.status === "processing"}
+                              isMentionMe={isMentionMe}
+                              attachments={attachments}
+                              resolveArtifactDoc={resolveArtifactDoc}
+                              fallbackDocsHref={fallbackDocsHref}
+                              grouped={grouped}
+                              leadingProcess={flushProc(msg.id)}
+                              initials={initials}
+                            />
+                            {renderProcess(procAfter, `after-${msg.id}`)}
+                          </React.Fragment>,
+                        );
+                      }
+                      // 最新一轮：历史过程聚合放在身份栏之后，再完整渲染本轮过程与正文。
+                      return withSeparator(
                         <MsgParts
-                          parts={textParts}
-                          variant={isGroupTab && !isMemberView ? "bubble" : streamStyle === "dsh" ? "dsh" : "bubble"}
+                          key={msg.id}
+                          parts={parts}
+                          variant={
+                            isGroupTab && !isMemberView
+                              ? "bubble"
+                              : streamStyle === "dsh"
+                                ? "dsh"
+                                : "bubble"
+                          }
                           messageStatus={msg.status}
                           secretAwaiting={secretAwaiting}
-                          bodyText={stripInjectedContext(((msg as unknown as { content?: { text?: string } })?.content?.text ?? "") as string)}
+                          bodyText={stripInjectedContext(
+                            ((msg as unknown as { content?: { text?: string } })
+                              ?.content?.text ?? "") as string,
+                          )}
                           author={author}
                           role={role}
                           time={formatClockTime(msg.createdAt)}
@@ -2443,142 +3795,253 @@ export function TeamSessionView({
                           resolveArtifactDoc={resolveArtifactDoc}
                           fallbackDocsHref={fallbackDocsHref}
                           grouped={grouped}
-                          leadingProcess={flushProc(msg.id)}
+                          leadingProcess={flushProc(`tail-${msg.id}`)}
                           initials={initials}
-                        />
-                        {renderProcess(procAfter, `after-${msg.id}`)}
-                      </React.Fragment>,
+                        />,
+                      );
+                    }
+                    return withSeparator(
+                      <MsgParts
+                        key={msg.id}
+                        parts={parts}
+                        // 私聊 / 群聊「成员视角」按全局设置选 native(bubble) / dsh 变体；
+                        // 群聊「全部」视角保持 bubble（数据源不同，见 richSource 注释）。
+                        variant={
+                          isGroupTab && !isMemberView
+                            ? "bubble"
+                            : streamStyle === "dsh"
+                              ? "dsh"
+                              : "bubble"
+                        }
+                        messageStatus={msg.status}
+                        secretAwaiting={secretAwaiting}
+                        bodyText={stripInjectedContext(
+                          ((msg as unknown as { content?: { text?: string } })
+                            ?.content?.text ?? "") as string,
+                        )}
+                        author={author}
+                        role={role}
+                        time={formatClockTime(msg.createdAt)}
+                        streaming={msg.status === "processing"}
+                        isMentionMe={isMentionMe}
+                        attachments={attachments}
+                        grouped={grouped}
+                        initials={initials}
+                      />,
                     );
                   }
-                  // 最新一轮：历史过程聚合放在身份栏之后，再完整渲染本轮过程与正文。
-                  return withSeparator(
-                    <MsgParts
-                      key={msg.id}
-                      parts={parts}
-                      variant={isGroupTab && !isMemberView ? "bubble" : streamStyle === "dsh" ? "dsh" : "bubble"}
-                      messageStatus={msg.status}
-                      secretAwaiting={secretAwaiting}
-                      bodyText={stripInjectedContext(((msg as unknown as { content?: { text?: string } })?.content?.text ?? "") as string)}
-                      author={author}
-                      role={role}
-                      time={formatClockTime(msg.createdAt)}
-                      streaming={msg.status === "processing"}
-                      isMentionMe={isMentionMe}
-                      attachments={attachments}
-                      resolveArtifactDoc={resolveArtifactDoc}
-                      fallbackDocsHref={fallbackDocsHref}
-                      grouped={grouped}
-                      leadingProcess={flushProc(`tail-${msg.id}`)}
-                      initials={initials}
-                    />,
-                  );
-                }
-                return withSeparator(
-                  <MsgParts
-                    key={msg.id}
-                    parts={parts}
-                    // 私聊 / 群聊「成员视角」按全局设置选 native(bubble) / dsh 变体；
-                    // 群聊「全部」视角保持 bubble（数据源不同，见 richSource 注释）。
-                    variant={isGroupTab && !isMemberView ? "bubble" : streamStyle === "dsh" ? "dsh" : "bubble"}
-                    messageStatus={msg.status}
-                    secretAwaiting={secretAwaiting}
-                    bodyText={stripInjectedContext(((msg as unknown as { content?: { text?: string } })?.content?.text ?? "") as string)}
-                    author={author}
-                    role={role}
-                    time={formatClockTime(msg.createdAt)}
-                    streaming={msg.status === "processing"}
-                    isMentionMe={isMentionMe}
-                    attachments={attachments}
-                    grouped={grouped}
-                    initials={initials}
-                  />,
-                );
-              }
-              if (msg.senderType === "system") {
-                // 平台在任务状态机节点写入的 system 消息：短的（「任务已开始，主 Agent：x」）
-                // 一行就够，保持原气泡观感；长的（任务 brief 200+ 字）按气泡铺开会变成
-                // 一个压过 agent 回复的大灰块，故改用「一行标记 + 点击展开」。
-                const systemText = ((msg as unknown as { content?: { text?: string } })?.content?.text ?? "") as string;
-                return withSeparator(
-                  systemText.length > SYSTEM_MARKER_COLLAPSE_THRESHOLD ? (
-                    <SystemMarker key={msg.id} text={systemText} time={formatClockTime(msg.createdAt)} />
-                  ) : (
-                    <ChatBubble key={msg.id} text={systemText} type="system" time={formatClockTime(msg.createdAt)} />
-                  ),
-                );
-              }
-              {
-                const rawText = (msg.content?.text ?? "") as string;
-                const cleaned = stripInjectedContext(rawText);
-                /**
-                 * 纯「注入上下文」消息（如 worker 每次派发拼进去的【团队上下文】）
-                 * 剥离后为空 ⇒ **整条不渲染**。
-                 *
-                 * 为什么必须隐藏整条：底层会话里每个 user 轮次都会带一段这类注入，
-                 * 全部展示会让成员视角被同一段背景说明刷屏（本地实测 5 条重复），
-                 * 而它本是只该进模型上下文的噪音。真实用户消息与派发通知不受影响。
-                 */
-                if (shouldHideInjectedOnlyMessage(rawText, cleaned, attachments.length)) return null;
-                return withSeparator(
-                  <ChatBubble key={msg.id} text={cleaned} type={asUserMessage ? "user" : "agent"} author={asUserMessage ? undefined : author} role={asUserMessage ? undefined : role} time={formatClockTime(msg.createdAt)} isMentionMe={isMentionMe} attachments={attachments} resolveArtifactDoc={resolveArtifactDoc} fallbackDocsHref={fallbackDocsHref} initials={asUserMessage ? undefined : initials} status={msg.status} />,
-                );
-              }
-              });
-            })()}
-            {!hideInlineStatus && loadingLabel && (
-              <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
-                <LoadingIndicator label={loadingLabel} />
-                {/* P5：用户主动停止本轮（不是重置会话） */}
-                <button
-                  type="button"
-                  data-testid="session-abort"
-                  aria-label="停止当前回合"
-                  disabled={abortMutation.isPending}
-                  onClick={() => abortMutation.mutate(undefined)}
+                  if (msg.senderType === "system") {
+                    // 平台在任务状态机节点写入的 system 消息：短的（「任务已开始，主 Agent：x」）
+                    // 一行就够，保持原气泡观感；长的（任务 brief 200+ 字）按气泡铺开会变成
+                    // 一个压过 agent 回复的大灰块，故改用「一行标记 + 点击展开」。
+                    const systemText = ((
+                      msg as unknown as { content?: { text?: string } }
+                    )?.content?.text ?? "") as string;
+                    return withSeparator(
+                      systemText.length > SYSTEM_MARKER_COLLAPSE_THRESHOLD ? (
+                        <SystemMarker
+                          key={msg.id}
+                          text={systemText}
+                          time={formatClockTime(msg.createdAt)}
+                        />
+                      ) : (
+                        <ChatBubble
+                          key={msg.id}
+                          text={systemText}
+                          type="system"
+                          time={formatClockTime(msg.createdAt)}
+                        />
+                      ),
+                    );
+                  }
+                  {
+                    const rawText = (msg.content?.text ?? "") as string;
+                    const cleaned = stripInjectedContext(rawText);
+                    /**
+                     * 纯「注入上下文」消息（如 worker 每次派发拼进去的【团队上下文】）
+                     * 剥离后为空 ⇒ **整条不渲染**。
+                     *
+                     * 为什么必须隐藏整条：底层会话里每个 user 轮次都会带一段这类注入，
+                     * 全部展示会让成员视角被同一段背景说明刷屏（本地实测 5 条重复），
+                     * 而它本是只该进模型上下文的噪音。真实用户消息与派发通知不受影响。
+                     */
+                    if (
+                      shouldHideInjectedOnlyMessage(
+                        rawText,
+                        cleaned,
+                        attachments.length,
+                      )
+                    )
+                      return null;
+                    return withSeparator(
+                      <ChatBubble
+                        key={msg.id}
+                        text={cleaned}
+                        type={asUserMessage ? "user" : "agent"}
+                        author={asUserMessage ? undefined : author}
+                        role={asUserMessage ? undefined : role}
+                        time={formatClockTime(msg.createdAt)}
+                        isMentionMe={isMentionMe}
+                        attachments={attachments}
+                        resolveArtifactDoc={resolveArtifactDoc}
+                        fallbackDocsHref={fallbackDocsHref}
+                        initials={asUserMessage ? undefined : initials}
+                        status={msg.status}
+                      />,
+                    );
+                  }
+                });
+              })()}
+              {!hideInlineStatus && loadingLabel && (
+                <div
                   style={{
-                    padding: `${space.xs}px ${space.md}px`,
-                    borderRadius: radius.pill,
-                    border: "1px solid rgba(220,38,38,0.35)",
-                    backgroundColor: "rgba(220,38,38,0.06)",
-                    color: "var(--color-danger-text)",
-                    fontSize: fontSize.sm,
-                    cursor: abortMutation.isPending ? "default" : "pointer",
-                    opacity: abortMutation.isPending ? 0.6 : 1,
-                    flexShrink: 0,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: space.sm,
                   }}
                 >
-                  {abortMutation.isPending ? "停止中…" : "停止"}
-                </button>
-              </div>
-            )}
-            {errorLabel && <MsgError kind={errorLabel.kind} detail={errorLabel.detail} time={formatClockTime(new Date().toISOString())} />}
-            {/* B12：瞬态 session 状态行复用 LoadingIndicator 的容器（testid=session-status，指示点 testid=session-status-dots）；仍在 messages.map 之外追加，不进消息数组。 */}
-            {!hideInlineStatus && sessionLabel && <LoadingIndicator label={sessionLabel} testid="session-status" dotsTestId="session-status-dots" />}
-          </div>
+                  <LoadingIndicator label={loadingLabel} />
+                  {/* P5：用户主动停止本轮（不是重置会话） */}
+                  <button
+                    type="button"
+                    data-testid="session-abort"
+                    aria-label="停止当前回合"
+                    disabled={abortMutation.isPending}
+                    onClick={() => abortMutation.mutate(undefined)}
+                    style={{
+                      padding: `${space.xs}px ${space.md}px`,
+                      borderRadius: radius.pill,
+                      border: "1px solid rgba(220,38,38,0.35)",
+                      backgroundColor: "rgba(220,38,38,0.06)",
+                      color: "var(--color-danger-text)",
+                      fontSize: fontSize.sm,
+                      cursor: abortMutation.isPending ? "default" : "pointer",
+                      opacity: abortMutation.isPending ? 0.6 : 1,
+                      flexShrink: 0,
+                    }}
+                  >
+                    {abortMutation.isPending ? "停止中…" : "停止"}
+                  </button>
+                </div>
+              )}
+              {errorLabel && (
+                <MsgError
+                  kind={errorLabel.kind}
+                  detail={errorLabel.detail}
+                  time={formatClockTime(new Date().toISOString())}
+                />
+              )}
+              {/* B12：瞬态 session 状态行复用 LoadingIndicator 的容器（testid=session-status，指示点 testid=session-status-dots）；仍在 messages.map 之外追加，不进消息数组。 */}
+              {!hideInlineStatus && sessionLabel && (
+                <LoadingIndicator
+                  label={sessionLabel}
+                  testid="session-status"
+                  dotsTestId="session-status-dots"
+                />
+              )}
+            </div>
           </div>
 
-          <div style={{ position: "relative", padding: compactHeight ? `${space.sm}px ${space.lg}px` : `${space.md}px ${space.xl}px`, backgroundColor: "var(--color-surface)", borderTop: `1px solid ${neutral[200]}` }}>
+          <div
+            style={{
+              position: "relative",
+              padding: compactHeight
+                ? `${space.sm}px ${space.lg}px`
+                : `${space.md}px ${space.xl}px`,
+              backgroundColor: "var(--color-surface)",
+              borderTop: `1px solid ${neutral[200]}`,
+            }}
+          >
             {sendError && (
-              <div data-testid="team-session-send-error" role="alert" style={{ ...(compactHeight ? { position: "absolute", left: 16, right: 16, bottom: "calc(100% + 6px)", zIndex: 35, boxShadow: "0 8px 24px rgba(15,23,42,.16)" } : { marginBottom: space.sm }), padding: `${space.xs}px ${space.md}px`, borderRadius: radius.md, border: "1px solid rgba(220,38,38,0.35)", backgroundColor: "rgba(220,38,38,0.06)", color: "var(--color-danger-text)", fontSize: fontSize.sm }}>
+              <div
+                data-testid="team-session-send-error"
+                role="alert"
+                style={{
+                  ...(compactHeight
+                    ? {
+                        position: "absolute",
+                        left: 16,
+                        right: 16,
+                        bottom: "calc(100% + 6px)",
+                        zIndex: 35,
+                        boxShadow: "0 8px 24px rgba(15,23,42,.16)",
+                      }
+                    : { marginBottom: space.sm }),
+                  padding: `${space.xs}px ${space.md}px`,
+                  borderRadius: radius.md,
+                  border: "1px solid rgba(220,38,38,0.35)",
+                  backgroundColor: "rgba(220,38,38,0.06)",
+                  color: "var(--color-danger-text)",
+                  fontSize: fontSize.sm,
+                }}
+              >
                 发送失败：{sendError}
               </div>
             )}
             {!compactHeight && isGroupTab && mentionable.length > 0 && (
-              <div data-testid="chat-quick-commands" style={{ display: "flex", alignItems: "center", gap: space.xs, flexWrap: "wrap", marginBottom: space.sm }}>
-                <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>快捷：</span>
+              <div
+                data-testid="chat-quick-commands"
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: space.xs,
+                  flexWrap: "wrap",
+                  marginBottom: space.sm,
+                }}
+              >
+                <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                  快捷：
+                </span>
                 {mentionable.slice(0, 3).map((m) => (
                   <button
                     key={`${m.id}-${m.instanceId ?? ""}`}
                     type="button"
-                    onClick={() => setInput((prev) => `${prev}${prev ? " " : ""}@${m.name} `)}
-                    style={{ border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", color: "var(--color-accent-text)", borderRadius: radius.pill, padding: "1px 8px", fontSize: fontSize.xs, cursor: "pointer", fontFamily: fontFamily.body }}
+                    onClick={() =>
+                      setInput((prev) => `${prev}${prev ? " " : ""}@${m.name} `)
+                    }
+                    style={{
+                      border: `1px solid ${neutral[200]}`,
+                      backgroundColor: "var(--color-surface)",
+                      color: "var(--color-accent-text)",
+                      borderRadius: radius.pill,
+                      padding: "1px 8px",
+                      fontSize: fontSize.xs,
+                      cursor: "pointer",
+                      fontFamily: fontFamily.body,
+                    }}
                   >
                     @{m.name}
                   </button>
                 ))}
-                <button type="button" onClick={() => setInput((prev) => `${prev}${prev ? " " : ""}@all `)} style={{ border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", color: "var(--color-warn-text)", borderRadius: radius.pill, padding: "1px 8px", fontSize: fontSize.xs, cursor: "pointer", fontFamily: fontFamily.body }}>@all 通知</button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setInput((prev) => `${prev}${prev ? " " : ""}@all `)
+                  }
+                  style={{
+                    border: `1px solid ${neutral[200]}`,
+                    backgroundColor: "var(--color-surface)",
+                    color: "var(--color-warn-text)",
+                    borderRadius: radius.pill,
+                    padding: "1px 8px",
+                    fontSize: fontSize.xs,
+                    cursor: "pointer",
+                    fontFamily: fontFamily.body,
+                  }}
+                >
+                  @all 通知
+                </button>
                 {delivered && (
-                  <span data-testid="chat-delivered-toast" style={{ marginLeft: "auto", fontSize: fontSize.xs, color: "var(--color-accent-text)" }}>✓ 已送达</span>
+                  <span
+                    data-testid="chat-delivered-toast"
+                    style={{
+                      marginLeft: "auto",
+                      fontSize: fontSize.xs,
+                      color: "var(--color-accent-text)",
+                    }}
+                  >
+                    ✓ 已送达
+                  </span>
                 )}
               </div>
             )}
@@ -2591,94 +4054,143 @@ export function TeamSessionView({
               sending={sendMutation.isPending}
               compact={compactHeight}
               taskId={panelTaskActive ? panelTask!.id : undefined}
-              placeholder={isGroupTab ? "输入消息，@ 成员或 @all 广播…" : `发送私聊给 ${teamAgentMembers.find((m) => `private:${privateChannelMap.get(m.instanceId ?? m.id)}` === activeTab)?.name ?? "私聊对象"}…`}
+              placeholder={
+                isGroupTab
+                  ? "输入消息，@ 成员或 @all 广播…"
+                  : `发送私聊给 ${teamAgentMembers.find((m) => `private:${privateChannelMap.get(m.instanceId ?? m.id)}` === activeTab)?.name ?? "私聊对象"}…`
+              }
             />
-            {!compactHeight && <div style={{ marginTop: space.xs, fontSize: fontSize.xs, color: neutral[400] }}>按团队复用 · 群聊消息按当前任务分区归属 {team.name}</div>}
+            {!compactHeight && (
+              <div
+                style={{
+                  marginTop: space.xs,
+                  fontSize: fontSize.xs,
+                  color: neutral[400],
+                }}
+              >
+                按团队复用 · 群聊消息按当前任务分区归属 {team.name}
+              </div>
+            )}
           </div>
         </div>
 
         {!hideRightPanel && (
-        <>
-        {taskPanel.collapsed ? (
-          <PanelExpandRail
-            side="right"
-            label="展开任务面板"
-            hint="团队/任务"
-            testId="task-panel-rail"
-            onExpand={taskPanel.expand}
-          />
-        ) : (
-        <>
-        <PanelGutter
-          side="right"
-          testId="task-panel-gutter"
-          label="调整任务面板宽度"
-          width={taskPanel.width}
-          onResizeStart={taskPanel.onResizeStart}
-          onNudge={taskPanel.nudge}
-          onCollapse={taskPanel.collapse}
-        />
+          <>
+            {taskPanel.collapsed ? (
+              <PanelExpandRail
+                side="right"
+                label="展开任务面板"
+                hint="团队/任务"
+                testId="task-panel-rail"
+                onExpand={taskPanel.expand}
+              />
+            ) : (
+              <>
+                <PanelGutter
+                  side="right"
+                  testId="task-panel-gutter"
+                  label="调整任务面板宽度"
+                  width={taskPanel.width}
+                  onResizeStart={taskPanel.onResizeStart}
+                  onNudge={taskPanel.nudge}
+                  onCollapse={taskPanel.collapse}
+                />
 
-        {/* 右侧双 Tab（团队 / 任务，团队常显，任务有当前任务时显示） */}
-        <div data-testid="task-panel" style={{ width: taskPanel.width, flexShrink: 0, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", backgroundColor: "var(--color-surface)", borderLeft: `1px solid ${neutral[200]}` }}>
-          {/* 计划文件上传：隐藏 input + 错误条（计划 Tab 的"上传"按钮触发） */}
-          <input
-            ref={planUploadInputRef}
-            type="file"
-            accept=".md,text/markdown"
-            data-testid="plan-doc-upload-input"
-            style={{ display: "none" }}
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              e.target.value = "";
-              void handlePlanFilePicked(file);
-            }}
-          />
-          {planUploadError && (
-            <div data-testid="plan-doc-upload-error" style={{ flexShrink: 0, padding: `${space.xs}px ${space.md}px`, fontSize: fontSize.xs, color: "var(--color-danger-text)", backgroundColor: "rgba(220,38,38,0.08)", borderBottom: `1px solid rgba(220,38,38,0.20)` }}>
-              {planUploadError}
-            </div>
-          )}
-          <TaskRightTabs
-            team={team}
-            task={panelTask}
-            taskId={panelTask?.id ?? ""}
-            selectedTaskId={effectivePanelTaskId}
-            onSelectTask={handleSelectPanelTask}
-            onOpenTaskDetail={(tid: string) => {
-              setTaskDetailTaskId(tid);
-              setTaskDetailOpen(true);
-            }}
-            artifactsQuery={artifactsQuery}
-            planArtifactsQuery={planArtifactsQuery}
-            planDocsQuery={planDocsQuery}
-            planStepsQuery={planStepsQuery}
-            issuesQuery={issuesQuery}
-            agents={panelAgentMembers}
-            onEditTaskInfo={() => setTaskEditOpen(true)}
-            onOpenArtifacts={() => router.push(`/docs?teamId=${teamId}`)}
-            onOpenIssues={() =>
-              router.push(
-                panelTask?.id
-                  ? `/issues?teamId=${teamId}&taskId=${panelTask.id}`
-                  : `/teams/${teamId}/tasks`,
-              )
-            }
-            onToggleManagedMode={(v: boolean) => { if (!managedModeMutation.isPending) managedModeMutation.mutate(v); }}
-            onOpenIssueDetail={(issueId: string) => setDetailIssueId(issueId)}
-            onOpenArtifactDoc={(a: ArtifactItem) => {
-              const items = (artifactsQuery.data?.items ?? []) as { id: string; title: string }[];
-              if (panelTask) router.push(`/docs/${panelTask.id}?doc=${docIdFor(a.title, a.id, items)}`);
-            }}
-            onUploadPlanDoc={() => {
-              setPlanUploadError(null);
-              planUploadInputRef.current?.click();
-            }}
-          />
-        </div>
-        </>
-        )}
-        </>
+                {/* 右侧双 Tab（团队 / 任务，团队常显，任务有当前任务时显示） */}
+                <div
+                  data-testid="task-panel"
+                  style={{
+                    width: taskPanel.width,
+                    flexShrink: 0,
+                    minHeight: 0,
+                    display: "flex",
+                    flexDirection: "column",
+                    overflow: "hidden",
+                    backgroundColor: "var(--color-surface)",
+                    borderLeft: `1px solid ${neutral[200]}`,
+                  }}
+                >
+                  {/* 计划文件上传：隐藏 input + 错误条（计划 Tab 的"上传"按钮触发） */}
+                  <input
+                    ref={planUploadInputRef}
+                    type="file"
+                    accept=".md,text/markdown"
+                    data-testid="plan-doc-upload-input"
+                    style={{ display: "none" }}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      void handlePlanFilePicked(file);
+                    }}
+                  />
+                  {planUploadError && (
+                    <div
+                      data-testid="plan-doc-upload-error"
+                      style={{
+                        flexShrink: 0,
+                        padding: `${space.xs}px ${space.md}px`,
+                        fontSize: fontSize.xs,
+                        color: "var(--color-danger-text)",
+                        backgroundColor: "rgba(220,38,38,0.08)",
+                        borderBottom: `1px solid rgba(220,38,38,0.20)`,
+                      }}
+                    >
+                      {planUploadError}
+                    </div>
+                  )}
+                  <TaskRightTabs
+                    team={team}
+                    task={panelTask}
+                    taskId={panelTask?.id ?? ""}
+                    selectedTaskId={effectivePanelTaskId}
+                    onSelectTask={handleSelectPanelTask}
+                    onOpenTaskDetail={(tid: string) => {
+                      setTaskDetailTaskId(tid);
+                      setTaskDetailOpen(true);
+                    }}
+                    artifactsQuery={artifactsQuery}
+                    planArtifactsQuery={planArtifactsQuery}
+                    planDocsQuery={planDocsQuery}
+                    planStepsQuery={planStepsQuery}
+                    issuesQuery={issuesQuery}
+                    agents={panelAgentMembers}
+                    onEditTaskInfo={() => setTaskEditOpen(true)}
+                    onOpenArtifacts={() =>
+                      router.push(`/docs?teamId=${teamId}`)
+                    }
+                    onOpenIssues={() =>
+                      router.push(
+                        panelTask?.id
+                          ? `/issues?teamId=${teamId}&taskId=${panelTask.id}`
+                          : `/teams/${teamId}/tasks`,
+                      )
+                    }
+                    onToggleManagedMode={(v: boolean) => {
+                      if (!managedModeMutation.isPending)
+                        managedModeMutation.mutate(v);
+                    }}
+                    onOpenIssueDetail={(issueId: string) =>
+                      setDetailIssueId(issueId)
+                    }
+                    onOpenArtifactDoc={(a: ArtifactItem) => {
+                      const items = (artifactsQuery.data?.items ?? []) as {
+                        id: string;
+                        title: string;
+                      }[];
+                      if (panelTask)
+                        router.push(
+                          `/docs/${panelTask.id}?doc=${docIdFor(a.title, a.id, items)}`,
+                        );
+                    }}
+                    onUploadPlanDoc={() => {
+                      setPlanUploadError(null);
+                      planUploadInputRef.current?.click();
+                    }}
+                  />
+                </div>
+              </>
+            )}
+          </>
         )}
 
         {/* 任务信息编辑弹窗 */}
@@ -2688,15 +4200,24 @@ export function TeamSessionView({
             open={taskEditOpen}
             onClose={() => setTaskEditOpen(false)}
             onSaved={() => {
-              queryClient.invalidateQueries({ queryKey: ["task", effectivePanelTaskId], exact: true });
-              queryClient.invalidateQueries({ queryKey: ["team", teamId], exact: true });
+              queryClient.invalidateQueries({
+                queryKey: ["task", effectivePanelTaskId],
+                exact: true,
+              });
+              queryClient.invalidateQueries({
+                queryKey: ["team", teamId],
+                exact: true,
+              });
             }}
           />
         ) : null}
 
         {/* 任务详情抽屉（替代已删除的 /tasks/:id 路由页） */}
         {taskDetailTaskId && taskDetailOpen ? (
-          <TaskDetailDrawer taskId={taskDetailTaskId} onClose={() => setTaskDetailOpen(false)} />
+          <TaskDetailDrawer
+            taskId={taskDetailTaskId}
+            onClose={() => setTaskDetailOpen(false)}
+          />
         ) : null}
 
         {/* Issue 详情弹窗 */}
@@ -2705,7 +4226,12 @@ export function TeamSessionView({
           open={!!detailIssueId}
           onClose={() => setDetailIssueId(null)}
           agents={issueModalAgents}
-          onChanged={() => queryClient.invalidateQueries({ queryKey: ["task-issues", effectivePanelTaskId], exact: true })}
+          onChanged={() =>
+            queryClient.invalidateQueries({
+              queryKey: ["task-issues", effectivePanelTaskId],
+              exact: true,
+            })
+          }
         />
 
         {/* Agent 提问/权限确认弹窗 */}
@@ -2715,7 +4241,9 @@ export function TeamSessionView({
           submitting={questionSubmitting}
           onClose={() => {
             const closingId = pendingQuestion?.id;
-            setQuestionQueue((prev) => (closingId ? prev.filter((q) => q.id !== closingId) : prev));
+            setQuestionQueue((prev) =>
+              closingId ? prev.filter((q) => q.id !== closingId) : prev,
+            );
           }}
           onSubmit={handleQuestionSubmit}
         />
@@ -2754,7 +4282,15 @@ export function TeamSessionView({
               <span style={{ fontSize: 28, lineHeight: 1 }} aria-hidden>
                 📎
               </span>
-              <span style={{ fontSize: fontSize.lg, fontWeight: 600, color: neutral[800] }}>松开即可上传</span>
+              <span
+                style={{
+                  fontSize: fontSize.lg,
+                  fontWeight: 600,
+                  color: neutral[800],
+                }}
+              >
+                松开即可上传
+              </span>
               <span style={{ fontSize: fontSize.sm, color: neutral[500] }}>
                 支持一次拖入多个文件 · 单个文件不超过 20MB · 最多 10 个
               </span>

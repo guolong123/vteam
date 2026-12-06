@@ -62,15 +62,38 @@ describe('extractVariables / renderMessageTemplate / evaluateFilter', () => {
     ).toEqual({ f: 'true' });
   });
 
-  it('renderMessageTemplate: {{name}} 纯插值（变量表外路径→空串）', () => {
+  it('renderMessageTemplate: 变量表插值 + 原始 payload 字段可直接访问，缺失为空', () => {
     const data = { a: { b: 'X' }, c: { d: 'Y' } };
     const vars = [
       { name: 'b', path: 'a.b' },
       { name: 'd', path: 'c.d' },
     ];
+    // 变量表值优先；payload 字段（如 a.b）也可直接取；真正不存在才为空
     expect(
       renderMessageTemplate('[{{b}}] {{d}} {{missing}} {{a.b}}', vars, data),
-    ).toBe('[X] Y  ');
+    ).toBe('[X] Y  X');
+  });
+
+  it('renderMessageTemplate: Jinja2 风格条件/循环/过滤器', () => {
+    const data = {
+      note: '/review',
+      labels: ['ci-success', 'need-review'],
+      user: { login: 'guojongg' },
+    };
+    const vars = [{ name: 'content', path: 'note' }];
+    expect(
+      renderMessageTemplate(
+        '{% if content == "/review" %}审核：{{ user.login | upper }}{% else %}其他{% endif %}\n{% for l in labels %}- {{ l }}\n{% endfor %}共 {{ labels | length }} 个标签',
+        vars,
+        data,
+      ),
+    ).toBe('审核：GUOJONGG\n- ci-success\n- need-review\n共 2 个标签');
+  });
+
+  it('renderMessageTemplate: 语法错误回退原文（不阻断投递）', () => {
+    expect(renderMessageTemplate('{% if x %}broken', [], {})).toBe(
+      '{% if x %}broken',
+    );
   });
 
   it('renderMessageTemplate: 空模板/空变量表', () => {
