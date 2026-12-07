@@ -649,28 +649,28 @@ export class NotificationDispatcherService
         throw new Error(`成员 ${opts.memberId} 不存在或已停用`);
       }
       const memberChannels = await this.boundChannelsOfMember(opts.memberId);
-      const memberAvailable = memberChannels
-        .filter((c) => c.enabled)
-        .map((c) => `${c.id}(${c.name})`);
-      if (memberChannels.length === 0) {
-        throw new NotificationChannelNotBoundError(
-          opts.memberId,
-          memberAvailable,
+      // ⚠️ 成员**没有任何绑定**时回退团队绑定：团队会话同样带 memberId，
+      // 在此直接抛「未绑定」会让团队级渠道（团队「通知渠道」页绑定的 webhook）
+      // 永远不可用，且错误把成员 id 当团队 id 打印，指向完全错误的排查方向。
+      // 成员有绑定则保持成员优先（P5/D16/Q26 语义）。
+      if (memberChannels.length > 0) {
+        const memberAvailable = memberChannels
+          .filter((c) => c.enabled)
+          .map((c) => `${c.id}(${c.name})`);
+        const memberCh = memberChannels.find(
+          (c) => c.id === target || c.name === target,
         );
+        if (!memberCh) {
+          throw new NotificationChannelNotFoundError(
+            opts.memberId,
+            target,
+            memberAvailable,
+          );
+        }
+        if (!memberCh.enabled) throw new Error(`渠道 ${target} 已停用`);
+        await this.dispatchToChannel(memberCh, { kind: 'markdown', text });
+        return;
       }
-      const memberCh = memberChannels.find(
-        (c) => c.id === target || c.name === target,
-      );
-      if (!memberCh) {
-        throw new NotificationChannelNotFoundError(
-          opts.memberId,
-          target,
-          memberAvailable,
-        );
-      }
-      if (!memberCh.enabled) throw new Error(`渠道 ${target} 已停用`);
-      await this.dispatchToChannel(memberCh, { kind: 'markdown', text });
-      return;
     }
 
     const teamId = opts?.teamId ?? (await this.teamIdOfTask(taskId));
