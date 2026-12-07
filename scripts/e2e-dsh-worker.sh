@@ -26,7 +26,7 @@ API="${VTEAM_API:-http://localhost:13000/api/v1}"
 WEB="${VTEAM_WEB:-http://localhost:13001}"
 CONTAINER_WORKER="${VTEAM_WORKER_CONTAINER:-vteam-trial-worker-dsh}"
 CONTAINER_INSPECT="${VTEAM_INSPECT_CONTAINER:-vteam-trial-dsh-inspect}"
-DSH_VERSION_EXPECT="${VTEAM_DSH_VERSION:-0.2.2-alpha.2}"
+DSH_VERSION_EXPECT="${VTEAM_DSH_VERSION:-0.2.3-alpha.4}"
 QUICK=0
 [ "${1:-}" = "--quick" ] && QUICK=1
 

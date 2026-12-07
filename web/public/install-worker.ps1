@@ -78,8 +78,8 @@
     非管理员 → $env:LOCALAPPDATA\vteam-worker。
 
 .PARAMETER Opencode
-    opencode CLI 的 npm spec，缺省 @opencode/cli@2.3.2（与 worker/Dockerfile 同版）。
-    可传 2.3.2 / v2.3.2 / latest / 完整 spec；装完强制自检主版本 == 2。
+    opencode CLI 的 npm spec，缺省 @opencode/cli@2.4.5（与 worker/Dockerfile 同版）。
+    可传 2.4.5 / v2.4.5 / latest / 完整 spec；装完强制自检主版本 == 2。
 
 .PARAMETER NodeVersion
     便携 Node 版本，缺省 v22.12.0（与 Linux 安装脚本同版，避免两条路径版本分叉）。
@@ -173,7 +173,7 @@ param(
     [Alias('InstallDir')]
     [string]$Dir = '',
 
-    [string]$Opencode = '@opencode/cli@2.3.2',
+    [string]$Opencode = '@opencode/cli@2.4.5',
 
     [string]$NodeVersion = 'v22.12.0',
 
@@ -211,7 +211,7 @@ $Script:TaskName = 'vteam-worker'
 $Script:FirewallRuleName = 'vteam-worker-exec'
 $Script:ExecPort = 4198
 $Script:Tag = '[install-worker]'
-$Script:DefaultOpencodeSpec = '@opencode/cli@2.3.2'
+$Script:DefaultOpencodeSpec = '@opencode/cli@2.4.5'
 $Script:WinswFileName = 'vteam-worker-service.exe'
 
 # ==========================================================================
@@ -756,16 +756,16 @@ function Resolve-OpencodeSpec {
     $value = $Spec.Trim()
     if ($value -eq '') { return $Script:DefaultOpencodeSpec }
     if ($value -ieq 'latest') {
-        Write-Warn 'opencode spec 传了 latest（浮动标签）：控制面按 opencode 版本串精确过滤 worker，建议钉版本（缺省 2.3.2）。'
+        Write-Warn 'opencode spec 传了 latest（浮动标签）：控制面按 opencode 版本串精确过滤 worker，建议钉版本（缺省 2.4.5）。'
         return '@opencode/cli@latest'
     }
     if ($value -match '^[vV]?\d') {
         return ('@opencode/cli@{0}' -f ($value -replace '^[vV]', ''))
     }
-    if ($value -match '^@[^/]+/[^@]+@.+$') { return $value }   # 完整 scoped spec：@opencode/cli@2.3.2
+    if ($value -match '^@[^/]+/[^@]+@.+$') { return $value }   # 完整 scoped spec：@opencode/cli@2.4.5
     if ($value -match '^@[^/]+/[^@]+$') {
         Write-Warn ("opencode spec 未带版本（{0}）：按缺省版本钉住，避免装到 v3（worker 驱动只验证过 v2）。" -f $value)
-        return ('{0}@2.3.2' -f $value)
+        return ('{0}@2.4.5' -f $value)
     }
     return $value
 }
@@ -863,9 +863,9 @@ function Invoke-OpencodeEnsure {
     }
     Write-Detail ("opencode 版本输出：{0}" -f $info.Text)
     if ($info.Major -ne 2) {
-        throw ("opencode 主版本为 $($info.Major)（$($info.Text)）：worker 只支持 v2（本仓库对着 @opencode/cli@2.3.2 验证）。`n" +
+        throw ("opencode 主版本为 $($info.Major)（$($info.Text)）：worker 只支持 v2（本仓库对着 @opencode/cli@2.4.5 验证）。`n" +
             "  v1 已冻结在 1.19.3（永远到不了 v2），v3 未经 worker 驱动验证。`n" +
-            "  请用 -Opencode 2.3.2 显式钉版本后重跑安装器。")
+            "  请用 -Opencode 2.4.5 显式钉版本后重跑安装器。")
     }
     Write-Ok ("opencode 就绪：{0}（{1}）" -f $bin, $info.Text)
     return $bin

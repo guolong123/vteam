@@ -635,9 +635,15 @@ export class NotificationDispatcherService
   async sendToChannelByIdOrName(
     taskId: string | null,
     target: string,
-    text: string,
+    message: string | OutboundMessage,
     opts?: { teamId?: string | null; memberId?: string | null },
   ): Promise<void> {
+    // 兼容旧调用（纯文本 = markdown）；新调用可传完整的 OutboundMessage
+    // （markdown_v2 / image / news / file / voice / template_card）。
+    const msg: OutboundMessage =
+      typeof message === 'string'
+        ? { kind: 'markdown', text: message }
+        : message;
     // P5（D16/Q26）：成员全局会话下 channel_send 优先按成员绑定解析；
     // 成员已停用 → 直接拒绝（停用成员保留绑定但不参与解析）。
     if (opts?.memberId) {
@@ -649,28 +655,28 @@ export class NotificationDispatcherService
         throw new Error(`成员 ${opts.memberId} 不存在或已停用`);
       }
       const memberChannels = await this.boundChannelsOfMember(opts.memberId);
-      const memberAvailable = memberChannels
-        .filter((c) => c.enabled)
-        .map((c) => `${c.id}(${c.name})`);
-      if (memberChannels.length === 0) {
-        throw new NotificationChannelNotBoundError(
-          opts.memberId,
-          memberAvailable,
+      // ⚠️ 成员**没有任何绑定**时回退团队绑定：团队会话同样带 memberId，
+      // 在此直接抛「未绑定」会让团队级渠道（团队「通知渠道」页绑定的 webhook）
+      // 永远不可用，且错误把成员 id 当团队 id 打印，指向完全错误的排查方向。
+      // 成员有绑定则保持成员优先（P5/D16/Q26 语义）。
+      if (memberChannels.length > 0) {
+        const memberAvailable = memberChannels
+          .filter((c) => c.enabled)
+          .map((c) => `${c.id}(${c.name})`);
+        const memberCh = memberChannels.find(
+          (c) => c.id === target || c.name === target,
         );
+        if (!memberCh) {
+          throw new NotificationChannelNotFoundError(
+            opts.memberId,
+            target,
+            memberAvailable,
+          );
+        }
+        if (!memberCh.enabled) throw new Error(`渠道 ${target} 已停用`);
+        await this.dispatchToChannel(memberCh, msg);
+        return;
       }
-      const memberCh = memberChannels.find(
-        (c) => c.id === target || c.name === target,
-      );
-      if (!memberCh) {
-        throw new NotificationChannelNotFoundError(
-          opts.memberId,
-          target,
-          memberAvailable,
-        );
-      }
-      if (!memberCh.enabled) throw new Error(`渠道 ${target} 已停用`);
-      await this.dispatchToChannel(memberCh, { kind: 'markdown', text });
-      return;
     }
 
     const teamId = opts?.teamId ?? (await this.teamIdOfTask(taskId));
@@ -688,7 +694,7 @@ export class NotificationDispatcherService
       throw new NotificationChannelNotFoundError(teamId, target, available);
     }
     if (!ch.enabled) throw new Error(`渠道 ${target} 已停用`);
-    await this.dispatchToChannel(ch, { kind: 'markdown', text });
+    await this.dispatchToChannel(ch, msg);
   }
 
   /** 任务 → 团队（null = 任务不存在或未关联团队）。 */
@@ -742,11 +748,18 @@ export class NotificationDispatcherService
 
   /**
    * per-channel 串行队列：同一渠道内消息按提交顺序串行发送，避免乱序。
-   * 每次发送单条 delivery 记录（pending → ok/failed），异常仅记日志不抛出阻断队列。
+   * 每次发送单条 delivery 记录（pending → ok/failed）。
+   *
+   * ⚠️ 队列链本身永不 reject（一条失败不能阻断同渠道后续消息），但**本次调用的
+   * 失败必须抛给 await 方**：否则 channel_send 对 agent 永远回「已发送」，
+   * 企微的 42045/301017 之类的拒绝只留在 server 日志里（2026-12-07 实测踩到）。
    */
   async dispatchToChannel(channel: any, msg: OutboundMessage): Promise<void> {
     const prev = this.queues.get(channel.id) ?? Promise.resolve();
+    let failure: unknown;
+    let failed = false;
     const next = prev
+      .catch(() => {})
       .then(async () => {
         let deliveryId: string | null = null;
         try {
@@ -782,6 +795,8 @@ export class NotificationDispatcherService
             } catch {}
           }
         } catch (e) {
+          failed = true;
+          failure = e;
           const errMsg = (e as Error).message ?? String(e);
           this.logger.error(
             `dispatchToChannel failed channel=${channel.id}: ${errMsg}`,
@@ -809,10 +824,10 @@ export class NotificationDispatcherService
             }
           } catch {}
         }
-      })
-      .catch(() => {});
+      });
 
     this.queues.set(channel.id, next);
-    return next;
+    await next;
+    if (failed) throw failure;
   }
 }

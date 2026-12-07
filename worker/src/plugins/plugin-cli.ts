@@ -223,12 +223,21 @@ export async function runPluginCli(
       if (settled) return;
       if (outputExceeded) return;
       if (code !== 0) {
+        // 带上子进程输出：只有 exit code 时，UI/日志里只能看到「非零退出（exit=1）」，
+        // 真正原因（如 `Plugin is not configured` / 网络错误）被丢掉，无法排查。
+        const detail = [
+          redactSecrets(stdout, options.serverPassword, env).trim(),
+          redactSecrets(stderr, options.serverPassword, env).trim(),
+        ]
+          .filter(Boolean)
+          .join(' | ')
+          .slice(0, 2000);
         finishError(
           new PluginCliError(
             'exit',
             action,
             target,
-            `非零退出（exit=${String(code)}）`,
+            `非零退出（exit=${String(code)}）${detail ? `：${detail}` : ''}`,
             code ?? undefined,
           ),
         );

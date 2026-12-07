@@ -445,7 +445,7 @@ describe('TriggersService（GET 列表 + DELETE 取消，mocked Prisma，无 DB�
       });
     });
 
-    it('hook_fire：description 取 hook wakeText（空白折叠 + 截断 120）', async () => {
+    it('hook_fire：description 截断 120，descriptionFull 保留全文（详情用）', async () => {
       const { svc, prisma } = makeService();
       enrichedMocks(prisma);
       prisma.hook.findMany.mockResolvedValue([
@@ -466,6 +466,10 @@ describe('TriggersService（GET 列表 + DELETE 取消，mocked Prisma，无 DB�
 
       expect(out.items[0].display.description).toBe(
         `x y${'z'.repeat(200)}`.slice(0, 120),
+      );
+      // 详情用全文：不做 120 截断（列表截断只是展示需要，原始 wakeText 完整在库）
+      expect(out.items[0].display.descriptionFull).toBe(
+        `x\n\ny${'z'.repeat(200)}`,
       );
       expect(out.items[0].display.scopeLabel).toBe('S9 历史数据准确性测试');
       expect(out.items[0].display.ownerLabel).toBe('开发者-1（developer）');

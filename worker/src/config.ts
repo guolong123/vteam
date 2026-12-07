@@ -132,6 +132,12 @@ export interface WorkerConfig {
    * env 解析只做形状校验（`parseServeExtraArgs`）；保留参数在 `OpencodeServer` 启动时再拒。
    */
   opencodeServeExtraArgs: string[];
+  /**
+   * 启动时 opencode 低于最低支持版本（2.4.5）→ 自动 `npm i -g` 升级（默认开启）。
+   * worker 自更新只覆盖自身发布包，不会升级独立的 opencode npm 包；关闭用
+   * WORKER_AUTO_UPGRADE_OPENCODE=0。
+   */
+  autoUpgradeOpencode: boolean;
   /** C2：worker 默认模型（env WORKER_DEFAULT_MODEL，id 格式 providerID/modelID）；未设 = 不指定（serve 默认） */
   defaultModelId?: string;
   /**
@@ -646,6 +652,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
     workerAdvertiseHostExplicit: advertiseHostRaw.length > 0,
     opencodeServeHostname: (env.OPENCODE_SERVE_HOSTNAME ?? '').trim() || '127.0.0.1',
     opencodeServeExtraArgs: parseServeExtraArgs(env.OPENCODE_SERVE_EXTRA_ARGS),
+    autoUpgradeOpencode: parseBool(
+      'WORKER_AUTO_UPGRADE_OPENCODE',
+      env.WORKER_AUTO_UPGRADE_OPENCODE,
+      true,
+    ),
     defaultModelId: (env.WORKER_DEFAULT_MODEL ?? '').trim() || undefined,
     mcpUrl: (env.WORKER_MCP_URL ?? '').trim() || undefined,
     workerExecPort: parseNonNegativeInt('WORKER_EXEC_PORT', env.WORKER_EXEC_PORT, 4198),

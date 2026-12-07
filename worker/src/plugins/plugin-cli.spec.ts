@@ -197,6 +197,22 @@ describe('plugin CLI 有界执行/统一错误', () => {
     await expect(promise).rejects.toMatchObject({ code: 'exit', exitCode: 7 });
   });
 
+  it('非零退出时错误携带 stdout/stderr（否则只剩 exit=1 无从排查）', async () => {
+    const child = new FakeChild();
+    mockedSpawn.mockReturnValue(child);
+    const promise = runPluginCli('check', '@acme/plugin', {
+      isolationScope: scope(),
+      serverUrl: 'http://127.0.0.1:4096',
+    });
+    child.stdout.emit('data', Buffer.from('some stdout'));
+    child.stderr.emit('data', Buffer.from('Error: Plugin is not configured'));
+    child.emit('close', 1);
+    await expect(promise).rejects.toMatchObject({
+      code: 'exit',
+      message: expect.stringContaining('Plugin is not configured'),
+    });
+  });
+
   it('stdout 超过上限归一为 output-limit', async () => {
     const child = new FakeChild();
     mockedSpawn.mockReturnValue(child);

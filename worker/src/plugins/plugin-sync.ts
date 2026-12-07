@@ -800,7 +800,9 @@ export class PluginSynchronizer {
       const installedVersion =
         action === 'update'
           ? (parsedVersion ?? current.installedVersion)
-          : current.installedVersion;
+          : // check 的输出就是 serve 侧的实际版本（`<name> <ver> (current)`）：
+            // 历史记账为空时用它回填，否则页面永远显示「已安装版本: —」。
+            (current.installedVersion ?? parsedVersion);
       const updateAvailable =
         action === 'update'
           ? false

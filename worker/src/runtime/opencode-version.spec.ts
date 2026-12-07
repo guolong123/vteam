@@ -10,7 +10,10 @@ import * as path from 'node:path';
 
 import {
   assertOpencodeVersionSupported,
+  compareOpencodeVersions,
+  ensureMinimumOpencodeVersion,
   formatOpencodeVersion,
+  isOpencodeVersionBelowMinimum,
   MIN_OPENCODE_MAJOR,
   normalizeOpencodeVersion,
   parseOpencodeVersion,
@@ -255,5 +258,107 @@ describe('锁版规格防漂移（代码常量 ↔ Dockerfile ARG）', () => {
     for (const ref of refs) {
       expect(ref).toBe(version);
     }
+  });
+});
+
+describe('最低版本约束与自动升级', () => {
+  it('compareOpencodeVersions 按三元组比较', () => {
+    expect(
+      compareOpencodeVersions(
+        parseOpencodeVersion('2.4.5'),
+        parseOpencodeVersion('2.4.5'),
+      ),
+    ).toBe(0);
+    expect(
+      compareOpencodeVersions(
+        parseOpencodeVersion('2.1.2'),
+        parseOpencodeVersion('2.4.5'),
+      ),
+    ).toBe(-1);
+    expect(
+      compareOpencodeVersions(
+        parseOpencodeVersion('2.10.0'),
+        parseOpencodeVersion('2.4.5'),
+      ),
+    ).toBe(1);
+  });
+
+  it('isOpencodeVersionBelowMinimum：低于 true，等于/高于 false，认不出 false', () => {
+    expect(isOpencodeVersionBelowMinimum(parseOpencodeVersion('2.1.2'))).toBe(
+      true,
+    );
+    expect(isOpencodeVersionBelowMinimum(parseOpencodeVersion('2.4.4'))).toBe(
+      true,
+    );
+    expect(isOpencodeVersionBelowMinimum(parseOpencodeVersion('2.4.5'))).toBe(
+      false,
+    );
+    expect(isOpencodeVersionBelowMinimum(parseOpencodeVersion('2.10.0'))).toBe(
+      false,
+    );
+    expect(isOpencodeVersionBelowMinimum(parseOpencodeVersion('garbage'))).toBe(
+      false,
+    );
+  });
+
+  it('低于最低版本 → 执行安装并返回升级后的版本', () => {
+    const warn = jest.fn();
+    const runInstall = jest
+      .fn()
+      .mockReturnValue({ ok: true, detail: 'added 1 package' });
+    const detect = jest.fn(() => parseOpencodeVersion('opencode v2.4.5'));
+
+    const after = ensureMinimumOpencodeVersion(
+      parseOpencodeVersion('opencode v2.1.2'),
+      { detect, runInstall, logger: { warn } },
+    );
+
+    expect(runInstall).toHaveBeenCalledWith(REQUIRED_OPENCODE_CLI_SPEC);
+    expect(formatOpencodeVersion(after)).toBe('2.4.5');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('自动升级完成'));
+  });
+
+  it('已达到最低版本 → 不执行安装', () => {
+    const runInstall = jest.fn();
+    const info = parseOpencodeVersion('opencode v2.4.5');
+    expect(
+      ensureMinimumOpencodeVersion(info, { detect: () => info, runInstall }),
+    ).toBe(info);
+    expect(runInstall).not.toHaveBeenCalled();
+  });
+
+  it('enabled=false → 不升级', () => {
+    const runInstall = jest.fn();
+    ensureMinimumOpencodeVersion(parseOpencodeVersion('2.1.2'), {
+      detect: () => parseOpencodeVersion('2.1.2'),
+      runInstall,
+      enabled: false,
+    });
+    expect(runInstall).not.toHaveBeenCalled();
+  });
+
+  it('安装失败 → 保留原版本并告警（不判死）', () => {
+    const warn = jest.fn();
+    const info = parseOpencodeVersion('opencode v2.1.2');
+    const after = ensureMinimumOpencodeVersion(info, {
+      detect: () => info,
+      runInstall: () => ({ ok: false, detail: 'EACCES: permission denied' }),
+      logger: { warn },
+    });
+    expect(after).toBe(info);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('自动升级失败'));
+  });
+
+  it('安装成功但 PATH 里仍是旧版 → 告警并返回探测值', () => {
+    const warn = jest.fn();
+    const after = ensureMinimumOpencodeVersion(parseOpencodeVersion('2.1.2'), {
+      detect: () => parseOpencodeVersion('opencode v2.1.2'),
+      runInstall: () => ({ ok: true, detail: '' }),
+      logger: { warn },
+    });
+    expect(formatOpencodeVersion(after)).toBe('2.1.2');
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('升级命令成功但版本仍为'),
+    );
   });
 });

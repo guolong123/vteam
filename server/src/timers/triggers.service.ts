@@ -54,7 +54,10 @@ export interface TriggerDisplay {
   scopeTeam: string | null;
   ownerLabel: string;
   taskLabel: string | null;
+  /** 列表用短描述（长文本截断）。 */
   description: string;
+  /** 详情用完整内容（目前仅 hook 行有超长原文；缺省回退 description）。 */
+  descriptionFull?: string;
   /** 触发机制（前端 Tab / 详情分组依据）。 */
   mechanism: 'once' | 'repeat' | 'condition' | 'system';
   /** 触发机制中文名（一次性定时 / 周期定时 / 条件触发 / 系统自动）。 */
@@ -662,6 +665,29 @@ export class TriggersService {
     return v.replace(/\s+/g, ' ').trim().slice(0, max);
   }
 
+  /**
+   * 详情用完整内容：不做 120 字截断。
+   *
+   * 列表的 description 是刻意截断的（长唤醒词会撑爆行），但详情抽屉应能看到全文。
+   * 目前只有 hook 行的 wakeText 可能超长（入库上限 2000）；其余类型的人话本身很短，
+   * 返回 undefined 让前端回退 description。
+   */
+  private fullDescriptionOf(
+    row: Trigger,
+    p: Record<string, unknown>,
+    ctx: DisplayCtx,
+  ): string | undefined {
+    if (
+      row.kind !== TRIGGER_KIND.HOOK_FIRE &&
+      row.kind !== TRIGGER_KIND.HOOK_POLL
+    ) {
+      return undefined;
+    }
+    const hookId = this.str(p['hookId']);
+    const hook = hookId ? ctx.hooks.get(hookId) : undefined;
+    return hook?.wakeText?.trim() || undefined;
+  }
+
   private kindLabel(kind: string): string {
     return TRIGGER_KIND_LABEL[kind] ?? kind;
   }
@@ -790,6 +816,7 @@ export class TriggersService {
       ownerLabel,
       taskLabel,
       description: this.buildDescription(row, p, ctx, task ?? null),
+      descriptionFull: this.fullDescriptionOf(row, p, ctx),
       mechanism: mechanism.key,
       mechanismLabel: mechanism.label,
       scheduleText: this.scheduleTextOf(row, hook),

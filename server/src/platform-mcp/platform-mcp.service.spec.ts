@@ -7384,7 +7384,7 @@ describe('PlatformMcpService', () => {
       expect(outboundDispatcher.sendToChannelByIdOrName).toHaveBeenCalledWith(
         taskId,
         'nc_0000000001',
-        'hello world',
+        { kind: 'markdown', text: 'hello world' },
         { teamId: null },
       );
       expect(result).toEqual({
@@ -7505,6 +7505,123 @@ describe('PlatformMcpService', () => {
 
       expect(result.content[0].text).toMatch(/发送失败:.*4000/);
       expect(result.isError).toBe(true);
+      expect(outboundDispatcher.sendToChannelByIdOrName).not.toHaveBeenCalled();
+    });
+
+    it('msgtype=markdown_v2 → dispatcher 收到 markdown_v2（表格可渲染）', async () => {
+      prisma.task.findUnique.mockResolvedValue({ teamId: 'tm_1' } as any);
+      prisma.session.findMany.mockResolvedValue([
+        { id: 's_1', taskId, teamId: null, teamMemberId: senderInstanceId },
+      ]);
+      prisma.session.findFirst.mockResolvedValueOnce({
+        id: 's_1',
+        agentId: senderAgentId,
+        teamMemberId: senderInstanceId,
+      });
+      outboundDispatcher.sendToChannelByIdOrName.mockResolvedValue(undefined);
+
+      const result = await service.channelSend(ctx, {
+        target: 'nc_1',
+        msgtype: 'markdown_v2',
+        text: '| a | b |\n| - | - |\n| 1 | 2 |',
+      });
+
+      expect(outboundDispatcher.sendToChannelByIdOrName).toHaveBeenCalledWith(
+        taskId,
+        'nc_1',
+        { kind: 'markdown_v2', text: '| a | b |\n| - | - |\n| 1 | 2 |' },
+        { teamId: null },
+      );
+      expect(result.isError).toBe(false);
+    });
+
+    it('msgtype=image + media=/uploads/... → 读字节并传 media（base64 由适配器做）', async () => {
+      prisma.task.findUnique.mockResolvedValue({ teamId: 'tm_1' } as any);
+      prisma.session.findMany.mockResolvedValue([
+        { id: 's_1', taskId, teamId: null, teamMemberId: senderInstanceId },
+      ]);
+      prisma.session.findFirst.mockResolvedValueOnce({
+        id: 's_1',
+        agentId: senderAgentId,
+        teamMemberId: senderInstanceId,
+      });
+      prisma.artifactVersion.findMany.mockResolvedValue([]);
+      outboundDispatcher.sendToChannelByIdOrName.mockResolvedValue(undefined);
+      const fsReadSpy = jest
+        .spyOn(fs.promises, 'readFile')
+        .mockResolvedValue(Buffer.from('png-bytes'));
+
+      try {
+        const result = await service.channelSend(ctx, {
+          target: 'nc_1',
+          msgtype: 'image',
+          media: '/uploads/chart.png',
+        });
+
+        expect(outboundDispatcher.sendToChannelByIdOrName).toHaveBeenCalledWith(
+          taskId,
+          'nc_1',
+          {
+            kind: 'image',
+            text: '',
+            media: { buffer: Buffer.from('png-bytes'), filename: 'chart.png' },
+          },
+          { teamId: null },
+        );
+        expect(result.isError).toBe(false);
+      } finally {
+        fsReadSpy.mockRestore();
+      }
+    });
+
+    it('msgtype=file + media=worker 绝对路径 → 经 worker 拉取文件', async () => {
+      prisma.task.findUnique.mockResolvedValue({ teamId: 'tm_1' } as any);
+      prisma.session.findMany.mockResolvedValue([
+        { id: 's_1', taskId, teamId: null, teamMemberId: senderInstanceId },
+      ]);
+      prisma.session.findFirst.mockResolvedValueOnce({
+        id: 's_1',
+        agentId: senderAgentId,
+        teamMemberId: senderInstanceId,
+      });
+      prisma.artifactVersion.findMany.mockResolvedValue([]);
+      prisma.worker.findUnique.mockResolvedValue({ capabilities: {} } as any);
+      workerClient.fetchFile.mockResolvedValue(Buffer.from('docx-bytes'));
+      outboundDispatcher.sendToChannelByIdOrName.mockResolvedValue(undefined);
+
+      const result = await service.channelSend(ctx, {
+        target: 'nc_1',
+        msgtype: 'file',
+        media: '/tmp/opencode/report.docx',
+      });
+
+      expect(workerClient.fetchFile).toHaveBeenCalledWith(
+        expect.anything(),
+        '/tmp/opencode/report.docx',
+      );
+      expect(outboundDispatcher.sendToChannelByIdOrName).toHaveBeenCalledWith(
+        taskId,
+        'nc_1',
+        expect.objectContaining({
+          kind: 'file',
+          media: {
+            buffer: Buffer.from('docx-bytes'),
+            filename: 'report.docx',
+          },
+        }),
+        { teamId: null },
+      );
+      expect(result.isError).toBe(false);
+    });
+
+    it('msgtype=image 缺 media → 明确报错，不调用 dispatcher', async () => {
+      const result = await service.channelSend(ctx, {
+        target: 'nc_1',
+        msgtype: 'image',
+      });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('image 需要 media');
       expect(outboundDispatcher.sendToChannelByIdOrName).not.toHaveBeenCalled();
     });
 
@@ -7657,7 +7774,7 @@ describe('PlatformMcpService', () => {
       expect(outboundDispatcher.sendToChannelByIdOrName).toHaveBeenCalledWith(
         null,
         'nc_1',
-        'hello',
+        { kind: 'markdown', text: 'hello' },
         { teamId: 'tm_1' },
       );
       expect(result.isError).toBe(false);
@@ -10071,6 +10188,125 @@ describe('PlatformMcpService', () => {
       } finally {
         fsReadSpy.mockRestore();
         saveSpy.mockRestore();
+      }
+    });
+
+    it('media=/uploads/... 控制面不存在（ENOENT）→ 回退 worker 拉取并上传', async () => {
+      const adapter = arrangeTeamChannel();
+      (adapter as any).uploadMediaBuffer = jest
+        .fn()
+        .mockResolvedValue('media_worker_fallback');
+      (adapter as any).replyMedia = jest.fn();
+      (adapter as any).sendMediaMessage = jest.fn().mockResolvedValue(true);
+      prisma.artifactVersion.findMany.mockResolvedValue([]);
+      prisma.worker.findUnique.mockResolvedValue({ capabilities: {} });
+      workerClient.fetchFile.mockResolvedValue(Buffer.from('worker-bytes'));
+      const saveSpy = jest
+        .spyOn(FileStorageService, 'saveBufferFile')
+        .mockResolvedValue({
+          url: '/uploads/worker-fallback.md',
+          name: 'missing.md',
+          size: 12,
+          ext: 'md',
+        });
+      const fsReadSpy = jest
+        .spyOn(fs.promises, 'readFile')
+        .mockRejectedValue(
+          Object.assign(
+            new Error(
+              "ENOENT: no such file or directory, open '/app/uploads/missing.md'",
+            ),
+            { code: 'ENOENT' },
+          ),
+        );
+
+      try {
+        const result = await service.wecomReply(ctx, {
+          teamId: 'tm_1',
+          selfInstanceId: senderInstanceId,
+          msgtype: 'file',
+          media: '/uploads/missing.md',
+          filename: 'missing.md',
+        });
+
+        expect(result.wecomSent).toBe(true);
+        // /uploads 未命中 → 不直接失败，继续按 worker 绝对路径拉取
+        expect(workerClient.fetchFile).toHaveBeenCalledWith(
+          expect.anything(),
+          '/uploads/missing.md',
+        );
+        expect((adapter as any).uploadMediaBuffer).toHaveBeenCalledWith(
+          Buffer.from('worker-bytes'),
+          'file',
+          'missing.md',
+          'mc_team_1',
+        );
+      } finally {
+        fsReadSpy.mockRestore();
+        saveSpy.mockRestore();
+      }
+    });
+
+    it('media=/uploads/... 控制面与 worker 均未命中 → 错误聚合且提示可操作路径', async () => {
+      const adapter = arrangeTeamChannel();
+      (adapter as any).uploadMediaBuffer = jest.fn();
+      prisma.artifactVersion.findMany.mockResolvedValue([]);
+      prisma.worker.findUnique.mockResolvedValue({ capabilities: {} });
+      workerClient.fetchFile.mockRejectedValue(
+        new Error('worker 不可用：file fetch HTTP 404'),
+      );
+      const fsReadSpy = jest
+        .spyOn(fs.promises, 'readFile')
+        .mockRejectedValue(
+          Object.assign(
+            new Error(
+              "ENOENT: no such file or directory, open '/app/uploads/missing.md'",
+            ),
+            { code: 'ENOENT' },
+          ),
+        );
+
+      try {
+        const result = await service.wecomReply(ctx, {
+          teamId: 'tm_1',
+          selfInstanceId: senderInstanceId,
+          msgtype: 'file',
+          media: '/uploads/missing.md',
+        });
+
+        expect(result.isError).toBe(true);
+        const text = result.content[0].text;
+        expect(text).toContain('控制面 /uploads 未命中');
+        expect(text).toContain('worker 拉取也失败');
+        expect(text).toContain('worker 工作区绝对路径');
+        expect((adapter as any).uploadMediaBuffer).not.toHaveBeenCalled();
+      } finally {
+        fsReadSpy.mockRestore();
+      }
+    });
+
+    it('media=/uploads/... 非 ENOENT 读取错误 → 不回退 worker，直接失败', async () => {
+      arrangeTeamChannel();
+      prisma.artifactVersion.findMany.mockResolvedValue([]);
+      const fsReadSpy = jest.spyOn(fs.promises, 'readFile').mockRejectedValue(
+        Object.assign(new Error('EACCES: permission denied'), {
+          code: 'EACCES',
+        }),
+      );
+
+      try {
+        const result = await service.wecomReply(ctx, {
+          teamId: 'tm_1',
+          selfInstanceId: senderInstanceId,
+          msgtype: 'file',
+          media: '/uploads/forbidden.md',
+        });
+
+        expect(result.isError).toBe(true);
+        expect(result.content[0].text).toContain('EACCES');
+        expect(workerClient.fetchFile).not.toHaveBeenCalled();
+      } finally {
+        fsReadSpy.mockRestore();
       }
     });
 

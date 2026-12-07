@@ -22,8 +22,10 @@ describe('NotificationDispatcherService', () => {
   let prisma: {
     taskNotificationChannel: { findMany: jest.Mock };
     teamNotificationChannel: { findMany: jest.Mock };
+    memberNotificationChannel: { findMany: jest.Mock };
     notificationChannel: { findMany: jest.Mock };
     task: { findUnique: jest.Mock };
+    member: { findUnique: jest.Mock };
     chatChannel: { findUnique: jest.Mock };
   };
   let registry: { get: jest.Mock };
@@ -42,8 +44,12 @@ describe('NotificationDispatcherService', () => {
     prisma = {
       taskNotificationChannel: { findMany: jest.fn().mockResolvedValue([]) },
       teamNotificationChannel: { findMany: jest.fn().mockResolvedValue([]) },
+      memberNotificationChannel: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
       notificationChannel: { findMany: jest.fn().mockResolvedValue([]) },
       task: { findUnique: jest.fn().mockResolvedValue(null) },
+      member: { findUnique: jest.fn().mockResolvedValue(null) },
       chatChannel: { findUnique: jest.fn().mockResolvedValue(null) },
     };
     adapterSendOutbound = jest
@@ -305,6 +311,78 @@ describe('NotificationDispatcherService', () => {
       );
     });
 
+    // 回归（2026-12-07 k8s 实测）：团队会话带 memberId，成员无渠道绑定时
+    // 旧实现直接抛「团队 mbr_... 未绑定」，团队级渠道永远用不了。
+    it('成员无任何渠道绑定 → 回退团队绑定（团队渠道不被成员路径劫持）', async () => {
+      const teamCh = notificationChannel({ id: 'nc_team', name: '测试推送' });
+      prisma.member.findUnique.mockResolvedValue({
+        id: 'mbr_0000000008',
+        status: 'active',
+      });
+      prisma.memberNotificationChannel.findMany.mockResolvedValue([]);
+      prisma.teamNotificationChannel.findMany.mockResolvedValue([
+        { notificationChannelId: 'nc_team' },
+      ]);
+      prisma.notificationChannel.findMany.mockResolvedValue([teamCh]);
+
+      await service.sendToChannelByIdOrName(null, '测试推送', 'hi', {
+        teamId: 'tm_0000000002',
+        memberId: 'mbr_0000000008',
+      });
+
+      expect(adapterSendOutbound).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'nc_team' }),
+        expect.objectContaining({ kind: 'markdown', text: 'hi' }),
+      );
+    });
+
+    it('成员有绑定时保持成员优先（不查团队绑定）', async () => {
+      const memberCh = notificationChannel({
+        id: 'nc_member',
+        name: '成员渠道',
+      });
+      prisma.member.findUnique.mockResolvedValue({
+        id: 'mbr_0000000008',
+        status: 'active',
+      });
+      prisma.memberNotificationChannel.findMany.mockResolvedValue([
+        { notificationChannelId: 'nc_member' },
+      ]);
+      prisma.notificationChannel.findMany.mockResolvedValue([memberCh]);
+
+      await service.sendToChannelByIdOrName(null, '成员渠道', 'hi', {
+        teamId: 'tm_0000000002',
+        memberId: 'mbr_0000000008',
+      });
+
+      expect(adapterSendOutbound).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'nc_member' }),
+        expect.anything(),
+      );
+      expect(prisma.teamNotificationChannel.findMany).not.toHaveBeenCalled();
+    });
+
+    it('成员与团队均无绑定 → NotBound 报团队 id（不再把成员 id 当团队）', async () => {
+      prisma.member.findUnique.mockResolvedValue({
+        id: 'mbr_0000000008',
+        status: 'active',
+      });
+      prisma.memberNotificationChannel.findMany.mockResolvedValue([]);
+      prisma.teamNotificationChannel.findMany.mockResolvedValue([]);
+
+      const err = await service
+        .sendToChannelByIdOrName(null, 'nc_1', 'hi', {
+          teamId: 'tm_0000000002',
+          memberId: 'mbr_0000000008',
+        })
+        .catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(NotificationChannelNotBoundError);
+      expect((err as NotificationChannelNotBoundError).teamId).toBe(
+        'tm_0000000002',
+      );
+    });
+
     it('adapter error logged via finish failed and does not block other channels', async () => {
       const ch1 = notificationChannel({ id: 'nc_1', type: 'webhook' });
       const ch2 = notificationChannel({
@@ -327,8 +405,11 @@ describe('NotificationDispatcherService', () => {
         .mockResolvedValueOnce({ id: 'nd_1' })
         .mockResolvedValueOnce({ id: 'nd_2' });
 
-      // dispatch sequentially via queue: first fails, second succeeds
-      await service.dispatchToChannel(ch1, { kind: 'markdown', text: 'a' });
+      // dispatch sequentially via queue: first fails（错误必须抛给调用方，
+      // 否则 channel_send 对 agent 谎报成功）, second succeeds
+      await expect(
+        service.dispatchToChannel(ch1, { kind: 'markdown', text: 'a' }),
+      ).rejects.toThrow('boom');
       delivery.log.mockResolvedValueOnce({ id: 'nd_2' });
       await service.dispatchToChannel(ch2, { kind: 'markdown', text: 'b' });
 
@@ -390,6 +471,23 @@ describe('NotificationDispatcherService', () => {
       resolveFirst(undefined);
       await Promise.all([p1, p2]);
       expect(order).toEqual([1, 3, 4]);
+    });
+
+    it('同一渠道第一条失败：错误抛给调用方，但队列不阻断后续消息', async () => {
+      const ch = notificationChannel({ id: 'nc_queue_fail' });
+      adapterSendOutbound
+        .mockRejectedValueOnce(new Error('boom'))
+        .mockResolvedValueOnce({ externalId: 'ok' });
+      delivery.log.mockResolvedValue({ id: 'nd_q' });
+
+      await expect(
+        service.dispatchToChannel(ch, { kind: 'markdown', text: 'a' }),
+      ).rejects.toThrow('boom');
+      await expect(
+        service.dispatchToChannel(ch, { kind: 'markdown', text: 'b' }),
+      ).resolves.toBeUndefined();
+
+      expect(adapterSendOutbound).toHaveBeenCalledTimes(2);
     });
 
     it('calls NotificationAdapter.sendOutbound with NotificationChannelResolved shape (no direction/taskId)', async () => {
