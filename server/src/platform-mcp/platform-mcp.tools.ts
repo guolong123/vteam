@@ -825,7 +825,7 @@ const wecomReplySchema = z
       .string()
       .optional()
       .describe(
-        '文件引用（msgtype=image/file 时必填其一：与 mediaId 二选一）：worker 工作区路径（如 /tmp/opencode/report.docx）或已归档 fileRef/artifactId，服务端自动拉取并上传为 mediaId；card/mpnews 的 picurl 为可选 HTTPS URL',
+        '文件引用（msgtype=image/file 时必填其一：与 mediaId 二选一）：worker 工作区绝对路径（如 /tmp/opencode/report.docx）或已归档 fileRef/artifactId，服务端自动拉取并上传为 mediaId；⚠️ /uploads/<name> 是控制面上传目录的命名空间（只认平台上传接口返回的 fileRef），并不映射 worker 目录，worker 上的文件请传 worker 内绝对路径；card/mpnews 的 picurl 为可选 HTTPS URL',
       ),
     mediaId: z
       .string()

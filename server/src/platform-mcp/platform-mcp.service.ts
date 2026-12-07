@@ -8226,6 +8226,8 @@ export class PlatformMcpService implements OnModuleInit {
             throw new Error(sendError);
           }
           let buffer: Buffer | null = null;
+          // /uploads 直读失败原因：仅「文件不存在」回退 worker；最终失败时与 worker 错误聚合展示。
+          let uploadReadError: string | null = null;
           // Try artifactId / archive path first, then /uploads direct, then worker fetch
           try {
             if (legacyTaskId && mediaRef.startsWith('art_')) {
@@ -8276,7 +8278,17 @@ export class PlatformMcpService implements OnModuleInit {
                 }
               }
               if (!buffer && mediaRef.startsWith('/uploads/')) {
-                buffer = await FileStorageService.readUploadedFile(target);
+                try {
+                  buffer = await FileStorageService.readUploadedFile(target);
+                } catch (err) {
+                  // ⚠️ /uploads 是**控制面**上传目录的命名空间，不是 worker 目录：
+                  // agent 常把 worker 工作区文件误拼成 /uploads/<name>。文件不存在时
+                  // 回退 worker 拉取；权限/路径非法等其他错误照常上抛（不回退）。
+                  if ((err as { code?: string } | null)?.code !== 'ENOENT') {
+                    throw err;
+                  }
+                  uploadReadError = (err as Error).message;
+                }
               }
             }
             if (!buffer) {
@@ -8302,7 +8314,12 @@ export class PlatformMcpService implements OnModuleInit {
               );
             }
           } catch (e) {
-            if (!sendError) sendError = (e as Error).message ?? String(e);
+            const fetchError = (e as Error).message ?? String(e);
+            if (!sendError) {
+              sendError = uploadReadError
+                ? `${mediaKind} 文件读取失败：控制面 /uploads 未命中（${uploadReadError}），worker 拉取也失败（${fetchError}）；media 请传 worker 工作区绝对路径，或平台上传接口返回的 fileRef`
+                : fetchError;
+            }
             this.logger.warn(
               `wecom_reply ${mediaKind} fetch failed media=${mediaRef} teamId=${teamId} err=${sendError}`,
             );

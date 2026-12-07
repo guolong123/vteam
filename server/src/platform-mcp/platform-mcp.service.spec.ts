@@ -10074,6 +10074,127 @@ describe('PlatformMcpService', () => {
       }
     });
 
+    it('media=/uploads/... 控制面不存在（ENOENT）→ 回退 worker 拉取并上传', async () => {
+      const adapter = arrangeTeamChannel();
+      (adapter as any).uploadMediaBuffer = jest
+        .fn()
+        .mockResolvedValue('media_worker_fallback');
+      (adapter as any).replyMedia = jest.fn();
+      (adapter as any).sendMediaMessage = jest.fn().mockResolvedValue(true);
+      prisma.artifactVersion.findMany.mockResolvedValue([]);
+      prisma.worker.findUnique.mockResolvedValue({ capabilities: {} });
+      workerClient.fetchFile.mockResolvedValue(Buffer.from('worker-bytes'));
+      const saveSpy = jest
+        .spyOn(FileStorageService, 'saveBufferFile')
+        .mockResolvedValue({
+          url: '/uploads/worker-fallback.md',
+          name: 'missing.md',
+          size: 12,
+          ext: 'md',
+        });
+      const fsReadSpy = jest
+        .spyOn(fs.promises, 'readFile')
+        .mockRejectedValue(
+          Object.assign(
+            new Error(
+              "ENOENT: no such file or directory, open '/app/uploads/missing.md'",
+            ),
+            { code: 'ENOENT' },
+          ),
+        );
+
+      try {
+        const result = await service.wecomReply(ctx, {
+          teamId: 'tm_1',
+          selfInstanceId: senderInstanceId,
+          msgtype: 'file',
+          media: '/uploads/missing.md',
+          filename: 'missing.md',
+        });
+
+        expect(result.wecomSent).toBe(true);
+        // /uploads 未命中 → 不直接失败，继续按 worker 绝对路径拉取
+        expect(workerClient.fetchFile).toHaveBeenCalledWith(
+          expect.anything(),
+          '/uploads/missing.md',
+        );
+        expect((adapter as any).uploadMediaBuffer).toHaveBeenCalledWith(
+          Buffer.from('worker-bytes'),
+          'file',
+          'missing.md',
+          'mc_team_1',
+        );
+      } finally {
+        fsReadSpy.mockRestore();
+        saveSpy.mockRestore();
+      }
+    });
+
+    it('media=/uploads/... 控制面与 worker 均未命中 → 错误聚合且提示可操作路径', async () => {
+      const adapter = arrangeTeamChannel();
+      (adapter as any).uploadMediaBuffer = jest.fn();
+      prisma.artifactVersion.findMany.mockResolvedValue([]);
+      prisma.worker.findUnique.mockResolvedValue({ capabilities: {} });
+      workerClient.fetchFile.mockRejectedValue(
+        new Error('worker 不可用：file fetch HTTP 404'),
+      );
+      const fsReadSpy = jest
+        .spyOn(fs.promises, 'readFile')
+        .mockRejectedValue(
+          Object.assign(
+            new Error(
+              "ENOENT: no such file or directory, open '/app/uploads/missing.md'",
+            ),
+            { code: 'ENOENT' },
+          ),
+        );
+
+      try {
+        const result = await service.wecomReply(ctx, {
+          teamId: 'tm_1',
+          selfInstanceId: senderInstanceId,
+          msgtype: 'file',
+          media: '/uploads/missing.md',
+        });
+
+        expect(result.isError).toBe(true);
+        const text = result.content[0].text;
+        expect(text).toContain('控制面 /uploads 未命中');
+        expect(text).toContain('worker 拉取也失败');
+        expect(text).toContain('worker 工作区绝对路径');
+        expect((adapter as any).uploadMediaBuffer).not.toHaveBeenCalled();
+      } finally {
+        fsReadSpy.mockRestore();
+      }
+    });
+
+    it('media=/uploads/... 非 ENOENT 读取错误 → 不回退 worker，直接失败', async () => {
+      arrangeTeamChannel();
+      prisma.artifactVersion.findMany.mockResolvedValue([]);
+      const fsReadSpy = jest
+        .spyOn(fs.promises, 'readFile')
+        .mockRejectedValue(
+          Object.assign(new Error('EACCES: permission denied'), {
+            code: 'EACCES',
+          }),
+        );
+
+      try {
+        const result = await service.wecomReply(ctx, {
+          teamId: 'tm_1',
+          selfInstanceId: senderInstanceId,
+          msgtype: 'file',
+          media: '/uploads/forbidden.md',
+        });
+
+        expect(result.isError).toBe(true);
+        expect(result.content[0].text).toContain('EACCES');
+        expect(workerClient.fetchFile).not.toHaveBeenCalled();
+      } finally {
+        fsReadSpy.mockRestore();
+      }
+    });
+
     it('媒体上传必须带目标渠道 channelId（多 bot media_id 隔离，否则 40007）', async () => {
       const adapter = arrangeTeamChannel();
       (adapter as any).uploadMediaBuffer = jest
