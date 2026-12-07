@@ -97,6 +97,10 @@ import {
   NotificationChannelNotFoundError,
   NotificationDispatcherService,
 } from '../notifications/notification-dispatcher.service';
+import type {
+  OutboundMessage,
+  OutboundMessageKind,
+} from '../notifications/notification-adapter';
 import { SkillsService } from '../skills/skills.service';
 import { GitReposService, GitRepoView } from '../git-repos/git-repos.service';
 import { parseSkillMarkdown } from '../skills/skill-frontmatter.util';
@@ -8638,7 +8642,17 @@ export class PlatformMcpService implements OnModuleInit {
     ctx: PlatformMcpContext,
     args: {
       target: string;
-      text: string;
+      msgtype?: string;
+      text?: string;
+      media?: string;
+      filename?: string;
+      articles?: Array<{
+        title: string;
+        description?: string;
+        url?: string;
+        picurl?: string;
+      }>;
+      card?: unknown;
       selfInstanceId?: string;
       selfSessionId?: string;
     },
@@ -8648,6 +8662,19 @@ export class PlatformMcpService implements OnModuleInit {
   }> {
     const target = args.target?.trim() ?? '';
     const text = args.text ?? '';
+    const msgtypeRaw = (args.msgtype ?? 'markdown').trim().toLowerCase();
+    const msgtype = [
+      'text',
+      'markdown',
+      'markdown_v2',
+      'image',
+      'news',
+      'file',
+      'voice',
+      'template_card',
+    ].includes(msgtypeRaw)
+      ? (msgtypeRaw as OutboundMessageKind)
+      : 'markdown';
     if (!target) {
       return {
         content: [{ type: 'text', text: '发送失败: target 不能为空' }],
@@ -8660,9 +8687,39 @@ export class PlatformMcpService implements OnModuleInit {
         isError: true,
       };
     }
-    if (!text) {
+    if (
+      (msgtype === 'text' ||
+        msgtype === 'markdown' ||
+        msgtype === 'markdown_v2') &&
+      !text
+    ) {
       return {
         content: [{ type: 'text', text: '发送失败: text 不能为空' }],
+        isError: true,
+      };
+    }
+    if (
+      (msgtype === 'image' || msgtype === 'file' || msgtype === 'voice') &&
+      !(args.media ?? '').trim()
+    ) {
+      return {
+        content: [
+          { type: 'text', text: `发送失败: ${msgtype} 需要 media 参数` },
+        ],
+        isError: true,
+      };
+    }
+    if (msgtype === 'news' && (args.articles ?? []).length === 0) {
+      return {
+        content: [{ type: 'text', text: '发送失败: news 需要 articles' }],
+        isError: true,
+      };
+    }
+    if (msgtype === 'template_card' && args.card === undefined) {
+      return {
+        content: [
+          { type: 'text', text: '发送失败: template_card 需要 card 参数' },
+        ],
         isError: true,
       };
     }
@@ -8798,13 +8855,45 @@ export class PlatformMcpService implements OnModuleInit {
       };
     }
     try {
+      let media: { buffer: Buffer; filename: string } | undefined;
+      if (msgtype === 'image' || msgtype === 'file' || msgtype === 'voice') {
+        const mediaRef = (args.media ?? '').trim();
+        const buffer = await this.resolveOutboundMediaBuffer(
+          ctx,
+          taskId,
+          mediaRef,
+        );
+        media = {
+          buffer,
+          filename:
+            args.filename?.trim() ||
+            mediaRef.split(/[\\/]/).pop() ||
+            (msgtype === 'image' ? 'image.png' : 'file.bin'),
+        };
+      }
+      const message: OutboundMessage = {
+        kind: msgtype,
+        text,
+        ...(media ? { media } : {}),
+        ...(args.articles ? { articles: args.articles } : {}),
+        ...(args.card !== undefined
+          ? { card: args.card as Record<string, unknown> }
+          : {}),
+      };
       await this.outboundDispatcher.sendToChannelByIdOrName(
         taskId,
         target,
-        text,
+        message,
         { teamId, ...(memberId ? { memberId } : {}) },
       );
-      const preview = text.slice(0, 100);
+      const preview =
+        msgtype === 'image' || msgtype === 'file' || msgtype === 'voice'
+          ? `${msgtype} ${media?.filename ?? ''}`.trim()
+          : msgtype === 'news'
+            ? `news ${args.articles?.length ?? 0} 条`
+            : msgtype === 'template_card'
+              ? 'template_card'
+              : text.slice(0, 100);
       return {
         content: [{ type: 'text', text: `已发送至渠道 ${target}: ${preview}` }],
         isError: false,
@@ -8872,6 +8961,87 @@ export class PlatformMcpService implements OnModuleInit {
         isError: true,
       };
     }
+  }
+
+  /**
+   * channel_send 的 media 读取（image/file/voice）：解析顺序与 wecom_reply 一致
+   * （artifactId/任务归档 → 控制面 /uploads → 调用方 worker 工作区）。
+   * 两个来源都失败时错误信息同时带上两边原因，避免又一次「裸 ENOENT」无从排查。
+   */
+  private async resolveOutboundMediaBuffer(
+    ctx: PlatformMcpContext,
+    taskId: string | null,
+    mediaRef: string,
+  ): Promise<Buffer> {
+    if (!mediaRef) throw new Error('media 不能为空');
+    const target = FileStorageService.normalizeFileRef(mediaRef);
+    let buffer: Buffer | null = null;
+
+    if (taskId && mediaRef.startsWith('art_')) {
+      const artifactId = mediaRef.split('@')[0].split('/')[0].split('?')[0];
+      const direct = await (this.prisma as any).artifactVersion.findFirst({
+        where: { artifactId, artifact: { taskId } },
+        orderBy: { version: 'desc' },
+        select: { contentRef: true },
+      });
+      if (direct?.contentRef) {
+        buffer = await FileStorageService.readUploadedFile(direct.contentRef);
+      }
+    }
+    if (!buffer && taskId) {
+      const versions = await (this.prisma as any).artifactVersion.findMany({
+        where: { artifact: { taskId }, filePath: { not: null } },
+        orderBy: { createdAt: 'desc' },
+        select: { contentRef: true, filePath: true },
+      });
+      const hit = (
+        versions as Array<{ contentRef: string; filePath: string | null }>
+      ).find(
+        (v) =>
+          v.filePath !== null &&
+          FileStorageService.normalizeFileRef(v.filePath) === target,
+      );
+      if (hit) {
+        buffer = await FileStorageService.readUploadedFile(hit.contentRef);
+      }
+    }
+
+    let uploadReadError: string | null = null;
+    if (!buffer && mediaRef.startsWith('/uploads/')) {
+      try {
+        buffer = await FileStorageService.readUploadedFile(target);
+      } catch (err) {
+        // 文件不存在 → 回退 worker；权限等其它错误照常上抛。
+        if ((err as { code?: string } | null)?.code !== 'ENOENT') {
+          throw err;
+        }
+        uploadReadError = (err as Error).message;
+      }
+    }
+
+    if (!buffer) {
+      const workerRow = await this.prisma.worker.findUnique({
+        where: { id: ctx.workerId },
+        select: { capabilities: true },
+      });
+      if (!workerRow) {
+        throw new Error('执行该任务的 worker 不存在，无法拉取文件');
+      }
+      try {
+        buffer = await this.fetchWorkerFileFirstAvailable(
+          { id: ctx.workerId, capabilities: workerRow.capabilities },
+          this.workerFileCandidates(taskId ?? '', mediaRef),
+        );
+      } catch (err) {
+        const fetchError = (err as Error).message ?? String(err);
+        throw new Error(
+          uploadReadError
+            ? `文件读取失败：控制面 /uploads 未命中（${uploadReadError}），worker 拉取也失败（${fetchError}）；media 请传 worker 工作区绝对路径，或平台上传接口返回的 fileRef`
+            : fetchError,
+        );
+      }
+    }
+    return buffer;
   }
 
   /**

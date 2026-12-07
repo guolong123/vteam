@@ -765,20 +765,89 @@ export const vteamTodoSchema = z.object({
 
 type VteamTodoArgs = z.infer<typeof vteamTodoSchema>;
 
-const channelSendSchema = z.object({
-  // team-free-chat todo-4：channel_send 无 taskId 入参（任务上下文由服务端按 worker 会话
-  // 自动解析），不在可选 5 工具之列，保持原样。
-  //
-  // 2026-11-17：补身份字段。原先只有 target/text，多会话 worker 上平台上判不出调用方
-  // （agent 实测 403 且无处可传 → 无解）。selfSessionId 还能精确指定用哪个会话的通知渠道。
-  selfInstanceId: z.string().optional().describe(SELF_INSTANCE_ID_DESC),
-  selfSessionId: z.string().optional().describe(SELF_SESSION_ID_DESC),
-  target: z
-    .string()
-    .min(1)
-    .describe('Channel id or name (e.g., nc_xxxx or my-webhook)'),
-  text: z.string().min(1).max(4000).describe('Markdown/text to send'),
-});
+const channelSendSchema = z
+  .object({
+    // team-free-chat todo-4：channel_send 无 taskId 入参（任务上下文由服务端按 worker 会话
+    // 自动解析），不在可选 5 工具之列，保持原样。
+    //
+    // 2026-11-17：补身份字段。原先只有 target/text，多会话 worker 上平台上判不出调用方
+    // （agent 实测 403 且无处可传 → 无解）。selfSessionId 还能精确指定用哪个会话的通知渠道。
+    selfInstanceId: z.string().optional().describe(SELF_INSTANCE_ID_DESC),
+    selfSessionId: z.string().optional().describe(SELF_SESSION_ID_DESC),
+    target: z
+      .string()
+      .min(1)
+      .describe('Channel id or name (e.g., nc_xxxx or my-webhook)'),
+    msgtype: z
+      .enum([
+        'text',
+        'markdown',
+        'markdown_v2',
+        'image',
+        'news',
+        'file',
+        'voice',
+        'template_card',
+      ])
+      .optional()
+      .describe(
+        '消息类型（默认 markdown）。markdown_v2 支持表格（markdown 不支持）；image/file/voice 需 media；news 需 articles；template_card 需 card。各类型长度/大小上限见企微 webhook 文档。',
+      ),
+    text: z
+      .string()
+      .max(4000)
+      .optional()
+      .describe(
+        '正文（msgtype=text/markdown/markdown_v2 时必填；其他类型可留空，仅作返回预览/群聊镜像）',
+      ),
+    media: z
+      .string()
+      .optional()
+      .describe(
+        'image/file/voice 的文件引用：worker 工作区绝对路径（如 /tmp/opencode/report.docx）、已归档 fileRef/artifactId，或平台上传接口返回的 /uploads fileRef；服务端自动读取并发送/上传',
+      ),
+    filename: z
+      .string()
+      .optional()
+      .describe('media 的文件名（缺省从路径推断；file/voice 上传时透传）'),
+    articles: z
+      .array(
+        z.object({
+          title: z.string().min(1).describe('图文标题（必填）'),
+          description: z.string().optional().describe('摘要（可选）'),
+          url: z.string().optional().describe('跳转链接（可选）'),
+          picurl: z.string().optional().describe('封面图 URL（可选）'),
+        }),
+      )
+      .optional()
+      .describe('news 图文条目（1~8 条）'),
+    card: z
+      .any()
+      .optional()
+      .describe('template_card 卡片 JSON（原样透传企微协议，如 {card_type:"text_notice", main_title:{title:"标题"}}）'),
+  })
+  .refine(
+    (data) => {
+      const t = (data.msgtype ?? 'markdown') as string;
+      if (t === 'text' || t === 'markdown' || t === 'markdown_v2') {
+        return typeof data.text === 'string' && data.text.trim().length > 0;
+      }
+      if (t === 'image' || t === 'file' || t === 'voice') {
+        return typeof data.media === 'string' && data.media.trim().length > 0;
+      }
+      if (t === 'news') {
+        return Array.isArray(data.articles) && data.articles.length > 0;
+      }
+      if (t === 'template_card') {
+        return data.card !== undefined && data.card !== null;
+      }
+      return true;
+    },
+    {
+      message:
+        'text 不能为空（msgtype=text/markdown/markdown_v2 时必填）；image/file/voice 需要 media；news 需要 articles；template_card 需要 card',
+    },
+  );
 
 type ChannelSendArgs = z.infer<typeof channelSendSchema>;
 

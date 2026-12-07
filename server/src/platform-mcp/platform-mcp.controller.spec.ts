@@ -633,13 +633,32 @@ describe('PlatformMcpController (HTTP)', () => {
         type: 'string',
       });
       const channelSend = tools.find((t) => t.name === 'channel_send')!;
-      expect(channelSend.inputSchema.required).toEqual(['target', 'text']);
+      // text 按 msgtype 条件必填（refine 校验），JSON Schema 层只强制 target
+      expect(channelSend.inputSchema.required).toEqual(['target']);
       expect(channelSend.inputSchema.properties.target).toEqual({
         type: 'string',
       });
       expect(channelSend.inputSchema.properties.text).toEqual({
         type: 'string',
       });
+      // 企微 webhook 的 8 种消息类型都可在 channel_send 显式选择
+      const msgtypeProp = channelSend.inputSchema.properties.msgtype as {
+        enum?: string[];
+      };
+      expect(msgtypeProp.enum).toEqual(
+        expect.arrayContaining([
+          'text',
+          'markdown',
+          'markdown_v2',
+          'image',
+          'news',
+          'file',
+          'voice',
+          'template_card',
+        ]),
+      );
+      expect(channelSend.inputSchema.properties.media).toBeDefined();
+      expect(channelSend.inputSchema.properties.articles).toBeDefined();
       // task_create：selfInstanceId/title 必填（团队由会话解析），taskId/teamId 双可选
       const taskCreate = tools.find((t) => t.name === 'task_create')!;
       expect(taskCreate.inputSchema.required).toEqual(['title']);

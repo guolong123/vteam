@@ -635,9 +635,15 @@ export class NotificationDispatcherService
   async sendToChannelByIdOrName(
     taskId: string | null,
     target: string,
-    text: string,
+    message: string | OutboundMessage,
     opts?: { teamId?: string | null; memberId?: string | null },
   ): Promise<void> {
+    // 兼容旧调用（纯文本 = markdown）；新调用可传完整的 OutboundMessage
+    // （markdown_v2 / image / news / file / voice / template_card）。
+    const msg: OutboundMessage =
+      typeof message === 'string'
+        ? { kind: 'markdown', text: message }
+        : message;
     // P5（D16/Q26）：成员全局会话下 channel_send 优先按成员绑定解析；
     // 成员已停用 → 直接拒绝（停用成员保留绑定但不参与解析）。
     if (opts?.memberId) {
@@ -668,7 +674,7 @@ export class NotificationDispatcherService
           );
         }
         if (!memberCh.enabled) throw new Error(`渠道 ${target} 已停用`);
-        await this.dispatchToChannel(memberCh, { kind: 'markdown', text });
+        await this.dispatchToChannel(memberCh, msg);
         return;
       }
     }
@@ -688,7 +694,7 @@ export class NotificationDispatcherService
       throw new NotificationChannelNotFoundError(teamId, target, available);
     }
     if (!ch.enabled) throw new Error(`渠道 ${target} 已停用`);
-    await this.dispatchToChannel(ch, { kind: 'markdown', text });
+    await this.dispatchToChannel(ch, msg);
   }
 
   /** 任务 → 团队（null = 任务不存在或未关联团队）。 */
