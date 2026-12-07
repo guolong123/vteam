@@ -692,13 +692,38 @@ export class ResourceInjector {
     const servers = await this.fetchAll<McpServerRecord>("/mcp-servers", {
       enabled: "true",
     });
-    return this.applyMcpAndAgents(servers, policies);
+    // 一次性迁移：旧版成功路径从未把 mcpServers 写进 manifest（只有中性化/本地写入
+    // 路径写），于是 mergeMcpSection 把所有已注入条目当成「用户手写」永久保留——
+    // 停用的 MCP server 不会从 opencode.json 移除，连接也一直复用。
+    // manifest 无记账时用控制面**全量**名单识别平台条目（停用者随之清理）；
+    // 用户手写的重名条目本就该由平台接管，其余手写名不在名单内、不受影响。
+    let previouslyInjected = this.readManifest().mcpServers;
+    if (previouslyInjected === undefined) {
+      try {
+        previouslyInjected = (
+          await this.fetchAll<McpServerRecord>("/mcp-servers", {})
+        ).map((server) => server.name);
+      } catch (err) {
+        this.logger?.warn?.(
+          `[inject] MCP 记账迁移：拉取全量服务器名单失败，本轮按空记账处理` +
+            `（停用条目可能残留）：${(err as Error).message}`,
+        );
+        previouslyInjected = [];
+      }
+    }
+    return this.applyMcpAndAgents(servers, policies, previouslyInjected);
   }
 
-  /** 本地写入 MCP + agent 配置（不经控制面）：单次 read-modify-write <workDir>/opencode.json。 */
+  /**
+   * 本地写入 MCP + agent 配置（不经控制面）：单次 read-modify-write <workDir>/opencode.json。
+   *
+   * @param previouslyInjected 上次受管的 MCP 名（缺省读 manifest）。迁移场景由调用方传入
+   *   控制面全量名单，见 injectMcpAndAgents。
+   */
   async applyMcpAndAgents(
     servers: McpServerRecord[],
     policies: AgentPoliciesResponse | null,
+    previouslyInjected?: string[],
   ): Promise<{ mcpServers: string[]; agentPolicies: AgentPoliciesReport }> {
     const configPath = path.join(this.workDir, "opencode.json");
     const config = this.readConfig(configPath);
@@ -707,7 +732,7 @@ export class ResourceInjector {
     const names = this.mergeMcpSection(
       config,
       servers,
-      manifest.mcpServers ?? [],
+      previouslyInjected ?? manifest.mcpServers ?? [],
     );
 
     if (policies === null) {
@@ -732,6 +757,9 @@ export class ResourceInjector {
     this.purgeLegacyGuardArtifacts(config);
     this.disableBuiltinBrowserPlugin(config);
     this.writeConfig(configPath, config);
+    // 记账：下次停用/删除时 mergeMcpSection 才能把受管条目清掉。
+    // ⚠️ 缺这条 = 停用永不生效（条目被当作用户手写保留，连接也一直复用）。
+    this.writeManifest({ ...this.readManifest(), mcpServers: names });
     return {
       mcpServers: names,
       agentPolicies: { enabled: true, names: agentNames },

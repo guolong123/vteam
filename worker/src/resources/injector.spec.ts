@@ -1224,6 +1224,141 @@ describe("ResourceInjector 清理与组合", () => {
   });
 });
 
+describe("ResourceInjector：MCP 受管名单记账（停用/删除必须生效）", () => {
+  const mcpServer = (name: string) => ({
+    id: `ms_${name}`,
+    name,
+    type: "remote",
+    command: null,
+    url: `https://${name}.example.com/mcp`,
+    headers: null,
+    oauth: null,
+  });
+  const routes = (
+    enabled: string[],
+    all: string[],
+  ): Record<string, (url: URL) => unknown> => ({
+    "/api/v1/skills": () => ({ items: [], total: 0, page: 1, pageSize: 100 }),
+    "/api/v1/tools": () => ({ items: [], total: 0, page: 1, pageSize: 100 }),
+    "/api/v1/agent-policies": () => ({
+      agents: [
+        {
+          name: "vteam-developer",
+          description: "dev scope",
+          mode: "primary",
+          permission: { edit: { "*": "deny" }, task: "deny" },
+        },
+      ],
+    }),
+    "/api/v1/mcp-servers": (url: URL) => {
+      const names = url.searchParams.get("enabled") === "true" ? enabled : all;
+      return {
+        items: names.map(mcpServer),
+        total: names.length,
+        page: 1,
+        pageSize: 100,
+      };
+    },
+  });
+  const injectorFor = (
+    workDir: string,
+    enabled: string[],
+    all: string[],
+  ): ResourceInjector =>
+    new ResourceInjector({
+      serverUrl: "http://localhost:3000",
+      workerToken: "tok",
+      workerId: "w_test",
+      workDir,
+      fetchImpl: makeFetch(routes(enabled, all)),
+    });
+  const readConfig = (workDir: string) =>
+    JSON.parse(
+      fs.readFileSync(path.join(workDir, "opencode.json"), "utf8"),
+    ) as { mcp?: { servers?: Record<string, unknown> } };
+  const readManifest = (workDir: string) =>
+    JSON.parse(
+      fs.readFileSync(
+        path.join(workDir, ".opencode-worker-inject.json"),
+        "utf8",
+      ),
+    ) as { mcpServers?: string[] };
+
+  it("成功注入路径把 mcpServers 写入 manifest；停用后从 opencode.json 移除", async () => {
+    const workDir = workDirFor();
+
+    await injectorFor(workDir, ["a", "b"], ["a", "b"]).injectAll();
+    expect(Object.keys(readConfig(workDir).mcp?.servers ?? {}).sort()).toEqual([
+      "a",
+      "b",
+    ]);
+    // ⚠️ 回归：正常路径曾不写 manifest.mcpServers ⇒ 下次注入把条目当「用户手写」保留
+    expect(readManifest(workDir).mcpServers).toEqual(["a", "b"]);
+
+    // b 停用（enabled 只剩 a；全量名单仍有 b）
+    await injectorFor(workDir, ["a"], ["a", "b"]).injectAll();
+    expect(Object.keys(readConfig(workDir).mcp?.servers ?? {})).toEqual(["a"]);
+    expect(readManifest(workDir).mcpServers).toEqual(["a"]);
+  });
+
+  it("迁移：manifest 无 mcpServers 时按全量名单清理已泄漏的停用条目，用户手写保留", async () => {
+    const workDir = workDirFor();
+    fs.writeFileSync(
+      path.join(workDir, "opencode.json"),
+      JSON.stringify({
+        mcp: {
+          servers: {
+            a: {
+              type: "remote",
+              url: "https://a.example.com/mcp",
+              disabled: false,
+            },
+            leaked: {
+              type: "remote",
+              url: "https://leaked.example.com/mcp",
+              disabled: false,
+            },
+            custom: {
+              type: "remote",
+              url: "https://custom.example.com/mcp",
+              disabled: false,
+            },
+          },
+        },
+      }),
+    );
+    // 无 manifest 记账（旧版成功路径从未写过）
+    await injectorFor(workDir, ["a"], ["a", "leaked"]).injectAll();
+
+    expect(
+      Object.keys(readConfig(workDir).mcp?.servers ?? {}).sort(),
+    ).toEqual(["a", "custom"]);
+    expect(readManifest(workDir).mcpServers).toEqual(["a"]);
+  });
+
+  it("manifest 已有记账后不再拉全量名单（只请求 enabled=true）", async () => {
+    const workDir = workDirFor();
+    await injectorFor(workDir, ["a"], ["a"]).injectAll();
+
+    const fetchImpl = makeFetch(routes(["a"], ["a"]));
+    const injector = new ResourceInjector({
+      serverUrl: "http://localhost:3000",
+      workerToken: "tok",
+      workerId: "w_test",
+      workDir,
+      fetchImpl,
+    });
+    await injector.injectAll();
+    const mcpCalls = (fetchImpl as jest.Mock).mock.calls
+      .map((call) => String(call[0]))
+      .filter((url) => url.includes("/mcp-servers"));
+    expect(mcpCalls.length).toBeGreaterThan(0);
+    for (const url of mcpCalls) {
+      expect(url).toContain("enabled=true");
+    }
+  });
+});
+
 describe("ResourceInjector：plugins 节（opencode.json，v2 原生段名）", () => {
   function injectorFor(workDir: string): ResourceInjector {
     return new ResourceInjector({
