@@ -39,31 +39,30 @@
  * worker 独立进程铁律：不 import server 代码（apiUrl/WORKER_TOKEN_HEADER 复用 registry-client 常量）。
  */
 
-import * as fs from 'fs';
-import * as path from 'path';
-import { applyEdits, modify, parse, parseTree, ParseError, ModificationOptions } from 'jsonc-parser';
-import { apiUrl, WORKER_TOKEN_HEADER } from '../client/registry-client';
-import { resolveMcpHeaders } from './mcp-headers';
+import * as fs from "fs";
+import * as path from "path";
+import { apiUrl, WORKER_TOKEN_HEADER } from "../client/registry-client";
+import { resolveMcpHeaders } from "./mcp-headers";
 import {
   McpServerRecord,
   resolveVteamMcpTimeoutMs,
   VTEAM_MCP_SERVER_NAME,
-} from './mcp-servers-record';
+} from "./mcp-servers-record";
 import {
   AgentPoliciesResponse,
   buildAgentDefinitions,
   buildPermissionRules,
-} from './opencode-config-builder';
+} from "./opencode-config-builder";
 import {
   CustomToolArg,
   CustomToolArgType,
   CustomToolFileDef,
   renderCustomToolPlugin,
-} from './custom-tool';
+} from "./custom-tool";
 import {
   SYSTEM_HANDOFF_PLUGIN_FILE,
   installSystemHandoffPlugin,
-} from '../driver/v2-system-handoff';
+} from "../driver/v2-system-handoff";
 
 /** 注入器日志接口（默认 console，测试可静默）。 */
 export interface ResourceLogger {
@@ -235,7 +234,7 @@ interface InjectManifest {
   systemHandoffPlugin?: string;
 }
 
-const MANIFEST_REL = '.opencode-worker-inject.json';
+const MANIFEST_REL = ".opencode-worker-inject.json";
 const DEFAULT_PAGE_SIZE = 100;
 /** tools 注入文件名非法字符（opencode 工具名约束，安全兜底）。 */
 const INVALID_FILE_CHARS = /[^a-z0-9-_.]/g;
@@ -252,14 +251,11 @@ const INVALID_FILE_CHARS = /[^a-z0-9-_.]/g;
  * 而 v2 遇到「v1 段 + v2 段并存」时**静默归一化**（可能产生归一化诊断 WARN），
  * 且 v2 原生 `agents:` 节里的 `prompt` 键**静默丢弃** ⇒ 旧形态必须被**迁走**。
  */
-const SECTION_AGENTS = 'agents';
-const SECTION_AGENT_LEGACY = 'agent';
-const SECTION_MCP = 'mcp';
-const SECTION_PLUGINS = 'plugins';
-const SECTION_PLUGIN_LEGACY = 'plugin';
-const JSONC_FORMATTING: ModificationOptions = {
-  formattingOptions: { insertSpaces: true, tabSize: 2, eol: '\n' },
-};
+const SECTION_AGENTS = "agents";
+const SECTION_AGENT_LEGACY = "agent";
+const SECTION_MCP = "mcp";
+const SECTION_PLUGINS = "plugins";
+const SECTION_PLUGIN_LEGACY = "plugin";
 
 /**
  * T15：v1 单值 timeout（ms）→ v2 **三段** timeout（`{startup, catalog, execution}`）。
@@ -290,11 +286,11 @@ export function buildMcpTimeout(ms: number): {
  * `additionalProperties:false` ⇒ v1 的 camelCase 会被 v2 **忽略**。）
  */
 const MCP_OAUTH_FIELD_RENAMES: Readonly<Record<string, string>> = {
-  clientId: 'client_id',
-  clientSecret: 'client_secret',
-  callbackPort: 'callback_port',
-  redirectUri: 'redirect_uri',
-  authServerMetadataUrl: 'auth_server_metadata_url',
+  clientId: "client_id",
+  clientSecret: "client_secret",
+  callbackPort: "callback_port",
+  redirectUri: "redirect_uri",
+  authServerMetadataUrl: "auth_server_metadata_url",
 };
 
 /**
@@ -317,7 +313,7 @@ const MCP_OAUTH_FIELD_RENAMES: Readonly<Record<string, string>> = {
  * 用**精确 id** 禁用是 T6 唯一验证过的安全手段（`plugins: ["-*"]` 会把内置 agent/provider
  * 一起关掉 → `Agent not found: "build"`；精确 id 不影响其它内置插件）。
  */
-const DISABLE_BUILTIN_BROWSER_ENTRY = '-opencode.browser';
+const DISABLE_BUILTIN_BROWSER_ENTRY = "-opencode.browser";
 /**
  * 已删除的 role-guard 插件条目匹配（任意历史写法）：`plugin` 数组清理用。
  * 与 `purgeLegacyGuardArtifacts` 配套——只匹配该层，不误伤用户手写条目。
@@ -334,10 +330,10 @@ export {
   resolveVteamMcpTimeoutMs,
   VTEAM_MCP_SERVER_NAME,
   VTEAM_MCP_TIMEOUT_FLOOR_MS,
-} from './mcp-servers-record';
+} from "./mcp-servers-record";
 
 /** 技能落盘根（与引擎的发现路径一致；双写避免切引擎丢技能）。 */
-export const SKILL_ROOTS = ['.opencode/skills', '.dsh/skills'] as const;
+export const SKILL_ROOTS = [".opencode/skills", ".dsh/skills"] as const;
 
 export class ResourceInjector {
   private readonly serverUrl: string;
@@ -348,7 +344,7 @@ export class ResourceInjector {
   private readonly logger?: ResourceLogger;
 
   constructor(options: ResourceInjectorOptions) {
-    this.serverUrl = options.serverUrl.replace(/\/+$/, '');
+    this.serverUrl = options.serverUrl.replace(/\/+$/, "");
     this.workerToken = options.workerToken;
     this.workerId = options.workerId;
     this.workDir = options.workDir;
@@ -381,7 +377,8 @@ export class ResourceInjector {
       this.injectToolsDetailed(),
     ]);
     const policies = await policiesPromise;
-    const { mcpServers, agentPolicies } = await this.injectMcpAndAgents(policies);
+    const { mcpServers, agentPolicies } =
+      await this.injectMcpAndAgents(policies);
     return {
       skills,
       tools: toolResult.actions,
@@ -402,7 +399,7 @@ export class ResourceInjector {
   async fetchAgentPoliciesSafe(): Promise<AgentPoliciesResponse | null> {
     let data: AgentPoliciesResponse;
     try {
-      data = await this.getJson<AgentPoliciesResponse>('/agent-policies', {});
+      data = await this.getJson<AgentPoliciesResponse>("/agent-policies", {});
     } catch (err) {
       this.logger?.warn?.(
         `[inject] /agent-policies 拉取失败，本轮不刷新受管 agent（保留上次受管块，权限集不变）：` +
@@ -412,13 +409,13 @@ export class ResourceInjector {
     }
     if (!Array.isArray(data?.agents)) {
       this.logger?.warn?.(
-        '[inject] /agent-policies 响应形状非法，本轮不刷新受管 agent（保留上次受管块，权限集不变）',
+        "[inject] /agent-policies 响应形状非法，本轮不刷新受管 agent（保留上次受管块，权限集不变）",
       );
       return null;
     }
     if (data.agents.length === 0) {
       this.logger?.warn?.(
-        '[inject] /agent-policies agent 集为空，本轮不刷新受管 agent（保留上次受管块，权限集不变）',
+        "[inject] /agent-policies agent 集为空，本轮不刷新受管 agent（保留上次受管块，权限集不变）",
       );
       return null;
     }
@@ -427,13 +424,17 @@ export class ResourceInjector {
 
   /** 注入启用技能（控制面拉取）：GET /skills → 逐个拉 content → applySkills。 */
   async injectSkills(): Promise<string[]> {
-    const skills = await this.fetchAll<SkillRecord>('/skills', { enabled: 'true' });
+    const skills = await this.fetchAll<SkillRecord>("/skills", {
+      enabled: "true",
+    });
     const resolved: ResolvedSkill[] = [];
     for (const skill of skills) {
       try {
         const content = await this.fetchSkillContent(skill.id);
         if (content === null) {
-          this.logger?.warn?.(`[inject] 技能 ${skill.id} content 拉取失败，跳过`);
+          this.logger?.warn?.(
+            `[inject] 技能 ${skill.id} content 拉取失败，跳过`,
+          );
           continue;
         }
         resolved.push({ name: skill.name, content });
@@ -460,11 +461,15 @@ export class ResourceInjector {
       for (const root of SKILL_ROOTS) {
         const skillDir = path.join(this.workDir, root, skill.name);
         fs.mkdirSync(skillDir, { recursive: true });
-        fs.writeFileSync(path.join(skillDir, 'SKILL.md'), skill.content, 'utf8');
+        fs.writeFileSync(
+          path.join(skillDir, "SKILL.md"),
+          skill.content,
+          "utf8",
+        );
       }
       names.push(skill.name);
     }
-    this.cleanupByManifest('skills', names);
+    this.cleanupByManifest("skills", names);
     return names;
   }
 
@@ -484,7 +489,9 @@ export class ResourceInjector {
     actions: string[];
     breakdown: ToolInjectionBreakdown;
   }> {
-    const fetched = await this.fetchAll<ToolRecord>('/tools', { enabled: 'true' });
+    const fetched = await this.fetchAll<ToolRecord>("/tools", {
+      enabled: "true",
+    });
     const result = this.applyToolsDetailed(fetched);
     const b = result.breakdown;
     this.logger?.info?.(
@@ -494,8 +501,8 @@ export class ResourceInjector {
     );
     if (b.fetched === 0) {
       this.logger?.info?.(
-        '[inject] 工具清单为空：控制面当前没有启用的工具定义（平台没有可注入的自定义工具）' +
-          '——这不是拉取失败（拉取失败会抛错并中止本轮注入）',
+        "[inject] 工具清单为空：控制面当前没有启用的工具定义（平台没有可注入的自定义工具）" +
+          "——这不是拉取失败（拉取失败会抛错并中止本轮注入）",
       );
     }
     return result;
@@ -527,14 +534,14 @@ export class ResourceInjector {
       injected: 0,
     };
     for (const tool of tools) {
-      if (tool.execution === 'mcp') {
+      if (tool.execution === "mcp") {
         // MCP 工具不渲染为自定义工具文件——由 mcp-servers 配置节注入
         breakdown.mcpType += 1;
         continue;
       }
       const def = this.buildToolDef(tool);
       if (!def) {
-        if (tool.source === 'builtin') {
+        if (tool.source === "builtin") {
           // builtin 条目 = opencode 原生工具的**目录项**（bash/read/edit/…），
           // 平台只是把它登记成权限点；opencode 自己就有这些工具，
           // 渲染成平台自定义工具插件反而是错的 ⇒ 不算缺口、不告警，只计数。
@@ -548,15 +555,20 @@ export class ResourceInjector {
         continue;
       }
       const fileName = `${def.fileName}.ts`;
-      const filePath = path.join(this.workDir, '.opencode', 'plugins', fileName);
+      const filePath = path.join(
+        this.workDir,
+        ".opencode",
+        "plugins",
+        fileName,
+      );
       fs.mkdirSync(path.dirname(filePath), { recursive: true });
-      fs.writeFileSync(filePath, renderCustomToolPlugin(def), 'utf8');
+      fs.writeFileSync(filePath, renderCustomToolPlugin(def), "utf8");
       writtenFiles.push(fileName);
       actions.push(tool.action);
       breakdown.injected += 1;
     }
-    this.cleanupByManifest('toolPlugins', writtenFiles);
-    this.cleanupByManifest('legacyTools', []);
+    this.cleanupByManifest("toolPlugins", writtenFiles);
+    this.cleanupByManifest("legacyTools", []);
     return { actions, breakdown };
   }
 
@@ -574,7 +586,10 @@ export class ResourceInjector {
   applySystemHandoffPlugin(): string {
     const filePath = installSystemHandoffPlugin(this.workDir);
     const manifest = this.readManifest();
-    this.writeManifest({ ...manifest, systemHandoffPlugin: SYSTEM_HANDOFF_PLUGIN_FILE });
+    this.writeManifest({
+      ...manifest,
+      systemHandoffPlugin: SYSTEM_HANDOFF_PLUGIN_FILE,
+    });
     return filePath;
   }
 
@@ -588,8 +603,8 @@ export class ResourceInjector {
    * 返回注入的服务器名。
    */
   async injectMcp(): Promise<string[]> {
-    const servers = await this.fetchAll<McpServerRecord>('/mcp-servers', {
-      enabled: 'true',
+    const servers = await this.fetchAll<McpServerRecord>("/mcp-servers", {
+      enabled: "true",
     });
     return this.applyMcpServers(servers);
   }
@@ -599,11 +614,15 @@ export class ResourceInjector {
    * 声明式替换（manifest 记录的上次 mcp 名清理；用户手写条目保留）。
    */
   applyMcpServers(servers: McpServerRecord[]): string[] {
-    const configPath = path.join(this.workDir, 'opencode.json');
+    const configPath = path.join(this.workDir, "opencode.json");
     const config = this.readConfig(configPath);
     this.migrateLegacySections(config);
     const manifest = this.readManifest();
-    const names = this.mergeMcpSection(config, servers, manifest.mcpServers ?? []);
+    const names = this.mergeMcpSection(
+      config,
+      servers,
+      manifest.mcpServers ?? [],
+    );
     this.disableBuiltinBrowserPlugin(config);
     this.writeConfig(configPath, config);
     this.writeManifest({ ...manifest, mcpServers: names });
@@ -626,7 +645,7 @@ export class ResourceInjector {
   applyAgentPolicies(
     policies: AgentPoliciesResponse | null,
   ): AgentPoliciesReport {
-    const configPath = path.join(this.workDir, 'opencode.json');
+    const configPath = path.join(this.workDir, "opencode.json");
     const config = this.readConfig(configPath);
     this.migrateLegacySections(config);
     const manifest = this.readManifest();
@@ -636,7 +655,9 @@ export class ResourceInjector {
     }
     let agentNames: string[];
     try {
-      const section = buildAgentDefinitions(policies.agents);
+      const section = buildAgentDefinitions(policies.agents, {
+        workDir: this.workDir,
+      });
       agentNames = Object.keys(section);
       config[SECTION_AGENTS] = { ...this.readAgentSection(config), ...section };
     } catch (err) {
@@ -646,7 +667,7 @@ export class ResourceInjector {
       );
       return this.writeNeutralized(config, configPath, mcpNames).agentPolicies;
     }
-    this.cleanupByManifest('agentNames', agentNames, config);
+    this.cleanupByManifest("agentNames", agentNames, config);
     this.purgeLegacyGuardArtifacts(config);
     this.disableBuiltinBrowserPlugin(config);
     this.writeConfig(configPath, config);
@@ -668,8 +689,8 @@ export class ResourceInjector {
   async injectMcpAndAgents(
     policies: AgentPoliciesResponse | null,
   ): Promise<{ mcpServers: string[]; agentPolicies: AgentPoliciesReport }> {
-    const servers = await this.fetchAll<McpServerRecord>('/mcp-servers', {
-      enabled: 'true',
+    const servers = await this.fetchAll<McpServerRecord>("/mcp-servers", {
+      enabled: "true",
     });
     return this.applyMcpAndAgents(servers, policies);
   }
@@ -679,18 +700,24 @@ export class ResourceInjector {
     servers: McpServerRecord[],
     policies: AgentPoliciesResponse | null,
   ): Promise<{ mcpServers: string[]; agentPolicies: AgentPoliciesReport }> {
-    const configPath = path.join(this.workDir, 'opencode.json');
+    const configPath = path.join(this.workDir, "opencode.json");
     const config = this.readConfig(configPath);
     this.migrateLegacySections(config);
     const manifest = this.readManifest();
-    const names = this.mergeMcpSection(config, servers, manifest.mcpServers ?? []);
+    const names = this.mergeMcpSection(
+      config,
+      servers,
+      manifest.mcpServers ?? [],
+    );
 
     if (policies === null) {
       return this.writeNeutralized(config, configPath, names);
     }
     let agentNames: string[];
     try {
-      const section = buildAgentDefinitions(policies.agents);
+      const section = buildAgentDefinitions(policies.agents, {
+        workDir: this.workDir,
+      });
       agentNames = Object.keys(section);
       config[SECTION_AGENTS] = { ...this.readAgentSection(config), ...section };
     } catch (err) {
@@ -700,12 +727,15 @@ export class ResourceInjector {
       );
       return this.writeNeutralized(config, configPath, names);
     }
-    this.cleanupByManifest('agentNames', agentNames, config);
+    this.cleanupByManifest("agentNames", agentNames, config);
 
     this.purgeLegacyGuardArtifacts(config);
     this.disableBuiltinBrowserPlugin(config);
     this.writeConfig(configPath, config);
-    return { mcpServers: names, agentPolicies: { enabled: true, names: agentNames } };
+    return {
+      mcpServers: names,
+      agentPolicies: { enabled: true, names: agentNames },
+    };
   }
 
   /**
@@ -762,15 +792,15 @@ export class ResourceInjector {
     if (preserved.length > 0) {
       this.logger?.warn?.(
         `[inject] agent 策略未刷新（拉取失败/形状非法/角色集为空）→ **保留**上次注入的受管块` +
-          `（${preserved.join(', ')}，内容未改写）：agent 正运行在**上次已知**权限集上` +
-          '（权限既未收窄也未放大）。若控制面长时间不可用，该权限集可能已过期，请人工确认。',
+          `（${preserved.join(", ")}，内容未改写）：agent 正运行在**上次已知**权限集上` +
+          "（权限既未收窄也未放大）。若控制面长时间不可用，该权限集可能已过期，请人工确认。",
       );
     } else {
       this.logger?.warn?.(
-        '[inject] agent 策略未刷新（拉取失败/形状非法/角色集为空）→ **无历史受管块可保留**' +
-          '（首次注入/上一轮本就无受管块）：opencode.json 未写入受管 agent 定义，' +
-          'agent 将使用**引擎默认权限**（比平台配置的权限集更宽）——' +
-          '首次注入前请确保控制面可达。',
+        "[inject] agent 策略未刷新（拉取失败/形状非法/角色集为空）→ **无历史受管块可保留**" +
+          "（首次注入/上一轮本就无受管块）：opencode.json 未写入受管 agent 定义，" +
+          "agent 将使用**引擎默认权限**（比平台配置的权限集更宽）——" +
+          "首次注入前请确保控制面可达。",
       );
     }
     return {
@@ -789,20 +819,24 @@ export class ResourceInjector {
    * plugin 条目与用户文件不动。
    */
   private purgeLegacyGuardArtifacts(config: Record<string, unknown>): void {
-    for (const rel of ['.vteam-role-guard', '.opencode/plugin/vteam-role-guard.ts']) {
+    for (const rel of [
+      ".vteam-role-guard",
+      ".opencode/plugin/vteam-role-guard.ts",
+    ]) {
       fs.rmSync(path.join(this.workDir, rel), { recursive: true, force: true });
     }
     // T15：插件条目在 v2 的 `plugins` 段（v1 段名 `plugin` 已被迁移走）。
     if (Array.isArray(config[SECTION_PLUGINS])) {
       const filtered = (config[SECTION_PLUGINS] as unknown[]).filter(
-        (entry) => !(typeof entry === 'string' && LEGACY_GUARD_ENTRY_RE.test(entry)),
+        (entry) =>
+          !(typeof entry === "string" && LEGACY_GUARD_ENTRY_RE.test(entry)),
       );
       if (filtered.length !== (config[SECTION_PLUGINS] as unknown[]).length) {
         config[SECTION_PLUGINS] = filtered;
       }
     }
     const manifest = this.readManifest() as Record<string, unknown>;
-    const staleKeys = ['guardRolesFile', 'guardSessionsDir', 'guardPluginFile'];
+    const staleKeys = ["guardRolesFile", "guardSessionsDir", "guardPluginFile"];
     const present = staleKeys.filter((key) => key in manifest);
     if (present.length > 0) {
       for (const key of present) {
@@ -869,14 +903,14 @@ export class ResourceInjector {
       return entry;
     }
     const out: Record<string, unknown> = { ...entry };
-    if (Object.prototype.hasOwnProperty.call(out, 'permission')) {
-      const raw = out['permission'];
+    if (Object.prototype.hasOwnProperty.call(out, "permission")) {
+      const raw = out["permission"];
       try {
-        out['permissions'] = buildPermissionRules(
+        out["permissions"] = buildPermissionRules(
           isPlainObject(raw) ? raw : {},
           `agent ${name} permission`,
         );
-        delete out['permission'];
+        delete out["permission"];
       } catch (err) {
         this.logger?.warn?.(
           `[inject] agent ${name} 的 v1 permission 无法翻成 v2 permissions[]：` +
@@ -884,20 +918,30 @@ export class ResourceInjector {
         );
       }
     }
-    if (Object.prototype.hasOwnProperty.call(out, 'prompt')) {
-      const prompt = out['prompt'];
-      delete out['prompt'];
-      if (typeof prompt === 'string' && prompt.trim() !== '' && out['system'] === undefined) {
-        out['system'] = prompt;
+    if (Object.prototype.hasOwnProperty.call(out, "prompt")) {
+      const prompt = out["prompt"];
+      delete out["prompt"];
+      if (
+        typeof prompt === "string" &&
+        prompt.trim() !== "" &&
+        out["system"] === undefined
+      ) {
+        out["system"] = prompt;
       }
     }
-    if (Object.prototype.hasOwnProperty.call(out, 'maxSteps') && out['steps'] === undefined) {
-      out['steps'] = out['maxSteps'];
-      delete out['maxSteps'];
+    if (
+      Object.prototype.hasOwnProperty.call(out, "maxSteps") &&
+      out["steps"] === undefined
+    ) {
+      out["steps"] = out["maxSteps"];
+      delete out["maxSteps"];
     }
-    if (Object.prototype.hasOwnProperty.call(out, 'disable') && out['disabled'] === undefined) {
-      out['disabled'] = out['disable'];
-      delete out['disable'];
+    if (
+      Object.prototype.hasOwnProperty.call(out, "disable") &&
+      out["disabled"] === undefined
+    ) {
+      out["disabled"] = out["disable"];
+      delete out["disable"];
     }
     return out;
   }
@@ -919,7 +963,7 @@ export class ResourceInjector {
     const seen = new Set<string>();
     const deduped: unknown[] = [];
     for (const entry of merged) {
-      if (typeof entry === 'string') {
+      if (typeof entry === "string") {
         if (seen.has(entry)) {
           continue;
         }
@@ -944,7 +988,7 @@ export class ResourceInjector {
     const servers: Record<string, unknown> = {};
     const rest: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(raw)) {
-      if (key === 'servers') {
+      if (key === "servers") {
         if (isPlainObject(value)) {
           for (const [name, entry] of Object.entries(value)) {
             servers[name] = this.normalizeMcpEntryToV2(name, entry);
@@ -952,9 +996,10 @@ export class ResourceInjector {
         }
         continue;
       }
-      if (key === 'timeout') {
+      if (key === "timeout") {
         // v2 顶层默认超时（**不是**服务器条目）：v1 单值 → v2 三段
-        rest.timeout = typeof value === 'number' ? buildMcpTimeout(value) : value;
+        rest.timeout =
+          typeof value === "number" ? buildMcpTimeout(value) : value;
         continue;
       }
       // v1 扁平形：其余键都是服务器条目
@@ -977,22 +1022,22 @@ export class ResourceInjector {
     }
     const out: Record<string, unknown> = { ...entry };
     if (
-      Object.prototype.hasOwnProperty.call(out, 'enabled') &&
-      !Object.prototype.hasOwnProperty.call(out, 'disabled')
+      Object.prototype.hasOwnProperty.call(out, "enabled") &&
+      !Object.prototype.hasOwnProperty.call(out, "disabled")
     ) {
-      out['disabled'] = out['enabled'] !== true;
-      delete out['enabled'];
+      out["disabled"] = out["enabled"] !== true;
+      delete out["enabled"];
     }
-    if (typeof out['timeout'] === 'number') {
-      out['timeout'] = buildMcpTimeout(out['timeout']);
+    if (typeof out["timeout"] === "number") {
+      out["timeout"] = buildMcpTimeout(out["timeout"]);
     }
-    const oauth = out['oauth'];
+    const oauth = out["oauth"];
     if (oauth !== undefined && oauth !== null) {
       const normalized = normalizeMcpOAuth(oauth);
       if (normalized) {
-        out['oauth'] = normalized;
+        out["oauth"] = normalized;
       } else {
-        delete out['oauth'];
+        delete out["oauth"];
       }
     }
     return out;
@@ -1011,8 +1056,8 @@ export class ResourceInjector {
     const root = isPlainObject(config[SECTION_MCP])
       ? (config[SECTION_MCP] as Record<string, unknown>)
       : {};
-    const existing = isPlainObject(root['servers'])
-      ? (root['servers'] as Record<string, unknown>)
+    const existing = isPlainObject(root["servers"])
+      ? (root["servers"] as Record<string, unknown>)
       : {};
     const merged: Record<string, unknown> = {};
     for (const [name, entry] of Object.entries(existing)) {
@@ -1062,14 +1107,17 @@ export class ResourceInjector {
   // 私有：控制面拉取
   // ------------------------------------------------------------------
 
-  private async getJson<T>(pathname: string, query: Record<string, string>): Promise<T> {
+  private async getJson<T>(
+    pathname: string,
+    query: Record<string, string>,
+  ): Promise<T> {
     const qs = new URLSearchParams(query).toString();
     const url = apiUrl(this.serverUrl, `${pathname}?${qs}`);
     const response = await this.fetchImpl(url, {
       headers: {
         [WORKER_TOKEN_HEADER]: this.workerToken,
         // 携带 worker 身份：server 按 worker.capabilities.mcpUrl 覆盖内置 vteam 地址
-        'x-worker-id': this.workerId,
+        "x-worker-id": this.workerId,
       },
     });
     if (!response.ok) {
@@ -1081,7 +1129,10 @@ export class ResourceInjector {
   }
 
   /** 分页拉取全部记录（pageSize=100 循环至 total）。 */
-  private async fetchAll<T>(pathname: string, query: Record<string, string>): Promise<T[]> {
+  private async fetchAll<T>(
+    pathname: string,
+    query: Record<string, string>,
+  ): Promise<T[]> {
     const items: T[] = [];
     for (let page = 1; ; page++) {
       const data = await this.getJson<{ items: T[]; total: number }>(pathname, {
@@ -1107,7 +1158,7 @@ export class ResourceInjector {
       return null;
     }
     const data = (await response.json()) as { content?: unknown };
-    return typeof data.content === 'string' ? data.content : null;
+    return typeof data.content === "string" ? data.content : null;
   }
 
   // ------------------------------------------------------------------
@@ -1125,7 +1176,7 @@ export class ResourceInjector {
       exports: [
         {
           // 默认导出：工具名 = 文件名 = action（FR-48 工具名即权限 action）
-          exportName: 'default',
+          exportName: "default",
           description: tool.name || tool.action,
           args: schemaToArgs(tool.schema),
           execute,
@@ -1141,11 +1192,11 @@ export class ResourceInjector {
    */
   private resolveExecution(
     tool: ToolRecord,
-  ): CustomToolFileDef['exports'][number]['execute'] | null {
+  ): CustomToolFileDef["exports"][number]["execute"] | null {
     const xExec = readXExecution(tool.schema);
 
     switch (tool.execution) {
-      case 'cli': {
+      case "cli": {
         const command =
           xExec && Array.isArray(xExec.command) && xExec.command.length > 0
             ? xExec.command.map(String)
@@ -1153,27 +1204,31 @@ export class ResourceInjector {
         if (!command) {
           return null;
         }
-        return { type: 'cli', command };
+        return { type: "cli", command };
       }
-      case 'http': {
-        const url = xExec && typeof xExec.url === 'string' ? xExec.url : undefined;
+      case "http": {
+        const url =
+          xExec && typeof xExec.url === "string" ? xExec.url : undefined;
         if (!url) {
           return null;
         }
         const method =
-          xExec && typeof xExec.method === 'string' ? xExec.method.toUpperCase() : 'POST';
+          xExec && typeof xExec.method === "string"
+            ? xExec.method.toUpperCase()
+            : "POST";
         const headers =
-          xExec && typeof xExec.headers === 'object' && xExec.headers !== null
+          xExec && typeof xExec.headers === "object" && xExec.headers !== null
             ? (xExec.headers as Record<string, string>)
             : undefined;
-        return { type: 'http', url, method, headers };
+        return { type: "http", url, method, headers };
       }
-      case 'code': {
-        const code = xExec && typeof xExec.code === 'string' ? xExec.code : undefined;
+      case "code": {
+        const code =
+          xExec && typeof xExec.code === "string" ? xExec.code : undefined;
         if (!code) {
           return null;
         }
-        return { type: 'code', code };
+        return { type: "code", code };
       }
       default:
         // 未知 execution（非 code/cli/http/mcp）不渲染
@@ -1182,8 +1237,10 @@ export class ResourceInjector {
   }
 
   private sanitizeFileName(action: string): string {
-    const cleaned = action.replace(INVALID_FILE_CHARS, '-').replace(/^\.+|\.+$/g, '');
-    return cleaned || 'tool';
+    const cleaned = action
+      .replace(INVALID_FILE_CHARS, "-")
+      .replace(/^\.+|\.+$/g, "");
+    return cleaned || "tool";
   }
 
   // ------------------------------------------------------------------
@@ -1202,27 +1259,33 @@ export class ResourceInjector {
    *
    * 配置不完整返回 null（调用方跳过该服务器）。
    */
-  private buildMcpEntry(server: McpServerRecord): Record<string, unknown> | null {
-    if (server.type === 'local') {
+  private buildMcpEntry(
+    server: McpServerRecord,
+  ): Record<string, unknown> | null {
+    if (server.type === "local") {
       const command = server.command?.command;
       if (!Array.isArray(command) || command.length === 0) {
         return null;
       }
-      const entry: Record<string, unknown> = { type: 'local', command };
+      const entry: Record<string, unknown> = { type: "local", command };
       if (server.command?.cwd) entry.cwd = server.command.cwd;
-      if (server.command?.environment) entry.environment = server.command.environment;
+      if (server.command?.environment)
+        entry.environment = server.command.environment;
       const timeout = server.command?.timeout;
-      if (typeof timeout === 'number' && timeout > 0) {
+      if (typeof timeout === "number" && timeout > 0) {
         entry.timeout = buildMcpTimeout(timeout);
       }
       entry.disabled = server.enabled === false;
       return entry;
     }
-    if (server.type === 'remote') {
+    if (server.type === "remote") {
       if (!server.url) {
         return null;
       }
-      const entry: Record<string, unknown> = { type: 'remote', url: server.url };
+      const entry: Record<string, unknown> = {
+        type: "remote",
+        url: server.url,
+      };
       if (server.headers) entry.headers = this.resolveHeaders(server.headers);
       if (server.oauth !== undefined && server.oauth !== null) {
         const oauth = normalizeMcpOAuth(server.oauth);
@@ -1233,7 +1296,7 @@ export class ResourceInjector {
       const timeout =
         server.name === VTEAM_MCP_SERVER_NAME
           ? resolveVteamMcpTimeoutMs()
-          : typeof server.timeout === 'number' && server.timeout > 0
+          : typeof server.timeout === "number" && server.timeout > 0
             ? server.timeout
             : undefined;
       if (timeout !== undefined) {
@@ -1269,65 +1332,51 @@ export class ResourceInjector {
 
   private readConfig(configPath: string): Record<string, unknown> {
     try {
-      const raw = fs.readFileSync(configPath, 'utf8');
-      const errors: ParseError[] = [];
-      parseTree(raw, errors, { allowTrailingComma: true });
-      if (errors.length > 0) return {};
-      const parsed = parse(raw, undefined, { allowTrailingComma: true }) as unknown;
-      return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
-        ? parsed as Record<string, unknown>
-        : {};
+      const raw = fs.readFileSync(configPath, "utf8");
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      return parsed && typeof parsed === "object" ? parsed : {};
     } catch {
-      // 不存在或非法 JSONC：从空配置合并
+      // 不存在或非法 JSON：从空配置合并
       return {};
     }
   }
 
   /** 读取配置的 v2 `agents` 节（非对象/数组时返回空对象；用户手写键一并返回）。 */
-  private readAgentSection(config: Record<string, unknown>): Record<string, unknown> {
+  private readAgentSection(
+    config: Record<string, unknown>,
+  ): Record<string, unknown> {
     const agents = config[SECTION_AGENTS];
     return isPlainObject(agents) ? (agents as Record<string, unknown>) : {};
   }
 
-  private writeConfig(configPath: string, config: Record<string, unknown>): void {
+  private writeConfig(
+    configPath: string,
+    config: Record<string, unknown>,
+  ): void {
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
-    let raw = '{}';
-    try {
-      const candidate = fs.readFileSync(configPath, 'utf8');
-      const errors: ParseError[] = [];
-      parseTree(candidate, errors, { allowTrailingComma: true });
-      const parsed = parse(candidate, undefined, { allowTrailingComma: true }) as unknown;
-      if (errors.length === 0 && parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        raw = candidate;
-      }
-    } catch {
-      // 不存在：从空对象开始
-    }
-    const existing = this.readConfig(configPath);
-    for (const key of [...new Set([...Object.keys(existing), ...Object.keys(config)])]) {
-      if (Object.prototype.hasOwnProperty.call(config, key)) {
-        if (Object.prototype.hasOwnProperty.call(existing, key) &&
-            JSON.stringify(existing[key]) === JSON.stringify(config[key])) continue;
-        raw = applyEdits(raw, modify(raw, [key], config[key], JSONC_FORMATTING));
-      } else {
-        raw = applyEdits(raw, modify(raw, [key], undefined, JSONC_FORMATTING));
-      }
-    }
-    fs.writeFileSync(configPath, raw.endsWith('\n') ? raw : `${raw}\n`, 'utf8');
+    fs.writeFileSync(
+      configPath,
+      `${JSON.stringify(config, null, 2)}\n`,
+      "utf8",
+    );
   }
 
   private readManifest(): InjectManifest {
     try {
-      const raw = fs.readFileSync(this.manifestPath(), 'utf8');
+      const raw = fs.readFileSync(this.manifestPath(), "utf8");
       const parsed = JSON.parse(raw) as InjectManifest;
-      return parsed && typeof parsed === 'object' ? parsed : {};
+      return parsed && typeof parsed === "object" ? parsed : {};
     } catch {
       return {};
     }
   }
 
   private writeManifest(manifest: InjectManifest): void {
-    fs.writeFileSync(this.manifestPath(), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+    fs.writeFileSync(
+      this.manifestPath(),
+      `${JSON.stringify(manifest, null, 2)}\n`,
+      "utf8",
+    );
   }
 
   private manifestPath(): string {
@@ -1345,48 +1394,52 @@ export class ResourceInjector {
    *   保持 `opencode.json` 单写者）。
    */
   private cleanupByManifest(
-    kind: 'skills' | 'toolPlugins' | 'legacyTools',
+    kind: "skills" | "toolPlugins" | "legacyTools",
     current: string[],
   ): void;
   private cleanupByManifest(
-    kind: 'agentNames',
+    kind: "agentNames",
     current: string[],
     config: Record<string, unknown>,
   ): void;
   private cleanupByManifest(
-    kind: 'skills' | 'toolPlugins' | 'legacyTools' | 'agentNames',
+    kind: "skills" | "toolPlugins" | "legacyTools" | "agentNames",
     current: string[],
     config?: Record<string, unknown>,
   ): void {
     const manifest = this.readManifest();
-    if (kind === 'skills' || kind === 'toolPlugins' || kind === 'legacyTools') {
+    if (kind === "skills" || kind === "toolPlugins" || kind === "legacyTools") {
       const names = current as string[];
       const previous: string[] =
-        kind === 'skills'
+        kind === "skills"
           ? (manifest.skills ?? [])
-          : kind === 'toolPlugins'
+          : kind === "toolPlugins"
             ? (manifest.toolPlugins ?? [])
             : [...(manifest.legacyTools ?? []), ...(manifest.tools ?? [])];
       const removed = previous.filter((p) => !names.includes(p));
       if (removed.length > 0) {
-        if (kind === 'skills') {
+        if (kind === "skills") {
           for (const name of removed) {
-            fs.rmSync(path.join(this.workDir, '.opencode', 'skills', name), {
+            fs.rmSync(path.join(this.workDir, ".opencode", "skills", name), {
               recursive: true,
               force: true,
             });
           }
-        } else if (kind === 'toolPlugins') {
+        } else if (kind === "toolPlugins") {
           for (const file of removed) {
-            fs.rmSync(path.join(this.workDir, '.opencode', 'plugins', file), { force: true });
+            fs.rmSync(path.join(this.workDir, ".opencode", "plugins", file), {
+              force: true,
+            });
           }
         } else {
           for (const file of removed) {
-            fs.rmSync(path.join(this.workDir, '.opencode', 'tools', file), { force: true });
+            fs.rmSync(path.join(this.workDir, ".opencode", "tools", file), {
+              force: true,
+            });
           }
         }
       }
-      if (kind === 'legacyTools') {
+      if (kind === "legacyTools") {
         const next: InjectManifest = { ...manifest, legacyTools: names };
         delete next.tools;
         this.writeManifest(next);
@@ -1396,7 +1449,9 @@ export class ResourceInjector {
       return;
     }
     if (!config) {
-      throw new Error('[inject] cleanupByManifest(agentNames) 缺少 opencode 配置对象');
+      throw new Error(
+        "[inject] cleanupByManifest(agentNames) 缺少 opencode 配置对象",
+      );
     }
     const names = current as string[];
     const previous = manifest.agentNames ?? [];
@@ -1413,7 +1468,11 @@ export class ResourceInjector {
       }
     }
     // 成功注入 ⇒ 受管块已刷新 ⇒ 清掉中性化期间记的「未刷新」标记（否则标记会撒谎）。
-    this.writeManifest({ ...manifest, agentNames: names, agentPoliciesStale: false });
+    this.writeManifest({
+      ...manifest,
+      agentNames: names,
+      agentPoliciesStale: false,
+    });
   }
 }
 
@@ -1423,7 +1482,7 @@ export class ResourceInjector {
 
 /** 普通对象判定（非数组、非 null）。 */
 function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -1435,22 +1494,28 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  *
  * 归一后为空 → 返回 null（调用方不写 `oauth` 键）。
  */
-export function normalizeMcpOAuth(raw: unknown): Record<string, unknown> | null {
+export function normalizeMcpOAuth(
+  raw: unknown,
+): Record<string, unknown> | null {
   if (!isPlainObject(raw)) {
     return null;
   }
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(raw)) {
     const target = MCP_OAUTH_FIELD_RENAMES[key] ?? key;
-    if (target === 'callback_port') {
-      const port = typeof value === 'number' ? value : Number(value);
+    if (target === "callback_port") {
+      const port = typeof value === "number" ? value : Number(value);
       if (!Number.isInteger(port) || port < 1 || port > 65535) {
         continue;
       }
       out[target] = port;
       continue;
     }
-    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    if (
+      typeof value === "string" ||
+      typeof value === "number" ||
+      typeof value === "boolean"
+    ) {
       out[target] = value;
     }
   }
@@ -1460,44 +1525,51 @@ export function normalizeMcpOAuth(raw: unknown): Record<string, unknown> | null 
 /** 从输入 schema 提取约定执行细节扩展字段（x-execution）。 */
 export function readXExecution(
   schema: Record<string, unknown> | null | undefined,
-): { command?: unknown; url?: unknown; method?: unknown; headers?: unknown; code?: unknown } | null {
-  if (!schema || typeof schema !== 'object') {
+): {
+  command?: unknown;
+  url?: unknown;
+  method?: unknown;
+  headers?: unknown;
+  code?: unknown;
+} | null {
+  if (!schema || typeof schema !== "object") {
     return null;
   }
-  const x = schema['x-execution'];
-  return x && typeof x === 'object' ? (x as Record<string, unknown>) : null;
+  const x = schema["x-execution"];
+  return x && typeof x === "object" ? (x as Record<string, unknown>) : null;
 }
 
 /** JSON Schema（properties + required）→ CustomToolArg[]。 */
 export function schemaToArgs(
   schema: Record<string, unknown> | null | undefined,
 ): CustomToolArg[] {
-  if (!schema || typeof schema !== 'object') {
+  if (!schema || typeof schema !== "object") {
     return [];
   }
   const properties = schema.properties as
-    | Record<string, { type?: unknown; description?: unknown }>
-    | undefined;
-  if (!properties || typeof properties !== 'object') {
+    Record<string, { type?: unknown; description?: unknown }> | undefined;
+  if (!properties || typeof properties !== "object") {
     return [];
   }
   const required = Array.isArray(schema.required)
-    ? (schema.required as unknown[]).filter((r): r is string => typeof r === 'string')
+    ? (schema.required as unknown[]).filter(
+        (r): r is string => typeof r === "string",
+      )
     : [];
   return Object.entries(properties).map(([name, prop]) => {
-    const p = prop && typeof prop === 'object' ? prop : {};
-    const rawType = typeof p.type === 'string' ? p.type : 'string';
+    const p = prop && typeof prop === "object" ? prop : {};
+    const rawType = typeof p.type === "string" ? p.type : "string";
     const type: CustomToolArgType =
-      rawType === 'boolean'
-        ? 'boolean'
-        : rawType === 'integer' || rawType === 'number'
-          ? 'integer'
-          : 'string';
+      rawType === "boolean"
+        ? "boolean"
+        : rawType === "integer" || rawType === "number"
+          ? "integer"
+          : "string";
     return {
       name,
       type,
       required: required.includes(name),
-      description: typeof p.description === 'string' ? p.description : '',
+      description: typeof p.description === "string" ? p.description : "",
     };
   });
 }

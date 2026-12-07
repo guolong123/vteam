@@ -50,7 +50,7 @@
 export interface AgentPolicyDefinition {
   name: string;
   description: string;
-  mode: 'primary' | 'all';
+  mode: "primary" | "all";
   /**
    * 控制面下发的 **v1 形**权限对象（`{edit:{"*":"deny"}, bash:"ask"}` …）。
    *
@@ -77,7 +77,7 @@ export interface AgentPoliciesResponse {
 }
 
 /** v2 权限效果三态（`Permission.Effect`：allow | ask | deny）。 */
-export type PermissionEffect = 'allow' | 'ask' | 'deny';
+export type PermissionEffect = "allow" | "ask" | "deny";
 
 /**
  * v2 权限规则（`Permission.Rule`）：`action` 是**自由字符串**（开放命名空间，非枚举），
@@ -97,7 +97,7 @@ export interface AgentPermissionRule {
  */
 export interface AgentSectionEntry {
   description: string;
-  mode: 'primary' | 'all';
+  mode: "primary" | "all";
   /** v2 原生权限形态：**有序数组**（顺序 = 优先级，最后一条命中者生效）。 */
   permissions: AgentPermissionRule[];
   /** v2 原生角色提示落点（= 控制面下发的可选 `prompt`；**绝不会是 `prompt` 键**）。 */
@@ -116,11 +116,11 @@ export type AgentSection = Record<string, AgentSectionEntry>;
  * （本任务不改契约），且必须同步决定"写出还是丢弃"。
  */
 const AGENT_ALLOWED_FIELDS: readonly string[] = [
-  'name',
-  'description',
-  'mode',
-  'permission',
-  'prompt',
+  "name",
+  "description",
+  "mode",
+  "permission",
+  "prompt",
 ];
 
 /**
@@ -130,10 +130,10 @@ const AGENT_ALLOWED_FIELDS: readonly string[] = [
  * （角色提示全丢且无任何告警）⇒ 结构性禁止，不靠注释提醒。
  */
 const AGENT_V2_OUTPUT_FIELDS: readonly string[] = [
-  'description',
-  'mode',
-  'permissions',
-  'system',
+  "description",
+  "mode",
+  "permissions",
+  "system",
 ];
 
 /**
@@ -144,8 +144,8 @@ const AGENT_V2_OUTPUT_FIELDS: readonly string[] = [
  * `skill` / `external_directory` …）在 v2 里**沿用同名**（v2 的 action 是自由字符串）。
  */
 const PERMISSION_ACTION_V2: Readonly<Record<string, string>> = {
-  bash: 'shell',
-  task: 'subagent',
+  bash: "shell",
+  task: "subagent",
 };
 
 /**
@@ -154,7 +154,7 @@ const PERMISSION_ACTION_V2: Readonly<Record<string, string>> = {
  * 双重理由：① vteam 层①唯一写闸门是 `edit`（出现第二个写闸门 = 控制面漂移）；
  * ② v2 **认不出**这两个 action → 规则永不命中 → 落到默认放行 = 写闸门**静默失效**。
  */
-const REJECTED_WRITE_ACTIONS: readonly string[] = ['write', 'patch'];
+const REJECTED_WRITE_ACTIONS: readonly string[] = ["write", "patch"];
 
 /**
  * v1 的默认语义「访问项目目录之外的路径需询问」在 v2 里**默认放行**
@@ -164,10 +164,33 @@ const REJECTED_WRITE_ACTIONS: readonly string[] = ['write', 'patch'];
  * ⇒ vteam 必须**显式**补一条 ask 规则，才能保持 v1 的安全语义。
  */
 const EXTERNAL_DIRECTORY_RULE: AgentPermissionRule = {
-  action: 'external_directory',
-  resource: '*',
-  effect: 'ask',
+  action: "external_directory",
+  resource: "*",
+  effect: "ask",
 };
+
+/**
+ * 构造 vteam 自持目录（WORK_DIR 下）的 external_directory 放行规则。
+ *
+ * 背景：会话工作目录是 `<WORK_DIR>/tasks/<taskId>`（任务级隔离），而代码仓库在
+ * `<WORK_DIR>/repos/<repo>`、技能/工具在 `<WORK_DIR>/.opencode/...`。从任务目录访问
+ * 这些路径会被引擎判为「外部目录」并询问（用户实测：read 全开仍不断弹权限）。
+ * 这些目录都是 vteam 自己的运行空间，允许；`/etc`、home 等真正的外部路径仍询问。
+ *
+ * 规则顺序：v2 用 `findLast` 取最后一条命中 ⇒ allow 必须排在 ask 之后。
+ */
+function workDirPermissionRules(workDir: string): AgentPermissionRule[] {
+  const base = workDir.replace(/\/+$/, "");
+  // 根目录（或空）不能整盘放行：退化为只保留 ask。
+  if (!base || base === "/") return [];
+  // `*` 在 v2 的 resource 匹配里可跨分隔符（与 edit glob 同语义），
+  // `**` 一并给出以兼容只认 `**` 的实现。
+  return [
+    { action: "external_directory", resource: base, effect: "allow" },
+    { action: "external_directory", resource: `${base}/*`, effect: "allow" },
+    { action: "external_directory", resource: `${base}/**`, effect: "allow" },
+  ];
+}
 
 /**
  * 由控制面 agent 策略构造 opencode **`agents` 节**（v2 原生形状）。
@@ -178,9 +201,12 @@ const EXTERNAL_DIRECTORY_RULE: AgentPermissionRule = {
  * - 产出条目只含 v2 合法键：权限是**数组** `permissions[]`，角色提示落在 **`system`**；
  * - 全程无角色名 `if` 分支：所有角色一视同仁走同一条校验与构造路径。
  */
-export function buildAgentDefinitions(agents: AgentPolicyDefinition[]): AgentSection {
+export function buildAgentDefinitions(
+  agents: AgentPolicyDefinition[],
+  options: BuildAgentDefinitionsOptions = {},
+): AgentSection {
   if (!Array.isArray(agents)) {
-    throw new Error('[agent-definitions] agents 非法：必须为数组');
+    throw new Error("[agent-definitions] agents 非法：必须为数组");
   }
   const section: AgentSection = {};
   for (const agent of agents) {
@@ -188,11 +214,19 @@ export function buildAgentDefinitions(agents: AgentPolicyDefinition[]): AgentSec
     if (Object.prototype.hasOwnProperty.call(section, agent.name)) {
       throw new Error(`[agent-definitions] agent 名重复: ${agent.name}`);
     }
-    const entry = buildAgentEntry(agent);
+    const entry = buildAgentEntry(agent, options);
     assertV2EntryShape(agent.name, entry);
     section[agent.name] = entry;
   }
   return section;
+}
+
+export interface BuildAgentDefinitionsOptions {
+  /**
+   * worker 工作目录（WORK_DIR）。给定时其下路径视为 vteam 自持空间，
+   * external_directory 直接放行（其余外部路径仍询问）。
+   */
+  workDir?: string;
 }
 
 /**
@@ -201,15 +235,21 @@ export function buildAgentDefinitions(agents: AgentPolicyDefinition[]): AgentSec
  * 角色提示：`prompt`（控制面契约键）→ **`system`**（v2 配置键）。
  * 空/纯空白提示**不写** `system` 键（写空串会让"有没有角色提示"这件事失去判别力）。
  */
-function buildAgentEntry(agent: AgentPolicyDefinition): AgentSectionEntry {
-  const rules = buildPermissionRules(agent.permission, `agent ${agent.name} permission`);
+function buildAgentEntry(
+  agent: AgentPolicyDefinition,
+  options: BuildAgentDefinitionsOptions = {},
+): AgentSectionEntry {
+  const rules = buildPermissionRules(
+    agent.permission,
+    `agent ${agent.name} permission`,
+  );
   const entry: AgentSectionEntry = {
     description: agent.description,
     mode: agent.mode,
-    permissions: withExternalDirectoryRule(rules),
+    permissions: withExternalDirectoryRule(rules, options.workDir),
   };
-  const prompt = typeof agent.prompt === 'string' ? agent.prompt.trim() : '';
-  if (prompt !== '') {
+  const prompt = typeof agent.prompt === "string" ? agent.prompt.trim() : "";
+  if (prompt !== "") {
     // ⚠️ 键名必须是 `system`：`prompt` 在 v2 原生 `agents:` 节内会被静默丢弃。
     entry.system = prompt;
   }
@@ -235,7 +275,7 @@ function buildAgentEntry(agent: AgentPolicyDefinition): AgentSectionEntry {
  */
 export function buildPermissionRules(
   permission: Record<string, unknown>,
-  where = 'permission',
+  where = "permission",
 ): AgentPermissionRule[] {
   if (!isPlainObject(permission)) {
     throw new Error(`[agent-definitions] ${where} 非法：必须为对象`);
@@ -243,25 +283,31 @@ export function buildPermissionRules(
   const rules: AgentPermissionRule[] = [];
   for (const [rawAction, rawValue] of Object.entries(permission)) {
     const action = rawAction.trim();
-    if (action === '') {
+    if (action === "") {
       throw new Error(`[agent-definitions] ${where} 非法：含空 action 键`);
     }
     if (REJECTED_WRITE_ACTIONS.includes(action)) {
       throw new Error(
         `[agent-definitions] ${where} 非法：不得含 '${action}' 键` +
           "（层①唯一写闸门是 'edit'；opencode v2 已把 write/patch 并入 edit，" +
-          '且认不出这两个 action —— 透传等于写闸门静默失效）',
+          "且认不出这两个 action —— 透传等于写闸门静默失效）",
       );
     }
     const v2Action = PERMISSION_ACTION_V2[action] ?? action;
-    if (typeof rawValue === 'string') {
-      rules.push({ action: v2Action, resource: '*', effect: assertEffect(action, rawValue, where) });
+    if (typeof rawValue === "string") {
+      rules.push({
+        action: v2Action,
+        resource: "*",
+        effect: assertEffect(action, rawValue, where),
+      });
       continue;
     }
     if (isPlainObject(rawValue)) {
       for (const [resource, effect] of Object.entries(rawValue)) {
-        if (resource.trim() === '') {
-          throw new Error(`[agent-definitions] ${where}.${action} 非法：含空 resource（glob）键`);
+        if (resource.trim() === "") {
+          throw new Error(
+            `[agent-definitions] ${where}.${action} 非法：含空 resource（glob）键`,
+          );
         }
         rules.push({
           action: v2Action,
@@ -283,18 +329,28 @@ export function buildPermissionRules(
  * 补齐 v1 语义所需的 `external_directory` 询问规则。
  *
  * - 控制面**已显式声明** `external_directory` → 以它为准（不重复补）；
- * - 否则补 `{action:"external_directory",resource:"*",effect:"ask"}`（保持 v1 语义）。
+ * - 否则补 `{action:"external_directory",resource:"*",effect:"ask"}`（保持 v1 语义）；
+ * - 给定 `workDir` 时，再在 ask **之后**追加 WORK_DIR 下的 allow 规则（findLast 生效），
+ *   避免 agent 访问自己的仓库/任务目录时被反复询问。
  */
-function withExternalDirectoryRule(rules: AgentPermissionRule[]): AgentPermissionRule[] {
-  if (rules.some((rule) => rule.action === 'external_directory')) {
+function withExternalDirectoryRule(
+  rules: AgentPermissionRule[],
+  workDir?: string,
+): AgentPermissionRule[] {
+  if (rules.some((rule) => rule.action === "external_directory")) {
     return rules;
   }
-  return [...rules, { ...EXTERNAL_DIRECTORY_RULE }];
+  const scoped = workDir ? workDirPermissionRules(workDir) : [];
+  return [...rules, { ...EXTERNAL_DIRECTORY_RULE }, ...scoped];
 }
 
 /** 权限效果值校验（v2 `Permission.Effect` = allow | ask | deny）。 */
-function assertEffect(action: string, raw: unknown, where: string): PermissionEffect {
-  if (raw === 'allow' || raw === 'ask' || raw === 'deny') {
+function assertEffect(
+  action: string,
+  raw: unknown,
+  where: string,
+): PermissionEffect {
+  if (raw === "allow" || raw === "ask" || raw === "deny") {
     return raw;
   }
   throw new Error(
@@ -305,25 +361,29 @@ function assertEffect(action: string, raw: unknown, where: string): PermissionEf
 
 /** 单个 agent 定义形状校验（未知字段 / 非法值一律抛错）。 */
 function assertAgentShape(agent: AgentPolicyDefinition): void {
-  if (!agent || typeof agent !== 'object' || Array.isArray(agent)) {
-    throw new Error('[agent-definitions] agent 非法：必须为对象');
+  if (!agent || typeof agent !== "object" || Array.isArray(agent)) {
+    throw new Error("[agent-definitions] agent 非法：必须为对象");
   }
-  assertNoUnknownFields(agent, AGENT_ALLOWED_FIELDS, 'agent');
-  if (typeof agent.name !== 'string' || agent.name.length === 0) {
-    throw new Error('[agent-definitions] agent.name 非法：必须为非空字符串');
+  assertNoUnknownFields(agent, AGENT_ALLOWED_FIELDS, "agent");
+  if (typeof agent.name !== "string" || agent.name.length === 0) {
+    throw new Error("[agent-definitions] agent.name 非法：必须为非空字符串");
   }
-  if (typeof agent.description !== 'string') {
-    throw new Error(`[agent-definitions] agent ${agent.name} description 非法：必须为字符串`);
+  if (typeof agent.description !== "string") {
+    throw new Error(
+      `[agent-definitions] agent ${agent.name} description 非法：必须为字符串`,
+    );
   }
-  if (agent.mode !== 'primary' && agent.mode !== 'all') {
+  if (agent.mode !== "primary" && agent.mode !== "all") {
     throw new Error(
       `[agent-definitions] agent ${agent.name} mode 非法：仅支持 'primary' | 'all'（实收 ${JSON.stringify(agent.mode)}）`,
     );
   }
   if (!isPlainObject(agent.permission)) {
-    throw new Error(`[agent-definitions] agent ${agent.name} permission 非法：必须为对象`);
+    throw new Error(
+      `[agent-definitions] agent ${agent.name} permission 非法：必须为对象`,
+    );
   }
-  if (agent.prompt !== undefined && typeof agent.prompt !== 'string') {
+  if (agent.prompt !== undefined && typeof agent.prompt !== "string") {
     throw new Error(
       `[agent-definitions] agent ${agent.name} prompt 非法：必须为字符串（缺省 = 无静态角色提示）`,
     );
@@ -347,16 +407,16 @@ function assertAgentShape(agent: AgentPolicyDefinition): void {
  */
 function assertV2EntryShape(name: string, entry: AgentSectionEntry): void {
   for (const key of Object.keys(entry)) {
-    if (key === 'prompt') {
+    if (key === "prompt") {
       throw new Error(
         `[agent-definitions] agent ${name} 产出的 v2 条目不得含 'prompt' 键：` +
-          'v2 原生 `agents:` 节内 prompt 是未知键（被静默丢弃），角色提示只能写进 `system`',
+          "v2 原生 `agents:` 节内 prompt 是未知键（被静默丢弃），角色提示只能写进 `system`",
       );
     }
     if (!AGENT_V2_OUTPUT_FIELDS.includes(key)) {
       throw new Error(
         `[agent-definitions] agent ${name} 产出的 v2 条目含非法键: ${key}` +
-          `（v2 agents 条目的合法键：${AGENT_V2_OUTPUT_FIELDS.join(' / ')}）`,
+          `（v2 agents 条目的合法键：${AGENT_V2_OUTPUT_FIELDS.join(" / ")}）`,
       );
     }
   }
@@ -376,5 +436,5 @@ function assertNoUnknownFields(
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
