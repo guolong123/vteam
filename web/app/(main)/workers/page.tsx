@@ -36,7 +36,14 @@ import { api } from "@/lib/api";
 import { isApiError } from "@/lib/errors";
 import { hasPermission } from "@/lib/permissions";
 import { useAuthStore } from "@/lib/stores/authStore";
-import { ConfirmDialog, EmptyState, MetricCard, PageWindow, SectionTitle, UpgradeCommandDialog } from "@/src/components/ui";
+import {
+  ConfirmDialog,
+  EmptyState,
+  MetricCard,
+  PageWindow,
+  SectionTitle,
+  UpgradeCommandDialog,
+} from "@/src/components/ui";
 import {
   neutral,
   space,
@@ -88,13 +95,17 @@ function WorkerCard({
   /** workers.delete 权限（仅 offline 行显示删除入口） */
   canDelete: boolean;
   /** 当前进行中的操作（同一卡片任一操作 busy 时全部按钮禁用防并发） */
-  busy: { workerId: string; action: "restart" | "shutdown" | "delete" | "update" } | null;
+  busy: {
+    workerId: string;
+    action: "restart" | "shutdown" | "delete" | "update";
+  } | null;
   /** 本次会话内已下发过更新（本地提示态；updateAvailable 翻 false 后自然消失） */
   dispatched: boolean;
   onRestart: (id: string) => void;
   onShutdown: (id: string) => void;
   onDelete: (id: string) => void;
-  onUpdate: (id: string) => void;
+  /** force=true 强制更新（跳过空闲判定，可能中断会话）；缺省空闲更新。 */
+  onUpdate: (id: string, force?: boolean) => void;
   /** 不能自更新的节点：打开「手动升级」对话框（复制命令）。 */
   onUpgradeManual: (worker: WorkerItem) => void;
 }) {
@@ -118,7 +129,8 @@ function WorkerCard({
 
   /* 负载（11.2）：实例占用率驱动进度条（后端无 CPU 上报，取 load 真实语义） */
   const instances = worker.load?.instances ?? 0;
-  const loadPct = maxInstances > 0 ? Math.round((instances / maxInstances) * 100) : 0;
+  const loadPct =
+    maxInstances > 0 ? Math.round((instances / maxInstances) * 100) : 0;
 
   /* v2 标识：版本号 v2.x / 2.x 开头（对齐原型 v2.0.0-beta.1 → V2Runtime） */
   const isV2 = /^v?2\./.test(worker.opencodeVersion);
@@ -136,10 +148,12 @@ function WorkerCard({
    * 旧 worker 没上报该字段时回落顶层值（兼容）。
    */
   const engineVersionRaw =
-    (worker.capabilities as { engineCapabilities?: { engineVersion?: string } } | undefined)
-      ?.engineCapabilities?.engineVersion ?? worker.opencodeVersion;
-  const displayVersion = engineVersionRaw === "unknown" ? undefined : engineVersionRaw;
-
+    (
+      worker.capabilities as
+        { engineCapabilities?: { engineVersion?: string } } | undefined
+    )?.engineCapabilities?.engineVersion ?? worker.opencodeVersion;
+  const displayVersion =
+    engineVersionRaw === "unknown" ? undefined : engineVersionRaw;
 
   /* UX-01 操作可用性：workers.edit 权限 + 非 offline（命令需心跳下发）+ 非 busy */
   const isBusy = busy?.workerId === worker.id;
@@ -162,7 +176,11 @@ function WorkerCard({
      所以它才是"是否真的需要升级"的唯一准绳。 */
   const canSelfUpdate = worker.canSelfUpdate === true;
   const updateEntryVisible = worker.updateAvailable;
-  const updateEntryDisabled = canSelfUpdate ? opsDisabled || dispatched : !canEdit;
+  /* 更新策略菜单：空闲更新 / 强制更新（强制跳过空闲判定，可能中断会话） */
+  const [updateMenuOpen, setUpdateMenuOpen] = useState(false);
+  const updateEntryDisabled = canSelfUpdate
+    ? opsDisabled || dispatched
+    : !canEdit;
   const opsTitle = !canEdit
     ? "无 workers.edit 权限"
     : isOffline
@@ -193,8 +211,22 @@ function WorkerCard({
       style={card}
     >
       {/* 头部：workerId（mono）+ 状态徽章；name 为主机名/注册名，id 为路由主键 */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: space.sm }}>
-        <div style={{ display: "flex", alignItems: "center", gap: space.sm, minWidth: 0 }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: space.sm,
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: space.sm,
+            minWidth: 0,
+          }}
+        >
           <span
             aria-hidden
             style={{
@@ -204,7 +236,9 @@ function WorkerCard({
               flexShrink: 0,
               backgroundColor: theme.color,
               color: theme.color,
-              animation: isOnline ? "workerpulse-blink 2s ease-in-out infinite" : undefined,
+              animation: isOnline
+                ? "workerpulse-blink 2s ease-in-out infinite"
+                : undefined,
             }}
           />
           <span
@@ -232,7 +266,14 @@ function WorkerCard({
       </div>
 
       {/* 版本 + 主机名（name 为主机名，id 为路由主键，hover 卡片头部查看对应关系） */}
-      <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: space.sm,
+          flexWrap: "wrap",
+        }}
+      >
         <span
           data-testid="worker-version"
           data-v2={isV2 ? "true" : "false"}
@@ -244,7 +285,11 @@ function WorkerCard({
             fontSize: fontSize.sm,
             fontWeight: 600,
             color: isDsh ? "#7C3AED" : isV2 ? "#7C3AED" : neutral[600],
-            backgroundColor: isDsh ? "rgba(124,58,237,0.10)" : isV2 ? "rgba(124,58,237,0.10)" : neutral[100],
+            backgroundColor: isDsh
+              ? "rgba(124,58,237,0.10)"
+              : isV2
+                ? "rgba(124,58,237,0.10)"
+                : neutral[100],
             border: `1px solid ${isDsh ? "rgba(124,58,237,0.22)" : isV2 ? "rgba(124,58,237,0.22)" : neutral[200]}`,
             padding: "2px 8px",
             borderRadius: radius.pill,
@@ -253,21 +298,33 @@ function WorkerCard({
         >
           {isDsh ? (
             <>
-              <span aria-hidden style={{ fontSize: fontSize.xs }}>⬢</span>
+              <span aria-hidden style={{ fontSize: fontSize.xs }}>
+                ⬢
+              </span>
               dsh
               {/* 版本：dsh 上报的是**引擎真实版本**（含 `-rc.N`，如 0.2.2-rc.5）。
                   探测失败时 opencodeVersion 为 'unknown' ⇒ 不显示（不谎报版本）。 */}
               {displayVersion !== undefined && (
-                <span style={{ fontWeight: 400, opacity: 0.85 }}>{displayVersion}</span>
+                <span style={{ fontWeight: 400, opacity: 0.85 }}>
+                  {displayVersion}
+                </span>
               )}
-              <span aria-hidden style={{ fontWeight: 400, opacity: 0.7 }}>· DeepSeek Harness</span>
+              <span aria-hidden style={{ fontWeight: 400, opacity: 0.7 }}>
+                · DeepSeek Harness
+              </span>
             </>
           ) : (
             <>
-              {isV2 && <span aria-hidden style={{ fontSize: fontSize.xs }}>⬢</span>}
+              {isV2 && (
+                <span aria-hidden style={{ fontSize: fontSize.xs }}>
+                  ⬢
+                </span>
+              )}
               {worker.opencodeVersion}
               {isV2 && (
-                <span aria-hidden style={{ fontWeight: 400, opacity: 0.7 }}>· V2Runtime</span>
+                <span aria-hidden style={{ fontWeight: 400, opacity: 0.7 }}>
+                  · V2Runtime
+                </span>
               )}
             </>
           )}
@@ -276,7 +333,11 @@ function WorkerCard({
           data-testid="worker-hostname"
           data-hostname={worker.name ?? ""}
           title={`主机名：${worker.name ?? "未上报"}（仅展示标识，非详情路由主键——路由请用节点 ID ${worker.id}）`}
-          style={{ fontSize: fontSize.sm, color: neutral[400], fontFamily: fontFamily.mono }}
+          style={{
+            fontSize: fontSize.sm,
+            color: neutral[400],
+            fontFamily: fontFamily.mono,
+          }}
         >
           ⬢ 主机 {worker.name ?? "未命名节点"}
         </span>
@@ -289,17 +350,26 @@ function WorkerCard({
               alignItems: "center",
               fontSize: fontSize.xs,
               fontWeight: 600,
-              color: worker.updateAvailable ? "var(--color-warning-text)" : neutral[500],
-              backgroundColor: worker.updateAvailable ? "var(--color-warning-bg)" : neutral[100],
+              color: worker.updateAvailable
+                ? "var(--color-warning-text)"
+                : neutral[500],
+              backgroundColor: worker.updateAvailable
+                ? "var(--color-warning-bg)"
+                : neutral[100],
               border: `1px solid ${
-                worker.updateAvailable ? "var(--color-warning-border)" : neutral[200]
+                worker.updateAvailable
+                  ? "var(--color-warning-border)"
+                  : neutral[200]
               }`,
               padding: "1px 6px",
               borderRadius: radius.pill,
               fontFamily: fontFamily.mono,
             }}
           >
-            代码 {worker.codeVersion.length > 10 ? worker.codeVersion.slice(0, 10) : worker.codeVersion}
+            代码{" "}
+            {worker.codeVersion.length > 10
+              ? worker.codeVersion.slice(0, 10)
+              : worker.codeVersion}
           </span>
         )}
         {worker.updateAvailable && (
@@ -324,22 +394,42 @@ function WorkerCard({
       </div>
 
       {/* 自更新执行状态（worker 上报五态 + 粘滞回滚警示 + 已下发提示；无记录不占行） */}
-      {(worker.updateState || worker.rolledBack || (dispatched && worker.updateAvailable)) && (
+      {(worker.updateState ||
+        worker.rolledBack ||
+        (dispatched && worker.updateAvailable)) && (
         <div
           data-testid="worker-update-state"
-          style={{ fontSize: fontSize.xs, color: neutral[400], display: "flex", gap: space.xs, alignItems: "center" }}
+          style={{
+            fontSize: fontSize.xs,
+            color: neutral[400],
+            display: "flex",
+            gap: space.xs,
+            alignItems: "center",
+          }}
         >
           {worker.rolledBack || worker.updateState === "rolledback" ? (
-            <span style={{ color: "var(--color-warning-text)", fontWeight: 600 }}>⚠ 已回滚（新版本异常）</span>
+            <span
+              style={{ color: "var(--color-warning-text)", fontWeight: 600 }}
+            >
+              ⚠ 已回滚（新版本异常）
+            </span>
           ) : (
-            <span>{WORKER_UPDATE_STATE_LABEL[worker.updateState ?? ""] ?? worker.updateState}</span>
+            <span>
+              {WORKER_UPDATE_STATE_LABEL[worker.updateState ?? ""] ??
+                worker.updateState}
+            </span>
           )}
-          {dispatched && worker.updateAvailable && <span>· 已下发，空闲后执行</span>}
+          {dispatched && worker.updateAvailable && (
+            <span>· 已下发，空闲后执行</span>
+          )}
         </div>
       )}
 
       {/* 能力声明：并发上限 + skill/tool 数量（11.2 能力声明） */}
-      <div data-testid="worker-capability" style={{ display: "flex", gap: space.md }}>
+      <div
+        data-testid="worker-capability"
+        style={{ display: "flex", gap: space.md }}
+      >
         <div
           style={{
             flex: 1,
@@ -352,11 +442,17 @@ function WorkerCard({
             border: `1px solid ${neutral[100]}`,
           }}
         >
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>并发上限</span>
+          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+            并发上限
+          </span>
           <span
             data-testid="worker-capability-max-instances"
             data-reported={capsReported ? "true" : "false"}
-            title={capsReported ? undefined : "该节点本次未携带能力声明（可能从未上报），非 0 并发"}
+            title={
+              capsReported
+                ? undefined
+                : "该节点本次未携带能力声明（可能从未上报），非 0 并发"
+            }
             style={{
               fontSize: fontSize.lg,
               fontWeight: 600,
@@ -365,7 +461,16 @@ function WorkerCard({
           >
             {capsReported ? maxInstances : "未上报"}
             {capsReported && (
-              <span style={{ fontSize: fontSize.xs, fontWeight: 400, color: neutral[400], marginLeft: 2 }}>并发</span>
+              <span
+                style={{
+                  fontSize: fontSize.xs,
+                  fontWeight: 400,
+                  color: neutral[400],
+                  marginLeft: 2,
+                }}
+              >
+                并发
+              </span>
             )}
           </span>
         </div>
@@ -381,11 +486,17 @@ function WorkerCard({
             border: `1px solid ${neutral[100]}`,
           }}
         >
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>可用能力</span>
+          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+            可用能力
+          </span>
           <span
             data-testid="worker-capability-counts"
             data-reported={capsReported ? "true" : "false"}
-            title={capsReported ? undefined : "该节点本次未携带能力声明（可能从未上报），非 0 skill / 0 tool"}
+            title={
+              capsReported
+                ? undefined
+                : "该节点本次未携带能力声明（可能从未上报），非 0 skill / 0 tool"
+            }
             style={{
               fontSize: fontSize.lg,
               fontWeight: 600,
@@ -395,10 +506,37 @@ function WorkerCard({
             {capsReported ? (
               <>
                 {skillCount}
-                <span style={{ fontSize: fontSize.xs, fontWeight: 400, color: neutral[400], marginLeft: 2 }}>skill</span>
-                <span style={{ fontSize: fontSize.xs, fontWeight: 400, color: neutral[300], margin: "0 4px" }}>·</span>
+                <span
+                  style={{
+                    fontSize: fontSize.xs,
+                    fontWeight: 400,
+                    color: neutral[400],
+                    marginLeft: 2,
+                  }}
+                >
+                  skill
+                </span>
+                <span
+                  style={{
+                    fontSize: fontSize.xs,
+                    fontWeight: 400,
+                    color: neutral[300],
+                    margin: "0 4px",
+                  }}
+                >
+                  ·
+                </span>
                 {toolCount}
-                <span style={{ fontSize: fontSize.xs, fontWeight: 400, color: neutral[400], marginLeft: 2 }}>tool</span>
+                <span
+                  style={{
+                    fontSize: fontSize.xs,
+                    fontWeight: 400,
+                    color: neutral[400],
+                    marginLeft: 2,
+                  }}
+                >
+                  tool
+                </span>
               </>
             ) : (
               "未上报"
@@ -408,10 +546,23 @@ function WorkerCard({
       </div>
 
       {/* 负载：实例数 + 占用率进度条（11.2 负载上报） */}
-      <div data-testid="worker-load" style={{ display: "flex", flexDirection: "column", gap: space.sm }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+      <div
+        data-testid="worker-load"
+        style={{ display: "flex", flexDirection: "column", gap: space.sm }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
           <span style={{ fontSize: fontSize.sm, color: neutral[500] }}>
-            负载 · <span style={{ fontWeight: 600, color: neutral[800] }}>{instances}</span> 个实例
+            负载 ·{" "}
+            <span style={{ fontWeight: 600, color: neutral[800] }}>
+              {instances}
+            </span>{" "}
+            个实例
           </span>
           <span
             data-testid="worker-load-percent"
@@ -467,17 +618,22 @@ function WorkerCard({
             borderRadius: "50%",
             backgroundColor: isOnline ? "#10B981" : "var(--color-neutral-300)",
             color: "#10B981",
-            animation: isOnline ? "workerpulse-ring 1.8s ease-out infinite" : undefined,
+            animation: isOnline
+              ? "workerpulse-ring 1.8s ease-out infinite"
+              : undefined,
           }}
         />
         上次心跳 {formatRelativeTime(worker.lastHeartbeatAt, now)}
-        <span style={{ marginLeft: "auto", color: neutral[400] }}>● {isOnline ? "活跃" : "失联"}</span>
+        <span style={{ marginLeft: "auto", color: neutral[400] }}>
+          ● {isOnline ? "活跃" : "失联"}
+        </span>
       </div>
 
       {/* 操作：查看详情（→ /workers/:id）/ 重启 / 下线（UX-01 真实调用，workers.edit 权限） */}
       <div
         data-testid="worker-actions"
         style={{
+          position: "relative",
           display: "flex",
           alignItems: "center",
           gap: space.sm,
@@ -512,7 +668,11 @@ function WorkerCard({
         {updateEntryVisible && (
           <button
             type="button"
-            data-testid={canSelfUpdate ? "worker-update-button" : "worker-upgrade-manual-button"}
+            data-testid={
+              canSelfUpdate
+                ? "worker-update-button"
+                : "worker-upgrade-manual-button"
+            }
             data-worker-id={worker.id}
             disabled={canSelfUpdate ? opsDisabled || dispatched : !canEdit}
             title={
@@ -527,17 +687,25 @@ function WorkerCard({
                       : "下载新版本并在空闲时重启生效"
             }
             onClick={() =>
-              canSelfUpdate ? onUpdate(worker.id) : onUpgradeManual(worker)
+              canSelfUpdate
+                ? setUpdateMenuOpen((v) => !v)
+                : onUpgradeManual(worker)
             }
             style={{
               flex: 1,
               padding: `${space.sm - 1}px ${space.md}px`,
               borderRadius: radius.md,
               border: `1px solid ${
-                updateEntryDisabled ? neutral[100] : "var(--color-warning-border)"
+                updateEntryDisabled
+                  ? neutral[100]
+                  : "var(--color-warning-border)"
               }`,
-              backgroundColor: updateEntryDisabled ? neutral[100] : "var(--color-warning-bg)",
-              color: updateEntryDisabled ? neutral[400] : "var(--color-warning-text)",
+              backgroundColor: updateEntryDisabled
+                ? neutral[100]
+                : "var(--color-warning-bg)",
+              color: updateEntryDisabled
+                ? neutral[400]
+                : "var(--color-warning-text)",
               fontSize: fontSize.md,
               cursor: updateEntryDisabled ? "not-allowed" : "pointer",
               fontFamily: fontFamily.body,
@@ -549,8 +717,80 @@ function WorkerCard({
                 ? "下发中…"
                 : dispatched
                   ? "已下发"
-                  : "更新"}
+                  : updateMenuOpen
+                    ? "选择更新方式 ▴"
+                    : "更新 ▾"}
           </button>
+        )}
+        {updateMenuOpen && canSelfUpdate && !updateEntryDisabled && (
+          <div
+            data-testid="worker-update-menu"
+            style={{
+              position: "absolute",
+              bottom: "100%",
+              left: 0,
+              marginBottom: 4,
+              zIndex: 30,
+              display: "flex",
+              flexDirection: "column",
+              gap: 2,
+              padding: 4,
+              minWidth: 190,
+              borderRadius: radius.md,
+              border: `1px solid ${neutral[200]}`,
+              backgroundColor: "var(--color-surface)",
+              boxShadow: shadow.md,
+            }}
+          >
+            <button
+              type="button"
+              data-testid="worker-update-idle"
+              onClick={() => {
+                setUpdateMenuOpen(false);
+                onUpdate(worker.id, false);
+              }}
+              style={{
+                textAlign: "left",
+                padding: `${space.xs}px ${space.sm}px`,
+                borderRadius: radius.sm,
+                border: "none",
+                background: "none",
+                color: neutral[700],
+                fontSize: fontSize.sm,
+                cursor: "pointer",
+                fontFamily: fontFamily.body,
+              }}
+            >
+              空闲更新（等会话结束）
+            </button>
+            <button
+              type="button"
+              data-testid="worker-update-force"
+              onClick={() => {
+                setUpdateMenuOpen(false);
+                if (
+                  window.confirm(
+                    "强制更新会立即下载并重启 worker，可能中断正在执行的会话。确定继续？",
+                  )
+                ) {
+                  onUpdate(worker.id, true);
+                }
+              }}
+              style={{
+                textAlign: "left",
+                padding: `${space.xs}px ${space.sm}px`,
+                borderRadius: radius.sm,
+                border: "none",
+                background: "none",
+                color: "var(--color-danger-text)",
+                fontSize: fontSize.sm,
+                cursor: "pointer",
+                fontFamily: fontFamily.body,
+              }}
+            >
+              强制更新（中断会话）
+            </button>
+          </div>
         )}
         <button
           type="button"
@@ -564,7 +804,9 @@ function WorkerCard({
             padding: `${space.sm - 1}px ${space.md}px`,
             borderRadius: radius.md,
             border: `1px solid ${opsDisabled ? neutral[100] : neutral[200]}`,
-            backgroundColor: opsDisabled ? neutral[100] : "var(--color-surface)",
+            backgroundColor: opsDisabled
+              ? neutral[100]
+              : "var(--color-surface)",
             color: opsDisabled ? neutral[400] : neutral[700],
             fontSize: fontSize.md,
             cursor: opsDisabled ? "not-allowed" : "pointer",
@@ -585,7 +827,9 @@ function WorkerCard({
             padding: `${space.sm - 1}px ${space.md}px`,
             borderRadius: radius.md,
             border: `1px solid ${opsDisabled ? "transparent" : "rgba(239,68,68,0.22)"}`,
-            backgroundColor: opsDisabled ? neutral[100] : "rgba(239,68,68,0.10)",
+            backgroundColor: opsDisabled
+              ? neutral[100]
+              : "rgba(239,68,68,0.10)",
             color: opsDisabled ? neutral[400] : "#DC2626",
             fontSize: fontSize.md,
             cursor: opsDisabled ? "not-allowed" : "pointer",
@@ -691,7 +935,9 @@ export default function WorkersPage() {
   /* 下线：POST /workers/:id/shutdown → 立即标 offline + 心跳命令触发 worker 退出 */
   const shutdownMutation = useMutation({
     mutationFn: (id: string) =>
-      api.post<{ workerId: string; queued: boolean }>(`/workers/${id}/shutdown`),
+      api.post<{ workerId: string; queued: boolean }>(
+        `/workers/${id}/shutdown`,
+      ),
     onMutate: (id) => setBusyWorker({ workerId: id, action: "shutdown" }),
     onSuccess: () => {
       setBusyWorker(null);
@@ -726,12 +972,17 @@ export default function WorkersPage() {
     setLoopbackOrigin(isLoopbackHost(window.location.hostname));
   }, []);
 
-  /* 自更新：POST /workers/:id/update → 命令经心跳下发（workers.edit；目标版本由 server env 决定） */
+  /* 自更新：POST /workers/:id/update?force=1 → 命令经心跳下发
+     （workers.edit；目标版本由 server env 决定；force 跳过空闲判定） */
   const updateMutation = useMutation({
-    mutationFn: (id: string) =>
-      api.post<{ status: string; version: string | null }>(`/workers/${id}/update`),
-    onMutate: (id) => setBusyWorker({ workerId: id, action: "update" }),
-    onSuccess: (_data, id) => {
+    mutationFn: ({ id, force }: { id: string; force: boolean }) =>
+      api.post<{ status: string; version: string | null }>(
+        `/workers/${id}/update`,
+        undefined,
+        force ? { query: { force: 1 } } : undefined,
+      ),
+    onMutate: ({ id }) => setBusyWorker({ workerId: id, action: "update" }),
+    onSuccess: (_data, { id }) => {
       setBusyWorker(null);
       setActionError(null);
       setDispatchedIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
@@ -739,7 +990,9 @@ export default function WorkersPage() {
     },
     onError: (err) => {
       setBusyWorker(null);
-      setActionError(isApiError(err) ? err.message : "下发更新失败，请稍后重试");
+      setActionError(
+        isApiError(err) ? err.message : "下发更新失败，请稍后重试",
+      );
     },
   });
 
@@ -768,16 +1021,44 @@ export default function WorkersPage() {
 
   /* 统计条（对齐原型 4 卡；在线卡带脉冲动画） */
   const stats = [
-    { label: "在线节点", value: onlineCount, theme: workerStatusTheme["在线"], pulse: true },
-    { label: "离线节点", value: offlineCount, theme: workerStatusTheme["离线"], pulse: false },
-    { label: "维护中", value: degradedCount, theme: workerStatusTheme["维护中"], pulse: false },
-    { label: "节点总数", value: items.length, theme: { color: "#0D9488", bg: "rgba(13,148,136,0.10)", border: "rgba(13,148,136,0.22)" }, pulse: false },
+    {
+      label: "在线节点",
+      value: onlineCount,
+      theme: workerStatusTheme["在线"],
+      pulse: true,
+    },
+    {
+      label: "离线节点",
+      value: offlineCount,
+      theme: workerStatusTheme["离线"],
+      pulse: false,
+    },
+    {
+      label: "维护中",
+      value: degradedCount,
+      theme: workerStatusTheme["维护中"],
+      pulse: false,
+    },
+    {
+      label: "节点总数",
+      value: items.length,
+      theme: {
+        color: "#0D9488",
+        bg: "rgba(13,148,136,0.10)",
+        border: "rgba(13,148,136,0.22)",
+      },
+      pulse: false,
+    },
   ];
 
   return (
     <PageWindow
       testId="worker-list-root"
-      style={{ position: "relative", backgroundColor: neutral[50], fontFamily: fontFamily.body }}
+      style={{
+        position: "relative",
+        backgroundColor: neutral[50],
+        fontFamily: fontFamily.body,
+      }}
     >
       <style>{pulseCss}</style>
 
@@ -824,7 +1105,9 @@ export default function WorkersPage() {
             fontFamily: fontFamily.body,
           }}
         >
-          <span aria-hidden style={{ flexShrink: 0 }}>⚠</span>
+          <span aria-hidden style={{ flexShrink: 0 }}>
+            ⚠
+          </span>
           <span style={{ flex: 1, minWidth: 0 }}>{actionError}</span>
           <button
             type="button"
@@ -855,7 +1138,9 @@ export default function WorkersPage() {
           marginBottom: space.lg,
         }}
       >
-        <SectionTitle subtitle={`${items.length} 个节点 · 在线 ${onlineCount} 个 · 新节点注册即自动入池`}>
+        <SectionTitle
+          subtitle={`${items.length} 个节点 · 在线 ${onlineCount} 个 · 新节点注册即自动入池`}
+        >
           Worker 节点池
         </SectionTitle>
         <Link
@@ -877,7 +1162,9 @@ export default function WorkersPage() {
             fontFamily: fontFamily.body,
           }}
         >
-          <span aria-hidden style={{ fontSize: fontSize.lg, lineHeight: 1 }}>⌥</span>
+          <span aria-hidden style={{ fontSize: fontSize.lg, lineHeight: 1 }}>
+            ⌥
+          </span>
           安装 Worker
         </Link>
       </div>
@@ -886,7 +1173,11 @@ export default function WorkersPage() {
       {isPending ? (
         <div
           data-testid="workers-loading"
-          style={{ fontSize: fontSize.md, color: neutral[400], padding: `${space.xl}px 0` }}
+          style={{
+            fontSize: fontSize.md,
+            color: neutral[400],
+            padding: `${space.xl}px 0`,
+          }}
         >
           加载中…
         </div>
@@ -953,7 +1244,9 @@ export default function WorkersPage() {
               dispatched={dispatchedIds.includes(w.id)}
               onRestart={(id) => restartMutation.mutate(id)}
               onShutdown={(id) => shutdownMutation.mutate(id)}
-              onUpdate={(id) => updateMutation.mutate(id)}
+              onUpdate={(id, force) =>
+                updateMutation.mutate({ id, force: force === true })
+              }
               onUpgradeManual={(w) => setUpgradeTarget(w)}
               onDelete={(id) => {
                 const target = items.find((x) => x.id === id);
@@ -979,8 +1272,11 @@ export default function WorkersPage() {
           ...baseFont,
         }}
       >
-        <span style={{ fontWeight: 600, color: neutral[500] }}>生命周期提示</span> ·
-        心跳超时（连续 30 秒 = 3 个心跳周期未上报）自动标记离线，其上的任务组按亲和与负载策略
+        <span style={{ fontWeight: 600, color: neutral[500] }}>
+          生命周期提示
+        </span>{" "}
+        · 心跳超时（连续 30 秒 = 3
+        个心跳周期未上报）自动标记离线，其上的任务组按亲和与负载策略
         迁移到存活节点；新增节点无需重启控制面，注册即入池（水平扩容）。
       </div>
 

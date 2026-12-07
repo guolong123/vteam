@@ -282,18 +282,20 @@ export class WorkersController {
    * 公开是因为它们走 X-Worker-Token 鉴权，而本端点是纯管理员动作，任何能拿到共享
    * worker token 的进程都不该有权让别人的机器换码重启。
    *
-   * 无请求体（更新目标版本由 server env CODE_VERSION 唯一决定，不接受客户端指定版本：
+   * 不接受客户端指定版本（更新目标版本由 server env CODE_VERSION 唯一决定：
    * 否则一个越权请求就能把 worker 钉到任意版本）。响应 `{status:'pending', version}`。
+   *
+   * `?force=1`：强制更新（跳过空闲判定）；缺省为空闲更新（有活跃会话时等待）。
    */
   @Post(':id/update')
   @UseGuards(PermissionGuard)
   @RequirePermission('workers.edit')
   @ApiOperation({
     summary:
-      '下发 worker 自更新指令（workers.edit；经心跳命令下发，空闲后执行）',
+      '下发 worker 自更新指令（workers.edit；?force=1 强制，缺省空闲后执行）',
   })
-  requestUpdate(@Param('id') id: string) {
-    return this.workers.requestUpdate(id);
+  requestUpdate(@Param('id') id: string, @Query('force') force?: string) {
+    return this.workers.requestUpdate(id, force === '1' || force === 'true');
   }
 
   /**
