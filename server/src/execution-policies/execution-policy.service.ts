@@ -136,6 +136,7 @@ export interface ResolvedBuiltinPolicy {
 const PERMISSION_KEY_ORDER: readonly string[] = [
   'edit',
   'read',
+  'external_directory',
   'bash',
   'task',
   ...VTEAM_MCP_TOOL_NAMES,
@@ -149,6 +150,7 @@ const PERMISSION_KEY_ORDER: readonly string[] = [
 export const NATIVE_PERMISSION_KEYS: readonly string[] = [
   'edit',
   'read',
+  'external_directory',
   'bash',
   'task',
 ] as const;
@@ -316,7 +318,8 @@ export function canonicalizeEditMap(
 
 /**
  * canonical 化 layer① permission：先删 `write`（opencode 原生写闸门已由 `edit` 承担），
- * 再按 `edit, read, bash, task, ...VTEAM_MCP_TOOL_NAMES` 重排顶层键，最后规范化嵌套 edit/read。
+ * 再按 `edit, read, external_directory, bash, task, ...VTEAM_MCP_TOOL_NAMES` 重排顶层键，
+ * 最后规范化嵌套 edit/read/external_directory。
  */
 export function canonicalizePermission(
   permission: Record<string, unknown>,
@@ -329,6 +332,9 @@ export function canonicalizePermission(
   }
   if (isPlainObject(copy.read)) {
     copy.read = orderKeys(copy.read, ['*']);
+  }
+  if (isPlainObject(copy.external_directory)) {
+    copy.external_directory = orderKeys(copy.external_directory, ['*']);
   }
   return orderKeys(copy, PERMISSION_KEY_ORDER);
 }
@@ -1019,6 +1025,12 @@ export class ExecutionPolicyService implements OnModuleInit {
       throwConfigInvalid('permission.read 须为对象');
     }
     if (
+      permission.external_directory !== undefined &&
+      !isPlainObject(permission.external_directory)
+    ) {
+      throwConfigInvalid('permission.external_directory 须为对象');
+    }
+    if (
       permission.bash !== undefined &&
       (typeof permission.bash !== 'string' ||
         !PERMISSION_EFFECTS.has(permission.bash))
@@ -1030,6 +1042,12 @@ export class ExecutionPolicyService implements OnModuleInit {
     }
     if (isPlainObject(permission.read)) {
       assertPermissionRuleMap(permission.read, 'permission.read');
+    }
+    if (isPlainObject(permission.external_directory)) {
+      assertPermissionRuleMap(
+        permission.external_directory,
+        'permission.external_directory',
+      );
     }
 
     if (!isPlainObject(permission.edit)) {
