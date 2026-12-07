@@ -824,7 +824,9 @@ const channelSendSchema = z
     card: z
       .any()
       .optional()
-      .describe('template_card 卡片 JSON（原样透传企微协议，如 {card_type:"text_notice", main_title:{title:"标题"}}）'),
+      .describe(
+        'template_card 卡片 JSON（原样透传企微协议，如 {card_type:"text_notice", main_title:{title:"标题"}}）',
+      ),
   })
   .refine(
     (data) => {

@@ -7558,9 +7558,7 @@ describe('PlatformMcpService', () => {
           media: '/uploads/chart.png',
         });
 
-        expect(
-          outboundDispatcher.sendToChannelByIdOrName,
-        ).toHaveBeenCalledWith(
+        expect(outboundDispatcher.sendToChannelByIdOrName).toHaveBeenCalledWith(
           taskId,
           'nc_1',
           {
@@ -10290,13 +10288,11 @@ describe('PlatformMcpService', () => {
     it('media=/uploads/... 非 ENOENT 读取错误 → 不回退 worker，直接失败', async () => {
       arrangeTeamChannel();
       prisma.artifactVersion.findMany.mockResolvedValue([]);
-      const fsReadSpy = jest
-        .spyOn(fs.promises, 'readFile')
-        .mockRejectedValue(
-          Object.assign(new Error('EACCES: permission denied'), {
-            code: 'EACCES',
-          }),
-        );
+      const fsReadSpy = jest.spyOn(fs.promises, 'readFile').mockRejectedValue(
+        Object.assign(new Error('EACCES: permission denied'), {
+          code: 'EACCES',
+        }),
+      );
 
       try {
         const result = await service.wecomReply(ctx, {

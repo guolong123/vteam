@@ -142,24 +142,26 @@ describe('WecomGroupRobotAdapter', () => {
     onCall?: (url: string, init: any, index: number) => unknown,
   ): Array<{ url: string; init: any }> {
     const calls: Array<{ url: string; init: any }> = [];
-    global.fetch = jest.fn().mockImplementation(async (url: string, init: any) => {
-      const index = calls.length;
-      calls.push({ url, init });
-      const override = onCall?.(url, init, index);
-      if (override) return override;
-      const body = String(url).includes('/cgi-bin/webhook/upload_media')
-        ? { errcode: 0, media_id: 'mid_uploaded' }
-        : { errcode: 0, errmsg: 'ok' };
-      return {
-        ok: true,
-        status: 200,
-        text: async () => JSON.stringify(body),
-        json: async () => body,
-        clone() {
-          return { json: async () => body } as any;
-        },
-      } as any;
-    });
+    global.fetch = jest
+      .fn()
+      .mockImplementation(async (url: string, init: any) => {
+        const index = calls.length;
+        calls.push({ url, init });
+        const override = onCall?.(url, init, index);
+        if (override) return override;
+        const body = String(url).includes('/cgi-bin/webhook/upload_media')
+          ? { errcode: 0, media_id: 'mid_uploaded' }
+          : { errcode: 0, errmsg: 'ok' };
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify(body),
+          json: async () => body,
+          clone() {
+            return { json: async () => body } as any;
+          },
+        } as any;
+      });
     return calls;
   }
 
