@@ -86,6 +86,7 @@ const CONFIG: WorkerConfig = {
   inContainer: false,
   opencodeServeHostname: '127.0.0.1',
   opencodeServeExtraArgs: [],
+  autoUpgradeOpencode: false,
   defaultModelId: '',
   workerExecPort: 4198,
   workerFirstTokenTimeoutMs: 300000,

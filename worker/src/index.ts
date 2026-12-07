@@ -70,6 +70,7 @@ import { ServeWatchdog } from './runtime/serve-watchdog';
 import { requestServe } from './reload/config-reloader';
 import {
   assertOpencodeVersionSupported,
+  ensureMinimumOpencodeVersion,
   formatOpencodeVersion,
   normalizeOpencodeVersion,
   parseOpencodeVersion,
@@ -1901,12 +1902,24 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
   //      （用户可见症状："dsh 没显示版本"）。
   // 现在 dsh 引擎探测自己的版本（`dsh --version`，保留 `-rc.5` 这类预发布标签）。
   const engine = config.engine;
-  const opencodeVersion =
+  let opencodeVersion =
     engine === 'dsh' ? detectDshVersionRaw(config.dshBin) : detectOpencodeVersion();
   if (engine !== 'dsh') {
+    // 最低版本约束（2.4.5）：worker 自更新**不会**升级独立的 opencode npm 包，
+    // 裸机 worker 会长期停在旧版上（插件要求 >=2.4.3 时静默加载失败）。
+    // 低于最低版本 → 先自动 `npm i -g` 升级（WORKER_AUTO_UPGRADE_OPENCODE=0 可关）。
+    const ensured = ensureMinimumOpencodeVersion(
+      parseOpencodeVersion(detectOpencodeVersionRaw()),
+      {
+        detect: () => parseOpencodeVersion(detectOpencodeVersionRaw()),
+        enabled: config.autoUpgradeOpencode,
+        logger: { warn: (message) => console.warn(message) },
+      },
+    );
+    opencodeVersion = formatOpencodeVersion(ensured);
     // T1 版本闸门（T18 起单模）：要求主版本 ≥ 2（镜像没换 CLI 规格，继续跑只会拿到 v1 契约）；
     // 认不出版本 → 只告警不判死（计划 D2 风险对策：由控制面按版本串精确过滤兜底）。
-    assertOpencodeVersionSupported(parseOpencodeVersion(detectOpencodeVersionRaw()), {
+    assertOpencodeVersionSupported(ensured, {
       logger: { warn: (message) => console.warn(message) },
     });
   }

@@ -14,6 +14,8 @@
  * ⚠️ **T18：闸门不再分模式**——v1 驱动已删除，闸门**无条件**要求主版本 ≥ 2。
  */
 
+import { spawnSync } from 'child_process';
+
 /** 解析结果：认不出的字段一律为 null（不抛错）。 */
 export interface OpencodeVersionInfo {
   /** 主版本号；解析失败为 null */
@@ -42,6 +44,125 @@ export const MIN_OPENCODE_MAJOR = 2;
  * 防漂移：`opencode-version.spec.ts` 有一条测试**直接读 Dockerfile** 比对本常量。
  */
 export const REQUIRED_OPENCODE_CLI_SPEC = '@opencode/cli@2.4.5';
+
+/**
+ * worker 支持的最低 opencode 版本：低于它就尝试自动升级（见 ensureMinimumOpencodeVersion）。
+ *
+ * 与锁版一致（REQUIRED_OPENCODE_CLI_SPEC）：仓库只对这一版做过契约验证；
+ * 第三方插件（如 oh-my-opencode-slim）另有 `>=2.4.3` 的下限，2.4.5 覆盖它。
+ */
+export const MIN_SUPPORTED_OPENCODE_VERSION = '2.4.5';
+
+/** 三元组比较：a<b → -1，相等 → 0，a>b → 1（预发布标签按同版本处理，与闸门口径一致）。 */
+export function compareOpencodeVersions(
+  a: OpencodeVersionInfo,
+  b: OpencodeVersionInfo,
+): number {
+  const keys = ['major', 'minor', 'patch'] as const;
+  for (const key of keys) {
+    const av = a[key] ?? 0;
+    const bv = b[key] ?? 0;
+    if (av !== bv) return av < bv ? -1 : 1;
+  }
+  return 0;
+}
+
+/** info 是否低于最低支持版本。版本认不出（major=null）→ false（不擅自升级，与闸门口径一致）。 */
+export function isOpencodeVersionBelowMinimum(
+  info: OpencodeVersionInfo,
+  minimum = MIN_SUPPORTED_OPENCODE_VERSION,
+): boolean {
+  if (info.major === null) return false;
+  return compareOpencodeVersions(info, parseOpencodeVersion(minimum)) < 0;
+}
+
+/** 执行 npm 全局安装（返回是否成功 + 可读详情）。 */
+export type OpencodeInstallRunner = (spec: string) => {
+  ok: boolean;
+  detail: string;
+};
+
+export interface OpencodeAutoUpgradeOptions {
+  /** 升级后重新探测（宿主注入 detectOpencodeVersion）。 */
+  detect: () => OpencodeVersionInfo;
+  /** 安装执行器（单测注入；缺省 spawnSync npm）。 */
+  runInstall?: OpencodeInstallRunner;
+  /** 目标规格（默认 REQUIRED_OPENCODE_CLI_SPEC）。 */
+  targetSpec?: string;
+  /** false = 关闭自动升级（默认开启）。 */
+  enabled?: boolean;
+  logger?: VersionGateLogger;
+}
+
+/**
+ * 低于最低版本时自动 `npm i -g` 升级 opencode，返回升级后的版本信息。
+ *
+ * 为什么需要：worker 自更新只覆盖 worker 自身发布包，opencode 是独立的全局 npm 包；
+ * 裸机 worker 会长期停在旧 opencode 上，插件（要求 >=2.4.3）静默加载失败。
+ *
+ * 失败不判死：保留原版本，由既有 major 闸门与告警兜底（升级可能需要 root/网络）。
+ */
+export function ensureMinimumOpencodeVersion(
+  info: OpencodeVersionInfo,
+  options: OpencodeAutoUpgradeOptions,
+): OpencodeVersionInfo {
+  if (options.enabled === false || !isOpencodeVersionBelowMinimum(info)) {
+    return info;
+  }
+  const spec = options.targetSpec ?? REQUIRED_OPENCODE_CLI_SPEC;
+  const warn = options.logger?.warn ?? (() => {});
+  warn(
+    `[opencode-version] 当前 ${info.raw || 'unknown'} 低于最低支持版本 ${MIN_SUPPORTED_OPENCODE_VERSION}，` +
+      `尝试自动升级：npm i -g ${spec}`,
+  );
+  const runner = options.runInstall ?? defaultOpencodeInstall;
+  let result: { ok: boolean; detail: string };
+  try {
+    result = runner(spec);
+  } catch (err) {
+    result = { ok: false, detail: (err as Error).message };
+  }
+  if (!result.ok) {
+    warn(
+      `[opencode-version] 自动升级失败（${result.detail}）；请手动执行 npm i -g ${spec}` +
+        `（v2 worker 需要 >= ${MIN_SUPPORTED_OPENCODE_VERSION}）`,
+    );
+    return info;
+  }
+  const after = options.detect();
+  if (isOpencodeVersionBelowMinimum(after)) {
+    warn(
+      `[opencode-version] 升级命令成功但版本仍为 ${after.raw || 'unknown'}` +
+        `（< ${MIN_SUPPORTED_OPENCODE_VERSION}），请检查 PATH 中是否还有旧 opencode`,
+    );
+    return after;
+  }
+  warn(`[opencode-version] 自动升级完成：${after.raw}`);
+  return after;
+}
+
+/** 缺省安装器：`npm install -g <spec>`（10 分钟超时；输出摘要进日志）。 */
+function defaultOpencodeInstall(spec: string): {
+  ok: boolean;
+  detail: string;
+} {
+  const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+  const res = spawnSync(npm, ['install', '-g', spec], {
+    encoding: 'utf8',
+    timeout: 10 * 60 * 1000,
+    windowsHide: true,
+  });
+  if (res.error) {
+    return { ok: false, detail: res.error.message };
+  }
+  if (res.status !== 0) {
+    return {
+      ok: false,
+      detail: `npm exit=${res.status}: ${(res.stderr || res.stdout || '').trim().slice(0, 800)}`,
+    };
+  }
+  return { ok: true, detail: (res.stdout ?? '').trim().slice(0, 500) };
+}
 
 /**
  * 版本不达标时的**可操作指引**（两种部署形态都给）。
