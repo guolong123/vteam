@@ -54,7 +54,7 @@ describe('agents[].permission native-only payload (todo 4)', () => {
     return found as { name: string; permission: Record<string, unknown> };
   }
 
-  it('零 vteam_ 键：7 内置 agents[].permission 无任何 vteam_ 前缀键，且键集 == 原生四键', async () => {
+  it('零 vteam_ 键：7 内置 agents[].permission 无任何 vteam_ 前缀键，且键集 ⊆ 原生键（默认不下发 external_directory）', async () => {
     const policies = await serviceWith().buildAgentPolicies();
     expect(policies.agents).toHaveLength(7);
 
@@ -63,7 +63,12 @@ describe('agents[].permission native-only payload (todo 4)', () => {
       const keys = Object.keys(agent.permission);
       const offenders = keys.filter((key) => key.startsWith('vteam_'));
       expect(offenders).toEqual([]);
-      expect([...keys].sort()).toEqual([...NATIVE_PERMISSION_KEYS].sort());
+      // external_directory 只在管理员显式配置时下发；默认由 worker 补
+      // ask + WORK_DIR 放行（页面可配，见执行策略编辑器）。
+      expect(keys.every((k) => NATIVE_PERMISSION_KEYS.includes(k))).toBe(true);
+      expect(keys).toEqual(
+        expect.arrayContaining(['edit', 'read', 'bash', 'task']),
+      );
       // agent 与 guard 的 permission 在 todo 4 后**不同源**：guard 仍保留 vteam_*。
       const guardKeys = Object.keys(
         policies.guard.roles[agent.name].permission,
@@ -71,7 +76,7 @@ describe('agents[].permission native-only payload (todo 4)', () => {
       expect(guardKeys).not.toEqual(keys);
       scanned += keys.length;
     }
-    expect(scanned).toBe(7 * NATIVE_PERMISSION_KEYS.length);
+    expect(scanned).toBe(7 * 4);
   });
 
   it.each(BUILTIN_ORDER)(

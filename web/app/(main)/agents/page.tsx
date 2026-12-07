@@ -40,13 +40,26 @@
  */
 import { CreateSpaceHint, SpaceBadge } from "@/src/components/ui/space-badge";
 import { useReadOnlyView } from "@/hooks/use-read-only-view";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+} from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { isApiError } from "@/lib/errors";
 import { hasPermission } from "@/lib/permissions";
 import { useAuthStore } from "@/lib/stores/authStore";
-import { AgentAvatar, ConfirmDialog, PageWindow, SegmentedTabs } from "@/src/components/ui";
+import {
+  AgentAvatar,
+  ConfirmDialog,
+  PageWindow,
+  SegmentedTabs,
+} from "@/src/components/ui";
 import { AgentRolesTab } from "@/src/components/agents/AgentRolesTab";
 import { agentRolesApi } from "@/src/api/agent-roles";
 import { type AvailableModel } from "@/src/types/models";
@@ -197,14 +210,34 @@ const toolEffectMeta: Record<
   ToolEffect,
   { label: string; desc: string; color: string; bg: string; border: string }
 > = {
-  allow: { label: "允许", desc: "无需确认 · 只读/低风险", color: "var(--color-success-text)", bg: "rgba(16,185,129,0.10)", border: "rgba(16,185,129,0.28)" },
-  ask: { label: "询问", desc: "每次调用需确认 · 有副作用", color: "var(--color-warn-text)", bg: "rgba(245,158,11,0.10)", border: "rgba(245,158,11,0.28)" },
-  deny: { label: "拒绝", desc: "白名单排除", color: "var(--color-danger-text)", bg: "rgba(239,68,68,0.10)", border: "rgba(239,68,68,0.22)" },
+  allow: {
+    label: "允许",
+    desc: "无需确认 · 只读/低风险",
+    color: "var(--color-success-text)",
+    bg: "rgba(16,185,129,0.10)",
+    border: "rgba(16,185,129,0.28)",
+  },
+  ask: {
+    label: "询问",
+    desc: "每次调用需确认 · 有副作用",
+    color: "var(--color-warn-text)",
+    bg: "rgba(245,158,11,0.10)",
+    border: "rgba(245,158,11,0.28)",
+  },
+  deny: {
+    label: "拒绝",
+    desc: "白名单排除",
+    color: "var(--color-danger-text)",
+    bg: "rgba(239,68,68,0.10)",
+    border: "rgba(239,68,68,0.22)",
+  },
 };
 
 /** 未知 effect 值归一化为 deny（effectOf 唯一出口之外不另设解析）。 */
 function normalizeToolEffect(value: unknown): ToolEffect {
-  return value === "allow" || value === "ask" || value === "deny" ? value : "deny";
+  return value === "allow" || value === "ask" || value === "deny"
+    ? value
+    : "deny";
 }
 
 /** agentKey 格式（与 server `AGENT_KEY_PATTERN` 同值；web 无法跨包引用，故此处单点声明）。 */
@@ -216,7 +249,8 @@ function validateAgentKey(raw: string): string | null {
   if (!v) return "标识不能为空";
   if (v.startsWith("vteam-")) return "标识不能以 vteam- 开头";
   if (v.length > 63) return "标识最多 63 个字符";
-  if (!AGENT_KEY_PATTERN.test(v)) return "小写字母开头，仅含小写字母/数字/_/-，最多63字符";
+  if (!AGENT_KEY_PATTERN.test(v))
+    return "小写字母开头，仅含小写字母/数字/_/-，最多63字符";
   return null;
 }
 
@@ -225,7 +259,9 @@ function formatAgentKeyError(err: unknown): string {
   if (isApiError(err)) {
     if (err.code === "AGENT_KEY_CONFLICT") return "该标识已被占用";
     if (err.code === "AGENT_KEY_INVALID") {
-      return err.message && err.message !== "请求失败" ? `标识格式不正确：${err.message}` : "标识格式不正确：小写字母开头，仅含小写字母/数字/_/-，最多63字符，且不能以 vteam- 开头";
+      return err.message && err.message !== "请求失败"
+        ? `标识格式不正确：${err.message}`
+        : "标识格式不正确：小写字母开头，仅含小写字母/数字/_/-，最多63字符，且不能以 vteam- 开头";
     }
     return err.message;
   }
@@ -233,7 +269,21 @@ function formatAgentKeyError(err: unknown): string {
 }
 
 /** 三态分段控制（复刻 ce3edd1^ tool-effect-select 视觉；只读/保存中时 data-readonly，点击无操作）。 */
-function ToolEffectSelect({ toolName, value, readOnly, pending, onChange, testId = "tool-effect-select" }: { toolName?: string; value: ToolEffect; readOnly: boolean; pending: boolean; onChange: (next: ToolEffect) => void; testId?: string }) {
+function ToolEffectSelect({
+  toolName,
+  value,
+  readOnly,
+  pending,
+  onChange,
+  testId = "tool-effect-select",
+}: {
+  toolName?: string;
+  value: ToolEffect;
+  readOnly: boolean;
+  pending: boolean;
+  onChange: (next: ToolEffect) => void;
+  testId?: string;
+}) {
   return (
     <div
       data-testid={testId}
@@ -285,8 +335,18 @@ function ToolEffectSelect({ toolName, value, readOnly, pending, onChange, testId
 
 /** 凭据状态双态（与 models-manage 页内定义完全一致；"扩展 token"范式页面内定义）。 */
 const credentialTheme = {
-  configured: { label: "已配置", color: "var(--color-success-text)", bg: "rgba(16,185,129,0.10)", border: "rgba(16,185,129,0.28)" },
-  missing: { label: "未配置", color: "var(--color-neutral-500)", bg: "var(--color-neutral-100)", border: "var(--color-neutral-200)" },
+  configured: {
+    label: "已配置",
+    color: "var(--color-success-text)",
+    bg: "rgba(16,185,129,0.10)",
+    border: "rgba(16,185,129,0.28)",
+  },
+  missing: {
+    label: "未配置",
+    color: "var(--color-neutral-500)",
+    bg: "var(--color-neutral-100)",
+    border: "var(--color-neutral-200)",
+  },
 } as const;
 
 /** 凭据状态徽章：已配置=绿 / 未配置=灰（仿 StatusBadge 视觉）。 */
@@ -337,7 +397,6 @@ const TYPE_LABEL: Record<string, string> = {
   clone: "克隆",
 };
 
-
 /**
  * 新建 Agent 的岗位选择项（弹窗下拉）。**提交 `agentRoleId`，绝不提交 `role` 字符串**
  * （agent-role-decommission todo 4：`Agent.role` 写路径已移除，且全局
@@ -346,15 +405,23 @@ const TYPE_LABEL: Record<string, string> = {
  * 执行体名恰为 `vteam-plan` 的 agent 生效（worker/src/role-guard/policy.ts:174），
  * 自定义 agent 执行体名是 `vteam-<agentKey>` 永远拿不到该豁免 → 提供 plan 会名不符实。
  */
-const CREATE_ROLE_KEYS: readonly RoleKey[] = ROLE_KEYS.filter((k) => k !== "plan");
+const CREATE_ROLE_KEYS: readonly RoleKey[] = ROLE_KEYS.filter(
+  (k) => k !== "plan",
+);
 
 /** 真实 role → AgentAvatar 可用 RoleKey（未知/自定义 → developer 兜底，对齐原型 custom 头像）。 */
 function toAvatarRole(role: string | null): RoleKey {
-  return role && (ROLE_KEYS as readonly string[]).includes(role) ? (role as RoleKey) : "developer";
+  return role && (ROLE_KEYS as readonly string[]).includes(role)
+    ? (role as RoleKey)
+    : "developer";
 }
 
 /** 模板/自定义 徽章主题：模板按角色色，自定义/克隆用灰蓝系（对齐原型 AgentListItem）。 */
-const CUSTOM_THEME = { color: "var(--color-neutral-500)", bg: "var(--color-neutral-100)", border: "var(--color-neutral-200)" };
+const CUSTOM_THEME = {
+  color: "var(--color-neutral-500)",
+  bg: "var(--color-neutral-100)",
+  border: "var(--color-neutral-200)",
+};
 
 /* ================================ Agent 列表项 ================================ */
 
@@ -366,7 +433,12 @@ interface AgentListItemProps {
   onClick: () => void;
 }
 
-function AgentListItem({ agent, active, modelNameOf, onClick }: AgentListItemProps) {
+function AgentListItem({
+  agent,
+  active,
+  modelNameOf,
+  onClick,
+}: AgentListItemProps) {
   const isTemplate = agent.type === "template";
   const roleKey = toAvatarRole(agent.role);
 
@@ -392,7 +464,12 @@ function AgentListItem({ agent, active, modelNameOf, onClick }: AgentListItemPro
         fontFamily: fontFamily.body,
       }}
     >
-      <AgentAvatar role={roleKey} initials={agent.name.slice(0, 1)} size="md" dot={false} />
+      <AgentAvatar
+        role={roleKey}
+        initials={agent.name.slice(0, 1)}
+        size="md"
+        dot={false}
+      />
       <div style={{ minWidth: 0, flex: 1 }}>
         <div
           style={{
@@ -450,7 +527,9 @@ function AgentListItem({ agent, active, modelNameOf, onClick }: AgentListItemPro
               borderRadius: radius.pill,
             }}
           >
-            {agent.defaultModelId ? (modelNameOf(agent.defaultModelId) ?? agent.defaultModelId) : "未设置"}
+            {agent.defaultModelId
+              ? (modelNameOf(agent.defaultModelId) ?? agent.defaultModelId)
+              : "未设置"}
           </span>
         </div>
       </div>
@@ -493,23 +572,39 @@ function roleBorder(role: RoleKey): string {
   return ROLE_BORDERS[role];
 }
 const ROLE_COLORS: Record<RoleKey, string> = {
-  product: "var(--color-accent-text)", project_manager: "#0EA5E9", architect: "#8B5CF6", developer: "#10B981", tester: "#F59E0B", plan: "#475569",
+  product: "var(--color-accent-text)",
+  project_manager: "#0EA5E9",
+  architect: "#8B5CF6",
+  developer: "#10B981",
+  tester: "#F59E0B",
+  plan: "#475569",
 };
 const ROLE_BGS: Record<RoleKey, string> = {
-  product: "rgba(13,148,136,0.10)", project_manager: "rgba(14,165,233,0.10)", architect: "rgba(124,58,237,0.10)", developer: "rgba(16,185,129,0.10)", tester: "rgba(245,158,11,0.10)", plan: "rgba(71,85,105,0.10)",
+  product: "rgba(13,148,136,0.10)",
+  project_manager: "rgba(14,165,233,0.10)",
+  architect: "rgba(124,58,237,0.10)",
+  developer: "rgba(16,185,129,0.10)",
+  tester: "rgba(245,158,11,0.10)",
+  plan: "rgba(71,85,105,0.10)",
 };
 const ROLE_BORDERS: Record<RoleKey, string> = {
-  product: "rgba(13,148,136,0.22)", project_manager: "rgba(14,165,233,0.22)", architect: "rgba(124,58,237,0.22)", developer: "rgba(16,185,129,0.28)", tester: "rgba(245,158,11,0.28)", plan: "rgba(71,85,105,0.22)",
+  product: "rgba(13,148,136,0.22)",
+  project_manager: "rgba(14,165,233,0.22)",
+  architect: "rgba(124,58,237,0.22)",
+  developer: "rgba(16,185,129,0.28)",
+  tester: "rgba(245,158,11,0.28)",
+  plan: "rgba(71,85,105,0.22)",
 };
 
 /* ================================ 生效权限（执行策略唯一事实来源；层②工具行可编辑） ================================ */
 
-/** 原生 permission key → 中文标签（edit/read 为 glob map，其余为三态字符串）。 */
+/** 原生 permission key → 中文标签（map = glob 规则表，effect = 三态字符串）。 */
 const NATIVE_PERMISSION_KEYS = [
-  { key: "edit", label: "文件写入" },
-  { key: "read", label: "文件读取" },
-  { key: "bash", label: "终端命令" },
-  { key: "task", label: "子任务" },
+  { key: "edit", label: "文件写入", kind: "map" },
+  { key: "read", label: "文件读取", kind: "map" },
+  { key: "external_directory", label: "外部目录", kind: "map" },
+  { key: "bash", label: "终端命令", kind: "effect" },
+  { key: "task", label: "子任务", kind: "effect" },
 ] as const;
 
 /** 未收录工具分组 key（permission 中 vteam_* 键在工具目录无匹配时保留展示）。 */
@@ -518,7 +613,10 @@ const UNKNOWN_MCP_GROUP = "__unknown";
 /* ---------------- 原生 glob 规则表编辑器（edit/read 层① 权限；todo 3） ---------------- */
 
 /** glob 规则表编辑态单行。 */
-interface NativeRuleRow { glob: string; effect: string; }
+interface NativeRuleRow {
+  glob: string;
+  effect: string;
+}
 
 /** 普通对象判据（镜像 server execution-policy.service.ts:123，用于区分规则表与缺失/非对象值）。 */
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -527,7 +625,10 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 /** 三态判据（own 属性；`in` 会命中原型链——未知值必须走灰显 chip，不能被误判为已知）。 */
 function isToolEffect(value: unknown): value is ToolEffect {
-  return typeof value === "string" && Object.prototype.hasOwnProperty.call(toolEffectMeta, value);
+  return (
+    typeof value === "string" &&
+    Object.prototype.hasOwnProperty.call(toolEffectMeta, value)
+  );
 }
 
 /** 规则行校验错误码（镜像 server assertPermissionRuleMap；`duplicate` 为客户端补充判据）。 */
@@ -540,9 +641,14 @@ const MAX_RULE_COUNT = 64;
 /** 缺失键展示种子（仅展示；用户编辑前不落 draft、不 emit）：镜像 todo 1 服务端 edit 兜底 / read 默认。 */
 const EDIT_RULE_SEED: Record<string, string> = { "*": "deny" };
 const READ_RULE_SEED: Record<string, string> = { "*": "allow" };
+/** 外部目录：未配置时 worker 默认询问（WORK_DIR 内自动放行）。 */
+const EXTERNAL_DIRECTORY_RULE_SEED: Record<string, string> = { "*": "ask" };
 
 /** 规则表编辑行：展示值 → 编辑行（`*` 兜底行置首，其余按存储序）。 */
-function ruleRowsOf(value: unknown, seed: Record<string, string>): NativeRuleRow[] {
+function ruleRowsOf(
+  value: unknown,
+  seed: Record<string, string>,
+): NativeRuleRow[] {
   const source = isPlainObject(value) ? value : seed;
   const rows = Object.entries(source).map(([glob, effect]) => ({
     glob,
@@ -556,12 +662,18 @@ function ruleRowsOf(value: unknown, seed: Record<string, string>): NativeRuleRow
 }
 
 /** 行错误码：null=合法（镜像 server 校验；重复 glob 为客户端补充判据）。 */
-function ruleErrorOf(rows: NativeRuleRow[], row: NativeRuleRow, index: number): NativeRuleErrorCode | null {
+function ruleErrorOf(
+  rows: NativeRuleRow[],
+  row: NativeRuleRow,
+  index: number,
+): NativeRuleErrorCode | null {
   if (rows.length > MAX_RULE_COUNT) return "too-many";
   const glob = row.glob.trim();
   if (!glob) return "empty";
   if (glob.length > MAX_RULE_GLOB_LENGTH) return "too-long";
-  return rows.some((other, i) => i !== index && other.glob.trim() === glob) ? "duplicate" : null;
+  return rows.some((other, i) => i !== index && other.glob.trim() === glob)
+    ? "duplicate"
+    : null;
 }
 
 /**
@@ -573,8 +685,15 @@ function ruleErrorOf(rows: NativeRuleRow[], row: NativeRuleRow, index: number): 
  * `*:allow` 是 READ_TOOLS 的常态默认），对 read 恒亮「放开写入」警告是错误语义。
  * 写盘不在本组件内：编辑经 onChange 上抛父级，由父级统一的 policy mutation 落库（todo 4）。
  */
-function NativeRuleMapEditor({ name, value, seed, readOnly, pending, onChange }: {
-  name: "edit" | "read";
+function NativeRuleMapEditor({
+  name,
+  value,
+  seed,
+  readOnly,
+  pending,
+  onChange,
+}: {
+  name: "edit" | "read" | "external_directory";
   /** 存储值：普通对象=规则表；缺失/非对象→用 seed 展示 */
   value: unknown;
   /** 仅展示种子（用户编辑前不落 draft） */
@@ -583,7 +702,9 @@ function NativeRuleMapEditor({ name, value, seed, readOnly, pending, onChange }:
   pending: boolean;
   onChange: (next: Record<string, string>) => void;
 }) {
-  const [rows, setRows] = useState<NativeRuleRow[]>(() => ruleRowsOf(value, seed));
+  const [rows, setRows] = useState<NativeRuleRow[]>(() =>
+    ruleRowsOf(value, seed),
+  );
   // 最近一次 emit 出的 map（null=用户尚未编辑，提交面回落到存储值条数）。
   // 供 QA 观测：条数（重复 glob 不增长）与原始值保留（未知 effect 不归一化）。
   const [emitted, setEmitted] = useState<Record<string, string> | null>(null);
@@ -602,7 +723,9 @@ function NativeRuleMapEditor({ name, value, seed, readOnly, pending, onChange }:
   const errors = rows.map((row, index) => ruleErrorOf(rows, row, index));
 
   const commit = (nextRows: NativeRuleRow[]) => {
-    const invalid = nextRows.some((row, index) => ruleErrorOf(nextRows, row, index) !== null);
+    const invalid = nextRows.some(
+      (row, index) => ruleErrorOf(nextRows, row, index) !== null,
+    );
     if (invalid) return;
     const next: Record<string, string> = {};
     for (const row of nextRows) next[row.glob.trim()] = row.effect;
@@ -611,12 +734,18 @@ function NativeRuleMapEditor({ name, value, seed, readOnly, pending, onChange }:
   };
 
   const updateRow = (index: number, patch: Partial<NativeRuleRow>) => {
-    const next = rows.map((row, i) => (i === index ? { ...row, ...patch } : row));
+    const next = rows.map((row, i) =>
+      i === index ? { ...row, ...patch } : row,
+    );
     setRows(next);
     commit(next);
   };
   const addRow = () => {
-    const next = [...rows, { glob: "", effect: "deny" }];
+    // 外部目录的新增规则默认「询问」：默认拒绝会让用户以为配置没生效。
+    const next = [
+      ...rows,
+      { glob: "", effect: name === "external_directory" ? "ask" : "deny" },
+    ];
     setRows(next);
     commit(next);
   };
@@ -628,16 +757,33 @@ function NativeRuleMapEditor({ name, value, seed, readOnly, pending, onChange }:
 
   const catchAll = rows.find((row) => row.glob === "*");
   const canAdd = !readOnly && !pending && rows.length < MAX_RULE_COUNT;
-  const hint = readOnly ? "模板只读" : pending ? "保存中…" : rows.length >= MAX_RULE_COUNT ? `已达上限 ${MAX_RULE_COUNT} 条` : null;
+  const hint = readOnly
+    ? "模板只读"
+    : pending
+      ? "保存中…"
+      : rows.length >= MAX_RULE_COUNT
+        ? `已达上限 ${MAX_RULE_COUNT} 条`
+        : null;
 
   return (
     <div
       data-testid="native-rule-editor"
       data-native={name}
       data-readonly={readOnly ? "true" : "false"}
-      data-committed={emitted ? Object.keys(emitted).length : isPlainObject(value) ? Object.keys(value).length : 0}
+      data-committed={
+        emitted
+          ? Object.keys(emitted).length
+          : isPlainObject(value)
+            ? Object.keys(value).length
+            : 0
+      }
       data-emitted={emitted ? JSON.stringify(emitted) : undefined}
-      style={{ display: "flex", flexDirection: "column", gap: space.xs, width: "100%" }}
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: space.xs,
+        width: "100%",
+      }}
     >
       {rows.map((row, index) => {
         const isCatchAll = row.glob === "*";
@@ -651,10 +797,19 @@ function NativeRuleMapEditor({ name, value, seed, readOnly, pending, onChange }:
             data-glob={row.glob}
             style={{ display: "flex", flexDirection: "column", gap: 2 }}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: space.xs, flexWrap: "wrap" }}>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: space.xs,
+                flexWrap: "wrap",
+              }}
+            >
               <input
                 type="text"
-                data-testid={isCatchAll ? "native-catchall-glob" : "native-rule-glob"}
+                data-testid={
+                  isCatchAll ? "native-catchall-glob" : "native-rule-glob"
+                }
                 data-native={name}
                 value={row.glob}
                 readOnly={isCatchAll}
@@ -668,7 +823,9 @@ function NativeRuleMapEditor({ name, value, seed, readOnly, pending, onChange }:
                   padding: `2px ${space.sm}px`,
                   borderRadius: radius.sm,
                   border: `1px solid ${isCatchAll ? neutral[200] : error ? "var(--color-danger-text)" : neutral[200]}`,
-                  backgroundColor: isCatchAll ? neutral[100] : "var(--color-surface, #fff)",
+                  backgroundColor: isCatchAll
+                    ? neutral[100]
+                    : "var(--color-surface, #fff)",
                   color: isCatchAll ? neutral[500] : neutral[800],
                   fontSize: fontSize.xs,
                   fontFamily: fontFamily.mono,
@@ -698,7 +855,11 @@ function NativeRuleMapEditor({ name, value, seed, readOnly, pending, onChange }:
                       aria-checked={active}
                       role="radio"
                       aria-disabled={readOnly || pending}
-                      onClick={readOnly || pending ? undefined : () => updateRow(index, { effect: key })}
+                      onClick={
+                        readOnly || pending
+                          ? undefined
+                          : () => updateRow(index, { effect: key })
+                      }
                       style={{
                         padding: `2px ${space.sm}px`,
                         borderRadius: radius.pill,
@@ -737,8 +898,21 @@ function NativeRuleMapEditor({ name, value, seed, readOnly, pending, onChange }:
                 )}
               </span>
               {error && (
-                <span data-testid="native-rule-error" data-code={error} style={{ fontSize: fontSize.xs, color: "var(--color-danger-text)" }}>
-                  {error === "empty" ? "glob 不能为空" : error === "too-long" ? `glob 最多 ${MAX_RULE_GLOB_LENGTH} 字符` : error === "duplicate" ? "glob 重复" : `规则最多 ${MAX_RULE_COUNT} 条`}
+                <span
+                  data-testid="native-rule-error"
+                  data-code={error}
+                  style={{
+                    fontSize: fontSize.xs,
+                    color: "var(--color-danger-text)",
+                  }}
+                >
+                  {error === "empty"
+                    ? "glob 不能为空"
+                    : error === "too-long"
+                      ? `glob 最多 ${MAX_RULE_GLOB_LENGTH} 字符`
+                      : error === "duplicate"
+                        ? "glob 重复"
+                        : `规则最多 ${MAX_RULE_COUNT} 条`}
                 </span>
               )}
               {!isCatchAll && (
@@ -747,7 +921,9 @@ function NativeRuleMapEditor({ name, value, seed, readOnly, pending, onChange }:
                   data-testid="native-rule-remove"
                   data-glob={row.glob}
                   data-native={name}
-                  onClick={readOnly || pending ? undefined : () => removeRow(index)}
+                  onClick={
+                    readOnly || pending ? undefined : () => removeRow(index)
+                  }
                   disabled={readOnly || pending}
                   aria-label={`删除规则 ${row.glob}`}
                   style={{
@@ -767,7 +943,14 @@ function NativeRuleMapEditor({ name, value, seed, readOnly, pending, onChange }:
           </div>
         );
       })}
-      <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: space.sm,
+          flexWrap: "wrap",
+        }}
+      >
         <button
           type="button"
           data-testid="native-rule-add"
@@ -786,7 +969,11 @@ function NativeRuleMapEditor({ name, value, seed, readOnly, pending, onChange }:
         >
           + 添加规则
         </button>
-        {hint && <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>{hint}</span>}
+        {hint && (
+          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+            {hint}
+          </span>
+        )}
       </div>
       {name === "edit" && catchAll && catchAll.effect !== "deny" && (
         <div
@@ -804,8 +991,11 @@ function NativeRuleMapEditor({ name, value, seed, readOnly, pending, onChange }:
             fontSize: fontSize.xs,
           }}
         >
-          <span aria-hidden style={{ fontWeight: 700 }}>!</span>
-          `*` 兜底规则非「拒绝」：未命中其余规则的路径将放开写入（`ask` 在 guard 层同样按放行处理），请确认范围。
+          <span aria-hidden style={{ fontWeight: 700 }}>
+            !
+          </span>
+          `*` 兜底规则非「拒绝」：未命中其余规则的路径将放开写入（`ask` 在 guard
+          层同样按放行处理），请确认范围。
         </div>
       )}
     </div>
@@ -845,7 +1035,14 @@ interface PolicyConfigPayload {
 /** 原生编辑 debounce 窗口（规则表 onChange 每击键触发；远小于 Playwright 期望超时且用户不可感）。 */
 const NATIVE_DEBOUNCE_MS = 400;
 
-function EffectivePermissionSection({ effective, agentId, mcpServers, mcpTools, loading, workers }: EffectivePermissionSectionProps) {
+function EffectivePermissionSection({
+  effective,
+  agentId,
+  mcpServers,
+  mcpTools,
+  loading,
+  workers,
+}: EffectivePermissionSectionProps) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const queryClient = useQueryClient();
   const [policyError, setPolicyError] = useState<string | null>(null);
@@ -885,7 +1082,8 @@ function EffectivePermissionSection({ effective, agentId, mcpServers, mcpTools, 
   // 与 effective 同步：仅在「无写入在途 && 无待发 debounce」时同步——否则 refetch 回来的旧值
   // 会打回本地草稿（原生编辑 400ms 窗口内、或写入 in-flight 时）。
   useEffect(() => {
-    if (!effective || writePendingRef.current || debounceRef.current !== null) return;
+    if (!effective || writePendingRef.current || debounceRef.current !== null)
+      return;
     const bashDeny = effective.bashDeny;
     configRef.current = {
       permission: effective.permission,
@@ -985,7 +1183,9 @@ function EffectivePermissionSection({ effective, agentId, mcpServers, mcpTools, 
         unknown.push(t);
       }
     }
-    const ordered: { server: ApiMcpServer | null; tools: ApiTool[] }[] = [...mcpServers]
+    const ordered: { server: ApiMcpServer | null; tools: ApiTool[] }[] = [
+      ...mcpServers,
+    ]
       .sort((a, b) => Number(b.enabled) - Number(a.enabled))
       .map((server) => ({ server, tools: byServerId.get(server.id) ?? [] }));
     if (unknown.length > 0) ordered.push({ server: null, tools: unknown });
@@ -1028,7 +1228,9 @@ function EffectivePermissionSection({ effective, agentId, mcpServers, mcpTools, 
   const policyMutation = useMutation({
     mutationFn: (next: PolicyConfigPayload) => {
       if (!effective) throw new Error("未绑定执行策略");
-      return api.patch(`/execution-policies/${effective.policyId}`, { config: next });
+      return api.patch(`/execution-policies/${effective.policyId}`, {
+        config: next,
+      });
     },
     onSuccess: () => {
       setPolicyError(null);
@@ -1044,7 +1246,9 @@ function EffectivePermissionSection({ effective, agentId, mcpServers, mcpTools, 
     onError: (err) => {
       writePendingRef.current = false;
       setWritePending(false);
-      setPolicyError(isApiError(err) ? err.message : "保存权限失败，请稍后重试");
+      setPolicyError(
+        isApiError(err) ? err.message : "保存权限失败，请稍后重试",
+      );
     },
   });
 
@@ -1056,7 +1260,11 @@ function EffectivePermissionSection({ effective, agentId, mcpServers, mcpTools, 
   const restartMutation = useMutation({
     mutationFn: async () => {
       const results = await Promise.all(
-        workers.map((w) => api.post<{ workerId: string; queued: boolean }>(`/workers/${w.id}/restart`)),
+        workers.map((w) =>
+          api.post<{ workerId: string; queued: boolean }>(
+            `/workers/${w.id}/restart`,
+          ),
+        ),
       );
       return results;
     },
@@ -1064,7 +1272,10 @@ function EffectivePermissionSection({ effective, agentId, mcpServers, mcpTools, 
       setRestartDone(true);
       queryClient.invalidateQueries({ queryKey: ["workers"] });
     },
-    onError: (err) => setPolicyError(isApiError(err) ? err.message : "重启 worker 失败，请稍后重试"),
+    onError: (err) =>
+      setPolicyError(
+        isApiError(err) ? err.message : "重启 worker 失败，请稍后重试",
+      ),
   });
 
   /** 单工具切换：取消挂起的原生 debounce（草稿已在 ref），在权威 config 上组合出下一份全量。 */
@@ -1084,7 +1295,11 @@ function EffectivePermissionSection({ effective, agentId, mcpServers, mcpTools, 
       return (
         <div
           data-testid="effective-mcp-loading"
-          style={{ fontSize: fontSize.sm, color: neutral[400], padding: `${space.sm}px 0` }}
+          style={{
+            fontSize: fontSize.sm,
+            color: neutral[400],
+            padding: `${space.sm}px 0`,
+          }}
         >
           MCP 工具加载中…
         </div>
@@ -1094,7 +1309,11 @@ function EffectivePermissionSection({ effective, agentId, mcpServers, mcpTools, 
       return (
         <div
           data-testid="effective-mcp-empty"
-          style={{ fontSize: fontSize.sm, color: neutral[400], padding: `${space.sm}px 0` }}
+          style={{
+            fontSize: fontSize.sm,
+            color: neutral[400],
+            padding: `${space.sm}px 0`,
+          }}
         >
           暂无 MCP 工具条目
         </div>
@@ -1102,7 +1321,8 @@ function EffectivePermissionSection({ effective, agentId, mcpServers, mcpTools, 
     }
     return groups.map(({ server, tools }) => {
       const groupKey = server?.id ?? UNKNOWN_MCP_GROUP;
-      const isCollapsed = collapsed[groupKey] ?? (server ? !server.enabled : false);
+      const isCollapsed =
+        collapsed[groupKey] ?? (server ? !server.enabled : false);
       const title = server?.name ?? "未收录工具";
       return (
         <div
@@ -1120,7 +1340,9 @@ function EffectivePermissionSection({ effective, agentId, mcpServers, mcpTools, 
             type="button"
             data-testid="effective-mcp-group-toggle"
             aria-expanded={!isCollapsed}
-            onClick={() => setCollapsed((prev) => ({ ...prev, [groupKey]: !isCollapsed }))}
+            onClick={() =>
+              setCollapsed((prev) => ({ ...prev, [groupKey]: !isCollapsed }))
+            }
             style={{
               width: "100%",
               display: "flex",
@@ -1135,17 +1357,32 @@ function EffectivePermissionSection({ effective, agentId, mcpServers, mcpTools, 
               textAlign: "left",
             }}
           >
-            <span aria-hidden style={{ color: neutral[400], fontSize: fontSize.xs }}>
+            <span
+              aria-hidden
+              style={{ color: neutral[400], fontSize: fontSize.xs }}
+            >
               {isCollapsed ? "▸" : "▾"}
             </span>
-            <span style={{ fontFamily: fontFamily.mono, fontWeight: 600, color: neutral[800] }}>
+            <span
+              style={{
+                fontFamily: fontFamily.mono,
+                fontWeight: 600,
+                color: neutral[800],
+              }}
+            >
               {title}
             </span>
             <span
               style={{
                 fontSize: fontSize.xs,
-                color: server && !server.enabled ? neutral[500] : "var(--color-accent-text)",
-                backgroundColor: server && !server.enabled ? neutral[100] : "rgba(13,148,136,0.10)",
+                color:
+                  server && !server.enabled
+                    ? neutral[500]
+                    : "var(--color-accent-text)",
+                backgroundColor:
+                  server && !server.enabled
+                    ? neutral[100]
+                    : "rgba(13,148,136,0.10)",
                 border: `1px solid ${server && !server.enabled ? neutral[200] : "rgba(13,148,136,0.22)"}`,
                 padding: "1px 6px",
                 borderRadius: radius.pill,
@@ -1153,7 +1390,14 @@ function EffectivePermissionSection({ effective, agentId, mcpServers, mcpTools, 
             >
               {server ? (server.enabled ? "启用" : "停用") : "未知来源"}
             </span>
-            <span style={{ marginLeft: "auto", fontSize: fontSize.xs, color: neutral[400], flexShrink: 0 }}>
+            <span
+              style={{
+                marginLeft: "auto",
+                fontSize: fontSize.xs,
+                color: neutral[400],
+                flexShrink: 0,
+              }}
+            >
               {tools.length} 个工具
             </span>
           </button>
@@ -1209,14 +1453,36 @@ function EffectivePermissionSection({ effective, agentId, mcpServers, mcpTools, 
                         </span>
                         <span style={{ fontSize: fontSize.xs }}>
                           <span>
-                            <span style={{ color: meta.color, fontWeight: 500 }}>{meta.label}</span>
-                            <span style={{ color: neutral[400] }}> · {meta.desc}</span>
+                            <span
+                              style={{ color: meta.color, fontWeight: 500 }}
+                            >
+                              {meta.label}
+                            </span>
+                            <span style={{ color: neutral[400] }}>
+                              {" "}
+                              · {meta.desc}
+                            </span>
                           </span>
                         </span>
                       </span>
-                      <span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: space.xs, flexShrink: 0 }}>
+                      <span
+                        style={{
+                          marginLeft: "auto",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: space.xs,
+                          flexShrink: 0,
+                        }}
+                      >
                         {!tool.enabled && (
-                          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>已停用</span>
+                          <span
+                            style={{
+                              fontSize: fontSize.xs,
+                              color: neutral[400],
+                            }}
+                          >
+                            已停用
+                          </span>
                         )}
                         <ToolEffectSelect
                           toolName={tool.name}
@@ -1284,15 +1550,26 @@ function EffectivePermissionSection({ effective, agentId, mcpServers, mcpTools, 
           fontSize: fontSize.sm,
         }}
       >
-        <span style={{ fontFamily: fontFamily.mono, fontWeight: 600, color: neutral[800] }}>
+        <span
+          style={{
+            fontFamily: fontFamily.mono,
+            fontWeight: 600,
+            color: neutral[800],
+          }}
+        >
           {effective.policyName}
         </span>
-        <span aria-hidden style={{ color: neutral[300] }}>·</span>
+        <span aria-hidden style={{ color: neutral[300] }}>
+          ·
+        </span>
         <span style={{ fontFamily: fontFamily.mono, color: neutral[500] }}>
           {effective.agentName}
         </span>
         {typeof scopeSummary === "string" && scopeSummary && (
-          <span data-testid="effective-permission-scope" style={{ color: neutral[400], fontSize: fontSize.xs }}>
+          <span
+            data-testid="effective-permission-scope"
+            style={{ color: neutral[400], fontSize: fontSize.xs }}
+          >
             {scopeSummary}
           </span>
         )}
@@ -1303,7 +1580,7 @@ function EffectivePermissionSection({ effective, agentId, mcpServers, mcpTools, 
           read→{'*':'allow'}（worker READ_TOOLS 恒放行）、bash→'deny'、task→'deny'；
           seed 不 emit——用户未编辑该行前不会进入 draft。
           effective === null 时本节开头即提前 return 加载/空态分支，走不到本行（无编辑器，也无写盘）。 */}
-      {nativeRows.map(({ key, label }) => {
+      {nativeRows.map(({ key, label, kind }) => {
         const value = nativeValue(key);
         return (
           <div
@@ -1323,17 +1600,37 @@ function EffectivePermissionSection({ effective, agentId, mcpServers, mcpTools, 
             }}
           >
             <span style={{ color: neutral[500], flexShrink: 0 }}>
-              <span style={{ fontFamily: fontFamily.mono, fontWeight: 600, color: neutral[700] }}>{key}</span>
+              <span
+                style={{
+                  fontFamily: fontFamily.mono,
+                  fontWeight: 600,
+                  color: neutral[700],
+                }}
+              >
+                {key}
+              </span>
               <span style={{ color: neutral[300] }}> · </span>
               {label}
             </span>
-            <span style={{ textAlign: "right", minWidth: 0, flex: key === "edit" || key === "read" ? 1 : undefined }}>
-              {key === "edit" || key === "read" ? (
+            <span
+              style={{
+                textAlign: "right",
+                minWidth: 0,
+                flex: kind === "map" ? 1 : undefined,
+              }}
+            >
+              {kind === "map" ? (
                 <NativeRuleMapEditor
                   key={`${agentId}:${key}`}
                   name={key}
                   value={value}
-                  seed={key === "edit" ? EDIT_RULE_SEED : READ_RULE_SEED}
+                  seed={
+                    key === "edit"
+                      ? EDIT_RULE_SEED
+                      : key === "external_directory"
+                        ? EXTERNAL_DIRECTORY_RULE_SEED
+                        : READ_RULE_SEED
+                  }
                   readOnly={!editable}
                   pending={writePending}
                   onChange={(next) => handleNativeChange(key, next)}
@@ -1342,24 +1639,44 @@ function EffectivePermissionSection({ effective, agentId, mcpServers, mcpTools, 
                 <ToolEffectSelect
                   testId="native-bash-effect"
                   toolName="bash"
-                  value={typeof value === "string" && value in toolEffectMeta ? (value as ToolEffect) : "deny"}
+                  value={
+                    typeof value === "string" && value in toolEffectMeta
+                      ? (value as ToolEffect)
+                      : "deny"
+                  }
                   readOnly={!editable}
                   pending={writePending}
                   onChange={(next) => handleNativeEffectChange("bash", next)}
                 />
               ) : (
                 // 层① 原生三态：写 permission.task（服务端 resolveTaskEffect 以显式存储值胜出）。
-                <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-end", gap: 2 }}>
+                <span
+                  style={{
+                    display: "inline-flex",
+                    flexDirection: "column",
+                    alignItems: "flex-end",
+                    gap: 2,
+                  }}
+                >
                   <ToolEffectSelect
                     testId="native-task-effect"
                     toolName="task"
-                    value={typeof value === "string" && value in toolEffectMeta ? (value as ToolEffect) : "deny"}
+                    value={
+                      typeof value === "string" && value in toolEffectMeta
+                        ? (value as ToolEffect)
+                        : "deny"
+                    }
                     readOnly={!editable}
                     pending={writePending}
                     onChange={(next) => handleNativeEffectChange("task", next)}
                   />
-                  <span data-testid="native-task-effect-note" style={{ fontSize: fontSize.xs, color: neutral[400] }}>
-                    task 控制子 Agent 扇出（opencode 原生权限，引擎直接执行）；嵌套深度另由引擎 subagent_depth 约束。
+                  <span
+                    data-testid="native-task-effect-note"
+                    style={{ fontSize: fontSize.xs, color: neutral[400] }}
+                  >
+                    task 控制子 Agent 扇出（opencode
+                    原生权限，引擎直接执行）；嵌套深度另由引擎 subagent_depth
+                    约束。
                   </span>
                 </span>
               )}
@@ -1388,21 +1705,44 @@ function EffectivePermissionSection({ effective, agentId, mcpServers, mcpTools, 
             color: "var(--color-warning-text)",
           }}
         >
-          <span style={{ display: "flex", alignItems: "center", gap: space.xs, fontWeight: 600 }}>
+          <span
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: space.xs,
+              fontWeight: 600,
+            }}
+          >
             <span aria-hidden>!</span>
-            权限已保存。在线 worker 将自动重新注入并在约十几秒内生效；离线 worker 会在下次注册时应用。
+            权限已保存。在线 worker 将自动重新注入并在约十几秒内生效；离线
+            worker 会在下次注册时应用。
           </span>
-          <span data-testid="policy-restart-hint" style={{ fontSize: fontSize.xs, color: neutral[600] }}>
-            策略是全局的，而 injectAll() 按 worker 执行：在线 worker 会自动重注入生效；离线 worker
-            在下次注册时应用；若 worker 有活跃会话，serve 重启会挂起至会话结束。
+          <span
+            data-testid="policy-restart-hint"
+            style={{ fontSize: fontSize.xs, color: neutral[600] }}
+          >
+            策略是全局的，而 injectAll() 按 worker 执行：在线 worker
+            会自动重注入生效；离线 worker 在下次注册时应用；若 worker
+            有活跃会话，serve 重启会挂起至会话结束。
           </span>
           {workers.length === 0 ? (
-            <span data-testid="policy-restart-empty" style={{ fontSize: fontSize.xs, color: neutral[600] }}>
-              当前没有已注册 worker，暂无可重启对象；新权限将在 worker 注册启动（injectAll()）时生效。
+            <span
+              data-testid="policy-restart-empty"
+              style={{ fontSize: fontSize.xs, color: neutral[600] }}
+            >
+              当前没有已注册 worker，暂无可重启对象；新权限将在 worker
+              注册启动（injectAll()）时生效。
             </span>
           ) : restartDone ? (
-            <span data-testid="policy-restart-done" style={{ fontSize: fontSize.xs, color: "var(--color-accent-text)" }}>
-              重启命令已下发（{workers.length} 个 worker）；各 worker 重启完成后新权限生效。
+            <span
+              data-testid="policy-restart-done"
+              style={{
+                fontSize: fontSize.xs,
+                color: "var(--color-accent-text)",
+              }}
+            >
+              重启命令已下发（{workers.length} 个 worker）；各 worker
+              重启完成后新权限生效。
             </span>
           ) : (
             <button
@@ -1419,7 +1759,9 @@ function EffectivePermissionSection({ effective, agentId, mcpServers, mcpTools, 
                 fontSize: fontSize.sm,
                 fontWeight: 600,
                 color: "#FFFFFF",
-                backgroundColor: restartMutation.isPending ? neutral[400] : "var(--color-warn-text)",
+                backgroundColor: restartMutation.isPending
+                  ? neutral[400]
+                  : "var(--color-warn-text)",
                 border: "none",
                 borderRadius: radius.md,
                 padding: `${space.xs}px ${space.md}px`,
@@ -1438,8 +1780,8 @@ function EffectivePermissionSection({ effective, agentId, mcpServers, mcpTools, 
         data-testid="effective-mcp-scope-note"
         style={{ fontSize: fontSize.xs, color: neutral[400], lineHeight: 1.5 }}
       >
-        平台工具（vteam_* MCP）的调用授权以成员岗位的平台能力点为准（「角色」Tab 配置）；
-        本页工具开关不改变岗位授权。
+        平台工具（vteam_* MCP）的调用授权以成员岗位的平台能力点为准（「角色」Tab
+        配置）； 本页工具开关不改变岗位授权。
       </span>
       {renderMcpGroups()}
       {policyError && (
@@ -1458,7 +1800,9 @@ function EffectivePermissionSection({ effective, agentId, mcpServers, mcpTools, 
             border: "1px solid rgba(239,68,68,0.22)",
           }}
         >
-          <span aria-hidden style={{ fontWeight: 700 }}>!</span>
+          <span aria-hidden style={{ fontWeight: 700 }}>
+            !
+          </span>
           {policyError}
         </div>
       )}
@@ -1502,7 +1846,26 @@ interface ConfigPanelProps {
   deleteError: string | null;
 }
 
-function ConfigPanel({ agent, readOnly, models, mcpServers, mcpTools, mcpLoading, catalogByRef, workers, saving, saveError, onSave, onSaveToken, onClone, canCreate, canDelete, onDelete, deleting, deleteError }: ConfigPanelProps) {
+function ConfigPanel({
+  agent,
+  readOnly,
+  models,
+  mcpServers,
+  mcpTools,
+  mcpLoading,
+  catalogByRef,
+  workers,
+  saving,
+  saveError,
+  onSave,
+  onSaveToken,
+  onClone,
+  canCreate,
+  canDelete,
+  onDelete,
+  deleting,
+  deleteError,
+}: ConfigPanelProps) {
   // is_0000000030：readOnly 不再按 type 区分（template 也可编辑）；isTemplate 仅用于主题色
   const isTemplate = agent.type === "template";
   const accent = isTemplate
@@ -1511,7 +1874,9 @@ function ConfigPanel({ agent, readOnly, models, mcpServers, mcpTools, mcpLoading
 
   // 草稿：挂载时从 agent 初始化（父级 key=agent.id 保证切换重挂载）
   const [promptDraft, setPromptDraft] = useState(agent.prompt ?? "");
-  const [modelDraft, setModelDraft] = useState<string | null>(agent.defaultModelId ?? null);
+  const [modelDraft, setModelDraft] = useState<string | null>(
+    agent.defaultModelId ?? null,
+  );
 
   // token 输入（POST /models/:mdId/credentials，type=password）
   const [tokenInput, setTokenInput] = useState("");
@@ -1521,7 +1886,8 @@ function ConfigPanel({ agent, readOnly, models, mcpServers, mcpTools, mcpLoading
   const selectedCatalog = modelDraft ? catalogByRef.get(modelDraft) : undefined;
   const tokenQuery = useQuery({
     queryKey: ["model-credential", selectedCatalog?.id],
-    queryFn: () => api.get<CredentialView>(`/models/${selectedCatalog!.id}/credentials`),
+    queryFn: () =>
+      api.get<CredentialView>(`/models/${selectedCatalog!.id}/credentials`),
     enabled: !!selectedCatalog,
   });
   const tokenConfigured = tokenQuery.data?.configured ?? false;
@@ -1572,7 +1938,14 @@ function ConfigPanel({ agent, readOnly, models, mcpServers, mcpTools, mcpLoading
           gap: space.md,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: space.md, minWidth: 0 }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: space.md,
+            minWidth: 0,
+          }}
+        >
           <AgentAvatar
             role={toAvatarRole(agent.role)}
             initials={agent.name.slice(0, 1)}
@@ -1589,15 +1962,25 @@ function ConfigPanel({ agent, readOnly, models, mcpServers, mcpTools, mcpLoading
                 color: neutral[900],
               }}
             >
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              <span
+                style={{
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
                 {agent.name}
               </span>
               <span
                 style={{
                   fontSize: fontSize.xs,
                   fontWeight: 500,
-                  color: isTemplate ? roleColor(toAvatarRole(agent.role)) : CUSTOM_THEME.color,
-                  backgroundColor: isTemplate ? roleBg(toAvatarRole(agent.role)) : CUSTOM_THEME.bg,
+                  color: isTemplate
+                    ? roleColor(toAvatarRole(agent.role))
+                    : CUSTOM_THEME.color,
+                  backgroundColor: isTemplate
+                    ? roleBg(toAvatarRole(agent.role))
+                    : CUSTOM_THEME.bg,
                   border: `1px solid ${isTemplate ? roleBorder(toAvatarRole(agent.role)) : CUSTOM_THEME.border}`,
                   padding: "1px 7px",
                   borderRadius: radius.pill,
@@ -1621,7 +2004,14 @@ function ConfigPanel({ agent, readOnly, models, mcpServers, mcpTools, mcpLoading
             </div>
           </div>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexShrink: 0 }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: space.sm,
+            flexShrink: 0,
+          }}
+        >
           {/* 删除入口（UX-14）：template 后端 403 只读 → 隐藏；custom/clone 且具备 agents.delete 才显示 */}
           {canDelete && !isTemplate && (
             <button
@@ -1714,7 +2104,9 @@ function ConfigPanel({ agent, readOnly, models, mcpServers, mcpTools, mcpLoading
             border: `1px solid rgba(239,68,68,0.22)`,
           }}
         >
-          <span aria-hidden style={{ fontWeight: 700 }}>!</span>
+          <span aria-hidden style={{ fontWeight: 700 }}>
+            !
+          </span>
           {saveError}
         </div>
       )}
@@ -1736,7 +2128,9 @@ function ConfigPanel({ agent, readOnly, models, mcpServers, mcpTools, mcpLoading
             border: `1px solid rgba(239,68,68,0.22)`,
           }}
         >
-          <span aria-hidden style={{ fontWeight: 700 }}>!</span>
+          <span aria-hidden style={{ fontWeight: 700 }}>
+            !
+          </span>
           {deleteError}
         </div>
       )}
@@ -1750,7 +2144,13 @@ function ConfigPanel({ agent, readOnly, models, mcpServers, mcpTools, mcpLoading
             justifyContent: "space-between",
           }}
         >
-          <span style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[800] }}>
+          <span
+            style={{
+              fontSize: fontSize.md,
+              fontWeight: 600,
+              color: neutral[800],
+            }}
+          >
             提示词配置
           </span>
           <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
@@ -1777,7 +2177,6 @@ function ConfigPanel({ agent, readOnly, models, mcpServers, mcpTools, mcpLoading
             lineHeight: 1.6,
             color: neutral[700],
             fontFamily: fontFamily.mono,
-
           }}
         />
       </div>
@@ -1794,7 +2193,13 @@ function ConfigPanel({ agent, readOnly, models, mcpServers, mcpTools, mcpLoading
             justifyContent: "space-between",
           }}
         >
-          <span style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[800] }}>
+          <span
+            style={{
+              fontSize: fontSize.md,
+              fontWeight: 600,
+              color: neutral[800],
+            }}
+          >
             模型与工具配置
           </span>
           <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
@@ -1822,7 +2227,10 @@ function ConfigPanel({ agent, readOnly, models, mcpServers, mcpTools, mcpLoading
               minWidth: 0,
             }}
           >
-            <span aria-hidden style={{ color: accent, fontSize: fontSize.lg, lineHeight: 1 }}>
+            <span
+              aria-hidden
+              style={{ color: accent, fontSize: fontSize.lg, lineHeight: 1 }}
+            >
               ◉
             </span>
             <span style={{ color: neutral[500] }}>当前</span>
@@ -1879,7 +2287,9 @@ function ConfigPanel({ agent, readOnly, models, mcpServers, mcpTools, mcpLoading
             border: `1px solid ${neutral[200]}`,
           }}
         >
-          <CredentialBadge status={tokenConfigured ? "configured" : "missing"} />
+          <CredentialBadge
+            status={tokenConfigured ? "configured" : "missing"}
+          />
           {tokenConfigured ? (
             <span
               style={{
@@ -1915,51 +2325,59 @@ function ConfigPanel({ agent, readOnly, models, mcpServers, mcpTools, mcpLoading
                   fontSize: fontSize.sm,
                   color: neutral[800],
                   fontFamily: fontFamily.mono,
-
                 }}
               />
-                <button
-                  type="button"
-                  disabled={
+              <button
+                type="button"
+                disabled={
+                  !selectedCatalog ||
+                  (selectedCatalog.providerType !== "local" &&
+                    selectedCatalog.providerType !== "custom" &&
+                    !tokenInput.trim())
+                }
+                onClick={() =>
+                  selectedCatalog &&
+                  onSaveToken({
+                    modelId: selectedCatalog.id,
+                    token: tokenInput.trim(),
+                  })
+                }
+                style={{
+                  padding: `${space.xs + 1}px ${space.md}px`,
+                  borderRadius: radius.pill,
+                  border: "none",
+                  backgroundColor: "var(--color-brand-fill)",
+                  color: "#FFFFFF",
+                  fontSize: fontSize.xs,
+                  fontWeight: 500,
+                  cursor:
                     !selectedCatalog ||
-                    ((selectedCatalog.providerType !== 'local' &&
-                      selectedCatalog.providerType !== 'custom') &&
+                    (selectedCatalog.providerType !== "local" &&
+                      selectedCatalog.providerType !== "custom" &&
                       !tokenInput.trim())
-                  }
-                  onClick={() =>
-                    selectedCatalog &&
-                    onSaveToken({ modelId: selectedCatalog.id, token: tokenInput.trim() })
-                  }
-                  style={{
-                    padding: `${space.xs + 1}px ${space.md}px`,
-                    borderRadius: radius.pill,
-                    border: "none",
-                    backgroundColor: "var(--color-brand-fill)",
-                    color: "#FFFFFF",
-                    fontSize: fontSize.xs,
-                    fontWeight: 500,
-                    cursor:
-                      !selectedCatalog ||
-                      ((selectedCatalog.providerType !== 'local' &&
-                        selectedCatalog.providerType !== 'custom') &&
-                        !tokenInput.trim())
-                        ? "default"
-                        : "pointer",
-                    opacity:
-                      !selectedCatalog ||
-                      ((selectedCatalog.providerType !== 'local' &&
-                        selectedCatalog.providerType !== 'custom') &&
-                        !tokenInput.trim())
-                        ? 0.6
-                        : 1,
-                    fontFamily: fontFamily.body,
-                  }}
-                >
-                  保存凭据
-                </button>
+                      ? "default"
+                      : "pointer",
+                  opacity:
+                    !selectedCatalog ||
+                    (selectedCatalog.providerType !== "local" &&
+                      selectedCatalog.providerType !== "custom" &&
+                      !tokenInput.trim())
+                      ? 0.6
+                      : 1,
+                  fontFamily: fontFamily.body,
+                }}
+              >
+                保存凭据
+              </button>
             </>
           )}
-          <span style={{ marginLeft: "auto", fontSize: fontSize.xs, color: neutral[400] }}>
+          <span
+            style={{
+              marginLeft: "auto",
+              fontSize: fontSize.xs,
+              color: neutral[400],
+            }}
+          >
             {tokenConfigured
               ? "凭据已配置 · 按服务商粒度生效"
               : "保存后即时下发到 Worker"}
@@ -1983,7 +2401,9 @@ function ConfigPanel({ agent, readOnly, models, mcpServers, mcpTools, mcpLoading
               padding: `${space.sm}px ${space.md}px`,
             }}
           >
-            <span aria-hidden style={{ fontWeight: 700 }}>!</span>
+            <span aria-hidden style={{ fontWeight: 700 }}>
+              !
+            </span>
             当前默认模型不在模型目录中（可能已停用/遗留），保存后仍会保留该值，但新会话解析可能降级
           </div>
         )}
@@ -2016,20 +2436,33 @@ function ConfigPanel({ agent, readOnly, models, mcpServers, mcpTools, mcpLoading
             justifyContent: "space-between",
           }}
         >
-          <span style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[800] }}>
+          <span
+            style={{
+              fontSize: fontSize.md,
+              fontWeight: 600,
+              color: neutral[800],
+            }}
+          >
             引擎原生权限
           </span>
           <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
-            {agent.effectivePermission ? "执行策略 · 可编辑" : "执行策略 · 未绑定"}
+            {agent.effectivePermission
+              ? "执行策略 · 可编辑"
+              : "执行策略 · 未绑定"}
           </span>
         </div>
         <span
           data-testid="effective-permission-scope-note"
-          style={{ fontSize: fontSize.xs, color: neutral[400], lineHeight: 1.5 }}
+          style={{
+            fontSize: fontSize.xs,
+            color: neutral[400],
+            lineHeight: 1.5,
+          }}
         >
-          本策略决定引擎原生权限（edit / read / bash / task）与引擎侧工具矩阵；
-          平台工具（vteam_* MCP）的调用授权由成员岗位的平台能力点决定（「角色」Tab），
-          不随执行 Agent 变化。
+          本策略决定引擎原生权限（edit / read / external_directory / bash /
+          task）与引擎侧工具矩阵； 平台工具（vteam_*
+          MCP）的调用授权由成员岗位的平台能力点决定（「角色」Tab）， 不随执行
+          Agent 变化。
         </span>
         <EffectivePermissionSection
           effective={agent.effectivePermission ?? null}
@@ -2053,10 +2486,22 @@ interface CreateAgentModalProps {
   /** 岗位选项（AgentRole 行；value 即 agentRoleId，能力模板经其 defaultAgentId 解析）。 */
   roleOptions: { id: string; label: string }[];
   onClose: () => void;
-  onSubmit: (payload: { name: string; prompt?: string; agentKey: string; agentRoleId?: string }) => void;
+  onSubmit: (payload: {
+    name: string;
+    prompt?: string;
+    agentKey: string;
+    agentRoleId?: string;
+  }) => void;
 }
 
-function CreateAgentModal({ open, submitting, error, roleOptions, onClose, onSubmit }: CreateAgentModalProps) {
+function CreateAgentModal({
+  open,
+  submitting,
+  error,
+  roleOptions,
+  onClose,
+  onSubmit,
+}: CreateAgentModalProps) {
   const [name, setName] = useState("");
   const [prompt, setPrompt] = useState("");
   const [agentRoleId, setAgentRoleId] = useState<string | null>(null);
@@ -2134,7 +2579,11 @@ function CreateAgentModal({ open, submitting, error, roleOptions, onClose, onSub
       <div
         aria-hidden
         onClick={onClose}
-        style={{ position: "absolute", inset: 0, backgroundColor: "rgba(15,23,42,.32)" }}
+        style={{
+          position: "absolute",
+          inset: 0,
+          backgroundColor: "rgba(15,23,42,.32)",
+        }}
       />
       {/* 弹窗卡片 */}
       <form
@@ -2165,10 +2614,22 @@ function CreateAgentModal({ open, submitting, error, roleOptions, onClose, onSub
           }}
         >
           <div>
-            <div style={{ fontSize: fontSize.xl, fontWeight: 600, color: neutral[900] }}>
+            <div
+              style={{
+                fontSize: fontSize.xl,
+                fontWeight: 600,
+                color: neutral[900],
+              }}
+            >
               新建自定义 Agent
             </div>
-            <div style={{ fontSize: fontSize.sm, color: neutral[400], marginTop: space.xs }}>
+            <div
+              style={{
+                fontSize: fontSize.sm,
+                color: neutral[400],
+                marginTop: space.xs,
+              }}
+            >
               完全自定义，创建后可编辑提示词 / 模型
             </div>
           </div>
@@ -2198,10 +2659,24 @@ function CreateAgentModal({ open, submitting, error, roleOptions, onClose, onSub
         </div>
 
         {/* 字段 */}
-        <div style={{ display: "flex", flexDirection: "column", gap: space.md }}>
-          <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
-            <label htmlFor="agent-name" style={{ fontSize: fontSize.sm, fontWeight: 500, color: neutral[600] }}>
-              Agent 名称 <span aria-hidden style={{ color: "var(--color-danger-text)" }}>*</span>
+        <div
+          style={{ display: "flex", flexDirection: "column", gap: space.md }}
+        >
+          <div
+            style={{ display: "flex", flexDirection: "column", gap: space.xs }}
+          >
+            <label
+              htmlFor="agent-name"
+              style={{
+                fontSize: fontSize.sm,
+                fontWeight: 500,
+                color: neutral[600],
+              }}
+            >
+              Agent 名称{" "}
+              <span aria-hidden style={{ color: "var(--color-danger-text)" }}>
+                *
+              </span>
             </label>
             <input
               id="agent-name"
@@ -2215,9 +2690,21 @@ function CreateAgentModal({ open, submitting, error, roleOptions, onClose, onSub
               style={inputBase}
             />
           </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
-            <label htmlFor="agent-key" style={{ fontSize: fontSize.sm, fontWeight: 500, color: neutral[600] }}>
-              标识 agentKey <span aria-hidden style={{ color: "var(--color-danger-text)" }}>*</span>
+          <div
+            style={{ display: "flex", flexDirection: "column", gap: space.xs }}
+          >
+            <label
+              htmlFor="agent-key"
+              style={{
+                fontSize: fontSize.sm,
+                fontWeight: 500,
+                color: neutral[600],
+              }}
+            >
+              标识 agentKey{" "}
+              <span aria-hidden style={{ color: "var(--color-danger-text)" }}>
+                *
+              </span>
             </label>
             <input
               id="agent-key"
@@ -2233,21 +2720,41 @@ function CreateAgentModal({ open, submitting, error, roleOptions, onClose, onSub
               aria-invalid={showKeyError}
               style={{
                 ...inputBase,
-                borderColor: showKeyError ? "var(--color-danger-text)" : neutral[200],
+                borderColor: showKeyError
+                  ? "var(--color-danger-text)"
+                  : neutral[200],
                 fontFamily: fontFamily.mono,
               }}
             />
             <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
-              执行体名为 vteam-{"<标识>"}；小写字母开头，仅含小写字母/数字/_/-，最多63字符，且不能以 vteam- 开头
+              执行体名为 vteam-{"<标识>"}
+              ；小写字母开头，仅含小写字母/数字/_/-，最多63字符，且不能以 vteam-
+              开头
             </span>
             {showKeyError && (
-              <span data-testid="agent-key-error" role="alert" style={{ fontSize: fontSize.xs, color: "var(--color-danger-text)" }}>
+              <span
+                data-testid="agent-key-error"
+                role="alert"
+                style={{
+                  fontSize: fontSize.xs,
+                  color: "var(--color-danger-text)",
+                }}
+              >
                 {keyError}
               </span>
             )}
           </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
-            <label htmlFor="agent-prompt" style={{ fontSize: fontSize.sm, fontWeight: 500, color: neutral[600] }}>
+          <div
+            style={{ display: "flex", flexDirection: "column", gap: space.xs }}
+          >
+            <label
+              htmlFor="agent-prompt"
+              style={{
+                fontSize: fontSize.sm,
+                fontWeight: 500,
+                color: neutral[600],
+              }}
+            >
               角色提示词
             </label>
             <textarea
@@ -2261,8 +2768,17 @@ function CreateAgentModal({ open, submitting, error, roleOptions, onClose, onSub
               style={{ ...inputBase, resize: "vertical", lineHeight: 1.6 }}
             />
           </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
-            <label htmlFor="agent-role" style={{ fontSize: fontSize.sm, fontWeight: 500, color: neutral[600] }}>
+          <div
+            style={{ display: "flex", flexDirection: "column", gap: space.xs }}
+          >
+            <label
+              htmlFor="agent-role"
+              style={{
+                fontSize: fontSize.sm,
+                fontWeight: 500,
+                color: neutral[600],
+              }}
+            >
               岗位
             </label>
             <select
@@ -2281,7 +2797,8 @@ function CreateAgentModal({ open, submitting, error, roleOptions, onClose, onSub
               ))}
             </select>
             <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
-              选择岗位将继承其默认 Agent 的执行策略（权限/工具矩阵）后独立深拷贝；「无」使用最小骨架权限。
+              选择岗位将继承其默认 Agent
+              的执行策略（权限/工具矩阵）后独立深拷贝；「无」使用最小骨架权限。
               改岗位标签不会自动重配已绑定策略。
             </span>
           </div>
@@ -2300,13 +2817,17 @@ function CreateAgentModal({ open, submitting, error, roleOptions, onClose, onSub
               gap: space.xs,
             }}
           >
-            <span aria-hidden style={{ fontWeight: 700 }}>!</span>
+            <span aria-hidden style={{ fontWeight: 700 }}>
+              !
+            </span>
             {error}
           </div>
         )}
 
         {/* 操作按钮 */}
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: space.sm }}>
+        <div
+          style={{ display: "flex", justifyContent: "flex-end", gap: space.sm }}
+        >
           <button
             type="button"
             data-testid="create-agent-cancel"
@@ -2362,7 +2883,13 @@ interface CloneAgentModalProps {
   onSubmit: (payload: { name?: string; agentKey: string }) => void;
 }
 
-function CloneAgentModal({ source, submitting, error, onClose, onSubmit }: CloneAgentModalProps) {
+function CloneAgentModal({
+  source,
+  submitting,
+  error,
+  onClose,
+  onSubmit,
+}: CloneAgentModalProps) {
   const [name, setName] = useState("");
   const [agentKey, setAgentKey] = useState("");
   const [touchedKey, setTouchedKey] = useState(false);
@@ -2398,7 +2925,9 @@ function CloneAgentModal({ source, submitting, error, onClose, onSubmit }: Clone
     if (!canSubmit) return;
     const trimmedName = name.trim();
     onSubmit({
-      ...(trimmedName && trimmedName !== source.name ? { name: trimmedName } : {}),
+      ...(trimmedName && trimmedName !== source.name
+        ? { name: trimmedName }
+        : {}),
       agentKey: agentKey.trim(),
     });
   };
@@ -2431,7 +2960,11 @@ function CloneAgentModal({ source, submitting, error, onClose, onSubmit }: Clone
       <div
         aria-hidden
         onClick={onClose}
-        style={{ position: "absolute", inset: 0, backgroundColor: "rgba(15,23,42,.32)" }}
+        style={{
+          position: "absolute",
+          inset: 0,
+          backgroundColor: "rgba(15,23,42,.32)",
+        }}
       />
       <form
         onSubmit={handleSubmit}
@@ -2451,12 +2984,31 @@ function CloneAgentModal({ source, submitting, error, onClose, onSubmit }: Clone
           fontFamily: fontFamily.body,
         }}
       >
-        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: space.sm }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            justifyContent: "space-between",
+            gap: space.sm,
+          }}
+        >
           <div>
-            <div style={{ fontSize: fontSize.xl, fontWeight: 600, color: neutral[900] }}>
+            <div
+              style={{
+                fontSize: fontSize.xl,
+                fontWeight: 600,
+                color: neutral[900],
+              }}
+            >
               克隆 Agent
             </div>
-            <div style={{ fontSize: fontSize.sm, color: neutral[400], marginTop: space.xs }}>
+            <div
+              style={{
+                fontSize: fontSize.sm,
+                color: neutral[400],
+                marginTop: space.xs,
+              }}
+            >
               来源：{source.name}（{source.agentKey ?? "无标识"}）
             </div>
           </div>
@@ -2484,9 +3036,20 @@ function CloneAgentModal({ source, submitting, error, onClose, onSubmit }: Clone
             ✕
           </button>
         </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: space.md }}>
-          <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
-            <label htmlFor="clone-name" style={{ fontSize: fontSize.sm, fontWeight: 500, color: neutral[600] }}>
+        <div
+          style={{ display: "flex", flexDirection: "column", gap: space.md }}
+        >
+          <div
+            style={{ display: "flex", flexDirection: "column", gap: space.xs }}
+          >
+            <label
+              htmlFor="clone-name"
+              style={{
+                fontSize: fontSize.sm,
+                fontWeight: 500,
+                color: neutral[600],
+              }}
+            >
               Agent 名称
             </label>
             <input
@@ -2499,9 +3062,21 @@ function CloneAgentModal({ source, submitting, error, onClose, onSubmit }: Clone
               style={inputBase}
             />
           </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
-            <label htmlFor="clone-key" style={{ fontSize: fontSize.sm, fontWeight: 500, color: neutral[600] }}>
-              标识 agentKey <span aria-hidden style={{ color: "var(--color-danger-text)" }}>*</span>
+          <div
+            style={{ display: "flex", flexDirection: "column", gap: space.xs }}
+          >
+            <label
+              htmlFor="clone-key"
+              style={{
+                fontSize: fontSize.sm,
+                fontWeight: 500,
+                color: neutral[600],
+              }}
+            >
+              标识 agentKey{" "}
+              <span aria-hidden style={{ color: "var(--color-danger-text)" }}>
+                *
+              </span>
             </label>
             <input
               id="clone-key"
@@ -2515,25 +3090,54 @@ function CloneAgentModal({ source, submitting, error, onClose, onSubmit }: Clone
               onBlur={() => setTouchedKey(true)}
               disabled={submitting}
               aria-invalid={showKeyError}
-              style={{ ...inputBase, borderColor: showKeyError ? "var(--color-danger-text)" : neutral[200], fontFamily: fontFamily.mono }}
+              style={{
+                ...inputBase,
+                borderColor: showKeyError
+                  ? "var(--color-danger-text)"
+                  : neutral[200],
+                fontFamily: fontFamily.mono,
+              }}
             />
             <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
-              执行体名为 vteam-{"<标识>"}；小写字母开头，仅含小写字母/数字/_/-，最多63字符，且不能以 vteam- 开头
+              执行体名为 vteam-{"<标识>"}
+              ；小写字母开头，仅含小写字母/数字/_/-，最多63字符，且不能以 vteam-
+              开头
             </span>
             {showKeyError && (
-              <span data-testid="agent-key-error" role="alert" style={{ fontSize: fontSize.xs, color: "var(--color-danger-text)" }}>
+              <span
+                data-testid="agent-key-error"
+                role="alert"
+                style={{
+                  fontSize: fontSize.xs,
+                  color: "var(--color-danger-text)",
+                }}
+              >
                 {keyError}
               </span>
             )}
           </div>
         </div>
         {error && (
-          <div data-testid="clone-agent-error" role="alert" style={{ fontSize: fontSize.sm, color: "var(--color-danger-text)", display: "flex", alignItems: "center", gap: space.xs }}>
-            <span aria-hidden style={{ fontWeight: 700 }}>!</span>
+          <div
+            data-testid="clone-agent-error"
+            role="alert"
+            style={{
+              fontSize: fontSize.sm,
+              color: "var(--color-danger-text)",
+              display: "flex",
+              alignItems: "center",
+              gap: space.xs,
+            }}
+          >
+            <span aria-hidden style={{ fontWeight: 700 }}>
+              !
+            </span>
             {error}
           </div>
         )}
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: space.sm }}>
+        <div
+          style={{ display: "flex", justifyContent: "flex-end", gap: space.sm }}
+        >
           <button
             type="button"
             data-testid="clone-agent-cancel"
@@ -2607,7 +3211,8 @@ export default function AgentConfigPage() {
   // 列表：GET /agents（type 过滤 + 分页 + 扩展字段）
   const { data, isPending, isError, error, refetch } = useQuery({
     queryKey: ["agents"],
-    queryFn: () => api.get<AgentsResponse>("/agents", { query: { page: 1, pageSize: 100 } }),
+    queryFn: () =>
+      api.get<AgentsResponse>("/agents", { query: { page: 1, pageSize: 100 } }),
     enabled: !!userId,
   });
 
@@ -2647,7 +3252,10 @@ export default function AgentConfigPage() {
   // 后端返回联合类型（Phase 4 T11）：正常=数组；无 worker/listModels 失败降级={models, source:'fallback'}
   const modelsQuery = useQuery({
     queryKey: ["agent-models", selectedId],
-    queryFn: () => api.get<AvailableModel[] | { models: AvailableModel[]; source?: string }>(`/agents/${selectedId}/available-models`),
+    queryFn: () =>
+      api.get<AvailableModel[] | { models: AvailableModel[]; source?: string }>(
+        `/agents/${selectedId}/available-models`,
+      ),
     enabled: !!userId && !!selectedId,
   });
   const models: AvailableModel[] = Array.isArray(modelsQuery.data)
@@ -2658,7 +3266,9 @@ export default function AgentConfigPage() {
   const catalogQuery = useQuery({
     queryKey: ["model-catalog"],
     queryFn: () =>
-      api.get<PageResponse<CatalogRow>>("/models", { query: { page: 1, pageSize: 100 } }),
+      api.get<PageResponse<CatalogRow>>("/models", {
+        query: { page: 1, pageSize: 100 },
+      }),
     enabled: !!userId,
   });
   const catalogByRef = useMemo(() => {
@@ -2678,7 +3288,11 @@ export default function AgentConfigPage() {
     const seen = new Set<string>();
     for (const a of agents) {
       const id = a.defaultModelId;
-      if (typeof id === "string" && id.startsWith("md_") && !catalogByRef.has(id)) {
+      if (
+        typeof id === "string" &&
+        id.startsWith("md_") &&
+        !catalogByRef.has(id)
+      ) {
         seen.add(id);
       }
     }
@@ -2687,7 +3301,9 @@ export default function AgentConfigPage() {
   const missingModelsQuery = useQuery({
     queryKey: ["model-by-id", missingModelIds],
     queryFn: () =>
-      Promise.all(missingModelIds.map((id) => api.get<CatalogRow>(`/models/${id}`))),
+      Promise.all(
+        missingModelIds.map((id) => api.get<CatalogRow>(`/models/${id}`)),
+      ),
     enabled: missingModelIds.length > 0,
   });
   const modelNameOf = useCallback(
@@ -2719,14 +3335,18 @@ export default function AgentConfigPage() {
   const mcpServersQuery = useQuery({
     queryKey: ["mcp-servers"],
     queryFn: async () => {
-      const first = await api.get<PageResponse<ApiMcpServer>>("/mcp-servers", { query: { page: 1, pageSize: 100 } });
+      const first = await api.get<PageResponse<ApiMcpServer>>("/mcp-servers", {
+        query: { page: 1, pageSize: 100 },
+      });
       const all = [...first.items];
       const total = first.total ?? first.items.length;
       let page = 1;
       while (all.length < total) {
         page += 1;
         if (page > 20) break;
-        const next = await api.get<PageResponse<ApiMcpServer>>("/mcp-servers", { query: { page, pageSize: 100 } });
+        const next = await api.get<PageResponse<ApiMcpServer>>("/mcp-servers", {
+          query: { page, pageSize: 100 },
+        });
         if (next.items.length === 0) break;
         all.push(...next.items);
         if (all.length >= (next.total ?? total)) break;
@@ -2743,14 +3363,18 @@ export default function AgentConfigPage() {
     queryKey: ["mcp-tools"],
     queryFn: async () => {
       const baseQuery = { source: "mcp", includeDisabled: true };
-      const first = await api.get<PageResponse<ApiTool>>("/tools", { query: { ...baseQuery, page: 1, pageSize: 100 } });
+      const first = await api.get<PageResponse<ApiTool>>("/tools", {
+        query: { ...baseQuery, page: 1, pageSize: 100 },
+      });
       const all = [...first.items];
       const total = first.total ?? first.items.length;
       let page = 1;
       while (all.length < total) {
         page += 1;
         if (page > 20) break;
-        const next = await api.get<PageResponse<ApiTool>>("/tools", { query: { ...baseQuery, page, pageSize: 100 } });
+        const next = await api.get<PageResponse<ApiTool>>("/tools", {
+          query: { ...baseQuery, page, pageSize: 100 },
+        });
         if (next.items.length === 0) break;
         all.push(...next.items);
         if (all.length >= (next.total ?? total)) break;
@@ -2767,8 +3391,19 @@ export default function AgentConfigPage() {
 
   // 克隆：POST /agents/:id/clone（必填 agentKey）→ 刷新列表并选中克隆体
   const cloneMutation = useMutation({
-    mutationFn: ({ id, name, agentKey }: { id: string; name?: string; agentKey: string }) =>
-      api.post<AgentItem>(`/agents/${id}/clone`, { ...(name ? { name } : {}), agentKey }),
+    mutationFn: ({
+      id,
+      name,
+      agentKey,
+    }: {
+      id: string;
+      name?: string;
+      agentKey: string;
+    }) =>
+      api.post<AgentItem>(`/agents/${id}/clone`, {
+        ...(name ? { name } : {}),
+        agentKey,
+      }),
     onSuccess: (clone) => {
       setCloneTarget(null);
       queryClient.invalidateQueries({ queryKey: ["agents"] });
@@ -2778,8 +3413,13 @@ export default function AgentConfigPage() {
 
   // 保存：PATCH /agents/:id（template 设置同样可保存；删除仍对 template 403）
   const saveMutation = useMutation({
-    mutationFn: ({ id, payload }: { id: string; payload: UpdateAgentPayload }) =>
-      api.patch<AgentItem>(`/agents/${id}`, payload),
+    mutationFn: ({
+      id,
+      payload,
+    }: {
+      id: string;
+      payload: UpdateAgentPayload;
+    }) => api.patch<AgentItem>(`/agents/${id}`, payload),
     onSuccess: () => {
       setSaveError(null);
       queryClient.invalidateQueries({ queryKey: ["agents"] });
@@ -2792,8 +3432,12 @@ export default function AgentConfigPage() {
 
   // 新建：POST /agents（type=custom，必填 agentKey；agentRoleId → 深拷贝岗位默认 Agent 的策略模板）→ 刷新列表并选中新建
   const createMutation = useMutation({
-    mutationFn: (payload: { name: string; prompt?: string; agentKey: string; agentRoleId?: string }) =>
-      api.post<AgentItem>("/agents", { ...payload, type: "custom" }),
+    mutationFn: (payload: {
+      name: string;
+      prompt?: string;
+      agentKey: string;
+      agentRoleId?: string;
+    }) => api.post<AgentItem>("/agents", { ...payload, type: "custom" }),
     onSuccess: (created) => {
       setCreateOpen(false);
       queryClient.invalidateQueries({ queryKey: ["agents"] });
@@ -2821,7 +3465,11 @@ export default function AgentConfigPage() {
   return (
     <PageWindow
       testId="agent-config-root"
-      style={{ position: "relative", backgroundColor: neutral[50], ...baseFont }}
+      style={{
+        position: "relative",
+        backgroundColor: neutral[50],
+        ...baseFont,
+      }}
     >
       <SegmentedTabs
         items={[
@@ -2832,191 +3480,239 @@ export default function AgentConfigPage() {
         onChange={(k) => setTab(k as "agent" | "role")}
       />
       {tab === "role" ? (
-        <AgentRolesTab canCreate={canCreateAgent} canEdit={canEditAgent} canDelete={canDeleteAgent} />
-      ) : (
-      <>
-      {/* 窗口内保持左右双栏（列表 320px + 配置面板），原根容器行布局下移一层 */}
-      <div style={{ display: "flex", gap: space.lg, alignItems: "flex-start" }}>
-      {/* 左：Agent 列表（320px） */}
-      <div
-        style={{
-          width: 320,
-          flexShrink: 0,
-          display: "flex",
-          flexDirection: "column",
-          gap: space.sm,
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            padding: `0 ${space.xs}px`,
-          }}
-        >
-          <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[600] }}>
-            Agent 列表
-          </span>
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
-            {isPending ? "…" : `${data?.total ?? agents.length} 个`}
-          </span>
-        </div>
-
-        {isPending ? (
-          <div data-testid="agents-loading" style={{ fontSize: fontSize.md, color: neutral[400], padding: `${space.xl}px 0` }}>
-            加载中…
-          </div>
-        ) : isError ? (
-          <div
-            data-testid="agents-error"
-            role="alert"
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              gap: space.md,
-              padding: `${space.xl}px`,
-              textAlign: "center",
-            }}
-          >
-            <div style={{ fontSize: fontSize.md, color: "var(--color-danger-text)" }}>
-              {isApiError(error) ? error.message : "加载 Agent 列表失败"}
-            </div>
-            <button
-              type="button"
-              data-testid="agents-retry"
-              onClick={() => refetch()}
-              style={{
-                padding: `${space.sm}px ${space.lg}px`,
-                borderRadius: radius.md,
-                border: `1px solid ${neutral[200]}`,
-                backgroundColor: "var(--color-surface)",
-                color: neutral[600],
-                fontSize: fontSize.md,
-                fontWeight: 500,
-                cursor: "pointer",
-                fontFamily: fontFamily.body,
-              }}
-            >
-              重试
-            </button>
-          </div>
-        ) : (
-          agents.map((agent) => (
-            <AgentListItem
-              key={agent.id}
-              agent={agent}
-              active={agent.id === selectedId}
-              modelNameOf={modelNameOf}
-              onClick={() => setSelectedId(agent.id)}
-            />
-          ))
-        )}
-
-        {canCreateAgent && (
-          <CreateSpaceHint style={{ marginBottom: space.xs }} />
-        )}
-        {canCreateAgent && (
-          <button
-            type="button"
-            data-testid="create-agent-button"
-            disabled={!!readOnlyView}
-            title={readOnlyView ? `只读视图（${readOnlyView.name}）下不可新建 Agent` : undefined}
-            onClick={() => setCreateOpen(true)}
-            style={{
-              width: "100%",
-              cursor: readOnlyView ? "not-allowed" : "pointer",
-              opacity: readOnlyView ? 0.5 : 1,
-              border: `1px dashed ${neutral[300]}`,
-              borderRadius: radius.md,
-              backgroundColor: "transparent",
-              padding: space.md,
-              color: neutral[500],
-              fontSize: fontSize.md,
-              fontFamily: fontFamily.body,
-            }}
-          >
-            + 新建自定义 Agent
-          </button>
-        )}
-      </div>
-
-      {/* 右：配置面板 */}
-      {selectedAgent ? (
-        <ConfigPanel
-          key={selectedAgent.id}
-          agent={selectedAgent}
-          // is_0000000030：内置（template）agent 设置可编辑；删除仍对 template 隐藏（后端 403 兜底）
-          readOnly={false}
-          models={models}
-          mcpServers={mcpServers}
-          mcpTools={mcpTools}
-          mcpLoading={mcpServersQuery.isPending || mcpToolsQuery.isPending}
-          catalogByRef={catalogByRef}
-          workers={workers}
-          saving={saveMutation.isPending}
-          saveError={saveError}
-          onSave={(payload) => saveMutation.mutate({ id: selectedAgent.id, payload })}
-          onSaveToken={(payload) => saveTokenMutation.mutate(payload)}
-          onClone={() => setCloneTarget(selectedAgent)}
+        <AgentRolesTab
           canCreate={canCreateAgent}
-          canDelete={isTemplate ? false : canDeleteAgent}
-          deleting={deleteMutation.isPending}
-          onDelete={() => setDeleteConfirmOpen(true)}
-          deleteError={deleteError}
+          canEdit={canEditAgent}
+          canDelete={canDeleteAgent}
         />
       ) : (
-        <div
-          data-testid="agent-detail-loading"
-          style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: `${space.xxl}px` }}
-        >
-          <span style={{ fontSize: fontSize.md, color: neutral[400] }}>
-            {isPending ? "加载中…" : "请选择左侧 Agent 查看配置"}
-          </span>
-        </div>
-      )}
+        <>
+          {/* 窗口内保持左右双栏（列表 320px + 配置面板），原根容器行布局下移一层 */}
+          <div
+            style={{ display: "flex", gap: space.lg, alignItems: "flex-start" }}
+          >
+            {/* 左：Agent 列表（320px） */}
+            <div
+              style={{
+                width: 320,
+                flexShrink: 0,
+                display: "flex",
+                flexDirection: "column",
+                gap: space.sm,
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  padding: `0 ${space.xs}px`,
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: fontSize.sm,
+                    fontWeight: 600,
+                    color: neutral[600],
+                  }}
+                >
+                  Agent 列表
+                </span>
+                <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                  {isPending ? "…" : `${data?.total ?? agents.length} 个`}
+                </span>
+              </div>
 
-      {/* 新建自定义 Agent 弹窗 */}
-      <CreateAgentModal
-        open={createOpen}
-        submitting={createMutation.isPending}
-        error={createMutation.isError ? formatAgentKeyError(createMutation.error) : null}
-        roleOptions={createRoleOptions}
-        onClose={() => setCreateOpen(false)}
-        onSubmit={(payload) => createMutation.mutate(payload)}
-      />
+              {isPending ? (
+                <div
+                  data-testid="agents-loading"
+                  style={{
+                    fontSize: fontSize.md,
+                    color: neutral[400],
+                    padding: `${space.xl}px 0`,
+                  }}
+                >
+                  加载中…
+                </div>
+              ) : isError ? (
+                <div
+                  data-testid="agents-error"
+                  role="alert"
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    gap: space.md,
+                    padding: `${space.xl}px`,
+                    textAlign: "center",
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: fontSize.md,
+                      color: "var(--color-danger-text)",
+                    }}
+                  >
+                    {isApiError(error) ? error.message : "加载 Agent 列表失败"}
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="agents-retry"
+                    onClick={() => refetch()}
+                    style={{
+                      padding: `${space.sm}px ${space.lg}px`,
+                      borderRadius: radius.md,
+                      border: `1px solid ${neutral[200]}`,
+                      backgroundColor: "var(--color-surface)",
+                      color: neutral[600],
+                      fontSize: fontSize.md,
+                      fontWeight: 500,
+                      cursor: "pointer",
+                      fontFamily: fontFamily.body,
+                    }}
+                  >
+                    重试
+                  </button>
+                </div>
+              ) : (
+                agents.map((agent) => (
+                  <AgentListItem
+                    key={agent.id}
+                    agent={agent}
+                    active={agent.id === selectedId}
+                    modelNameOf={modelNameOf}
+                    onClick={() => setSelectedId(agent.id)}
+                  />
+                ))
+              )}
 
-      {/* 克隆 Agent 弹窗（必填 agentKey，默认 <sourceKey>-copy） */}
-      <CloneAgentModal
-        source={cloneTarget}
-        submitting={cloneMutation.isPending}
-        error={cloneMutation.isError ? formatAgentKeyError(cloneMutation.error) : null}
-        onClose={() => setCloneTarget(null)}
-        onSubmit={(payload) => {
-          if (cloneTarget) cloneMutation.mutate({ id: cloneTarget.id, ...payload });
-        }}
-      />
+              {canCreateAgent && (
+                <CreateSpaceHint style={{ marginBottom: space.xs }} />
+              )}
+              {canCreateAgent && (
+                <button
+                  type="button"
+                  data-testid="create-agent-button"
+                  disabled={!!readOnlyView}
+                  title={
+                    readOnlyView
+                      ? `只读视图（${readOnlyView.name}）下不可新建 Agent`
+                      : undefined
+                  }
+                  onClick={() => setCreateOpen(true)}
+                  style={{
+                    width: "100%",
+                    cursor: readOnlyView ? "not-allowed" : "pointer",
+                    opacity: readOnlyView ? 0.5 : 1,
+                    border: `1px dashed ${neutral[300]}`,
+                    borderRadius: radius.md,
+                    backgroundColor: "transparent",
+                    padding: space.md,
+                    color: neutral[500],
+                    fontSize: fontSize.md,
+                    fontFamily: fontFamily.body,
+                  }}
+                >
+                  + 新建自定义 Agent
+                </button>
+              )}
+            </div>
 
-      {/* 删除 Agent 二次确认弹窗（UX-14：确认后才 DELETE，复用 confirm-delete-modal） */}
-      <ConfirmDialog
-        open={deleteConfirmOpen}
-        title="删除 Agent"
-        description={
-          selectedAgent
-            ? `确定删除 Agent「${selectedAgent.name}」？删除后不可恢复，关联的技能与工具配置将一并清除。`
-            : undefined
-        }
-        confirmLabel="确认删除"
-        pendingLabel="删除中…"
-        submitting={deleteMutation.isPending}
-        onClose={() => setDeleteConfirmOpen(false)}
-        onConfirm={() => {
-          if (selectedAgent) deleteMutation.mutate(selectedAgent.id);
-        }}
-      />
-      </div>
-      </>
+            {/* 右：配置面板 */}
+            {selectedAgent ? (
+              <ConfigPanel
+                key={selectedAgent.id}
+                agent={selectedAgent}
+                // is_0000000030：内置（template）agent 设置可编辑；删除仍对 template 隐藏（后端 403 兜底）
+                readOnly={false}
+                models={models}
+                mcpServers={mcpServers}
+                mcpTools={mcpTools}
+                mcpLoading={
+                  mcpServersQuery.isPending || mcpToolsQuery.isPending
+                }
+                catalogByRef={catalogByRef}
+                workers={workers}
+                saving={saveMutation.isPending}
+                saveError={saveError}
+                onSave={(payload) =>
+                  saveMutation.mutate({ id: selectedAgent.id, payload })
+                }
+                onSaveToken={(payload) => saveTokenMutation.mutate(payload)}
+                onClone={() => setCloneTarget(selectedAgent)}
+                canCreate={canCreateAgent}
+                canDelete={isTemplate ? false : canDeleteAgent}
+                deleting={deleteMutation.isPending}
+                onDelete={() => setDeleteConfirmOpen(true)}
+                deleteError={deleteError}
+              />
+            ) : (
+              <div
+                data-testid="agent-detail-loading"
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  padding: `${space.xxl}px`,
+                }}
+              >
+                <span style={{ fontSize: fontSize.md, color: neutral[400] }}>
+                  {isPending ? "加载中…" : "请选择左侧 Agent 查看配置"}
+                </span>
+              </div>
+            )}
+
+            {/* 新建自定义 Agent 弹窗 */}
+            <CreateAgentModal
+              open={createOpen}
+              submitting={createMutation.isPending}
+              error={
+                createMutation.isError
+                  ? formatAgentKeyError(createMutation.error)
+                  : null
+              }
+              roleOptions={createRoleOptions}
+              onClose={() => setCreateOpen(false)}
+              onSubmit={(payload) => createMutation.mutate(payload)}
+            />
+
+            {/* 克隆 Agent 弹窗（必填 agentKey，默认 <sourceKey>-copy） */}
+            <CloneAgentModal
+              source={cloneTarget}
+              submitting={cloneMutation.isPending}
+              error={
+                cloneMutation.isError
+                  ? formatAgentKeyError(cloneMutation.error)
+                  : null
+              }
+              onClose={() => setCloneTarget(null)}
+              onSubmit={(payload) => {
+                if (cloneTarget)
+                  cloneMutation.mutate({ id: cloneTarget.id, ...payload });
+              }}
+            />
+
+            {/* 删除 Agent 二次确认弹窗（UX-14：确认后才 DELETE，复用 confirm-delete-modal） */}
+            <ConfirmDialog
+              open={deleteConfirmOpen}
+              title="删除 Agent"
+              description={
+                selectedAgent
+                  ? `确定删除 Agent「${selectedAgent.name}」？删除后不可恢复，关联的技能与工具配置将一并清除。`
+                  : undefined
+              }
+              confirmLabel="确认删除"
+              pendingLabel="删除中…"
+              submitting={deleteMutation.isPending}
+              onClose={() => setDeleteConfirmOpen(false)}
+              onConfirm={() => {
+                if (selectedAgent) deleteMutation.mutate(selectedAgent.id);
+              }}
+            />
+          </div>
+        </>
       )}
     </PageWindow>
   );
