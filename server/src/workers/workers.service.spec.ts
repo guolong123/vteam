@@ -3595,6 +3595,37 @@ describe('WorkersService', () => {
         ]);
       });
 
+      it('强制更新：已排队空闲版时再请求强制 → 替换为强制版（只保留一条）', async () => {
+        process.env.CODE_VERSION = 'deploy-tag-2';
+        await service.requestUpdate('w_0000000001');
+
+        await service.requestUpdate('w_0000000001', true);
+
+        expect(service['pendingCommands'].get('w_0000000001')).toEqual([
+          {
+            type: WORKER_COMMAND_TYPES.UPDATE_WORKER,
+            resourceVersion: 'deploy-tag-2',
+            payload: { force: true },
+          },
+        ]);
+      });
+
+      it('不降级：已排队强制版时请求空闲版 → 保持强制版', async () => {
+        process.env.CODE_VERSION = 'deploy-tag-2';
+        await service.requestUpdate('w_0000000001', true);
+
+        const result = await service.requestUpdate('w_0000000001', false);
+
+        expect(result).toEqual({ status: 'pending', version: 'deploy-tag-2' });
+        expect(service['pendingCommands'].get('w_0000000001')).toEqual([
+          {
+            type: WORKER_COMMAND_TYPES.UPDATE_WORKER,
+            resourceVersion: 'deploy-tag-2',
+            payload: { force: true },
+          },
+        ]);
+      });
+
       it('worker 不存在 → 404 WORKER_NOT_FOUND，不入队', async () => {
         prisma.worker.findUnique.mockResolvedValue(null);
 

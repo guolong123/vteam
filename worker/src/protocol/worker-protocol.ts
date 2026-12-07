@@ -434,6 +434,11 @@ export interface GitCredentialsPayload {
  */
 export interface UpdateWorkerCommandPayload {
   version: string;
+  /**
+   * 强制更新：跳过「有活跃会话则等待空闲」的判定，立即下载/覆盖/重启。
+   * 缺省 false（空闲更新），保持原有安全语义。
+   */
+  force?: boolean;
 }
 
 /**

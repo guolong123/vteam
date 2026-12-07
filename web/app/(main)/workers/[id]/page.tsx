@@ -22,7 +22,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { isApiError } from "@/lib/errors";
 import { useAuthStore } from "@/lib/stores/authStore";
-import { neutral, space, radius, fontSize, fontFamily, shadow, layout } from "@/src/theme/tokens";
+import {
+  neutral,
+  space,
+  radius,
+  fontSize,
+  fontFamily,
+  shadow,
+  layout,
+} from "@/src/theme/tokens";
 import {
   WORKER_STATUS_LABEL,
   workerStatusTheme,
@@ -82,7 +90,11 @@ function splitModelRef(ref: string): { providerID: string; modelID: string } {
 /* ------------------------------ 子组件 ------------------------------ */
 
 /** MCP 服务器状态徽章（五态：已连接/连接中/已停用/连接失败/待授权，对齐 skills 页 mcpStatusTheme）。 */
-function McpStatusBadge({ status }: { status: WorkerDetail["mcpStatus"][number]["status"] }) {
+function McpStatusBadge({
+  status,
+}: {
+  status: WorkerDetail["mcpStatus"][number]["status"];
+}) {
   const theme = MCP_STATUS_THEME[status];
   return (
     <span
@@ -104,7 +116,9 @@ function McpStatusBadge({ status }: { status: WorkerDetail["mcpStatus"][number][
         ...baseFont,
       }}
     >
-      <span aria-hidden style={{ fontSize: fontSize.xs, lineHeight: 1 }}>{theme.mark}</span>
+      <span aria-hidden style={{ fontSize: fontSize.xs, lineHeight: 1 }}>
+        {theme.mark}
+      </span>
       {theme.label}
     </span>
   );
@@ -123,7 +137,9 @@ function ToolBadge({ name }: { name: string }) {
         gap: space.xs,
         padding: "2px 10px",
         borderRadius: radius.pill,
-        backgroundColor: builtin ? "rgba(13,148,136,0.10)" : "rgba(124,58,237,0.10)",
+        backgroundColor: builtin
+          ? "rgba(13,148,136,0.10)"
+          : "rgba(124,58,237,0.10)",
         border: `1px solid ${builtin ? "rgba(13,148,136,0.22)" : "rgba(124,58,237,0.22)"}`,
         color: builtin ? "var(--color-accent-text)" : "#7C3AED",
         fontSize: fontSize.sm,
@@ -166,8 +182,14 @@ function SectionEmpty({ text }: { text: string }) {
 function InfoRow({ label, value }: { label: string; value: string }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-      <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>{label}</span>
-      <span style={{ fontSize: fontSize.md, fontWeight: 500, color: neutral[800] }}>{value}</span>
+      <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+        {label}
+      </span>
+      <span
+        style={{ fontSize: fontSize.md, fontWeight: 500, color: neutral[800] }}
+      >
+        {value}
+      </span>
     </div>
   );
 }
@@ -231,13 +253,26 @@ function MaxInstancesControl({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-      <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>并发上限</span>
-      <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
+      <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+        并发上限
+      </span>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: space.sm,
+          flexWrap: "wrap",
+        }}
+      >
         <span
           data-testid="worker-max-instances-value"
           data-reported={reported ? "true" : "false"}
           data-max-instances={effective}
-          title={reported ? undefined : "该节点本次未携带能力声明（可能从未上报），非 0 并发"}
+          title={
+            reported
+              ? undefined
+              : "该节点本次未携带能力声明（可能从未上报），非 0 并发"
+          }
           style={{
             fontSize: fontSize.md,
             fontWeight: 500,
@@ -299,7 +334,13 @@ export default function WorkerDetailPage() {
   }, []);
   const now = Date.now();
 
-  const { data: worker, isPending, isError, error, refetch } = useQuery({
+  const {
+    data: worker,
+    isPending,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
     queryKey: ["worker", workerId],
     queryFn: () => api.get<WorkerDetail>(`/workers/${workerId}`),
     enabled: !!token && !!workerId,
@@ -308,7 +349,8 @@ export default function WorkerDetailPage() {
   });
 
   /* 引擎判定：dsh 节点没有 opencode serve，卡片字段与文案都不同（缺省 opencode 兼容存量 worker） */
-  const engine: "opencode" | "dsh" = worker?.capabilities?.engine === "dsh" ? "dsh" : "opencode";
+  const engine: "opencode" | "dsh" =
+    worker?.capabilities?.engine === "dsh" ? "dsh" : "opencode";
   const isDsh = engine === "dsh";
 
   /* ── 升级入口（与列表页同一套二分逻辑，口径必须一致）─────────────────
@@ -320,7 +362,8 @@ export default function WorkerDetailPage() {
      列表卡片与详情页共用同一判定口径，避免两处漂移。 */
   const canEdit = hasPermission(user?.permissions, "workers", "edit");
   const canSelfUpdate = worker?.canSelfUpdate === true;
-  const detailUpdateEntryVisible = worker !== undefined && worker.updateAvailable;
+  const detailUpdateEntryVisible =
+    worker !== undefined && worker.updateAvailable;
 
   /* 控制面 server 基址：命令模板里的 {{SERVER_URL}} 由浏览器按**当前访问 origin** 替换
      （`deriveServerBase`：web 13001 → server 13000，与安装页同一套规则）。
@@ -336,13 +379,19 @@ export default function WorkerDetailPage() {
 
   /* 两个对话框：一键更新（确认）/ 手动升级命令（复制）。互斥出现。 */
   const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
+  /* 更新策略：false=空闲更新（等待会话结束），true=强制更新（跳过空闲判定）。 */
+  const [updateForce, setUpdateForce] = useState(false);
   const [upgradeDialogOpen, setUpgradeDialogOpen] = useState(false);
 
-  /* 一键更新：POST /workers/:id/update（与列表页同一接口；目标版本由 server env 决定）。
+  /* 一键更新：POST /workers/:id/update?force=1（与列表页同一接口；目标版本由 server env 决定）。
      成功后刷新详情（updateState 会随心跳变成 pending → downloading → restarting）。 */
   const updateMutation = useMutation({
-    mutationFn: () =>
-      api.post<{ status: string; version: string | null }>(`/workers/${workerId}/update`),
+    mutationFn: (force: boolean) =>
+      api.post<{ status: string; version: string | null }>(
+        `/workers/${workerId}/update`,
+        undefined,
+        force ? { query: { force: 1 } } : undefined,
+      ),
     onSuccess: () => {
       setUpdateDialogOpen(false);
       queryClient.invalidateQueries({ queryKey: ["worker", workerId] });
@@ -350,8 +399,9 @@ export default function WorkerDetailPage() {
   });
   const updateBusy = updateMutation.isPending;
   /* 依赖 updateBusy，故在 mutation 之后计算（避免 TDZ） */
-  const detailUpdateDisabled =
-    canSelfUpdate ? !canEdit || worker?.status === "offline" || updateBusy : !canEdit;
+  const detailUpdateDisabled = canSelfUpdate
+    ? !canEdit || worker?.status === "offline" || updateBusy
+    : !canEdit;
 
   /**
    * 模型目录：只取 **enabled** 的（与"可用模型"口径一致，也是模型名映射的数据源）。
@@ -398,7 +448,10 @@ export default function WorkerDetailPage() {
 
   if (!workerId) {
     return (
-      <div data-testid="worker-detail-root" style={{ padding: space.xl, color: neutral[500], ...baseFont }}>
+      <div
+        data-testid="worker-detail-root"
+        style={{ padding: space.xl, color: neutral[500], ...baseFont }}
+      >
         缺少 Worker ID
       </div>
     );
@@ -452,15 +505,26 @@ export default function WorkerDetailPage() {
             fontFamily: fontFamily.body,
           }}
         >
-          <span aria-hidden style={{ fontSize: fontSize.md, lineHeight: 1 }}>←</span>
+          <span aria-hidden style={{ fontSize: fontSize.md, lineHeight: 1 }}>
+            ←
+          </span>
           节点列表
         </Link>
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: fontSize.lg, fontWeight: 600, color: neutral[800] }}>
+          <div
+            style={{
+              fontSize: fontSize.lg,
+              fontWeight: 600,
+              color: neutral[800],
+            }}
+          >
             Worker 详情
           </div>
-          <div style={{ fontSize: fontSize.sm, color: neutral[400], marginTop: 2 }}>
-            注册 + 心跳快照 · skills/tools 注册或 reload 后刷新，MCP 状态随心跳刷新
+          <div
+            style={{ fontSize: fontSize.sm, color: neutral[400], marginTop: 2 }}
+          >
+            注册 + 心跳快照 · skills/tools 注册或 reload 后刷新，MCP
+            状态随心跳刷新
           </div>
         </div>
       </div>
@@ -468,7 +532,15 @@ export default function WorkerDetailPage() {
       {isPending ? (
         <div
           data-testid="worker-detail-loading"
-          style={{ fontSize: fontSize.md, color: neutral[400], padding: `${space.xl}px 0`, width: "100%", maxWidth: layout.narrow, margin: "0 auto", ...baseFont }}
+          style={{
+            fontSize: fontSize.md,
+            color: neutral[400],
+            padding: `${space.xl}px 0`,
+            width: "100%",
+            maxWidth: layout.narrow,
+            margin: "0 auto",
+            ...baseFont,
+          }}
         >
           加载中…
         </div>
@@ -492,18 +564,27 @@ export default function WorkerDetailPage() {
             ...baseFont,
           }}
         >
-          <div style={{ fontSize: fontSize.md, color: "var(--color-danger-text)" }}>
+          <div
+            style={{ fontSize: fontSize.md, color: "var(--color-danger-text)" }}
+          >
             {isApiError(error) ? error.message : "加载 Worker 详情失败"}
           </div>
           {/* 路由主键是节点 ID（w_xxx），主机名（name，如容器短哈希）不是路由主键：
               直接访问 /workers/<主机名> 会 404，这里给出可操作的指引避免误判为节点丢失。 */}
           <div
             data-testid="worker-detail-error-hint"
-            style={{ fontSize: fontSize.sm, color: neutral[400], lineHeight: 1.7, maxWidth: 520 }}
+            style={{
+              fontSize: fontSize.sm,
+              color: neutral[400],
+              lineHeight: 1.7,
+              maxWidth: 520,
+            }}
           >
-            <span style={{ fontFamily: fontFamily.mono }}>{workerId}</span> 不是有效的节点 ID。
-            详情路由须使用「节点 ID」（形如 <span style={{ fontFamily: fontFamily.mono }}>w_xxx</span>），
-            主机名（如容器短哈希）仅作展示标识——请在节点列表按节点 ID 进入，或确认该节点是否已被删除。
+            <span style={{ fontFamily: fontFamily.mono }}>{workerId}</span>{" "}
+            不是有效的节点 ID。 详情路由须使用「节点 ID」（形如{" "}
+            <span style={{ fontFamily: fontFamily.mono }}>w_xxx</span>），
+            主机名（如容器短哈希）仅作展示标识——请在节点列表按节点 ID
+            进入，或确认该节点是否已被删除。
           </div>
           <button
             type="button"
@@ -537,8 +618,22 @@ export default function WorkerDetailPage() {
         >
           {/* 基本信息卡 */}
           <section data-testid="worker-detail-basic" style={cardStyle()}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: space.sm }}>
-              <div style={{ display: "flex", alignItems: "center", gap: space.sm, minWidth: 0 }}>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: space.sm,
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: space.sm,
+                  minWidth: 0,
+                }}
+              >
                 <span
                   aria-hidden
                   style={{
@@ -546,9 +641,16 @@ export default function WorkerDetailPage() {
                     height: 10,
                     borderRadius: "50%",
                     flexShrink: 0,
-                    backgroundColor: workerStatusTheme[WORKER_STATUS_LABEL[worker.status]].color,
-                    color: workerStatusTheme[WORKER_STATUS_LABEL[worker.status]].color,
-                    animation: worker.status === "online" ? "workerpulse-blink 2s ease-in-out infinite" : undefined,
+                    backgroundColor:
+                      workerStatusTheme[WORKER_STATUS_LABEL[worker.status]]
+                        .color,
+                    color:
+                      workerStatusTheme[WORKER_STATUS_LABEL[worker.status]]
+                        .color,
+                    animation:
+                      worker.status === "online"
+                        ? "workerpulse-blink 2s ease-in-out infinite"
+                        : undefined,
                   }}
                 />
                 <span
@@ -565,7 +667,14 @@ export default function WorkerDetailPage() {
                   {worker.id}
                 </span>
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexShrink: 0 }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: space.sm,
+                  flexShrink: 0,
+                }}
+              >
                 {/* 引擎类型：dsh / opencode —— 详情页此前只有"opencode 运行时"区块，
                     dsh 节点被当成 opencode 展示（用户实测反馈） */}
                 <span
@@ -577,7 +686,9 @@ export default function WorkerDetailPage() {
                     gap: 4,
                     padding: `2px ${space.sm}px`,
                     borderRadius: radius.pill,
-                    backgroundColor: isDsh ? "rgba(124,58,237,0.10)" : "rgba(13,148,136,0.10)",
+                    backgroundColor: isDsh
+                      ? "rgba(124,58,237,0.10)"
+                      : "rgba(13,148,136,0.10)",
                     border: `1px solid ${isDsh ? "rgba(124,58,237,0.25)" : "rgba(13,148,136,0.22)"}`,
                     color: isDsh ? "#7C3AED" : "var(--color-accent-text)",
                     fontSize: fontSize.sm,
@@ -590,7 +701,13 @@ export default function WorkerDetailPage() {
                 <WorkerStatusBadge status={worker.status} />
               </div>
             </div>
-            <div style={{ fontSize: fontSize.sm, color: neutral[400], fontFamily: fontFamily.mono }}>
+            <div
+              style={{
+                fontSize: fontSize.sm,
+                color: neutral[400],
+                fontFamily: fontFamily.mono,
+              }}
+            >
               {worker.name ?? "未命名节点"}
             </div>
             <div
@@ -603,8 +720,14 @@ export default function WorkerDetailPage() {
                 borderTop: `1px solid ${neutral[100]}`,
               }}
             >
-              <InfoRow label="注册时间" value={formatRelativeTime(worker.registeredAt, now)} />
-              <InfoRow label="上次心跳" value={formatRelativeTime(worker.lastHeartbeatAt, now)} />
+              <InfoRow
+                label="注册时间"
+                value={formatRelativeTime(worker.registeredAt, now)}
+              />
+              <InfoRow
+                label="上次心跳"
+                value={formatRelativeTime(worker.lastHeartbeatAt, now)}
+              />
             </div>
           </section>
 
@@ -630,7 +753,8 @@ export default function WorkerDetailPage() {
               <InfoRow
                 label="期望版本"
                 value={
-                  worker.expectedVersion === null || worker.expectedVersion === undefined
+                  worker.expectedVersion === null ||
+                  worker.expectedVersion === undefined
                     ? "未配置（server 未设 CODE_VERSION，无更新语义）"
                     : isNonReleasedVersion(worker.expectedVersion)
                       ? `${worker.expectedVersion}（占位值，不参与版本比对）`
@@ -647,14 +771,16 @@ export default function WorkerDetailPage() {
                       : "未上报（旧版本 worker）"
                 }
               />
-              {worker.updateState !== null && worker.updateState !== undefined && (
-                <InfoRow
-                  label="更新状态"
-                  value={
-                    WORKER_UPDATE_STATE_LABEL[worker.updateState] ?? worker.updateState
-                  }
-                />
-              )}
+              {worker.updateState !== null &&
+                worker.updateState !== undefined && (
+                  <InfoRow
+                    label="更新状态"
+                    value={
+                      WORKER_UPDATE_STATE_LABEL[worker.updateState] ??
+                      worker.updateState
+                    }
+                  />
+                )}
             </div>
 
             {worker.rolledBack && (
@@ -678,11 +804,20 @@ export default function WorkerDetailPage() {
 
             {/* 升级入口：与列表页同一套二分逻辑（能自更新 → 按钮；否则 → 复制命令） */}
             {detailUpdateEntryVisible ? (
-              <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: space.sm,
+                  flexWrap: "wrap",
+                }}
+              >
                 <button
                   type="button"
                   data-testid={
-                    canSelfUpdate ? "worker-detail-update-button" : "worker-detail-upgrade-manual-button"
+                    canSelfUpdate
+                      ? "worker-detail-update-button"
+                      : "worker-detail-upgrade-manual-button"
                   }
                   disabled={detailUpdateDisabled}
                   title={
@@ -696,6 +831,7 @@ export default function WorkerDetailPage() {
                   }
                   onClick={() => {
                     if (canSelfUpdate) {
+                      setUpdateForce(false);
                       setUpdateDialogOpen(true);
                     } else {
                       setUpgradeDialogOpen(true);
@@ -706,12 +842,16 @@ export default function WorkerDetailPage() {
                     padding: `${space.sm - 1}px ${space.md}px`,
                     borderRadius: radius.md,
                     border: `1px solid ${
-                      detailUpdateDisabled ? neutral[100] : "var(--color-warning-border)"
+                      detailUpdateDisabled
+                        ? neutral[100]
+                        : "var(--color-warning-border)"
                     }`,
                     backgroundColor: detailUpdateDisabled
                       ? neutral[100]
                       : "var(--color-warning-bg)",
-                    color: detailUpdateDisabled ? neutral[400] : "var(--color-warning-text)",
+                    color: detailUpdateDisabled
+                      ? neutral[400]
+                      : "var(--color-warning-text)",
                     fontSize: fontSize.md,
                     fontWeight: 600,
                     cursor: detailUpdateDisabled ? "not-allowed" : "pointer",
@@ -719,9 +859,48 @@ export default function WorkerDetailPage() {
                 >
                   {canSelfUpdate ? "更新到期望版本" : "查看升级命令"}
                 </button>
-                <span style={{ fontSize: fontSize.sm, color: neutral[500], lineHeight: 1.5 }}>
+                {canSelfUpdate && (
+                  <button
+                    type="button"
+                    data-testid="worker-detail-update-force-button"
+                    disabled={detailUpdateDisabled}
+                    title="跳过空闲判定立即更新：可能中断正在执行的会话"
+                    onClick={() => {
+                      setUpdateForce(true);
+                      setUpdateDialogOpen(true);
+                    }}
+                    style={{
+                      ...baseFont,
+                      padding: `${space.sm - 1}px ${space.md}px`,
+                      borderRadius: radius.md,
+                      border: `1px solid ${
+                        detailUpdateDisabled
+                          ? neutral[100]
+                          : "var(--color-danger-border, rgba(220,38,38,0.35))"
+                      }`,
+                      backgroundColor: detailUpdateDisabled
+                        ? neutral[100]
+                        : "var(--color-danger-bg, rgba(220,38,38,0.06))",
+                      color: detailUpdateDisabled
+                        ? neutral[400]
+                        : "var(--color-danger-text)",
+                      fontSize: fontSize.md,
+                      fontWeight: 600,
+                      cursor: detailUpdateDisabled ? "not-allowed" : "pointer",
+                    }}
+                  >
+                    强制更新
+                  </button>
+                )}
+                <span
+                  style={{
+                    fontSize: fontSize.sm,
+                    color: neutral[500],
+                    lineHeight: 1.5,
+                  }}
+                >
                   {canSelfUpdate
-                    ? "后台下载新版本，节点空闲时自动重启生效（不打断进行中的会话）"
+                    ? "后台下载新版本，节点空闲时自动重启生效（不打断进行中的会话）；强制更新则立即执行"
                     : (worker.upgradeHint?.reason ?? "该节点需要手动升级")}
                 </span>
               </div>
@@ -738,7 +917,10 @@ export default function WorkerDetailPage() {
 
           {/* 运行时信息卡（按引擎分叉：dsh 没有 serve，控制面只连执行端点） */}
           <section data-testid="worker-detail-runtime" style={cardStyle()}>
-            <SectionHeader icon="⬢" title={isDsh ? "dsh 运行时" : "opencode 运行时"} />
+            <SectionHeader
+              icon="⬢"
+              title={isDsh ? "dsh 运行时" : "opencode 运行时"}
+            />
             <div
               style={{
                 display: "grid",
@@ -755,9 +937,14 @@ export default function WorkerDetailPage() {
                   <InfoRow
                     label="版本"
                     value={
-                      (worker.capabilities as { engineCapabilities?: { engineVersion?: string } } | undefined)
-                        ?.engineCapabilities?.engineVersion ??
-                      (worker.opencodeVersion !== "unknown" ? worker.opencodeVersion : "未上报")
+                      (
+                        worker.capabilities as
+                          | { engineCapabilities?: { engineVersion?: string } }
+                          | undefined
+                      )?.engineCapabilities?.engineVersion ??
+                      (worker.opencodeVersion !== "unknown"
+                        ? worker.opencodeVersion
+                        : "未上报")
                     }
                   />
                   <InfoRow
@@ -770,9 +957,16 @@ export default function WorkerDetailPage() {
                   <InfoRow label="版本" value={worker.opencodeVersion} />
                   <InfoRow
                     label="serve 端口"
-                    value={worker.capabilities?.port !== undefined ? String(worker.capabilities.port) : "未上报"}
+                    value={
+                      worker.capabilities?.port !== undefined
+                        ? String(worker.capabilities.port)
+                        : "未上报"
+                    }
                   />
-                  <InfoRow label="baseUrl" value={worker.capabilities?.baseUrl ?? "未上报"} />
+                  <InfoRow
+                    label="baseUrl"
+                    value={worker.capabilities?.baseUrl ?? "未上报"}
+                  />
                 </>
               )}
               <MaxInstancesControl
@@ -789,16 +983,45 @@ export default function WorkerDetailPage() {
             {(() => {
               const maxInstances = worker.capabilities?.maxInstances ?? 0;
               const instances = worker.load?.instances ?? 0;
-              const loadPct = maxInstances > 0 ? Math.round((instances / maxInstances) * 100) : 0;
+              const loadPct =
+                maxInstances > 0
+                  ? Math.round((instances / maxInstances) * 100)
+                  : 0;
               // 满载是正常水位（并发上限），用橙色提示而非红色告警
-              const barColor = loadPct >= 100 ? "var(--color-warn-text)" : loadColor(loadPct);
+              const barColor =
+                loadPct >= 100 ? "var(--color-warn-text)" : loadColor(loadPct);
               return (
-                <div style={{ display: "flex", flexDirection: "column", gap: space.sm }}>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                    <span style={{ fontSize: fontSize.sm, color: neutral[500] }}>
-                      当前活跃会话 · <span style={{ fontWeight: 600, color: neutral[800] }}>{instances}</span> 个
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: space.sm,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                    }}
+                  >
+                    <span
+                      style={{ fontSize: fontSize.sm, color: neutral[500] }}
+                    >
+                      当前活跃会话 ·{" "}
+                      <span style={{ fontWeight: 600, color: neutral[800] }}>
+                        {instances}
+                      </span>{" "}
+                      个
                     </span>
-                    <span title={`并发上限 ${maxInstances}`} style={{ fontSize: fontSize.sm, fontWeight: 600, color: barColor }}>
+                    <span
+                      title={`并发上限 ${maxInstances}`}
+                      style={{
+                        fontSize: fontSize.sm,
+                        fontWeight: 600,
+                        color: barColor,
+                      }}
+                    >
                       {instances}/{maxInstances} 并发
                     </span>
                   </div>
@@ -829,8 +1052,14 @@ export default function WorkerDetailPage() {
 
           {/* skills 卡 */}
           <section data-testid="worker-detail-skills" style={cardStyle()}>
-            <SectionHeader icon="❋" title="已注入技能" count={worker.capabilities?.skills?.length ?? 0} />
-            {worker.capabilities && worker.capabilities.skills && worker.capabilities.skills.length > 0 ? (
+            <SectionHeader
+              icon="❋"
+              title="已注入技能"
+              count={worker.capabilities?.skills?.length ?? 0}
+            />
+            {worker.capabilities &&
+            worker.capabilities.skills &&
+            worker.capabilities.skills.length > 0 ? (
               <div
                 data-testid="worker-skill-list"
                 style={{ display: "flex", flexWrap: "wrap", gap: space.sm }}
@@ -866,8 +1095,14 @@ export default function WorkerDetailPage() {
 
           {/* tools 卡：内置 git 工具 + 自定义工具（T9 capabilities.tools 合并清单） */}
           <section data-testid="worker-detail-tools" style={cardStyle()}>
-            <SectionHeader icon="✚" title="可用工具" count={worker.capabilities?.tools?.length ?? 0} />
-            {worker.capabilities && worker.capabilities.tools && worker.capabilities.tools.length > 0 ? (
+            <SectionHeader
+              icon="✚"
+              title="可用工具"
+              count={worker.capabilities?.tools?.length ?? 0}
+            />
+            {worker.capabilities &&
+            worker.capabilities.tools &&
+            worker.capabilities.tools.length > 0 ? (
               <div
                 data-testid="worker-tool-list"
                 style={{ display: "flex", flexWrap: "wrap", gap: space.sm }}
@@ -884,11 +1119,19 @@ export default function WorkerDetailPage() {
           {/* MCP 状态卡：每次心跳刷新（connected/pending/disabled/failed/needs_auth 五态）；mcpStatus 为
               T9 字段，旧后端/未上报时缺省空数组（?. 防御，与列表页 WorkerItem 同源容错） */}
           <section data-testid="worker-detail-mcp" style={cardStyle()}>
-            <SectionHeader icon="◈" title="MCP 服务器" count={worker.mcpStatus?.length ?? 0} />
+            <SectionHeader
+              icon="◈"
+              title="MCP 服务器"
+              count={worker.mcpStatus?.length ?? 0}
+            />
             {(worker.mcpStatus?.length ?? 0) > 0 ? (
               <div
                 data-testid="worker-mcp-list"
-                style={{ display: "flex", flexDirection: "column", gap: space.sm }}
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: space.sm,
+                }}
               >
                 {worker.mcpStatus.map((entry) => (
                   <div
@@ -905,7 +1148,14 @@ export default function WorkerDetailPage() {
                       border: `1px solid ${neutral[100]}`,
                     }}
                   >
-                    <span style={{ fontSize: fontSize.md, fontWeight: 500, color: neutral[800], fontFamily: fontFamily.mono }}>
+                    <span
+                      style={{
+                        fontSize: fontSize.md,
+                        fontWeight: 500,
+                        color: neutral[800],
+                        fontFamily: fontFamily.mono,
+                      }}
+                    >
                       {entry.serverName}
                     </span>
                     <McpStatusBadge status={entry.status} />
@@ -942,7 +1192,9 @@ export default function WorkerDetailPage() {
                         gap: space.xs,
                         padding: "2px 10px",
                         borderRadius: radius.pill,
-                        backgroundColor: isDefault ? "rgba(16,185,129,0.10)" : neutral[50],
+                        backgroundColor: isDefault
+                          ? "rgba(16,185,129,0.10)"
+                          : neutral[50],
                         border: `1px solid ${isDefault ? "rgba(16,185,129,0.28)" : neutral[200]}`,
                         whiteSpace: "nowrap",
                         ...baseFont,
@@ -951,7 +1203,9 @@ export default function WorkerDetailPage() {
                       <span
                         style={{
                           fontSize: fontSize.sm,
-                          color: isDefault ? "var(--color-success-text)" : neutral[500],
+                          color: isDefault
+                            ? "var(--color-success-text)"
+                            : neutral[500],
                           fontWeight: 500,
                         }}
                       >
@@ -999,7 +1253,6 @@ export default function WorkerDetailPage() {
               <SectionEmpty text="该节点未上报可用模型" />
             )}
           </section>
-
         </div>
       )}
 
@@ -1007,29 +1260,38 @@ export default function WorkerDetailPage() {
       <ConfirmDialog
         testid="worker-detail-update"
         open={updateDialogOpen}
-        title="更新 Worker"
+        title={updateForce ? "强制更新 Worker" : "更新 Worker"}
         description={
           worker
             ? `确认把节点「${worker.name ?? worker.id}」更新到 ${worker.expectedVersion ?? "期望版本"}？` +
-              "指令经心跳下发，worker 会在空闲时下载并重启（不打断进行中的会话）。"
+              (updateForce
+                ? "强制更新会跳过空闲判定：立即下载并重启，可能中断正在执行的会话。"
+                : "指令经心跳下发，worker 会在空闲时下载并重启（不打断进行中的会话）。")
             : undefined
         }
-        confirmLabel="确认更新"
+        confirmLabel={updateForce ? "确认强制更新" : "确认更新"}
         pendingLabel="下发中…"
-        danger={false}
+        danger={updateForce}
         submitting={updateMutation.isPending}
         onClose={() => {
           if (!updateMutation.isPending) setUpdateDialogOpen(false);
         }}
-        onConfirm={() => updateMutation.mutate()}
+        onConfirm={() => updateMutation.mutate(updateForce)}
       />
       {updateMutation.isError && (
         <div
           role="alert"
           data-testid="worker-detail-update-error"
-          style={{ fontSize: fontSize.sm, color: "var(--color-danger-text)", maxWidth: layout.narrow, margin: "0 auto" }}
+          style={{
+            fontSize: fontSize.sm,
+            color: "var(--color-danger-text)",
+            maxWidth: layout.narrow,
+            margin: "0 auto",
+          }}
         >
-          {isApiError(updateMutation.error) ? updateMutation.error.message : "下发更新失败，请稍后重试"}
+          {isApiError(updateMutation.error)
+            ? updateMutation.error.message
+            : "下发更新失败，请稍后重试"}
         </div>
       )}
 

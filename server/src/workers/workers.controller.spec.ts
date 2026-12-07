@@ -237,7 +237,7 @@ describe('WorkersController', () => {
 
       const result = await controller.requestUpdate('w_0000000001');
 
-      expect(service.requestUpdate).toHaveBeenCalledWith('w_0000000001');
+      expect(service.requestUpdate).toHaveBeenCalledWith('w_0000000001', false);
       expect(result).toEqual({ status: 'pending', version: 'deploy-tag-2' });
     });
 
@@ -245,7 +245,8 @@ describe('WorkersController', () => {
       const handler = controller.requestUpdate;
       expect(Reflect.getMetadata(PATH_METADATA, handler)).toBe(':id/update');
       expect(Reflect.getMetadata(METHOD_METADATA, handler)).toBe(1); // RequestMethod.POST
-      expect(handler.length).toBe(1);
+      // id + 可选 force 查询参数
+      expect(handler.length).toBe(2);
     });
 
     it('守卫对齐管理型端点：workers.edit + PermissionGuard，且**不是** @Public', () => {

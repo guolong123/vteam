@@ -251,6 +251,14 @@ export interface SetMaxInstancesPayload {
   maxInstances: number;
 }
 
+/**
+ * update-worker 命令负载（对齐 worker UpdateWorkerCommandPayload，双端字段名逐字一致）。
+ * version 仍走 resourceVersion；force=true 跳过 worker 的空闲判定（强制更新）。
+ */
+export interface UpdateWorkerCommandPayload {
+  force?: boolean;
+}
+
 /** plugin-check / plugin-update 命令负载。 */
 export interface PluginCommandPayload {
   pluginId: string;
@@ -265,12 +273,13 @@ export interface WorkerCommand {
   type: WorkerCommandType;
   /** 资源版本号：T1/T2 变更时递增，worker 侧据此判断是否需重拉注入 */
   resourceVersion: string;
-  /** 命令负载：model-credentials / git-credentials / set-max-instances 携带（其余 type 不携带） */
+  /** 命令负载：model-credentials / git-credentials / set-max-instances / update-worker(force) 携带 */
   payload?:
     | ModelCredentialsPayload
     | GitCredentialsPayload
     | SetMaxInstancesPayload
-    | PluginCommandPayload;
+    | PluginCommandPayload
+    | UpdateWorkerCommandPayload;
 }
 
 /** 原生 setInterval 句柄（不引入 @nestjs/schedule 依赖，等价 @Interval 语义）。 */
@@ -1745,8 +1754,11 @@ export class WorkersService implements OnModuleInit, OnModuleDestroy {
    * 返回体 `{status:'pending', version}`——与既有 restart/shutdown 端点不同：那两个返回
    * `queued` 布尔，而本端点的幂等语义要求两次调用**响应逐字相同**（UI 靠它显示
    * 「已下发，空闲后执行」），故不返回区分首次/重复的字段。
+   *
+   * `force`：强制更新策略。缺省 false = 空闲更新（有活跃会话时等待）；true = 跳过空闲判定。
+   * 已排队空闲版时再请求强制 → 替换为强制版（不降级：已排队强制版时请求空闲版仍返回强制版）。
    */
-  async requestUpdate(id: string) {
+  async requestUpdate(id: string, force = false) {
     const worker = await this.prisma.worker.findUnique({
       where: { id },
       select: { id: true, status: true },
@@ -1772,17 +1784,32 @@ export class WorkersService implements OnModuleInit, OnModuleDestroy {
     }
     const pending = this.findPendingUpdateCommand(id);
     if (pending) {
-      return {
-        status: UPDATE_REQUEST_STATUS,
-        version: pending.resourceVersion,
-      };
+      const pendingForce =
+        (pending.payload as { force?: boolean } | undefined)?.force === true;
+      // 已排队强制版，或本次只要空闲版：保持现有（强制不降级为空闲）。
+      if (pendingForce || !force) {
+        return {
+          status: UPDATE_REQUEST_STATUS,
+          version: pending.resourceVersion,
+        };
+      }
+      // 本次要求强制、现有是空闲版：替换掉旧指令。
+      const rest = (this.pendingCommands.get(id) ?? []).filter(
+        (c) => c !== pending,
+      );
+      if (rest.length > 0) {
+        this.pendingCommands.set(id, rest);
+      } else {
+        this.pendingCommands.delete(id);
+      }
     }
     this.enqueueCommand(id, {
       type: WORKER_COMMAND_TYPES.UPDATE_WORKER,
       resourceVersion: expectedVersion,
+      ...(force ? { payload: { force: true } } : {}),
     });
     this.logger.log(
-      `worker ${id} 已入队 update-worker 指令 → 目标版本 ${expectedVersion}`,
+      `worker ${id} 已入队 update-worker 指令（${force ? '强制更新' : '空闲更新'}）→ 目标版本 ${expectedVersion}`,
     );
     return { status: UPDATE_REQUEST_STATUS, version: expectedVersion };
   }
