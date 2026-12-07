@@ -63,6 +63,8 @@ interface TriggerDisplay {
   recipientLabel?: string;
   recipientChannel?: string | null;
   repeatText?: string | null;
+  /** 详情用完整内容（列表的 description 是截断版；老服务端缺失时回退）。 */
+  descriptionFull?: string;
 }
 
 interface TriggerItem {
@@ -441,7 +443,8 @@ function TriggerDetailDrawer({
       rows: [
         {
           label: "内容",
-          value: item.display?.description ?? "—",
+          // 详情显示全文：列表的 description 被服务端截断到 120 字（长唤醒词会撑爆列表行）。
+          value: item.display?.descriptionFull ?? item.display?.description ?? "—",
           testid: "trigger-detail-desc",
         },
       ],

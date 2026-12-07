@@ -2396,6 +2396,8 @@ export interface TriggerDisplay {
   recipientLabel?: string;
   recipientChannel?: string | null;
   repeatText?: string | null;
+  /** 详情用完整内容（列表的 description 是截断版；老服务端缺失时回退）。 */
+  descriptionFull?: string;
 }
 
 /** 触发器行（对齐 GET /triggers → items[] 白名单字段 + 派生 source，todo-18 只读消费）。 */
