@@ -405,8 +405,11 @@ describe('NotificationDispatcherService', () => {
         .mockResolvedValueOnce({ id: 'nd_1' })
         .mockResolvedValueOnce({ id: 'nd_2' });
 
-      // dispatch sequentially via queue: first fails, second succeeds
-      await service.dispatchToChannel(ch1, { kind: 'markdown', text: 'a' });
+      // dispatch sequentially via queue: first fails（错误必须抛给调用方，
+      // 否则 channel_send 对 agent 谎报成功）, second succeeds
+      await expect(
+        service.dispatchToChannel(ch1, { kind: 'markdown', text: 'a' }),
+      ).rejects.toThrow('boom');
       delivery.log.mockResolvedValueOnce({ id: 'nd_2' });
       await service.dispatchToChannel(ch2, { kind: 'markdown', text: 'b' });
 
@@ -468,6 +471,23 @@ describe('NotificationDispatcherService', () => {
       resolveFirst(undefined);
       await Promise.all([p1, p2]);
       expect(order).toEqual([1, 3, 4]);
+    });
+
+    it('同一渠道第一条失败：错误抛给调用方，但队列不阻断后续消息', async () => {
+      const ch = notificationChannel({ id: 'nc_queue_fail' });
+      adapterSendOutbound
+        .mockRejectedValueOnce(new Error('boom'))
+        .mockResolvedValueOnce({ externalId: 'ok' });
+      delivery.log.mockResolvedValue({ id: 'nd_q' });
+
+      await expect(
+        service.dispatchToChannel(ch, { kind: 'markdown', text: 'a' }),
+      ).rejects.toThrow('boom');
+      await expect(
+        service.dispatchToChannel(ch, { kind: 'markdown', text: 'b' }),
+      ).resolves.toBeUndefined();
+
+      expect(adapterSendOutbound).toHaveBeenCalledTimes(2);
     });
 
     it('calls NotificationAdapter.sendOutbound with NotificationChannelResolved shape (no direction/taskId)', async () => {

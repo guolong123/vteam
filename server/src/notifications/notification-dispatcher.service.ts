@@ -748,11 +748,18 @@ export class NotificationDispatcherService
 
   /**
    * per-channel 串行队列：同一渠道内消息按提交顺序串行发送，避免乱序。
-   * 每次发送单条 delivery 记录（pending → ok/failed），异常仅记日志不抛出阻断队列。
+   * 每次发送单条 delivery 记录（pending → ok/failed）。
+   *
+   * ⚠️ 队列链本身永不 reject（一条失败不能阻断同渠道后续消息），但**本次调用的
+   * 失败必须抛给 await 方**：否则 channel_send 对 agent 永远回「已发送」，
+   * 企微的 42045/301017 之类的拒绝只留在 server 日志里（2026-12-07 实测踩到）。
    */
   async dispatchToChannel(channel: any, msg: OutboundMessage): Promise<void> {
     const prev = this.queues.get(channel.id) ?? Promise.resolve();
+    let failure: unknown;
+    let failed = false;
     const next = prev
+      .catch(() => {})
       .then(async () => {
         let deliveryId: string | null = null;
         try {
@@ -788,6 +795,8 @@ export class NotificationDispatcherService
             } catch {}
           }
         } catch (e) {
+          failed = true;
+          failure = e;
           const errMsg = (e as Error).message ?? String(e);
           this.logger.error(
             `dispatchToChannel failed channel=${channel.id}: ${errMsg}`,
@@ -815,10 +824,10 @@ export class NotificationDispatcherService
             }
           } catch {}
         }
-      })
-      .catch(() => {});
+      });
 
     this.queues.set(channel.id, next);
-    return next;
+    await next;
+    if (failed) throw failure;
   }
 }
