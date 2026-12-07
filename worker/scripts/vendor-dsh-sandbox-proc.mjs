@@ -3,7 +3,7 @@
  * 补丁：DSH 沙箱的 bwrap profile 去掉 `--proc /proc`（构建期，幂等）。
  *
  * 背景（2026-11-06 实测，本集群 k8s）：
- *   DSH 的本地沙箱后端链是 bwrap → landlock（dsh-sandbox-local/lib/index.js）。
+ *   DSH 的本地沙箱后端链是 bwrap → landlock（dsh-sandbox-local）。
  *   bwrap 的 profile 固定创建新 PID namespace 并**重新挂载一个 procfs**：
  *       --ro-bind / / --dev /dev --unshare-pid --proc /proc --die-with-parent
  *   而本集群内核（4.18 RHEL8 / 6.5 elrepo）**拒绝在非初始 user namespace 里挂 procfs**：
@@ -30,8 +30,18 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-/** 定位全局安装的 dsh-sandbox-local（随 @deepseek-ai/dsh 一起装）。 */
-function resolveSandboxModule() {
+/**
+ * 定位 bwrap profile 的实现文件。
+ *
+ * 0.2.3-alpha.4 起 profile 由 `@deepseek-ai/dsh-util-bwrap` 的 `bwrapProfileArgs`
+ * 构建（`dsh-sandbox-local` 只调用它）。npm 全局安装的依赖可能被提升或嵌套，故给多个候选。
+ * 也可显式传目录（便于在解包产物上验证锚点）：
+ *   node scripts/vendor-dsh-sandbox-proc.mjs /path/to/dsh-util-bwrap/package
+ */
+function resolveSandboxModule(explicitDir) {
+  if (explicitDir !== undefined) {
+    return path.join(explicitDir, 'lib', 'index.js');
+  }
   // 全局 npm root（dsh 是 npm i -g 装的）
   const globalRoot = execFileSync('npm', ['root', '-g'], {
     encoding: 'utf8',
@@ -39,11 +49,15 @@ function resolveSandboxModule() {
   const candidates = [
     path.join(
       globalRoot,
-      '@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-sandbox-local/lib/index.js',
+      '@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-util-bwrap/lib/index.js',
     ),
     path.join(
       globalRoot,
-      '@deepseek-ai/dsh-sandbox-local/lib/index.js',
+      '@deepseek-ai/dsh-sandbox-local/node_modules/@deepseek-ai/dsh-util-bwrap/lib/index.js',
+    ),
+    path.join(
+      globalRoot,
+      '@deepseek-ai/dsh-util-bwrap/lib/index.js',
     ),
   ];
   for (const candidate of candidates) {
@@ -55,7 +69,7 @@ function resolveSandboxModule() {
     }
   }
   throw new Error(
-    `dsh-sandbox-local 未找到（尝试过：\n  ${candidates.join('\n  ')}\n）`,
+    `dsh-util-bwrap 未找到（尝试过：\n  ${candidates.join('\n  ')}\n）`,
   );
 }
 
@@ -80,7 +94,7 @@ const PATCHED = [
 const MARKER = '// vteam-patch: no-proc-mount';
 
 function main() {
-  const file = resolveSandboxModule();
+  const file = resolveSandboxModule(process.argv[2]);
   const source = readFileSync(file, 'utf8');
 
   if (source.includes(MARKER)) {

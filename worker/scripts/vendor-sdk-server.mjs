@@ -221,8 +221,10 @@ const ANCHOR = '\t\t\tcase "shutdown": return this.shutdown();';
  *
  * 客户端（worker 驱动）据此累积文本 → 上送 `message.part.delta` ⇒ 前端逐字渲染。
  */
-const CREATE_META_OLD = 'meta: { cwd: this.cwd },';
-const CREATE_META_NEW = 'meta: { cwd: this.cwd, ...(this.__vteamPreset ? { agentPreset: this.__vteamPreset } : {}) },';
+// 0.2.3-alpha.4 起 createSession 里先解析 fs 路径再简写：`meta: { cwd },`
+// （旧版是 `meta: { cwd: this.cwd },`；锚点漂移会让构建失败，见下方断言）。
+const CREATE_META_OLD = 'meta: { cwd },';
+const CREATE_META_NEW = 'meta: { cwd, ...(this.__vteamPreset ? { agentPreset: this.__vteamPreset } : {}) },';
 
 function main() {
   const explicitDir = process.argv[2];

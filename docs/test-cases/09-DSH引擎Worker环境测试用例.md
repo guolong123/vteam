@@ -27,7 +27,7 @@ description: WORKER_ENGINE=dsh 试用栈专项用例——引擎选择/注册投
 | 私聊频道 | 群聊 `c_0000000009`；PM `c_0000000010`；开发者 `c_0000000011`；测试 `c_0000000012` |
 | Worker 节点 | `w_trial_dsh`（engine=dsh，status=online，maxInstances=10） |
 | 模型路由 | `opencode-go/deepseek-v4.1-flash`（唯一 enabled 模型；DSH_BASE_URL=https://opencode.ai/inference/go/v1） |
-| DSH 版本 | `0.2.2-rc.5`（镜像内 `dsh --version` 实测；node v24.22.2）<br>升级自 alpha.2：vendor 锚点全部未漂移，MCP 握手/ persona / provider 路由均实测兼容 |
+| DSH 版本 | `0.2.3-alpha.4`（镜像内 `dsh --version` 实测；node v24.22.2）<br>升级自 rc.5：vendor 锚点已适配（meta 锚点改为 `meta: { cwd }`、bwrap profile 移至 dsh-util-bwrap），MCP 握手 / persona / provider 路由需按本用例表复测 |
 | 部署形态 | `docker compose -f /tmp/trial-compose.yml`（db/init/server/web/worker 五容器）+ `docker-compose.dsh-inspect.yml`（观察面板旁挂） |
 | 认证方式 | 用户端点 JWT Bearer；worker 注册/心跳/事件用 `X-Worker-Token: compose-worker-token` |
 
@@ -73,7 +73,7 @@ curl -s http://localhost:13000/api/v1/workers -H "Authorization: Bearer $T"
 docker exec vteam-trial-worker-dsh dsh --version
 docker exec vteam-trial-worker-dsh sh -c 'grep -c "session/cancel\|session/steer\|session/create\|assistant-stream" \
   $(npm root -g)/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-sdk-jsonrpc-server/lib/index.js'
-# 期望输出：0.2.2-rc.5；vendored 计数 ≥ 5（cancel/steer/create/stream-frame 均存在）
+# 期望输出：0.2.3-alpha.4；vendored 计数 ≥ 5（cancel/steer/create/stream-frame 均存在）
 ```
 
 **执行安全提示**
@@ -97,7 +97,7 @@ docker exec vteam-trial-worker-dsh sh -c 'grep -c "session/cancel\|session/steer
 | TC-DSH-002 | worker 注册上报 engine=dsh 与能力位 | 正向 | P0 | 试用栈在跑；admin token | 1. `GET /api/v1/workers`<br>2. 定位 `w_trial_dsh` | 1. `capabilities.engine="dsh"`、`status="online"`、`maxInstances=10`<br>2. `capabilities.engineCapabilities` 全为 false：`steer/todos/omoConfig/planFiles/integrations/externalAgents/mcpStatusProbe/perMessageModelSwitch`（实测已确认）<br>3. `capabilities.skills` 非空（≥1，实测 8 个）<br>4. `capabilities.tools` 含 git 工具族（git_clone/pull/fetch/status/diff/log/push） |
 | TC-DSH-003 | dsh 模式上报不带端口的 baseUrl | 正向 | P1 | admin token；TC-DSH-002 通过 | 1. `GET /api/v1/workers`，取 `w_trial_dsh` 的 `capabilities.baseUrl` | 1. baseUrl 形如 `http://<host>`（**无** `:端口` 后缀，dsh 无 serve 端口；server 以此拼执行端点 `<base>:4198`）<br>2. 用该 baseUrl 派发消息能到达 worker（反向佐证：若带错误端口，派发 fetch failed） |
 | TC-DSH-004 | 心跳携带引擎健康（dsh 无 serve 进程） | 正向 | P1 | worker 在线 | 1. 观察连续 2 个心跳周期（≤20s）<br>2. `GET /api/v1/workers` | 1. `status` 持续 `online`，不出现 `degraded`（dsh 模式健康=运行时子进程存活，**不看** serveServer.isRunning，见 worker/src/index.ts:1797）<br>2. `lastHeartbeatAt` 每次刷新 |
-| TC-DSH-005 | vendored SDK 补丁在镜像内生效 | 正向 | P0 | 容器运行中 | 1. `docker exec vteam-trial-worker-dsh dsh --version`<br>2. 在容器内 grep SDK server `lib/index.js` 的 `session/cancel`、`session/steer`、`session/create`、`assistant-stream` | 1. `0.2.2-rc.5`<br>2. 四个标记**全部存在**（构建期 vendor-sdk-server.mjs 幂等施加；缺失=镜像构建未跑 vendor，运行期将丢失中断/流式/preset 绑定） |
+| TC-DSH-005 | vendored SDK 补丁在镜像内生效 | 正向 | P0 | 容器运行中 | 1. `docker exec vteam-trial-worker-dsh dsh --version`<br>2. 在容器内 grep SDK server `lib/index.js` 的 `session/cancel`、`session/steer`、`session/create`、`assistant-stream` | 1. `0.2.3-alpha.4`<br>2. 四个标记**全部存在**（构建期 vendor-sdk-server.mjs 幂等施加；缺失=镜像构建未跑 vendor，运行期将丢失中断/流式/preset 绑定） |
 | TC-DSH-006 | 容器内运行时基线（node 版本/沙箱降级） | 正向 | P2 | 容器运行中 | 1. `docker exec vteam-trial-worker-dsh node --version`<br>2. `docker exec vteam-trial-worker-dsh bwrap --version`；执行一轮对话后观察日志 `sandbox/mode` | 1. node ≥ 24.9（实测 v24.22.2；DSH 硬性要求）<br>2. bwrap 在容器内受限时自动降级为 `workspace-write`，**命令仍可执行**（P0 约束 C4），worker 不因沙箱降级而失败 |
 
 ### 2.2 反向用例

@@ -41,7 +41,7 @@ export const MIN_OPENCODE_MAJOR = 2;
  * 或者装到的版本与报错文案不符（运维按提示操作仍然失败）。
  * 防漂移：`opencode-version.spec.ts` 有一条测试**直接读 Dockerfile** 比对本常量。
  */
-export const REQUIRED_OPENCODE_CLI_SPEC = '@opencode/cli@2.3.2';
+export const REQUIRED_OPENCODE_CLI_SPEC = '@opencode/cli@2.4.5';
 
 /**
  * 版本不达标时的**可操作指引**（两种部署形态都给）。
