@@ -25,6 +25,7 @@ import { DocsSiteModule } from './docs-site/docs-site.module';
 import { ExecutionPoliciesModule } from './execution-policies/execution-policies.module';
 import { SwaggerMcpModule } from './swagger-mcp/swagger-mcp.module';
 import { MemoriesModule } from './memories/memories.module';
+import { FeedbackModule } from './feedback/feedback.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { MessageChannelsModule } from './message-channels/message-channels.module';
 import { NotificationChannelsModule } from './notifications/notification-channels.module';
@@ -81,6 +82,7 @@ import { WorkspacesModule } from './workspaces/workspaces.module';
     ExecutionPoliciesModule,
     SwaggerMcpModule,
     MemoriesModule,
+    FeedbackModule,
     MessageChannelsModule,
     NotificationChannelsModule,
     TeamsModule,

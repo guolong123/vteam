@@ -1830,6 +1830,17 @@ async function main() {
       description:
         '请求执行敏感命令：提交命令模板与变量声明（不提交值），由用户在弹窗填写并确认后在 worker 执行',
     },
+    {
+      action: 'feedback_report',
+      name: 'vteam_feedback_report',
+      description:
+        '上报平台反馈（平台机制/工具/外部工具问题；白名单工具，恒放行）',
+    },
+    {
+      action: 'feedback_list',
+      name: 'vteam_feedback_list',
+      description: '检索平台反馈（上报前查重 + 查看处理进展；白名单工具）',
+    },
   ];
 
   for (const t of vteamTools) {
@@ -2721,6 +2732,88 @@ version: 0.1.0
 
 - 老师明确说结束；或三件套已确认交付后，用一句话总结并退出学习态，恢复常规行为。
 - 退出后在本会话内不再自称学生，不再沿用单步循环。
+`,
+    },
+    {
+      id: 'sk_builtin_platform_feedback',
+      name: 'platform-feedback',
+      description:
+        '平台反馈上报技能——执行中遇到平台工具报错/403/schema 歧义/机制卡点/外部工具故障时，先 vteam_feedback_list 查重、再 vteam_feedback_report 上报结构化反馈；影响任务即报，不影响先记后补报。',
+      content: `---
+name: platform-feedback
+description: 平台反馈上报技能——执行中遇到平台工具报错/403/schema 歧义/机制卡点/外部工具故障时，先 vteam_feedback_list 查重、再 vteam_feedback_report 上报结构化反馈；影响任务即报，不影响先记后补报。
+version: 1.0.0
+allowed-tools:
+  - vteam_feedback_report
+  - vteam_feedback_list
+---
+
+# 平台反馈（Platform Feedback）
+
+## 目标
+
+你是平台的使用者。执行任务中遇到**平台自身**的问题（机制、工具、外部工具）时，把吐槽变成
+**结构化、可去重、可追踪**的反馈，让平台管理员能看到并修复它。反馈不是抱怨文学：
+一条好的反馈 = 管理员不找你就 able 复现 + 判断严重度。
+
+## 先分清三条通道（别混用）
+
+| 问题类型 | 通道 |
+|---|---|
+| 任务内的协作问题（缺陷/需求/优化，要有人修） | \`vteam_issue_*\`（任务 issue） |
+| 可复用的经验（怎么做/坑与规避/平台硬约束） | \`vteam_memory_save\`（团队/岗位/全局记忆） |
+| **对平台本身的吐槽**（机制不合理、工具报错/歧义、外部工具故障） | 本技能 \`vteam_feedback_report\` |
+
+判断不准时问自己：**这条信息对「修平台的人」有价值吗？** 是 → feedback；对「做这个任务的人」有价值 → issue/memory。
+
+## 什么时候报 / 不报
+
+**报：**
+- 工具调用报错或报错信息误导（schema 与实际不符、错误文案让人猜错方向）；
+- 403 权限拒绝且你认为挡错了（岗位本该有该能力/该工具是白名单工具却被拒）；
+- 机制卡点：状态机走不通、门禁无解释、流程死锁、回执永远不结算等；
+- 外部工具故障：第三方 MCP server / CLI / 外部服务不可用、超时、返回错误数据（category=external_tool）；
+- 模型行为问题（category=model）：如反复调同一失败工具、无视工具返回。
+
+**不报：**
+- 瞬时网络抖动/一次性失败且大概率自愈（除非可复现）；
+- 查文档/检索记忆就能解决的事（先 \`vteam_memory_list\` / doclib）；
+- 纯情绪输出、没有具体问题的「这平台真烂」；
+- 你已经用 workaround 优雅解决且对方无需知道的小毛病（可记 memory）。
+
+## 上报时机纪律（重要）
+
+- **影响任务即报**：问题阻塞或误导当前执行 → 当场报。报备一句话即可
+  （\`已记录平台反馈 fb_xxx\`），**不要**为了写反馈中断主任务流程。
+- **不影响先记**：不阻塞当前进度 → 先记下要点（写入工作目录笔记，如
+  \`notes/platform-feedback.md\`，一行一条：时间/对象/现象），任务收尾或空闲时批量补报。
+- 同一问题**不重复上报**：上报前必查重（见下）。
+
+## 上报流程
+
+1. **查重**：\`vteam_feedback_list\`（传 \`target\`=对象名或 \`query\`=关键词）。
+   - 命中活跃条目（status=new/triaged/accepted）且问题相同 → **不新建**；
+     有新证据时也不要新建（管理员能看到你的调用历史之外无需二次提交），继续干活即可。
+   - 命中的是 rejected/duplicate/fixed → 说明是**新问题或回归**，可以新建。
+2. **上报**：\`vteam_feedback_report\`，字段口径：
+   - \`category\`：platform_mechanism=平台机制 / platform_tool=平台工具（vteam MCP 工具/内置工具）
+     / external_tool=外部工具 / model=模型行为 / other；
+   - \`target\`：具体对象名（如 \`vteam_memory_save\`、\`review-round-gate\`、\`jenkins-cli\`），尽量填；
+   - \`severity\`：blocker=无法继续 / major=严重误导大量绕路 / minor=不便但有 workaround（缺省）/ suggestion=建议；
+   - \`title\`：一句话，含对象+现象（例：\`vteam_memory_save level=role 未绑岗位时报错看不懂怎么补救\`）；
+   - \`content\`：现象（发生了什么）+ 复现（做了什么）+ 期望（以为会怎样）三段；
+   - \`evidence\`：原始报错/返回值的**关键片段**（≤8000 字符）。
+     ⚠️ **必须先脱敏**：token/密码/密钥/内部地址一律打码（如 \`Bearer ***\`）；
+   - \`taskId\`/\`teamId\`：可选，仅溯源用——在任务/团队上下文里报就顺手带上，不在就别硬凑。
+3. **闭环**：记住返回的 \`feedbackId\`。之后可用 \`vteam_feedback_list\` 查处理进展
+   （status/reviewNote）；看到自己报的问题被 fixed 且与你相关，可在群聊提一句供验证。
+
+## 边界
+
+- 上报动作本身失败（feedback_report 报错）→ 重试一次；仍失败就按「不影响先记」落到笔记，
+  并在群聊回复里带一句（这本身就是一条 platform_tool 反馈，等通道恢复再报）。
+- 不替别人上报：只报你**亲自遇到**的问题；转述他人的问题要在 content 里注明出处。
+- 不利用反馈通道夹带：不传敏感值、不报无关内容、不刷屏（同一问题一条反馈足矣）。
 `,
     },
   ];

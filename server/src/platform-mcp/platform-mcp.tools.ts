@@ -675,6 +675,128 @@ export const myGroupsSchema = z.object({
 
 type MyGroupsArgs = z.infer<typeof myGroupsSchema>;
 
+/**
+ * platform-feedback：上报平台反馈（**平台自助白名单工具**，权限门恒放行）。
+ *
+ * 背景：此前 Agent 遇到平台工具报错/机制卡点/外部工具故障没有专用上报通道
+ * （issue 任务绑定、memory 是经验沉淀、群聊消息无状态跟踪）。本工具与
+ * feedback_list 提供结构化的「吐槽通道」：先 list 查重、再 report 上报；
+ * 同 dedupeKey（category|target|归一化 title）活跃期命中返 duplicate 不新建。
+ *
+ * 身份语义（与 my_groups 同为白名单工具）：controller 不做归属解析，handler
+ * 经 selfSessionId/selfInstanceId best-effort 自解析上报者——解析失败也允许
+ * 上报（上报者字段可空），反馈通道自身不因身份问题 fail。
+ */
+export const feedbackReportSchema = z.object({
+  category: z
+    .enum([
+      'platform_mechanism',
+      'platform_tool',
+      'external_tool',
+      'model',
+      'other',
+    ])
+    .describe(
+      '反馈类别：platform_mechanism=平台机制（派发/回执/门禁/评审轮次/记忆注入等运行规则）/ platform_tool=平台工具（vteam MCP 工具/内置工具的行为、schema、报错）/ external_tool=外部工具（第三方 MCP server、CLI、外部服务）/ model=模型行为 / other=其他',
+    ),
+  target: z
+    .string()
+    .max(191)
+    .optional()
+    .describe(
+      '具体对象：工具名/机制名（如 vteam_memory_save / review-round-gate / jenkins-cli）；可选但建议填，便于管理员定位与查重',
+    ),
+  severity: z
+    .enum(['blocker', 'major', 'minor', 'suggestion'])
+    .optional()
+    .describe(
+      '严重度（缺省 minor）：blocker=无法继续（任务被卡死）/ major=严重误导/大量绕路 / minor=不便但有 workaround / suggestion=改进建议',
+    ),
+  title: z
+    .string()
+    .min(1)
+    .max(512)
+    .describe(
+      '一句话标题（含对象+问题现象，如「vteam_memory_save level=role 未绑岗位时报错信息看不懂」）',
+    ),
+  content: z
+    .string()
+    .min(1)
+    .max(20000)
+    .describe('正文：现象（发生了什么）+ 复现（做了什么）+ 期望（以为会怎样）'),
+  evidence: z
+    .string()
+    .max(8000)
+    .optional()
+    .describe(
+      '原始报错/返回值片段（≤8000 字符，**先脱敏**——禁止携带 token/密码/密钥）',
+    ),
+  taskId: z
+    .string()
+    .optional()
+    .describe('关联任务 id（可选，仅溯源用，不要求任务归属校验）'),
+  teamId: z
+    .string()
+    .optional()
+    .describe('关联团队 id（可选，仅溯源用，不要求团队归属校验）'),
+  selfInstanceId: z.string().optional().describe(SELF_INSTANCE_ID_DESC),
+  selfSessionId: z.string().optional().describe(SELF_SESSION_ID_DESC),
+});
+
+type FeedbackReportArgs = z.infer<typeof feedbackReportSchema>;
+
+/**
+ * platform-feedback：检索平台反馈（上报前查重 + 查看处理进展；只读语义，
+ * 但同属平台自助白名单）。
+ */
+export const feedbackListSchema = z.object({
+  status: z
+    .enum(['new', 'triaged', 'accepted', 'rejected', 'duplicate', 'fixed'])
+    .optional()
+    .describe(
+      '状态过滤（new=新上报 / triaged=已查看 / accepted=已接受 / rejected=不处理 / duplicate=重复 / fixed=已修复）',
+    ),
+  category: z
+    .enum([
+      'platform_mechanism',
+      'platform_tool',
+      'external_tool',
+      'model',
+      'other',
+    ])
+    .optional()
+    .describe('类别过滤'),
+  severity: z
+    .enum(['blocker', 'major', 'minor', 'suggestion'])
+    .optional()
+    .describe('严重度过滤'),
+  target: z
+    .string()
+    .max(191)
+    .optional()
+    .describe('对象模糊匹配（target 包含即命中）'),
+  query: z
+    .string()
+    .max(255)
+    .optional()
+    .describe('标题/正文模糊搜索（包含即命中）'),
+  taskId: z
+    .string()
+    .optional()
+    .describe('按关联任务过滤（只看某任务上报的反馈）'),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(50)
+    .optional()
+    .describe('返回条数上限（默认 20，最多 50，按创建时间倒序）'),
+  selfInstanceId: z.string().optional().describe(SELF_INSTANCE_ID_DESC),
+  selfSessionId: z.string().optional().describe(SELF_SESSION_ID_DESC),
+});
+
+type FeedbackListArgs = z.infer<typeof feedbackListSchema>;
+
 /** my_profile：自身 Agent 配置视图（只读，prompt 仅返回摘要，不暴露完整提示词）。
  * team-free-chat todo-4：保持 task-bound（自身配置按任务实例快照查询），不加入可选 5 工具。 */
 export const myProfileSchema = z.object({
@@ -1881,6 +2003,22 @@ function buildToolList(service: PlatformMcpService): PlatformMcpTool[] {
       inputSchema: SECRET_COMMAND_SCHEMA,
       handler: (ctx, args, signal) =>
         service.secretCommand(ctx, args as SecretCommandArgs, signal),
+    },
+    {
+      name: 'feedback_report',
+      description:
+        '上报一条平台反馈（platform-feedback 内置技能配套；白名单工具，任何岗位可调）：针对平台机制/平台工具/外部工具的问题吐槽，**上报前先用 vteam_feedback_list 查重**。同 dedupeKey（category|target|归一化 title）活跃期（new/triaged/accepted）命中返回 {status:"duplicate", feedbackId:既有id}，不新建；fixed/rejected 之后再报视为新问题正常新建。title 一句话（对象+现象），content 写现象+复现+期望，evidence 贴报错片段**先脱敏**。溯源上下文 taskId/teamId 与上报者身份（selfSessionId/selfInstanceId）均可选、best-effort，解析失败不阻断上报。返回 {feedbackId, status:"created"|"duplicate", existing?}。',
+      inputSchema: feedbackReportSchema,
+      handler: (ctx, args) =>
+        service.feedbackReport(ctx, args as FeedbackReportArgs),
+    },
+    {
+      name: 'feedback_list',
+      description:
+        '检索平台反馈（只读；与 vteam_feedback_report 配套的白名单工具）：按 status/category/severity/target/query/taskId 过滤。返回**包装对象** {items: [...], total: number}——items 为反馈行数组（按创建时间倒序，默认 20 条最多 50 条），每行含 {id, category, target, severity, status, title, content, evidence, taskId, teamId, createdAt, duplicateOf?, reviewNote?}；total 为命中总数。用途：① 上报前查重（target 或 query 搜既有反馈，命中活跃条目就不再新建）；② 查看自己上报反馈的处理进展（status/reviewNote）；③ 了解平台已知问题避免重复踩坑。',
+      inputSchema: feedbackListSchema,
+      handler: (ctx, args) =>
+        service.feedbackList(ctx, args as FeedbackListArgs),
     },
   ];
   // schema 自省工具（Fix 2）：handler 闭包持**同一份**工具表 ⇒ 返回的 schema/枚举/

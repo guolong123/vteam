@@ -788,6 +788,50 @@ describe('seed（计划 skills + 评审子句）', () => {
     expect(create.description).toContain('师徒单步带教');
   });
 
+  it('platform-feedback builtin upsert：create 默认启用且 id 固定；update 不同步 enabled', async () => {
+    await main();
+
+    const calls = mockPrisma.skill.upsert.mock.calls.filter(
+      (call) => String(whereField(call, 'name')) === 'platform-feedback',
+    );
+    expect(calls).toHaveLength(1);
+    const { where, create, update } = calls[0][0];
+    expect(where).toEqual({
+      workspaceId_name: { workspaceId: 'ws_system', name: 'platform-feedback' },
+    });
+    expect(create.id).toBe('sk_builtin_platform_feedback');
+    expect(create.name).toBe('platform-feedback');
+    expect(create.enabled).toBe(true);
+    // F2-L1：update 不得含 enabled——管理员手动停用后重跑 seed 不强制启用
+    expect(update).not.toHaveProperty('enabled');
+    expect(update.description).toBe(create.description);
+    expect(update.content).toBe(create.content);
+  });
+
+  it('platform-feedback 内容含 frontmatter + 三通道边界 + 上报时机纪律 + 脱敏要求', async () => {
+    await main();
+
+    const calls = mockPrisma.skill.upsert.mock.calls.filter(
+      (call) => String(whereField(call, 'name')) === 'platform-feedback',
+    );
+    expect(calls).toHaveLength(1);
+    const { create } = calls[0][0];
+    const content = create.content as string;
+    expect(content).toContain('name: platform-feedback');
+    expect(content).toContain('version: 1.0.0');
+    expect(content).toContain('vteam_feedback_report');
+    expect(content).toContain('vteam_feedback_list');
+    // 三通道边界（feedback ≠ issue ≠ memory）
+    expect(content).toContain('vteam_issue_*');
+    expect(content).toContain('vteam_memory_save');
+    // 上报时机纪律（影响任务即报 / 不影响先记）与脱敏要求
+    expect(content).toContain('影响任务即报');
+    expect(content).toContain('先记');
+    expect(content).toContain('脱敏');
+    // 查重前置（先 list 再 report）
+    expect(content).toContain('查重');
+  });
+
   it('计划 skills frontmatter 含 name/description/version/allowed-tools 且工具集精确匹配', async () => {
     await main();
 
