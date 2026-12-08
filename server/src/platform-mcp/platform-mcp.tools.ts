@@ -123,13 +123,13 @@ const chatHistorySchema = z.object({
     .string()
     .optional()
     .describe(
-      '游标：仅返回 id 大于该值的消息（正序续拉；不传游标默认取最近分页）',
+      '游标：仅返回 id 大于该值的消息（正序续拉；不传游标默认取最近分页）。注意：sinceId 只能向更新方向取数，无法回溯更旧消息',
     ),
   beforeId: z
     .string()
     .optional()
     .describe(
-      '游标：仅返回 id 小于该值的消息（倒序翻页；与 sinceId 同传时 beforeId 决定倒序）',
+      '游标：仅返回 id 小于该值的消息（倒序翻页；与 sinceId 同传时 beforeId 决定倒序）。回溯更旧消息（含被 64KB 上限裁掉的部分）：传上一页响应的 nextBeforeId',
     ),
   limit: z
     .number()
@@ -1600,7 +1600,7 @@ function buildToolList(service: PlatformMcpService): PlatformMcpTool[] {
     {
       name: 'chat_history',
       description:
-        '查询任务群聊的历史消息（按需拉取，替代自动注入的群聊历史）。分页返回 {items, truncated, total}：默认取最近 20 条，beforeId 倒序翻页；响应超 64KB 自动截断并标记 truncated。每条消息含 attachments 数组（全部附件 {url,name,size?,ext}，无附件为 []；旧三字段 attachmentUrl/attachmentName/attachmentType 保留为首个附件投影）。',
+        '查询任务群聊的历史消息（按需拉取，替代自动注入的群聊历史）。分页返回 {items, truncated, total, nextBeforeId}：默认取最近 20 条；响应超 64KB 会裁掉较旧的消息并标记 truncated=true——**truncated=true 时回溯更旧消息必须传 beforeId=nextBeforeId 逐页倒序翻**（翻到目标时间为止），重复使用 sinceId 无法回溯（sinceId 只能向更新方向取数）。每条消息含 attachments 数组（全部附件 {url,name,size?,ext}，无附件为 []；旧三字段 attachmentUrl/attachmentName/attachmentType 保留为首个附件投影）。',
       inputSchema: chatHistorySchema,
       handler: (ctx, args) => service.chatHistory(ctx, args as ChatHistoryArgs),
     },
