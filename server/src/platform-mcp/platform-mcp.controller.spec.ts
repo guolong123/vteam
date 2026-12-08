@@ -723,6 +723,7 @@ describe('PlatformMcpController (HTTP)', () => {
         ],
         truncated: false,
         total: 1,
+        nextBeforeId: null,
       });
 
       const res = await mcpPost()
@@ -757,6 +758,7 @@ describe('PlatformMcpController (HTTP)', () => {
         ],
         truncated: false,
         total: 1,
+        nextBeforeId: null,
       });
     });
 

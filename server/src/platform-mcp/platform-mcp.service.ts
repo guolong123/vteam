@@ -429,11 +429,22 @@ export interface ChatHistoryItem {
   senderInstanceId?: string | null;
 }
 
-/** chat_history 分页页：items 为本页消息（时间正序），truncated 表示还有未取消息或响应被 64KB 硬上限截断。 */
+/**
+ * chat_history 分页页：items 为本页消息（时间正序），truncated 表示还有未取消息
+ * （DB 分页余量，或响应被 64KB 硬上限裁掉了消息）。
+ *
+ * `nextBeforeId`（回溯游标）：truncated=true 时为本页**首条**消息 id——
+ * 传 `beforeId=nextBeforeId` 即可向更旧方向翻页。这是「取完整一天/完整历史」的
+ * 唯一正确路径：sinceId 只能向更新方向走，且被 64KB 上限裁剪后重复使用同一个
+ * sinceId 永远返回同一窗口（2026-12-08 日报统计实测：PM 用 sinceId 拉全天，
+ * limit=100 仍只回 31 条且翻不回去）。truncated=false 时恒 null。
+ */
 export interface ChatHistoryPage {
   items: ChatHistoryItem[];
   truncated: boolean;
   total: number;
+  /** 回溯游标（仅 truncated=true 时非 null）：传 beforeId=nextBeforeId 取更旧消息。 */
+  nextBeforeId: string | null;
 }
 
 /**
@@ -839,8 +850,10 @@ export class PlatformMcpService implements OnModuleInit {
 
   /**
    * chat_history：任务群聊历史消息（按需拉取，替代自动注入的群聊历史）。
-   * 分页返回 {items, truncated, total}：无游标取最近 limit 条（默认 20），
-   * beforeId 倒序翻页，sinceId 正序续拉；响应超 64KB 按条截断并标记。
+   * 分页返回 {items, truncated, total, nextBeforeId}：无游标取最近 limit 条（默认 20），
+   * beforeId 倒序翻页，sinceId 正序续拉；响应超 64KB 按条裁剪并标记 truncated。
+   * truncated=true 时带 nextBeforeId（本页首条 id）：向更旧方向翻页必须用它
+   * （beforeId=nextBeforeId 逐页回溯），sinceId 无法回溯（见 ChatHistoryPage 注释）。
    */
   async chatHistory(
     ctx: PlatformMcpContext,
@@ -974,8 +987,18 @@ export class PlatformMcpService implements OnModuleInit {
       this.toChatHistoryItem(row),
     );
     const total = await this.prisma.message.count({ where: { channelId } });
-    const page: ChatHistoryPage = { items, truncated: hasMore, total };
+    const page: ChatHistoryPage = {
+      items,
+      truncated: hasMore,
+      total,
+      // 回溯游标先置临时值（窗口首条 id，与终值同长）：64KB 预算必须把该字段算进去，
+      // 否则单条超长场景加上游标后会越过红线（多裁场景同理由 size() 全程含它）。
+      nextBeforeId: items[0]?.id ?? null,
+    };
     this.enforceHistoryMaxBytes(page);
+    // 字节上限可能裁剪 items（多裁/单裁），最终游标按裁剪后的窗口首条重置；
+    // 未截断则无更旧消息可回溯 → null。
+    page.nextBeforeId = page.truncated ? (page.items[0]?.id ?? null) : null;
     return page;
   }
 

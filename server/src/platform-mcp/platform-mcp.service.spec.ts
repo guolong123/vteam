@@ -645,6 +645,7 @@ describe('PlatformMcpService', () => {
         ],
         truncated: false,
         total: 2,
+        nextBeforeId: null,
       });
       expect(prisma.chatChannel.findFirst).toHaveBeenCalledWith({
         where: {
@@ -807,6 +808,7 @@ describe('PlatformMcpService', () => {
       items: { id: string; text: string }[];
       truncated: boolean;
       total: number;
+      nextBeforeId: string | null;
     };
     const asPage = (v: unknown) => v as unknown as ChatPage;
     const pageArgs = (a: object) =>
@@ -823,7 +825,7 @@ describe('PlatformMcpService', () => {
       createdAt: new Date('2026-08-07T00:00:00Z'),
     });
 
-    it('无 limit 调用返回 {items, truncated, total} 且默认取最近 20 条', async () => {
+    it('无 limit 调用返回 {items, truncated, total, nextBeforeId} 且默认取最近 20 条', async () => {
       allowWorker();
       prisma.chatChannel.findFirst.mockResolvedValue({ id: channelId });
       prisma.message.findMany.mockResolvedValue(
@@ -835,6 +837,7 @@ describe('PlatformMcpService', () => {
 
       expect(result.total).toBe(20);
       expect(result.truncated).toBe(false);
+      expect(result.nextBeforeId).toBeNull();
       expect(result.items).toHaveLength(20);
       expect(prisma.message.findMany).toHaveBeenCalledWith({
         where: { channelId },
@@ -846,7 +849,7 @@ describe('PlatformMcpService', () => {
       });
     });
 
-    it('超量时 truncated=true 且 items 截断到 limit（多取 1 条探底，不多查一次）', async () => {
+    it('超量时 truncated=true 且 items 截断到 limit（多取 1 条探底，不多查一次），nextBeforeId=本页首条', async () => {
       allowWorker();
       prisma.chatChannel.findFirst.mockResolvedValue({ id: channelId });
       prisma.message.findMany.mockResolvedValue(
@@ -859,6 +862,8 @@ describe('PlatformMcpService', () => {
       expect(result.truncated).toBe(true);
       expect(result.total).toBe(25);
       expect(result.items).toHaveLength(20);
+      // 回溯游标 = 本页首条（倒序窗口已反转为时间正序，首条即最旧一条）
+      expect(result.nextBeforeId).toBe(result.items[0].id);
     });
 
     it('beforeId 倒序翻页：仅取 id 小于游标的消息，第二页拿到余量', async () => {
@@ -883,6 +888,7 @@ describe('PlatformMcpService', () => {
       });
       expect(result.items).toHaveLength(5);
       expect(result.truncated).toBe(false);
+      expect(result.nextBeforeId).toBeNull();
       expect(result.total).toBe(25);
     });
 
@@ -902,6 +908,58 @@ describe('PlatformMcpService', () => {
       expect(result.items).toHaveLength(1);
       expect(result.items[0].text).toContain('[truncated]');
       expect(result.items[0].text).not.toContain('摘要');
+      expect(result.nextBeforeId).toBe(result.items[0].id);
+    });
+
+    it('64KB 上限裁掉多条：truncated=true 且 nextBeforeId 指向保留窗口的最旧一条（可 beforeId 回溯）', async () => {
+      // 复现 2026-12-08 日报统计场景：limit 远大于可容纳条数时，真正生效的是
+      // 字节上限——旧实现只有 truncated=true 无任何回溯指引，调用方（PM）误用
+      // sinceId 永远翻不回去。新契约：nextBeforeId = 保留窗口首条 id。
+      allowWorker();
+      prisma.chatChannel.findFirst.mockResolvedValue({ id: channelId });
+      // 10 条 × ~15KB（倒序 = DB desc 返回序），64KB 只装得下约 4 条
+      prisma.message.findMany.mockResolvedValue(
+        Array.from({ length: 10 }, (_, i) =>
+          histRow(10 - i, 'x'.repeat(15 * 1024)),
+        ),
+      );
+      prisma.message.count.mockResolvedValue(10);
+
+      const result = asPage(
+        await service.chatHistory(ctx, { taskId, limit: 100 }),
+      );
+
+      expect(result.total).toBe(10);
+      expect(result.truncated).toBe(true);
+      expect(result.items.length).toBeGreaterThan(0);
+      expect(result.items.length).toBeLessThan(10);
+      const size = Buffer.byteLength(JSON.stringify(result), 'utf8');
+      expect(size).toBeLessThanOrEqual(64 * 1024);
+      // 回溯游标 = 保留窗口的最旧一条：beforeId=nextBeforeId 即可续拉被裁掉的部分
+      expect(result.nextBeforeId).toBe(result.items[0].id);
+    });
+
+    it('sinceId 正序 + 64KB 裁剪：nextBeforeId 仍指向保留窗口最旧一条（sinceId 无法回溯时的唯一回头路）', async () => {
+      allowWorker();
+      prisma.chatChannel.findFirst.mockResolvedValue({ id: channelId });
+      // 正序返回（旧→新），与 sinceId 路径的 DB asc 查询一致
+      prisma.message.findMany.mockResolvedValue(
+        Array.from({ length: 10 }, (_, i) =>
+          histRow(i + 1, 'x'.repeat(15 * 1024)),
+        ),
+      );
+      prisma.message.count.mockResolvedValue(10);
+
+      const result = asPage(
+        await service.chatHistory(ctx, {
+          taskId,
+          sinceId: 'm_0000000000',
+          limit: 100,
+        }),
+      );
+
+      expect(result.truncated).toBe(true);
+      expect(result.nextBeforeId).toBe(result.items[0].id);
     });
   });
 
@@ -964,6 +1022,7 @@ describe('PlatformMcpService', () => {
         ],
         truncated: false,
         total: 1,
+        nextBeforeId: null,
       });
       expect(prisma.message.findMany).toHaveBeenCalledWith({
         where: { channelId: dmChannel.id },
@@ -1061,7 +1120,12 @@ describe('PlatformMcpService', () => {
         teamMemberId: senderInstanceId,
         selfInstanceId: senderInstanceId,
       });
-      expect(result).toEqual({ items: [], truncated: false, total: 0 });
+      expect(result).toEqual({
+        items: [],
+        truncated: false,
+        total: 0,
+        nextBeforeId: null,
+      });
     });
   });
 
@@ -7834,7 +7898,12 @@ describe('PlatformMcpService', () => {
 
       const result = await service.chatHistory(ctx, { taskId });
 
-      expect(result).toEqual({ items: [], truncated: false, total: 0 });
+      expect(result).toEqual({
+        items: [],
+        truncated: false,
+        total: 0,
+        nextBeforeId: null,
+      });
       expect(prisma.session.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({ workerId }),
@@ -7853,7 +7922,12 @@ describe('PlatformMcpService', () => {
 
       const result = await service.chatHistory(ctx, { teamId: 'tm_1' });
 
-      expect(result).toEqual({ items: [], truncated: false, total: 0 });
+      expect(result).toEqual({
+        items: [],
+        truncated: false,
+        total: 0,
+        nextBeforeId: null,
+      });
       expect(prisma.session.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({ workerId }),
@@ -7925,7 +7999,12 @@ describe('PlatformMcpService', () => {
 
       const result = await service.chatHistory(ctx, { taskId });
 
-      expect(result).toEqual({ items: [], truncated: false, total: 0 });
+      expect(result).toEqual({
+        items: [],
+        truncated: false,
+        total: 0,
+        nextBeforeId: null,
+      });
       expect(prisma.session.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({ workerId }),
