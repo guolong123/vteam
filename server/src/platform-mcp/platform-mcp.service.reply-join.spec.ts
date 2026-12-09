@@ -26,7 +26,7 @@ import { MessageReceiptsService } from '../chat/message-receipts.service';
 describe('PlatformMcpService reply-join fan-out JOIN', () => {
   let service: PlatformMcpService;
   let prisma: {
-    session: { findFirst: jest.Mock };
+    session: { findFirst: jest.Mock; findMany: jest.Mock };
     chatChannel: { findFirst: jest.Mock };
     message: { create: jest.Mock; findMany: jest.Mock };
     task: { findUnique: jest.Mock };
@@ -39,6 +39,7 @@ describe('PlatformMcpService reply-join fan-out JOIN', () => {
       findMany: jest.Mock;
       count: jest.Mock;
       update: jest.Mock;
+      groupBy: jest.Mock;
     };
   };
   let idGen: { nextId: jest.Mock };
@@ -71,7 +72,7 @@ describe('PlatformMcpService reply-join fan-out JOIN', () => {
 
   beforeEach(async () => {
     prisma = {
-      session: { findFirst: jest.fn() },
+      session: { findFirst: jest.fn(), findMany: jest.fn() },
       chatChannel: { findFirst: jest.fn() },
       message: { create: jest.fn(), findMany: jest.fn() },
       task: { findUnique: jest.fn() },
@@ -84,6 +85,7 @@ describe('PlatformMcpService reply-join fan-out JOIN', () => {
         findMany: jest.fn(),
         count: jest.fn(),
         update: jest.fn(),
+        groupBy: jest.fn(),
       },
     };
     idGen = { nextId: jest.fn() };
@@ -199,6 +201,8 @@ describe('PlatformMcpService reply-join fan-out JOIN', () => {
     prisma.messageReceipt.findFirst.mockResolvedValue(null);
     prisma.messageReceipt.findMany.mockResolvedValue([]);
     prisma.messageReceipt.count.mockResolvedValue(0);
+    prisma.messageReceipt.groupBy.mockResolvedValue([]);
+    prisma.session.findMany.mockResolvedValue([]);
     planLifecycle.getStatus.mockResolvedValue('executing');
     prisma.messageReceipt.create.mockImplementation(
       ({ data }: { data: Record<string, unknown> }) =>
@@ -457,8 +461,72 @@ describe('PlatformMcpService reply-join fan-out JOIN', () => {
     expect(busyResult.triggered).toBe(false);
     expect(busyResult.reason).toBe('join-pending');
 
-    await jest.runAllTimersAsync();
+    // veto 窗口内（主会话仍 running）→ 不立即唤醒
+    await jest.advanceTimersByTimeAsync(120_000 + 500);
     expect(wakeSpy).not.toHaveBeenCalled();
+    // fb_0000000002 新行为：连续超限放弃时不再静默——降级一次「可能仍在运行」兜底唤醒
+    await jest.runAllTimersAsync();
+    expect(wakeSpy).toHaveBeenCalledTimes(1);
+    expect((wakeSpy.mock.calls[0]![0] as { text: string }).text).toContain(
+      '放弃等待',
+    );
+  });
+
+  it('成员侧 busy-veto：回执全结清但成员会话仍 running → 延迟唤醒，成员空闲后才收敛（fb_0000000002）', async () => {
+    jest.useFakeTimers();
+    jest.spyOn(receipts, 'ackPendingFor').mockResolvedValue(1);
+    jest.spyOn(receipts, 'countPendingFor').mockResolvedValue(0);
+    // 主会话空闲（主侧 veto 不拦）；非主查询（resolveExecContext 上下文解析）
+    // 返回调用方自己的会话，避免冒充校验误伤
+    prisma.session.findFirst.mockImplementation(
+      (args: { where?: { teamMemberId?: string } }) => {
+        const memberId = args?.where?.teamMemberId ?? sub1;
+        if (memberId === mainInstanceId)
+          return Promise.resolve({
+            id: 's_main',
+            status: 'idle',
+            workerId: 'w_0000000001',
+            teamMemberId: mainInstanceId,
+            agentId: 'a_main',
+          });
+        return Promise.resolve({
+          id: 's_sub',
+          status: 'idle',
+          workerId: 'w_0000000001',
+          teamMemberId: memberId,
+          agentId: 'a_sub',
+        });
+      },
+    );
+    // 本轮外派目标成员 + 成员会话仍 running → 成员侧 veto 排重查
+    prisma.messageReceipt.findMany.mockResolvedValue([{ toInstanceId: sub1 }]);
+    prisma.session.findMany.mockResolvedValue([{ id: 's_member' }]);
+    const wakeSpy = jest
+      .spyOn(
+        service as unknown as { wakeMainAgent: jest.Mock },
+        'wakeMainAgent',
+      )
+      .mockResolvedValue(undefined);
+
+    await service.notifyAgent(ctx, {
+      ...baseArgs,
+      type: 'answer',
+      stage: 'end',
+    });
+    // 成员仍 running → veto 窗口内不唤醒
+    await jest.advanceTimersByTimeAsync(120_000 + 500);
+    expect(wakeSpy).not.toHaveBeenCalled();
+    // 成员会话结束 → 重查通过；文案统计到超时未确认回执（方案 A）
+    prisma.session.findMany.mockResolvedValue([]);
+    prisma.messageReceipt.groupBy.mockResolvedValue([
+      { status: 'acked', _count: { _all: 2 } },
+      { status: 'expired', _count: { _all: 1 } },
+    ]);
+    await jest.advanceTimersByTimeAsync(120_000 + 500);
+    expect(wakeSpy).toHaveBeenCalledTimes(1);
+    const wakeText = (wakeSpy.mock.calls[0]![0] as { text: string }).text;
+    expect(wakeText).toContain('1 条为超时未确认');
+    expect(wakeText).toContain('2 条已确认');
   });
 
   it('pending>0 → 不唤醒主 Agent（drain 条件未满足）', async () => {
@@ -845,8 +913,11 @@ describe('PlatformMcpService reply-join fan-out JOIN', () => {
     });
     // 10 次上限：首轮 veto + 每轮 120s 重查续 veto，超限即放弃（约 10×120200ms）
     await jest.advanceTimersByTimeAsync(11 * 120_000 + 1_000);
-    // 主会话始终忙 → 从未唤醒
-    expect(wakeSpy).not.toHaveBeenCalled();
+    // 主会话始终忙 → veto 期间不唤醒；超限后 fb_0000000002 降级为一次性兜底唤醒（不再静默）
+    expect(wakeSpy).toHaveBeenCalledTimes(1);
+    expect((wakeSpy.mock.calls[0]![0] as { text: string }).text).toContain(
+      '放弃等待',
+    );
     expect(loggerWarnSpy).toHaveBeenCalledWith(
       expect.stringContaining('放弃本轮重查'),
     );
