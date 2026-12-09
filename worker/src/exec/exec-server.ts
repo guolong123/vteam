@@ -1638,9 +1638,15 @@ export class ExecServer {
         this.logger.warn(
           `[exec] question-reply 转发失败（requestId 已失效）: ${err.message} (HTTP 404)`,
         );
+        // 探测（fb_0000000001/fb_0000000005）：serve 404 有两种去向——
+        // ① 请求已被引擎侧处理（自动审批/用户直接确认），会话仍活着；
+        // ② 会话已死/请求真消失。server 端拿 probe 区分「已由引擎处理」与
+        // 「真过期」，避免把①误报成 QUESTION_EXPIRED 误导主 Agent 无限重试。
+        const probe = await this.probeRequestGone(payload);
         sendJson(res, 404, {
           error: err.message,
           code: 'QUESTION_EXPIRED',
+          probe,
         });
         return;
       }
@@ -1651,6 +1657,43 @@ export class ExecServer {
         error: err instanceof Error ? err.message : 'question-reply 转发失败',
       });
     }
+  }
+
+  /**
+   * 404 后探测「请求去哪了」（fb_0000000001/fb_0000000005）：查会话当前 pending 列表。
+   * - sessionAlive=true + stillPending=false → 请求已被引擎侧处理（自动审批/用户
+   *   直接确认），server 应报「已由引擎处理」而非「过期」；
+   * - sessionAlive=true + stillPending=true → 罕见竞态（serve 拒收但列表仍在），
+   *   server 沿旧逻辑按过期收敛；
+   * - 探测失败（会话已死/serve 不可用）→ sessionAlive=null，server 按真过期处理。
+   * best-effort：探测自身异常不上抛（只 warn），404 语义保持不变。
+   */
+  private async probeRequestGone(payload: QuestionReplyRequestPayload): Promise<{
+    sessionAlive: boolean | null;
+    stillPending: boolean | null;
+  }> {
+    const result: {
+      sessionAlive: boolean | null;
+      stillPending: boolean | null;
+    } = { sessionAlive: null, stillPending: null };
+    try {
+      if (payload.permissionId) {
+        const pending = await this.driver.listPermissions(payload.sessionId);
+        result.sessionAlive = true;
+        result.stillPending = pending.some(
+          (p) => p.id === payload.permissionId,
+        );
+      } else if (typeof payload.requestId === 'string' && payload.requestId) {
+        const pending = await this.driver.listQuestions(payload.sessionId);
+        result.sessionAlive = true;
+        result.stillPending = pending.some((q) => q.id === payload.requestId);
+      }
+    } catch (err) {
+      this.logger.warn(
+        `[exec] question-reply 探测失败（按无法判定处理）: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    return result;
   }
 
   // ---- 会话/模型端点（T10 / 决策 D3：控制面不再直连 opencode）----

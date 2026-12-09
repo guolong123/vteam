@@ -576,10 +576,31 @@ export class QuestionsService {
         err instanceof WorkerUnavailableException &&
         /HTTP (400|404|410)/.test(err.message)
       ) {
+        // 区分「请求去哪了」（fb_0000000001/fb_0000000005）：worker 在 404 响应
+        // 附 probe（事后查会话当前 pending 列表）。会话仍活 + 请求已不在列表 ⇒
+        // 请求已被引擎侧处理（自动审批/用户直接确认），不是超时失效 → 收敛为
+        // resolved + 明确错误码 QUESTION_ALREADY_HANDLED，避免托管确认端把
+        // 「引擎已处理」误读成「过期」而无限重试。其余（会话死/探测失败/
+        // 仍 pending）→ 沿旧逻辑收敛 expired，文案附可行动指引。
+        const probe = err.workerBody?.probe as
+          | { sessionAlive?: boolean | null; stillPending?: boolean | null }
+          | undefined;
+        if (probe?.sessionAlive === true && probe?.stillPending === false) {
+          await this.markEngineHandled(row, payload);
+          throw new GoneException({
+            code: QUESTIONS_ERRORS.QUESTION_ALREADY_HANDLED,
+            message:
+              `AgentQuestion ${row.id}（请求 ${row.requestId}）已被引擎侧处理` +
+              `（自动审批或用户直接确认），无需再次确认，弹窗已关闭；` +
+              `如成员仍被卡住，请让其重新发起该操作`,
+          });
+        }
         await this.expire(row, `reply 转发 serve 404（${row.requestId}）`);
         throw new GoneException({
           code: QUESTIONS_ERRORS.QUESTION_EXPIRED,
-          message: `AgentQuestion ${row.id} 已过期（serve 已无请求 ${row.requestId}），弹窗已关闭`,
+          message:
+            `AgentQuestion ${row.id} 已过期（serve 已无请求 ${row.requestId}），弹窗已关闭；` +
+            `如成员仍被卡住，请让其重新发起该操作（新请求会重新走托管确认）`,
         });
       }
       throw err;
@@ -801,6 +822,64 @@ export class QuestionsService {
         resolved: true,
       },
       expireTeamId ? { type: 'team', id: expireTeamId } : { type: 'global' },
+    );
+  }
+
+  /**
+   * 「已被引擎侧处理」终态落库（resolved + autoHandled 留痕）并广播收敛。
+   * fb_0000000001/fb_0000000005：reply 转发遇 serve 404 且探测确认会话仍活、
+   * 请求已不在 pending 列表 → 权限请求已被 opencode 自动审批/用户直接确认处理。
+   * 与 expire（超时失效）语义区分：请求不是失效而是已被处理，标 resolved
+   * 避免审计与前端误判；无需释放 serve（请求已不存在）。permission 类附
+   * intendedResponse 留痕（主 Agent 本次确认想给的答案，供审计对照引擎决策）。
+   */
+  private async markEngineHandled(
+    row: AgentQuestion,
+    payload: {
+      answers?: string[][] | null;
+      response?: PermissionResponse;
+      secrets?: Record<string, string> | null;
+    },
+  ): Promise<void> {
+    this.platformResolvers.delete(row.requestId);
+    this.secretResolvers.delete(row.requestId);
+    const intended =
+      row.kind === AGENT_QUESTION_KINDS.PERMISSION && payload.response
+        ? { intendedResponse: payload.response }
+        : {};
+    const updated = await this.prisma.agentQuestion.update({
+      where: { id: row.id },
+      data: {
+        status: AGENT_QUESTION_STATUS.RESOLVED,
+        answers: {
+          autoHandled: true,
+          note: '已被引擎侧处理（自动审批或用户直接确认），非本次确认的回复',
+          ...intended,
+        } as Prisma.InputJsonValue,
+      },
+    });
+    this.logger.log(
+      `[questions] ${row.id} 已被引擎侧处理（resolved/autoHandled）：请求 ${row.requestId}`,
+    );
+    const handledTeamId = await this.teamIdOf(
+      updated.taskId,
+      updated.sessionId,
+    );
+    await this.realtime.emit(
+      EVENT_TYPES.AGENT_QUESTION,
+      {
+        question: this.toDto(
+          updated,
+          await this.managedModeOf(updated.taskId, updated.sessionId),
+        ),
+        taskId:
+          updated.taskId || (handledTeamId ? `team:${handledTeamId}` : null),
+        teamId: handledTeamId,
+        agentId: updated.agentId,
+        sessionId: updated.sessionId,
+        resolved: true,
+      },
+      handledTeamId ? { type: 'team', id: handledTeamId } : { type: 'global' },
     );
   }
 

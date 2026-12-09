@@ -561,6 +561,60 @@ describe('WorkerClient', () => {
         }),
       ).rejects.toMatchObject({ workerId: 'w_1', status: 503 });
     });
+
+    it('permissionReply 非 2xx → workerBody 透传 worker 的 probe（fb_0000000001）', async () => {
+      const client = makeClient();
+      mockFetch.mockResolvedValue(
+        response({
+          ok: false,
+          status: 404,
+          json: jest.fn(async () => ({
+            error: 'permission request not found',
+            code: 'QUESTION_EXPIRED',
+            probe: { sessionAlive: true, stillPending: false },
+          })),
+        }),
+      );
+
+      const err: unknown = await client
+        .permissionReply(execWorker, {
+          sessionId: 'ses_1',
+          permissionId: 'per_1',
+          response: 'once',
+        })
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(WorkerUnavailableException);
+      const wue = err as WorkerUnavailableException;
+      expect(wue.httpStatus).toBe(404);
+      expect(wue.workerBody).toEqual({
+        error: 'permission request not found',
+        code: 'QUESTION_EXPIRED',
+        probe: { sessionAlive: true, stillPending: false },
+      });
+    });
+
+    it('非 2xx 且响应体非 JSON → workerBody=null（解析失败不影响主错误路径）', async () => {
+      const client = makeClient();
+      mockFetch.mockResolvedValue(
+        response({
+          ok: false,
+          status: 500,
+          json: jest.fn(async () => {
+            throw new Error('invalid json');
+          }),
+        }),
+      );
+
+      const err: unknown = await client
+        .questionReply(execWorker, {
+          sessionId: 'ses_1',
+          requestId: 'que_1',
+          answers: [],
+        })
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(WorkerUnavailableException);
+      expect((err as WorkerUnavailableException).workerBody).toBeNull();
+    });
   });
 
   describe('runSecretCommand（POST /secret-command 显式超时客户端）', () => {

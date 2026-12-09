@@ -781,6 +781,102 @@ describe('QuestionsService（AgentQuestion 读/回复：worker 转发 + 落库 +
         { type: 'team', id: 'tm_1' },
       );
     });
+
+    it('404 + probe 仍 pending（罕见竞态）→ 沿旧逻辑按 expired 收敛', async () => {
+      prisma.agentQuestion.findUnique.mockResolvedValue(
+        aqRow({ id: 'aq_race', requestId: 'per_race', kind: 'permission' }),
+      );
+      prisma.session.findUnique.mockResolvedValue({
+        workerId: 'w_1',
+        instanceRef: 'ses_abc',
+      });
+      prisma.worker.findUnique.mockResolvedValue({
+        id: 'w_1',
+        capabilities: {},
+      });
+      workerClient.permissionReply.mockRejectedValue(
+        new WorkerUnavailableException(
+          'w_1',
+          'permission reply HTTP 404',
+          404,
+          undefined,
+          {
+            code: 'QUESTION_EXPIRED',
+            probe: { sessionAlive: true, stillPending: true },
+          },
+        ),
+      );
+      prisma.agentQuestion.update.mockResolvedValue(
+        aqRow({ id: 'aq_race', status: 'expired' }),
+      );
+
+      await expect(
+        service.reply('aq_race', { response: 'once' } as ReplyQuestionDto),
+      ).rejects.toMatchObject({
+        response: { code: QUESTIONS_ERRORS.QUESTION_EXPIRED },
+      });
+      expect(prisma.agentQuestion.update).toHaveBeenCalledWith({
+        where: { id: 'aq_race' },
+        data: expect.objectContaining({ status: 'expired' }),
+      });
+    });
+
+    it('404 + probe 会话活且请求已不在 pending → resolved 收敛 + 410 QUESTION_ALREADY_HANDLED（fb_0000000001）', async () => {
+      prisma.agentQuestion.findUnique.mockResolvedValue(
+        aqRow({
+          id: 'aq_handled',
+          requestId: 'per_handled',
+          kind: 'permission',
+        }),
+      );
+      prisma.session.findUnique.mockResolvedValue({
+        workerId: 'w_1',
+        instanceRef: 'ses_abc',
+      });
+      prisma.worker.findUnique.mockResolvedValue({
+        id: 'w_1',
+        capabilities: {},
+      });
+      workerClient.permissionReply.mockRejectedValue(
+        new WorkerUnavailableException(
+          'w_1',
+          'permission reply HTTP 404',
+          404,
+          undefined,
+          {
+            code: 'QUESTION_EXPIRED',
+            probe: { sessionAlive: true, stillPending: false },
+          },
+        ),
+      );
+      prisma.agentQuestion.update.mockResolvedValue(
+        aqRow({ id: 'aq_handled', status: 'resolved' }),
+      );
+
+      await expect(
+        service.reply('aq_handled', {
+          response: 'once',
+        } as ReplyQuestionDto),
+      ).rejects.toMatchObject({
+        response: { code: QUESTIONS_ERRORS.QUESTION_ALREADY_HANDLED },
+      });
+      // resolved（非 expired）收敛 + autoHandled 留痕 + intendedResponse 审计
+      expect(prisma.agentQuestion.update).toHaveBeenCalledWith({
+        where: { id: 'aq_handled' },
+        data: expect.objectContaining({
+          status: 'resolved',
+          answers: expect.objectContaining({
+            autoHandled: true,
+            intendedResponse: 'once',
+          }),
+        }),
+      });
+      expect(realtime.emit).toHaveBeenCalledWith(
+        EVENT_TYPES.AGENT_QUESTION,
+        expect.objectContaining({ resolved: true, taskId: 't_1' }),
+        { type: 'team', id: 'tm_1' },
+      );
+    });
   });
 
   describe('onModuleInit（重启续号）', () => {

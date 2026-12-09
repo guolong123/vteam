@@ -2084,6 +2084,95 @@ describe('ExecServer：POST /question-reply（server 下行转发用户回复）
     }
   });
 
+  it('permission 回复 404 + 探测：会话活、请求已不在 pending → probe={sessionAlive:true,stillPending:false}（fb_0000000001）', async () => {
+    const { driver } = mockDriver();
+    (driver as unknown as { replyPermission: jest.Mock }).replyPermission = jest
+      .fn()
+      .mockRejectedValue(
+        new DriverRequestError('permission request not found', 404),
+      );
+    const listPermissions = jest.fn().mockResolvedValue([
+      { id: 'per_other', sessionId: 'ses_1', action: 'bash', resources: [] },
+    ]);
+    (driver as unknown as { listPermissions: jest.Mock }).listPermissions =
+      listPermissions;
+    const { sender } = createSender();
+    const exec = new ExecServer({ port: 0, driver, sender, workerToken: TOKEN, logger: SILENT_LOGGER });
+    const bound = await exec.start();
+    try {
+      const res = await questionReplyReq(
+        bound,
+        { sessionId: 'ses_1', permissionId: 'per_1', response: 'once' },
+        TOKEN,
+      );
+      expect(res.status).toBe(404);
+      expect(res.body.code).toBe('QUESTION_EXPIRED');
+      expect(res.body.probe).toEqual({
+        sessionAlive: true,
+        stillPending: false,
+      });
+      expect(listPermissions).toHaveBeenCalledWith('ses_1');
+    } finally {
+      await exec.stop();
+    }
+  });
+
+  it('permission 回复 404 + 探测：请求仍在 pending（罕见竞态）→ probe.stillPending=true', async () => {
+    const { driver } = mockDriver();
+    (driver as unknown as { replyPermission: jest.Mock }).replyPermission = jest
+      .fn()
+      .mockRejectedValue(new DriverRequestError('gone', 404));
+    (driver as unknown as { listPermissions: jest.Mock }).listPermissions = jest
+      .fn()
+      .mockResolvedValue([
+        { id: 'per_1', sessionId: 'ses_1', action: 'edit', resources: [] },
+      ]);
+    const { sender } = createSender();
+    const exec = new ExecServer({ port: 0, driver, sender, workerToken: TOKEN, logger: SILENT_LOGGER });
+    const bound = await exec.start();
+    try {
+      const res = await questionReplyReq(
+        bound,
+        { sessionId: 'ses_1', permissionId: 'per_1', response: 'always' },
+        TOKEN,
+      );
+      expect(res.status).toBe(404);
+      expect(res.body.probe).toEqual({
+        sessionAlive: true,
+        stillPending: true,
+      });
+    } finally {
+      await exec.stop();
+    }
+  });
+
+  it('permission 回复 404 + 探测失败（会话已死）→ probe={sessionAlive:null,stillPending:null}', async () => {
+    const { driver } = mockDriver();
+    (driver as unknown as { replyPermission: jest.Mock }).replyPermission = jest
+      .fn()
+      .mockRejectedValue(new DriverRequestError('gone', 404));
+    (driver as unknown as { listPermissions: jest.Mock }).listPermissions = jest
+      .fn()
+      .mockRejectedValue(new Error('session not found'));
+    const { sender } = createSender();
+    const exec = new ExecServer({ port: 0, driver, sender, workerToken: TOKEN, logger: SILENT_LOGGER });
+    const bound = await exec.start();
+    try {
+      const res = await questionReplyReq(
+        bound,
+        { sessionId: 'ses_dead', permissionId: 'per_1', response: 'once' },
+        TOKEN,
+      );
+      expect(res.status).toBe(404);
+      expect(res.body.probe).toEqual({
+        sessionAlive: null,
+        stillPending: null,
+      });
+    } finally {
+      await exec.stop();
+    }
+  });
+
   it('鉴权：缺失/错误 token → 401（与 /file 一致，涉及 serve 会话状态写入不放行）', async () => {
     const { driver } = mockDriver();
     const { sender } = createSender();
