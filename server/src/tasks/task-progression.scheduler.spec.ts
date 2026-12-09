@@ -858,6 +858,39 @@ describe('TaskProgressionScheduler', () => {
       });
     });
 
+    it('静默达上限但成员会话仍 running 且有活动 → 递延不置阻塞（fb_0000000003）', async () => {
+      prisma.task.findUnique.mockResolvedValue(inProgressTask());
+      allowMainMember();
+      const stalled: unknown[] = [];
+      scheduler.onStallDetected((taskId, reason) =>
+        stalled.push({ taskId, reason }),
+      );
+      prisma.issue.findFirst.mockResolvedValue(null);
+      prisma.message.findFirst.mockResolvedValue(null);
+      // 覆盖 base mock：session.findFirst 命中一个 running 成员会话。
+      // 冷却 guard 也走同一 findFirst（主会话查询），默认活跃查询返回 undefined
+      // 不否决，巡检照常推进到停滞分支。
+      const sessionFindFirst = jest.fn().mockResolvedValue({ id: 's_member' });
+      (prisma as any).session = { findFirst: sessionFindFirst };
+      const handler = await handlerOf();
+      seedPatrolRow('t_1');
+      await handler(liveFireCtx({ fireCount: 0 }));
+      await handler(liveFireCtx({ fireCount: 1 }));
+      await handler(liveFireCtx({ fireCount: 2 }));
+      expect(workerDispatcher.dispatchAgentMention).toHaveBeenCalledTimes(3);
+      expect(stalled).toHaveLength(0);
+      await expect(scheduler.isRegistered('t_1')).resolves.toBe(true);
+      expect(rows[buildProgressionDedupKey('t_1')].payload.quietStreak).toBe(0);
+      expect(sessionFindFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            teamId: 'tm_0000000001',
+            status: 'running',
+          }),
+        }),
+      );
+    });
+
     it('静默达上限且真正空闲（无在途 issue、无近期聊天）→ 置阻塞如前', async () => {
       prisma.task.findUnique.mockResolvedValue(inProgressTask());
       allowMainMember();
