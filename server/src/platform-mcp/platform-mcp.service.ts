@@ -8592,6 +8592,45 @@ export class PlatformMcpService implements OnModuleInit {
                   direct.contentRef,
                 );
               }
+            } else if (!legacyTaskId && teamId && mediaRef.startsWith('art_')) {
+              // fb_0000000004：团队直聊无 taskId，且 wecom_reply schema 没有
+              // taskId 参数（旧 taskId 被刻意剥离），上面的任务维度分支永远打不中
+              // →「已归档 artifactId 服务端自动拉取」的承诺在团队直聊落空。
+              // 团队维度按 artifactId 直解，归属校验 fail-closed：
+              // artifact.taskId → task.teamId 必须等于当前团队，防跨团队拉取越权。
+              // 调用方团队归属已由上游 assertWorkerTeam 校验。
+              const artifactId = mediaRef
+                .split('@')[0]
+                .split('/')[0]
+                .split('?')[0];
+              const teamVersion = await (
+                this.prisma as any
+              ).artifactVersion.findFirst({
+                where: { artifactId },
+                orderBy: { version: 'desc' },
+                select: { contentRef: true },
+              });
+              if (teamVersion?.contentRef) {
+                const art = await (this.prisma as any).artifact.findUnique({
+                  where: { id: artifactId },
+                  select: { taskId: true },
+                });
+                const ownerTeamId = art?.taskId
+                  ? (
+                      await (this.prisma as any).task.findUnique({
+                        where: { id: art.taskId },
+                        select: { teamId: true },
+                      })
+                    )?.teamId
+                  : null;
+                if (ownerTeamId !== teamId) {
+                  sendError = `artifact ${artifactId} 不属于当前团队（归属 team=${ownerTeamId ?? '未知'}），拒绝拉取；团队直聊仅可发送本团队的归档产出物`;
+                  throw new Error(sendError);
+                }
+                buffer = await FileStorageService.readUploadedFile(
+                  teamVersion.contentRef,
+                );
+              }
             }
             if (!buffer) {
               const target = FileStorageService.normalizeFileRef(mediaRef);
@@ -8639,7 +8678,13 @@ export class PlatformMcpService implements OnModuleInit {
             if (!buffer) {
               const isAbsoluteRef = mediaRef.startsWith('/');
               if (!legacyTaskId && !isAbsoluteRef) {
-                sendError = `无法解析当前任务上下文，请传 taskId 后再拉取${mediaKind === 'file' ? '文件' : '图片'}（或改用 worker 绝对路径 / 开头）`;
+                // fb_0000000004：原文案「请传 taskId 后再拉取文件」自相矛盾——
+                // wecom_reply schema 根本没有 taskId 参数（旧 taskId 被剥离）。
+                // 到达此处 teamId 必非空（上游已 fail-fast），给可行动指引。
+                sendError =
+                  `无法解析${mediaKind === 'file' ? '文件' : '图片'}：media 需为以下之一——` +
+                  `① worker 工作区绝对路径（/ 开头）；② 属于当前团队的已归档 ` +
+                  `artifactId/fileRef（art_ 前缀）`;
                 throw new Error(sendError);
               }
               const workerRow = await this.prisma.worker.findUnique({
