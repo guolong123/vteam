@@ -12414,3 +12414,188 @@ describe('PlatformMcpService.myGroups（成员级身份）', () => {
     ).rejects.toThrow(/成员 mbr_1 不在任何团队中/);
   });
 });
+
+/**
+ * 平台反馈工具（platform-feedback：feedback_report / feedback_list 白名单工具）。
+ *
+ * 白名单 ⇒ controller 不做归属解析/岗位门；handler 内 best-effort 自解析上报者
+ * （resolveFeedbackReporter，解析失败不阻断）；taskId/teamId 仅溯源软校验
+ * （给了才查存在性，不给不查）；未装配 FeedbackService → 503。
+ */
+describe('PlatformMcpService.feedbackReport / feedbackList', () => {
+  const buildSvc = (
+    prisma: Record<string, any>,
+    feedbackService?: Record<string, any>,
+  ) =>
+    new PlatformMcpService(
+      prisma as any,
+      { nextId: jest.fn().mockResolvedValue('m_1') } as any,
+      { emit: jest.fn() } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      feedbackService as any,
+    );
+
+  const validArgs = {
+    category: 'platform_tool',
+    target: 'vteam_memory_save',
+    title: 'vteam_memory_save 报错看不懂',
+    content: '现象：报错；复现：level=task；期望：提示合法取值',
+  };
+
+  it('未装配 FeedbackService → 503', async () => {
+    const svc = buildSvc({});
+    await expect(
+      svc.feedbackReport({ workerId: 'w_1' }, validArgs),
+    ).rejects.toThrow(ServiceUnavailableException);
+    await expect(svc.feedbackList({ workerId: 'w_1' }, {})).rejects.toThrow(
+      ServiceUnavailableException,
+    );
+  });
+
+  it('正常上报：解析上报者身份 + 溯源上下文透传 FeedbackService.report', async () => {
+    const prisma: any = {
+      session: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 's_1',
+          teamMemberId: 'tmm_1',
+        }),
+      },
+      teamMember: {
+        findUnique: jest.fn().mockResolvedValue({ agentId: 'a_dev' }),
+      },
+      member: { findUnique: jest.fn() },
+      task: { findUnique: jest.fn().mockResolvedValue({ id: 't_1' }) },
+      team: { findUnique: jest.fn().mockResolvedValue({ id: 'tm_1' }) },
+    };
+    const report = jest.fn().mockResolvedValue({
+      feedbackId: 'fb_1',
+      status: 'created',
+    });
+    const svc = buildSvc(prisma, { report });
+    const res = await svc.feedbackReport(
+      { workerId: 'w_1' },
+      {
+        ...validArgs,
+        taskId: 't_1',
+        teamId: 'tm_1',
+        selfInstanceId: 'tmm_1',
+      },
+    );
+
+    expect(res).toEqual({ feedbackId: 'fb_1', status: 'created' });
+    expect(report).toHaveBeenCalledWith(
+      expect.objectContaining({
+        category: 'platform_tool',
+        target: 'vteam_memory_save',
+        taskId: 't_1',
+        teamId: 'tm_1',
+        sessionId: 's_1',
+        createdBy: 'tmm_1',
+        sourceAgentId: 'a_dev',
+        sourceInstanceId: 'tmm_1',
+        sourceType: 'agent',
+      }),
+    );
+  });
+
+  it('身份解析失败（无会话/无席位）不阻断：上报者字段留空照常落库', async () => {
+    const prisma: any = {
+      session: { findFirst: jest.fn().mockRejectedValue(new Error('db down')) },
+    };
+    const report = jest.fn().mockResolvedValue({
+      feedbackId: 'fb_2',
+      status: 'created',
+    });
+    const svc = buildSvc(prisma, { report });
+    const res = await svc.feedbackReport({ workerId: 'w_1' }, validArgs);
+
+    expect(res.status).toBe('created');
+    expect(report).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: null,
+        createdBy: null,
+        sourceAgentId: null,
+        sourceInstanceId: null,
+      }),
+    );
+  });
+
+  it('taskId 给了但不存在 → 400 TASK_NOT_FOUND（提示可省略）', async () => {
+    const prisma: any = {
+      session: { findFirst: jest.fn().mockResolvedValue(null) },
+      task: { findUnique: jest.fn().mockResolvedValue(null) },
+    };
+    const svc = buildSvc(prisma, { report: jest.fn() });
+    await expect(
+      svc.feedbackReport({ workerId: 'w_1' }, { ...validArgs, taskId: 't_x' }),
+    ).rejects.toMatchObject({
+      response: { code: PLATFORM_MCP_ERRORS.TASK_NOT_FOUND },
+    });
+  });
+
+  it('teamId 给了但不存在 → 404', async () => {
+    const prisma: any = {
+      session: { findFirst: jest.fn().mockResolvedValue(null) },
+      task: { findUnique: jest.fn().mockResolvedValue(null) },
+      team: { findUnique: jest.fn().mockResolvedValue(null) },
+    };
+    const svc = buildSvc(prisma, { report: jest.fn() });
+    await expect(
+      svc.feedbackReport({ workerId: 'w_1' }, { ...validArgs, teamId: 'tm_x' }),
+    ).rejects.toThrow(/团队不存在/);
+  });
+
+  it('feedbackList：过滤参数透传 + limit 收口到 ≤50', async () => {
+    const findAll = jest.fn().mockResolvedValue({
+      items: [{ id: 'fb_1' }],
+      total: 1,
+    });
+    const svc = buildSvc({}, { findAll });
+    const res = await svc.feedbackList(
+      { workerId: 'w_1' },
+      {
+        status: 'new',
+        category: 'platform_tool',
+        target: 'memory',
+        limit: 999,
+      },
+    );
+
+    expect(res).toEqual({ items: [{ id: 'fb_1' }], total: 1 });
+    expect(findAll).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'new',
+        category: 'platform_tool',
+        target: 'memory',
+        page: 1,
+        pageSize: 50,
+      }),
+    );
+  });
+
+  it('feedbackList：limit 缺省 20', async () => {
+    const findAll = jest.fn().mockResolvedValue({ items: [], total: 0 });
+    const svc = buildSvc({}, { findAll });
+    await svc.feedbackList({ workerId: 'w_1' }, {});
+
+    expect(findAll).toHaveBeenCalledWith(
+      expect.objectContaining({ page: 1, pageSize: 20 }),
+    );
+  });
+});

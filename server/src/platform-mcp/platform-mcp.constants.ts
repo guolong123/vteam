@@ -338,6 +338,37 @@ export const PLATFORM_MCP_READONLY_TOOLS = [
   'my_groups',
 ] as const;
 
+/**
+ * 平台自助工具（platform-feedback；**低危写入**，权限门**恒放行**）。
+ *
+ * 与 {@link PLATFORM_MCP_READONLY_TOOLS} 同一机制（不入 `VTEAM_MCP_TOOL_NAMES` /
+ * 能力点目录，`PlatformToolPermissionService` 白名单恒放行），但语义不同：
+ * 只读白名单是「无副作用自省」，本白名单是「平台自身治理通道的低危写入」——
+ * 只写平台反馈池（feedbacks 表），不触碰任何业务数据，任何岗位都不能被拒绝
+ * （反馈通道自身被门禁拒掉 = 通道失效）。
+ *
+ * - `feedback_report`：上报一条平台反馈（去重命中返 duplicate 不新建）。
+ * - `feedback_list`：检索平台反馈（上报前查重 + 查看处理进展）。
+ *
+ * ⚠️ 控制器对两个白名单（只读 + 自助）都**跳过归属解析与岗位门**
+ * （见 platform-mcp.controller.ts toolsCall）：调用方身份由 handler 经
+ * selfSessionId/selfInstanceId **best-effort 自解析**（my_groups 同模式），
+ * 解析失败不阻断——上报者字段允许为空。
+ */
+export const PLATFORM_MCP_UTILITY_TOOLS = [
+  'feedback_report',
+  'feedback_list',
+] as const;
+
+/**
+ * 权限门恒放行全集（只读自省 ∪ 平台自助）——`PlatformToolPermissionService`
+ * 与 controller 的跳过判定共用本常量，避免两处白名单漂移。
+ */
+export const PLATFORM_MCP_ALWAYS_ALLOW_TOOLS: readonly string[] = [
+  ...PLATFORM_MCP_READONLY_TOOLS,
+  ...PLATFORM_MCP_UTILITY_TOOLS,
+];
+
 /** 平台 MCP server 标识（seed 阶段 2 的 mcp-servers 记录 name 对齐）。 */
 export const PLATFORM_MCP_SERVER_NAME = 'vteam';
 export const PLATFORM_MCP_SERVER_VERSION = '1.0.0';

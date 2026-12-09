@@ -24,8 +24,8 @@ import {
 } from '../common/tenant/tenant-context';
 import { TENANT_WORKSPACE_ID } from '../common/tenant/tenant.constants';
 import {
+  PLATFORM_MCP_ALWAYS_ALLOW_TOOLS,
   PLATFORM_MCP_ERRORS,
-  PLATFORM_MCP_READONLY_TOOLS,
   PLATFORM_MCP_SERVER_NAME,
   PLATFORM_MCP_SERVER_VERSION,
   SECRET_COMMAND_BUDGET_HEADER,
@@ -460,14 +460,16 @@ export class PlatformMcpController {
           stage?: 'process' | 'end';
         };
       };
-      // 只读自省（`vteam_tool_schema`）**不参与归属/授权链路**：它没有 taskId/teamId，
-      // 归属解析必然回退到 worker 最近会话（可能是无成员的会话）而误 403；且它不读任何
-      // 业务数据 ⇒ 跳过身份解析与岗位门（岗位门内另有同名白名单兜底）。
-      const readonlyTool = (
-        PLATFORM_MCP_READONLY_TOOLS as readonly string[]
-      ).includes(tool.name);
+      // 恒放行白名单（只读自省 tool_schema/my_groups + 平台自助 feedback_*）
+      // **不参与归属/授权链路**：它们没有 taskId/teamId，归属解析必然回退到 worker
+      // 最近会话（可能是无成员的会话）而误 403；且都不读写业务数据（feedback_* 只写
+      // 平台反馈池）⇒ 跳过身份解析与岗位门（岗位门内另有同名白名单兜底）。
+      // 调用方身份由 handler 经 selfSessionId/selfInstanceId best-effort 自解析。
+      const alwaysAllowTool = PLATFORM_MCP_ALWAYS_ALLOW_TOOLS.includes(
+        tool.name,
+      );
       let fromFallback = false;
-      if (!readonlyTool) {
+      if (!alwaysAllowTool) {
         /**
          * `selfSessionId` → 成员 id（2026-11-17）。
          *

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ArtifactsModule } from '../artifacts/artifacts.module';
+import { FeedbackModule } from '../feedback/feedback.module';
 import { NotificationChannelsModule } from '../notifications/notification-channels.module';
 import { ChatModule } from '../chat/chat.module';
 import { GitReposModule } from '../git-repos/git-repos.module';
@@ -69,6 +70,9 @@ import { SkillsModule } from '../skills/skills.module';
     // F2-M4：SkillsService 改由 SkillsModule 导出（单实例复用）；
     // SkillsModule 仅依赖 RealtimeModule/WorkersModule（均不反向依赖本模块），无环。
     SkillsModule,
+    // 平台反馈（feedback_report/feedback_list 白名单工具）：FeedbackModule 导出
+    // FeedbackService；FeedbackModule 仅依赖 RealtimeModule（不反向依赖本模块），无环。
+    FeedbackModule,
   ],
   controllers: [PlatformMcpController],
   providers: [

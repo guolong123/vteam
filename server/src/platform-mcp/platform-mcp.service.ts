@@ -56,6 +56,7 @@ import {
 } from '../common/constants/task.constants';
 import { TasksService } from '../tasks/tasks.service';
 import { TeamsService } from '../teams/teams.service';
+import { FeedbackService } from '../feedback/feedback.service';
 import { QuestionsService } from '../questions/questions.service';
 import {
   AGENT_QUESTION_STATUS,
@@ -824,6 +825,12 @@ export class PlatformMcpService implements OnModuleInit {
     @Optional()
     @Inject(TeamsService)
     private readonly teamsService?: TeamsService,
+    // 平台反馈（feedback_report/feedback_list 平台自助工具）：缺省可空——单测/旧装配
+    // 未提供时调用抛 503 而非启动期崩溃；生产装配经 FeedbackModule（已 import，
+    // 导出 FeedbackService）提供，无新增模块环。
+    @Optional()
+    @Inject(FeedbackService)
+    private readonly feedbackService?: FeedbackService,
   ) {}
 
   /**
@@ -5752,6 +5759,201 @@ export class PlatformMcpService implements OnModuleInit {
       });
     }
     return { groups };
+  }
+
+  // ==================================================================
+  // 平台反馈（platform-feedback：feedback_report / feedback_list 白名单工具）
+  // ==================================================================
+
+  /** 反馈服务统一取用（未装配 → 503，与 requireSkillsService 同口径）。 */
+  private requireFeedbackService(action: string) {
+    if (!this.feedbackService) {
+      throw new ServiceUnavailableException(`反馈服务未就绪，无法${action}`);
+    }
+    return this.feedbackService;
+  }
+
+  /**
+   * feedback_report：上报一条平台反馈。
+   *
+   * 白名单工具 ⇒ controller 不做归属解析/岗位门；上报者身份由
+   * {@link resolveFeedbackReporter} best-effort 自解析（解析失败不阻断——
+   * 反馈通道自身绝不能因身份问题 fail）。taskId/teamId 仅溯源用：给了就
+   * 校验存在性（不存在 400 并提示可省略），不给不查——**不做归属校验**
+   * （平台级反馈不绑定任务/团队上下文）。
+   */
+  async feedbackReport(
+    ctx: PlatformMcpContext,
+    args: {
+      category: string;
+      target?: string;
+      severity?: string;
+      title: string;
+      content: string;
+      evidence?: string;
+      taskId?: string;
+      teamId?: string;
+      selfInstanceId?: string;
+      selfSessionId?: string;
+    },
+  ): Promise<{
+    feedbackId: string;
+    status: 'created' | 'duplicate';
+    existing?: { id: string; title: string; status: string; createdAt: Date };
+  }> {
+    const service = this.requireFeedbackService('上报反馈');
+    const reporter = await this.resolveFeedbackReporter(ctx, args);
+    const taskId = await this.assertSoftContextRef(args.taskId, 'task');
+    const teamId = await this.assertSoftContextRef(args.teamId, 'team');
+    return service.report({
+      category: args.category,
+      target: args.target ?? null,
+      severity: args.severity ?? null,
+      title: args.title,
+      content: args.content,
+      evidence: args.evidence ?? null,
+      teamId,
+      taskId,
+      sessionId: reporter.sessionId,
+      createdBy: reporter.createdBy,
+      sourceType: 'agent',
+      sourceAgentId: reporter.sourceAgentId,
+      sourceInstanceId: reporter.sourceInstanceId,
+    });
+  }
+
+  /** feedback_list：检索平台反馈（上报前查重 + 查看处理进展；只读）。 */
+  async feedbackList(
+    _ctx: PlatformMcpContext,
+    args: {
+      status?: string;
+      category?: string;
+      severity?: string;
+      target?: string;
+      query?: string;
+      taskId?: string;
+      limit?: number;
+    },
+  ): Promise<{
+    items: unknown[];
+    total: number;
+  }> {
+    const service = this.requireFeedbackService('检索反馈');
+    const pageSize = Math.min(Math.max(args.limit ?? 20, 1), 50);
+    const result = await service.findAll({
+      status: args.status,
+      category: args.category,
+      severity: args.severity,
+      target: args.target,
+      query: args.query,
+      taskId: args.taskId,
+      page: 1,
+      pageSize,
+    });
+    return { items: result.items, total: result.total };
+  }
+
+  /**
+   * 上报者身份 best-effort 自解析（白名单工具专用，my_groups 同模式但**永不抛错**）：
+   * 1. `selfSessionId`（s_/ses_）→ 精确会话；否则回退 worker 最近会话；
+   * 2. 身份 id：显式 `selfInstanceId`（tmm_/mbr_）优先，否则会话 teamMemberId；
+   * 3. tmm_ → 席位反查 agentId；mbr_ → 成员反查 agentId。
+   * 任何一步失败都只降级（字段留空），不阻断上报。
+   */
+  private async resolveFeedbackReporter(
+    ctx: PlatformMcpContext,
+    args: { selfInstanceId?: string; selfSessionId?: string },
+  ): Promise<{
+    sessionId: string | null;
+    createdBy: string | null;
+    sourceAgentId: string | null;
+    sourceInstanceId: string | null;
+  }> {
+    const out = {
+      sessionId: null as string | null,
+      createdBy: null as string | null,
+      sourceAgentId: null as string | null,
+      sourceInstanceId: null as string | null,
+    };
+    try {
+      const sessionRef = (args.selfSessionId ?? '').trim();
+      let sess: { id: string; teamMemberId: string | null } | null = null;
+      if (sessionRef) {
+        sess = await (this.prisma as any).session.findFirst({
+          where: sessionRef.startsWith('ses_')
+            ? { instanceRef: sessionRef }
+            : { id: sessionRef },
+          select: { id: true, teamMemberId: true },
+        });
+      }
+      if (!sess) {
+        sess = await (this.prisma as any).session.findFirst({
+          where: { workerId: ctx.workerId },
+          orderBy: { updatedAt: 'desc' },
+          select: { id: true, teamMemberId: true },
+        });
+      }
+      if (sess) out.sessionId = sess.id;
+      const identityId =
+        (args.selfInstanceId ?? '').trim() ||
+        (sess?.teamMemberId as string | null) ||
+        null;
+      if (!identityId) return out;
+      out.createdBy = identityId;
+      if (identityId.startsWith('tmm_')) {
+        const seat = await (this.prisma as any).teamMember.findUnique({
+          where: { id: identityId },
+          select: { agentId: true },
+        });
+        if (seat) {
+          out.sourceAgentId = seat.agentId ?? null;
+          out.sourceInstanceId = identityId;
+        }
+      } else if (identityId.startsWith('mbr_')) {
+        const member = await (this.prisma as any).member.findUnique({
+          where: { id: identityId },
+          select: { agentId: true },
+        });
+        if (member) out.sourceAgentId = member.agentId ?? null;
+      }
+    } catch {
+      // best-effort：解析失败保持空值，上报继续（createdBy 可空见 schema 域注释）
+    }
+    return out;
+  }
+
+  /**
+   * 溯源上下文软校验（feedback 专用）：给了 id 就校验存在性（不存在 400，
+   * 提示可省略），不给返回 null；**不做归属校验**（平台级反馈不绑定上下文）。
+   */
+  private async assertSoftContextRef(
+    ref: string | undefined,
+    kind: 'task' | 'team',
+  ): Promise<string | null> {
+    const id = (ref ?? '').trim();
+    if (!id) return null;
+    const exists =
+      kind === 'task'
+        ? await this.prisma.task.findUnique({
+            where: { id },
+            select: { id: true },
+          })
+        : await this.prisma.team.findUnique({
+            where: { id },
+            select: { id: true },
+          });
+    if (!exists) {
+      if (kind === 'task') {
+        throw new BadRequestException({
+          code: PLATFORM_MCP_ERRORS.TASK_NOT_FOUND,
+          message: `taskId 不存在：${id}（溯源上下文可选，不关联请省略 taskId）`,
+        });
+      }
+      throw new NotFoundException(
+        `团队不存在：${id}（溯源上下文可选，不关联请省略 teamId）`,
+      );
+    }
+    return id;
   }
 
   async teamView(

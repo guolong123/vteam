@@ -1874,3 +1874,68 @@ model PlatformConfig {
 
   @@map("platform_configs")
 }
+
+// ==================================================================
+// 平台反馈域（feedback：fb_ 前缀主键；Agent 对平台机制/平台工具/外部工具的
+// 问题反馈，管理员在 /system/feedback 审核 —— **平台级反馈池，不归属任何
+// 工作区/团队/任务**，故不登记租户模型注册表、无 workspaceId 列）。
+//
+// - **软关联**：teamId/taskId/sessionId/instanceId 一律只存 id 串，不建 FK
+//   —— 对齐 ModelUsage 域惯例（见其域注释）：反馈上下文只是溯源快照，建 FK
+//   会让删任务/删会话的既有删除路径被反馈表连带卡死。
+// - **去重**：dedupeKey = sha256(category|target|归一化 title)（服务层计算）；
+//   同键且状态处于活跃期（new/triaged/accepted）不新建，返回既有行（duplicate）；
+//   fixed/rejected/duplicate 之后再报 = 新问题，正常新建。
+// - **上报者身份**：MCP 白名单工具（feedback_report）不做归属链解析，身份由
+//   服务 best-effort 自解析（selfSessionId/selfInstanceId → 会话/席位反查），
+//   解析不到也允许上报（createdBy 可空）——反馈通道自身绝不能因身份问题 fail。
+// - id 前缀 `fb_`，由服务层 IdGeneratorService 生成（onModuleInit 需
+//   resyncIdPrefix，防重启计数器归零撞主键，见 common/id-resync.guard.spec.ts）。
+// ==================================================================
+model Feedback {
+  id       String @id // fb_ 前缀，服务层 IdGeneratorService 生成（见域注释）
+  /// 反馈类别：platform_mechanism=平台机制 | platform_tool=平台工具 |
+  /// external_tool=外部工具（MCP server/CLI 等）| model=模型行为 | other
+  category String    @db.VarChar(32)
+  /// 具体对象：工具名/机制名（如 vteam_memory_save / review-round-gate / jenkins-cli）
+  target   String?   @db.VarChar(191)
+  /// 严重度：blocker=无法继续 | major=严重误导/大量绕路 | minor=不便但有 workaround | suggestion=改进建议
+  severity String    @default("minor") @db.VarChar(16)
+  title    String    @db.VarChar(512)
+  /// 正文：现象（发生了什么）+ 复现（做了什么）+ 期望（以为会怎样）
+  content  String    @db.Text
+  /// 原始报错/返回值片段（JSON；上报方须自行脱敏，服务层不强制改写）
+  evidence Json?
+  // ── 溯源上下文（全部可选软关联，不建 FK，理由见域注释）──
+  teamId    String?  @map("team_id")
+  taskId    String?  @map("task_id")
+  sessionId String?  @map("session_id")
+  // ── 上报者（best-effort；解析失败允许为空）──
+  /// 上报者 id（席位 tmm_ / 成员 mbr_ / agent id，按解析优先级）
+  createdBy String?  @map("created_by")
+  sourceType     String @default("agent") @map("source_type") @db.VarChar(16) // agent | user
+  sourceAgentId  String? @map("source_agent_id")
+  sourceInstanceId String? @map("source_instance_id") // 席位（tmm_）
+  // ── 审核 ──
+  /// 状态：new=新上报 | triaged=已查看 | accepted=已接受 | rejected=不处理 |
+  /// duplicate=重复（挂 duplicateOf）| fixed=已修复
+  status      String    @default("new") @db.VarChar(16)
+  /// status=duplicate 时指向原始反馈 id（软引用，不建 FK：原行可被删除/归档）
+  duplicateOf String?   @map("duplicate_of")
+  /// 去重键：sha256(category|target|归一化 title)，服务层计算（见域注释）
+  dedupeKey   String    @map("dedupe_key") @db.VarChar(64)
+  reviewNote  String?   @map("review_note") @db.Text
+  /// 审核人（用户 id）
+  reviewedBy  String?   @map("reviewed_by")
+  reviewedAt  DateTime? @map("reviewed_at")
+  /// 软删（管理员清理刷屏/无效反馈；列表默认不返回）
+  deletedAt   DateTime? @map("deleted_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@index([status, createdAt], map: "idx_feedback_status_time")
+  @@index([category, createdAt], map: "idx_feedback_category_time")
+  @@index([dedupeKey, status], map: "idx_feedback_dedupe")
+  @@index([taskId], map: "idx_feedback_task")
+  @@map("feedbacks")
+}

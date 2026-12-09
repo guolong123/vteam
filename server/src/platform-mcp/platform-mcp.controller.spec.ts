@@ -359,7 +359,7 @@ describe('PlatformMcpController (HTTP)', () => {
   });
 
   describe('tools/list', () => {
-    it('→ 返回 40 个工具（含 notify_agent/submit_artifact + 5 个 issue_* + task_transition + question_confirm + memory_save/memory_list/memory_update + memory_archive/memory_merge + team_view/my_profile + team_add_member + plan_complete/plan_finalize/plan_confirm + channel_send + wecom_reply + task_create + skill_create/skill_list/skill_get/skill_update/skill_delete + git_repos_list + hook_register + hook_cancel + secret_command + tool_schema；自造 plan 域 5 工具已下线，plan_complete 为完工闭环）且 inputSchema 为 JSON Schema', async () => {
+    it('→ 返回 42 个工具（含 notify_agent/submit_artifact + 5 个 issue_* + task_transition + question_confirm + memory_save/memory_list/memory_update + memory_archive/memory_merge + team_view/my_profile + team_add_member + plan_complete/plan_finalize/plan_confirm + channel_send + wecom_reply + task_create + skill_create/skill_list/skill_get/skill_update/skill_delete + git_repos_list + hook_register + hook_cancel + secret_command + feedback_report/feedback_list + tool_schema；自造 plan 域 5 工具已下线，plan_complete 为完工闭环）且 inputSchema 为 JSON Schema', async () => {
       const res = await mcpPost()
         .set('x-worker-id', 'w_0001')
         .send({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })
@@ -415,6 +415,8 @@ describe('PlatformMcpController (HTTP)', () => {
         'hook_register',
         'hook_cancel',
         'secret_command',
+        'feedback_report',
+        'feedback_list',
         'tool_schema',
       ]);
 
@@ -2320,7 +2322,7 @@ describe('PlatformMcpController (HTTP)', () => {
         count: number;
         tools: string[];
       };
-      expect(body.count).toBe(40);
+      expect(body.count).toBe(42);
       expect(
         body.tools.some((line) => line.startsWith('issue_transition ')),
       ).toBe(true);

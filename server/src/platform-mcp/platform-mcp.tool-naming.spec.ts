@@ -1,5 +1,5 @@
 import { VTEAM_MCP_TOOL_NAMES } from '../common/constants/agent.constants';
-import { PLATFORM_MCP_READONLY_TOOLS } from './platform-mcp.constants';
+import { PLATFORM_MCP_ALWAYS_ALLOW_TOOLS } from './platform-mcp.constants';
 import {
   buildPlatformMcpTools,
   zodObjectToJsonSchema,
@@ -24,16 +24,17 @@ describe('platform-mcp tool naming contract', () => {
     const matrixBare = VTEAM_MCP_TOOL_NAMES.map((n) =>
       n.replace(/^vteam_/, ''),
     );
-    // 只读自省工具不参与授权矩阵（见 PLATFORM_MCP_READONLY_TOOLS 注释）⇒ 从对应关系中
-    // 显式排除；其余注册工具必须与矩阵逐一对应。
-    const readonly = PLATFORM_MCP_READONLY_TOOLS as readonly string[];
-    const governed = registered.filter((name) => !readonly.includes(name));
+    // 恒放行白名单（只读自省 tool_schema/my_groups + 平台自助 feedback_*）不参与
+    // 授权矩阵（见 PLATFORM_MCP_ALWAYS_ALLOW_TOOLS 注释）⇒ 从对应关系中显式排除；
+    // 其余注册工具必须与矩阵逐一对应。
+    const alwaysAllow = PLATFORM_MCP_ALWAYS_ALLOW_TOOLS as readonly string[];
+    const governed = registered.filter((name) => !alwaysAllow.includes(name));
     expect([...governed].sort()).toEqual([...matrixBare].sort());
     expect(registered.every((n) => !n.startsWith('vteam_'))).toBe(true);
     expect(
       governed.every((n) => VTEAM_MCP_TOOL_NAMES.includes(`vteam_${n}`)),
     ).toBe(true);
-    expect(registered).toEqual(expect.arrayContaining([...readonly]));
+    expect(registered).toEqual(expect.arrayContaining([...alwaysAllow]));
     expect(new Set(VTEAM_MCP_TOOL_NAMES).size).toBe(
       VTEAM_MCP_TOOL_NAMES.length,
     );
@@ -238,6 +239,18 @@ describe('platform-mcp tool naming contract', () => {
         selfInstanceId: ABSENT,
         teamId: ABSENT,
         taskId: ABSENT,
+      },
+      // 平台自助（feedback_*）：白名单恒放行，不做归属解析；taskId/teamId 仅溯源
+      // 软上下文（给了才校验存在性），身份 selfInstanceId/selfSessionId best-effort。
+      feedback_report: {
+        selfInstanceId: OPTIONAL,
+        teamId: OPTIONAL,
+        taskId: OPTIONAL,
+      },
+      feedback_list: {
+        selfInstanceId: OPTIONAL,
+        teamId: ABSENT,
+        taskId: OPTIONAL,
       },
     };
 
