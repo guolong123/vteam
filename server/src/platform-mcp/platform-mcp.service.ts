@@ -3002,13 +3002,45 @@ export class PlatformMcpService implements OnModuleInit {
           return;
         }
       }
+      // 成员侧 busy-veto（fb_0000000002）：主会话 veto 只看主 Agent 自己；回执超时
+      // 过期≠成员干完——成员会话仍 running 时收敛会误导主 Agent 汇总不存在的产出。
+      // 与主会话 veto 同构排重查；僵尸成员由 stale-session-converger 状态翻转兜底解除。
+      const targetMembers = await this.prisma.messageReceipt.findMany({
+        where: {
+          fromInstanceId: mainMemberId,
+          teamId,
+          status: { not: 'pending' },
+        },
+        distinct: ['toInstanceId'],
+        select: { toInstanceId: true },
+      });
+      if (targetMembers.length > 0) {
+        const runningMembers = await this.prisma.session.findMany({
+          where: {
+            teamMemberId: { in: targetMembers.map((t) => t.toInstanceId) },
+            status: 'running',
+          },
+          select: { id: true },
+        });
+        if (runningMembers.length > 0) {
+          this.armDrainRecheck(teamId, mainMemberId, text, messageId);
+          return;
+        }
+      }
+      // 文案区分确认/超时（fb_0000000002 方案 A）：近 24h 终态分布里有过期行 ⇒
+      // 明示「超时未确认」而非笼统「已结清」，主 Agent 汇总前先核实相关成员状态。
+      const wakeText = await this.buildDrainWakeText(
+        teamId,
+        mainMemberId,
+        text,
+      );
       await this.wakeMainAgent({
         isTeam: true,
         taskId: null,
         teamId,
         callerInstanceId: mainMemberId,
         reason: 'drain',
-        text,
+        text: wakeText,
         messageId,
       });
       // 成功唤醒 → 撤销该团队挂起的重查（防重查与后续 ack 重复触发）
@@ -3052,12 +3084,38 @@ export class PlatformMcpService implements OnModuleInit {
     const vetoes = (existing?.vetoes ?? 0) + 1;
     if (vetoes > this.DRAIN_RECHECK_MAX_VETOES) {
       this.logger.warn(
-        `[mcp] drain busy-veto 连续 ${this.DRAIN_RECHECK_MAX_VETOES} 次未消散，放弃本轮重查 team=${teamId}（后续 ack/到期扫描兜底）`,
+        `[mcp] drain busy-veto 连续 ${this.DRAIN_RECHECK_MAX_VETOES} 次未消散，放弃本轮重查 team=${teamId}（降级唤醒见下）`,
       );
       if (existing) {
         clearTimeout(existing.timer);
         this.drainRecheckTimers.delete(teamId);
       }
+      // fb_0000000002：放弃时不能静默——成员侧 veto 加入后，若回执已全部结清而
+      // 成员仍 running，后续既无 ack 也无到期事件再触发 drain，主 Agent 会被永久
+      // 搁置。降级为一次性「可能仍在运行」唤醒，由主 Agent 自行判断是否等待。
+      void (async () => {
+        try {
+          const wakeText = await this.buildDrainWakeText(
+            teamId,
+            mainMemberId,
+            text,
+            true,
+          );
+          await this.wakeMainAgent({
+            isTeam: true,
+            taskId: null,
+            teamId,
+            callerInstanceId: mainMemberId,
+            reason: 'drain',
+            text: wakeText,
+            messageId,
+          });
+        } catch (err) {
+          this.logger.warn(
+            `[mcp] drain give-up 降级唤醒失败（不阻断）：${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      })();
       return;
     }
     if (existing) {
@@ -3084,6 +3142,64 @@ export class PlatformMcpService implements OnModuleInit {
       clearTimeout(existing.timer);
       this.drainRecheckTimers.delete(teamId);
     }
+  }
+
+  /**
+   * 收敛唤醒文案统计窗口：本轮回执从派发到结账最长约 90min（30min 过期 + 催办链
+   * 30min + 扫描宽限），6h 覆盖单轮并留余量；再长会混入往期轮次，故不取更大值。
+   */
+  private readonly DRAIN_WAKE_TEXT_WINDOW_MS = 6 * 3600_000;
+
+  /**
+   * 收敛唤醒文案（fb_0000000002 方案 A）：默认文案笼统说「已结清（已确认或已超时）」，
+   * 主 Agent 无法分辨哪些是真正完工确认。本方法按本轮轴（fromInstanceId+teamId）
+   * 统计近窗终态回执分布：存在 expired 行 ⇒ 追加「超时未确认，成员可能仍在工作，
+   * 汇总前先核实」提示；`gaveUp`（busy-veto 重查超限放弃）⇒ 追加「成员/主会话可能
+   * 仍在运行」提示。统计失败不阻断唤醒，降级回原文案。
+   */
+  private async buildDrainWakeText(
+    teamId: string,
+    mainMemberId: string,
+    fallbackText: string,
+    gaveUp = false,
+  ): Promise<string> {
+    const notes: string[] = [];
+    try {
+      const since = new Date(Date.now() - this.DRAIN_WAKE_TEXT_WINDOW_MS);
+      const grouped = await this.prisma.messageReceipt.groupBy({
+        by: ['status'],
+        where: {
+          fromInstanceId: mainMemberId,
+          teamId,
+          status: { in: ['acked', 'expired'] },
+          createdAt: { gte: since },
+        },
+        _count: { _all: true },
+      });
+      const acked = grouped.find((g) => g.status === 'acked')?._count._all ?? 0;
+      const expired =
+        grouped.find((g) => g.status === 'expired')?._count._all ?? 0;
+      if (expired > 0) {
+        notes.push(
+          `注意：近 6h 本轮终态回执 ${acked + expired} 条中 ${expired} 条为超时未确认` +
+            `（成员可能在回执过期时仍在工作）、${acked} 条已确认；汇总产出前请先核实` +
+            `超时回执对应成员的实际状态，勿把超时当作完工。`,
+        );
+      }
+    } catch (err) {
+      this.logger.warn(
+        `[mcp] buildDrainWakeText 统计失败（降级回原文案）：${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    if (gaveUp) {
+      notes.push(
+        '警告：busy 重查连续超限已放弃等待，成员/主会话可能仍在运行；建议先核实实际状态再汇总。',
+      );
+    }
+    if (notes.length === 0) {
+      return fallbackText;
+    }
+    return `${fallbackText} ${notes.join(' ')}`;
   }
 
   /**
