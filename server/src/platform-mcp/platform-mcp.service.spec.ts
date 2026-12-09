@@ -104,6 +104,7 @@ describe('PlatformMcpService', () => {
     artifact: {
       findMany: jest.Mock;
       findFirst: jest.Mock;
+      findUnique: jest.Mock;
       create: jest.Mock;
       update: jest.Mock;
     };
@@ -291,6 +292,7 @@ describe('PlatformMcpService', () => {
       artifact: {
         findMany: jest.fn(),
         findFirst: jest.fn(),
+        findUnique: jest.fn(),
         create: jest.fn(),
         update: jest.fn(),
       },
@@ -10268,6 +10270,105 @@ describe('PlatformMcpService', () => {
         fsReadSpy.mockRestore();
         saveSpy.mockRestore();
       }
+    });
+
+    it('团队直聊 media=art_xxx → 团队维度直解 artifactId 并发送（fb_0000000004）', async () => {
+      const adapter = arrangeTeamChannel();
+      (adapter as any).uploadMediaBuffer = jest
+        .fn()
+        .mockResolvedValue('media_art_team');
+      (adapter as any).replyMedia = jest.fn();
+      (adapter as any).sendMediaMessage = jest.fn().mockResolvedValue(true);
+      const fsReadSpy = jest
+        .spyOn(fs.promises, 'readFile')
+        .mockResolvedValue(Buffer.from('archived-docx-bytes'));
+      const saveSpy = jest
+        .spyOn(FileStorageService, 'saveBufferFile')
+        .mockResolvedValue({
+          url: '/uploads/team-direct.docx',
+          name: 'team-direct.docx',
+          size: 20,
+          ext: 'docx',
+        });
+      // 团队直聊会话无 taskId → 走团队维度回退：按 artifactId 直查最新版本，
+      // 归属校验 artifact.taskId → task.teamId = 当前团队。
+      prisma.artifactVersion.findFirst.mockResolvedValue({
+        contentRef: '/uploads/stored.docx',
+      });
+      prisma.artifact.findUnique.mockResolvedValue({ taskId: 't_owner_1' });
+      prisma.task.findUnique.mockResolvedValue({ teamId: 'tm_1' });
+
+      try {
+        const result = await service.wecomReply(ctx, {
+          teamId: 'tm_1',
+          selfInstanceId: senderInstanceId,
+          msgtype: 'file',
+          media: 'art_0000002127@3',
+          filename: '报告.docx',
+          text: '报告见附件',
+        });
+
+        expect(result.wecomSent).toBe(true);
+        // 直解不带 artifact.taskId 过滤（任务维度查询才带）
+        expect(prisma.artifactVersion.findFirst).toHaveBeenCalledWith({
+          where: { artifactId: 'art_0000002127' },
+          orderBy: { version: 'desc' },
+          select: { contentRef: true },
+        });
+        expect(fsReadSpy).toHaveBeenCalled();
+        expect((adapter as any).uploadMediaBuffer).toHaveBeenCalledWith(
+          Buffer.from('archived-docx-bytes'),
+          'file',
+          '报告.docx',
+          'mc_team_1',
+        );
+      } finally {
+        fsReadSpy.mockRestore();
+        saveSpy.mockRestore();
+      }
+    });
+
+    it('团队直聊 media=art_xxx 归属他团队 → 拒绝拉取（fail-closed 越权防护）', async () => {
+      const adapter = arrangeTeamChannel();
+      (adapter as any).uploadMediaBuffer = jest.fn();
+      prisma.artifactVersion.findFirst.mockResolvedValue({
+        contentRef: '/uploads/other-team.docx',
+      });
+      prisma.artifact.findUnique.mockResolvedValue({ taskId: 't_owner_other' });
+      prisma.task.findUnique.mockResolvedValue({ teamId: 'tm_other' });
+
+      const result = await service.wecomReply(ctx, {
+        teamId: 'tm_1',
+        selfInstanceId: senderInstanceId,
+        msgtype: 'file',
+        media: 'art_0000009999',
+        filename: 'x.docx',
+      });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain('不属于当前团队');
+      expect((adapter as any).uploadMediaBuffer).not.toHaveBeenCalled();
+      expect(workerClient.fetchFile).not.toHaveBeenCalled();
+    });
+
+    it('团队直聊 media 非 art_ 非绝对路径 → 指引文案不再要求传 taskId', async () => {
+      arrangeTeamChannel();
+      prisma.artifactVersion.findMany.mockResolvedValue([]);
+      prisma.worker.findUnique.mockResolvedValue({ capabilities: {} });
+
+      const result = await service.wecomReply(ctx, {
+        teamId: 'tm_1',
+        selfInstanceId: senderInstanceId,
+        msgtype: 'file',
+        media: 'relative/path.docx',
+      });
+
+      expect(result.isError).toBe(true);
+      const text = result.content[0].text;
+      expect(text).toContain('worker 工作区绝对路径');
+      expect(text).toContain('属于当前团队的已归档');
+      // 旧文案自相矛盾（schema 无 taskId 参数却让用户传），不得再出现
+      expect(text).not.toContain('请传 taskId');
     });
 
     it('media=/uploads/... 控制面不存在（ENOENT）→ 回退 worker 拉取并上传', async () => {
