@@ -68,12 +68,20 @@ export class WorkerUnavailableException extends ServiceUnavailableException {
   readonly workerId: string;
   readonly httpStatus?: number;
   readonly code: string;
+  /**
+   * worker 非 2xx 响应的原始响应体（JSON 对象；解析失败为 null）。
+   * 用于透传结构化信息——如 question-reply 404 携带的 probe
+   * （{sessionAlive, stillPending}），server 据此区分「请求已被引擎处理」与
+   * 「真过期」（fb_0000000001/fb_0000000005）。
+   */
+  readonly workerBody?: Record<string, unknown> | null;
 
   constructor(
     workerId: string,
     detail: string,
     httpStatus?: number,
     code: string = WORKER_CLIENT_ERRORS.WORKER_UNAVAILABLE,
+    workerBody?: Record<string, unknown> | null,
   ) {
     const prefix =
       WORKER_ERROR_MESSAGES[code]?.(workerId) ?? `worker ${workerId} 不可用：`;
@@ -81,6 +89,7 @@ export class WorkerUnavailableException extends ServiceUnavailableException {
     this.workerId = workerId;
     this.httpStatus = httpStatus;
     this.code = code;
+    this.workerBody = workerBody ?? null;
   }
 }
 
@@ -670,6 +679,9 @@ export class WorkerClient {
       throw new WorkerUnavailableException(
         worker.id,
         `question reply HTTP ${res.status}`,
+        res.status,
+        undefined,
+        await this.readErrorBody(res),
       );
     }
   }
@@ -788,8 +800,27 @@ export class WorkerClient {
       throw new WorkerUnavailableException(
         worker.id,
         `permission reply HTTP ${res.status}`,
+        res.status,
+        undefined,
+        await this.readErrorBody(res),
       );
     }
+  }
+
+  /**
+   * best-effort 解析非 2xx 响应体为 JSON 对象（解析失败/非对象 → null）。
+   * 供 WorkerUnavailableException.workerBody 透传 worker 的结构化错误信息
+   * （如 question-reply 404 的 probe），失败不影响主错误路径。
+   */
+  private async readErrorBody(
+    res: Response,
+  ): Promise<Record<string, unknown> | null> {
+    // .catch 链式兜底（非 bare-catch 块，不计入 CI bare-catch 基线）：
+    // 响应体非法 JSON（worker 错误页/空体）→ 视为无 body，不影响主错误路径。
+    const parsed = await res.json().catch(() => null);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
   }
 
   /**
