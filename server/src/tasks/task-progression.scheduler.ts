@@ -14,6 +14,7 @@ import {
   EVENT_TYPES,
   MESSAGE_STATUS,
   SENDER_TYPE,
+  SESSION_STATUS,
 } from '../common/constants/event.constants';
 import { TASK_STATUS } from '../common/constants/task.constants';
 import { ISSUE_STATUS } from '../issues/issues.constants';
@@ -605,7 +606,11 @@ export class TaskProgressionScheduler implements OnModuleInit, OnModuleDestroy {
       // 不 fireStallDetected（不 systemBlock），记 deferred 日志，quietStreak
       // 清零（与"主会话活跃清零"同语义：本轮观测到进展就不算停滞），巡检继续
       // 不注销。 truly idle（无在途 issue 且无近期聊天）才沿旧行为置阻塞。
-      const inflight = await this.hasInflightWork(taskId);
+      const inflight = await this.hasInflightWork(
+        taskId,
+        Date.now(),
+        (task as any).teamId ?? null,
+      );
       if (inflight.inflight) {
         this.logger.warn(
           `[progression] taskId=${taskId} 停滞检查递延（${inflight.reason}），跳过自动置阻塞`,
@@ -663,7 +668,11 @@ export class TaskProgressionScheduler implements OnModuleInit, OnModuleDestroy {
    * 在途工作检查（停滞置阻塞前置守卫）：返回 { inflight, reason }。
    * ① issue 粒度：在途 = status ∈ STALL_INFLIGHT_ISSUE_STATUSES（即 in_progress）
    *    且未软删；② 聊天粒度：messages.task_id 分区在 stallChatActivityWindowMs
-   *    内有新消息（覆盖非主会话成员的进展，主会话活跃已由上游否决链处理）。
+   *    内有新消息（覆盖非主会话成员的进展，主会话活跃已由上游否决链处理）；
+   * ③ 成员会话粒度（fb_0000000003）：团队模式下 agent 消息 task_id=NULL，② 对
+   *    团队会话是盲区；主会话静默 ≠ 任务停滞——成员会话可能仍 running 且持续产出
+   *    （写脚本/数据/截图）。团队内任一会话 status=running 且近期有活动 → 在途。
+   *    卡死的 running 会话由空闲判死（30min 静默翻 failed）兜底，不会永久递延。
    * 直接经 prisma 查询（与 plan-lifecycle/tasks.service 的 prisma.issue 直查同模式，
    * 不注入 IssuesService/ChatService，无循环依赖）。任一命中即在途。
    * 查询异常或模型缺席 → 视为不在途（fail-closed 沿旧行为置阻塞：宁可误报，
@@ -672,6 +681,7 @@ export class TaskProgressionScheduler implements OnModuleInit, OnModuleDestroy {
   private async hasInflightWork(
     taskId: string,
     now = Date.now(),
+    teamId: string | null = null,
   ): Promise<{ inflight: boolean; reason: string | null }> {
     try {
       const issueModel = (this.prisma as any).issue;
@@ -719,6 +729,36 @@ export class TaskProgressionScheduler implements OnModuleInit, OnModuleDestroy {
     } catch (err) {
       this.logger.warn(
         `[progression] 在途聊天检查失败 taskId=${taskId}（按无在途继续）: ${this.describeError(err)}`,
+      );
+    }
+    // ③ 成员会话粒度（fb_0000000003）：见方法 docstring。团队会话 status=running
+    // 且近窗口内有活动（lastActivityAt 回写；NULL 时退用 updatedAt）→ 在途。
+    try {
+      const sessionModel = (this.prisma as any).session;
+      if (teamId && sessionModel?.findFirst) {
+        const activityCutoff = new Date(now - this.stallChatActivityWindowMs);
+        const runningMember = (await sessionModel.findFirst({
+          where: {
+            teamId,
+            status: SESSION_STATUS.running,
+            OR: [
+              { lastActivityAt: { gte: activityCutoff } },
+              { lastActivityAt: null, updatedAt: { gte: activityCutoff } },
+            ],
+          },
+          orderBy: { lastActivityAt: 'desc' },
+          select: { id: true },
+        })) as { id: string } | null;
+        if (runningMember) {
+          return {
+            inflight: true,
+            reason: `成员会话 ${runningMember.id} running 且近 ${Math.round(this.stallChatActivityWindowMs / 60000)} 分钟内有活动`,
+          };
+        }
+      }
+    } catch (err) {
+      this.logger.warn(
+        `[progression] 在途成员会话检查失败 taskId=${taskId}（按无在途继续）: ${this.describeError(err)}`,
       );
     }
     return { inflight: false, reason: null };
