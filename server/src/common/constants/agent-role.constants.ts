@@ -136,13 +136,6 @@ export const BUILTIN_AGENT_ROLES: readonly BuiltinAgentRole[] = [
     sortOrder: 5,
   },
   {
-    id: 'ar_plan',
-    key: 'plan',
-    name: '计划员',
-    defaultAgentId: 'a_plan',
-    sortOrder: 6,
-  },
-  {
     id: 'ar_librarian',
     key: 'librarian',
     name: '知识管理员',
@@ -166,8 +159,7 @@ export const BUILTIN_AGENT_ROLES: readonly BuiltinAgentRole[] = [
  * `sortOrder` 紧随内置 1..7（8..10，`ar_general`=100 不冲突）；
  * `rolePrompt` 一行式，风格对齐 `agent-role-prompts.constants.ts` 的 `# 角色：` 身份行。
  *
- * 默认执行身份一律是**平台 Agent**（`defaultAgentId` = `agents` 表的 `a_developer` /
- * `a_plan` 等）。2026-10-21（opencode v2 适配）起不再绑定「**外部引擎名**」：
+ * 默认执行身份一律是**平台 Agent**（`defaultAgentId` = `agents` 表的 `a_developer`）。2026-10-21（opencode v2 适配）起不再绑定「**外部引擎名**」：
  * v2 移除了 v1 插件 API ⇒ 镜像内置的 OmO（v1 形态）在 v2 上不加载 ⇒ 那些 agent 名在
  * v2 上**不存在**（实测 v2.0.32：设会话 agent 返回 204 静默接受，下一轮抛
  * `Agent not found` ⇒ 无回复、无回退）⇒ 派发到这些岗位的成员每一轮都失败。
@@ -198,10 +190,10 @@ export const EXTERNAL_AGENT_ROLES: readonly ExternalAgentRole[] = [
     id: 'ar_prometheus',
     key: 'prometheus',
     name: 'Prometheus',
-    defaultAgentId: 'a_plan',
+    defaultAgentId: 'a_developer',
     sortOrder: 9,
     rolePrompt:
-      '# 角色：Prometheus——平台计划构建者（计划员 Agent）：受派起草与修订实施计划，不执行变更、不治理团队。',
+      '# 角色：Prometheus——平台规划者（开发者 Agent）：受派拆解与规划工作，不治理团队。',
   },
   {
     id: 'ar_atlas',
@@ -320,8 +312,6 @@ export const BUILTIN_ROLE_CAPABILITY_MAPS: Record<
   product: {
     'task.create': true,
     'task.transition': true,
-    'task.complete': false,
-    'plan.steps': true,
     'task.context': true,
     'team.view': true,
     'team.add_member': true,
@@ -357,8 +347,6 @@ export const BUILTIN_ROLE_CAPABILITY_MAPS: Record<
   project_manager: {
     'task.create': true,
     'task.transition': true,
-    'task.complete': true,
-    'plan.steps': true,
     'task.context': true,
     'team.view': true,
     'team.add_member': true,
@@ -397,8 +385,6 @@ export const BUILTIN_ROLE_CAPABILITY_MAPS: Record<
   architect: {
     'task.create': false,
     'task.transition': false,
-    'task.complete': false,
-    'plan.steps': true,
     'task.context': true,
     'team.view': true,
     'team.add_member': false,
@@ -434,8 +420,6 @@ export const BUILTIN_ROLE_CAPABILITY_MAPS: Record<
   developer: {
     'task.create': false,
     'task.transition': false,
-    'task.complete': false,
-    'plan.steps': true,
     'task.context': true,
     'team.view': true,
     'team.add_member': false,
@@ -471,8 +455,6 @@ export const BUILTIN_ROLE_CAPABILITY_MAPS: Record<
   tester: {
     'task.create': false,
     'task.transition': false,
-    'task.complete': false,
-    'plan.steps': true,
     'task.context': true,
     'team.view': true,
     'team.add_member': false,
@@ -505,48 +487,9 @@ export const BUILTIN_ROLE_CAPABILITY_MAPS: Record<
     'git.repos': false,
     'secret.command': true,
   },
-  plan: {
-    'task.create': false,
-    'task.transition': false,
-    'task.complete': true,
-    'plan.steps': true,
-    'task.context': true,
-    'team.view': true,
-    'team.add_member': false,
-    'chat.post': true,
-    'chat.read': true,
-    'chat.notify': true,
-    'chat.channel_send': false,
-    'wecom.reply': true,
-    'doc.read': true,
-    'doc.submit': true,
-    'file.read': true,
-    'issue.create': false,
-    'issue.get': false,
-    'issue.list': false,
-    'issue.update': false,
-    'issue.transition': false,
-    'memory.save': false,
-    'memory.search': true,
-    'memory.update': false,
-    'memory.archive': false,
-    'memory.merge': false,
-    'skill.create': false,
-    'skill.list': true,
-    'skill.get': true,
-    'skill.update': false,
-    'skill.delete': false,
-    'question.confirm': false,
-    my_profile: true,
-    'hook.manage': false,
-    'git.repos': false,
-    'secret.command': true,
-  },
   librarian: {
     'task.create': false,
     'task.transition': false,
-    'task.complete': false,
-    'plan.steps': true,
     'task.context': true,
     'team.view': true,
     'team.add_member': false,

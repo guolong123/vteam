@@ -156,22 +156,6 @@ describe('platform-mcp tool naming contract', () => {
         teamId: OPTIONAL,
         taskId: OPTIONAL,
       },
-      plan_complete: {
-        selfInstanceId: OPTIONAL,
-        teamId: ABSENT,
-        taskId: REQUIRED,
-      },
-      plan_finalize: {
-        selfInstanceId: OPTIONAL,
-        teamId: ABSENT,
-        taskId: REQUIRED,
-      },
-      plan_confirm: {
-        selfInstanceId: OPTIONAL,
-        teamId: ABSENT,
-        taskId: REQUIRED,
-      },
-      todo: { selfInstanceId: OPTIONAL, teamId: ABSENT, taskId: REQUIRED },
       channel_send: {
         selfInstanceId: OPTIONAL,
         teamId: ABSENT,

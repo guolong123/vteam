@@ -16,7 +16,7 @@ import { ExecutionPolicyService } from './execution-policy.service';
 /**
  * GET /agent-policies 单测（Todo 12 证据）：
  * - happy：worker token（X-Worker-Token，走 WorkerOrJwtGuard worker 通道）
- *   → 200，7 个 agent 定义（vteam-plan + 5 vteam-<role> + vteam-librarian），`guard.roles` key 与
+ *   → 200，6 个 agent 定义（5 vteam-<role> + vteam-librarian），`guard.roles` key 与
  *   `agents[].name` 完全一致，`agents[].permission` 仅 opencode 原生键（todo 4），无 `write` 键；
  * - 未鉴权（无 token，用户 JWT 通道被 stub 为 401）→ 401；
  * - 错误 token → 401。
@@ -27,7 +27,6 @@ describe('AgentPoliciesController (GET /agent-policies)', () => {
   let moduleRef: TestingModule;
 
   const agentNames: VteamAgentName[] = [
-    'vteam-plan',
     'vteam-product',
     'vteam-architect',
     'vteam-developer',
@@ -120,10 +119,10 @@ describe('AgentPoliciesController (GET /agent-policies)', () => {
       };
     };
 
-    expect(agents).toHaveLength(7);
+    expect(agents).toHaveLength(6);
     expect(agents.map((a) => a.name).sort()).toEqual([...agentNames].sort());
     for (const agent of agents) {
-      expect(agent.mode).toBe(agent.name === 'vteam-plan' ? 'all' : 'primary');
+      expect(agent.mode).toBe('primary');
       expect(typeof agent.description).toBe('string');
       expect(agent.description.length).toBeGreaterThan(0);
     }
@@ -146,9 +145,7 @@ describe('AgentPoliciesController (GET /agent-policies)', () => {
     for (const agent of agents) {
       const permission = agent.permission;
       expect(permission).not.toHaveProperty('write');
-      expect(permission.task).toBe(
-        agent.name === 'vteam-plan' ? 'allow' : 'deny',
-      );
+      expect(permission.task).toBe('deny');
       expect(permission.edit).toMatchObject({ '*': 'deny' });
       expect(permission.read).toMatchObject({ '*': 'allow' });
       // todo 4 反转：agents[].permission 零 vteam_ 键（旧断言要求非原生键必带该前缀）。
@@ -189,9 +186,7 @@ describe('AgentPoliciesController (GET /agent-policies)', () => {
       expect(role.bashDeny).toBeUndefined();
       expect(role.correction).toBeUndefined();
       expect(role.permission).not.toHaveProperty('write');
-      expect(role.permission.task).toBe(
-        name === 'vteam-plan' ? 'allow' : 'deny',
-      );
+      expect(role.permission.task).toBe('deny');
       // The tool matrix detail still exists for the server gate; it is resolved via
       // resolveByAgent (DB config.tools ?? constant allowlist), not emitted here.
       expect(ROLE_BOUNDARIES[name].toolAllows).toBeDefined();

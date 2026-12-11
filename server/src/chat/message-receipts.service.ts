@@ -112,14 +112,6 @@ export interface RoundEventPayload {
   reason?: string;
 }
 
-export interface PlanStatusChangedPayload {
-  taskId: string;
-  teamId: string;
-  channelId?: string | null;
-  from: string | null;
-  to: string;
-}
-
 export interface PendingReceiptCounts {
   pending: number;
   total: number;
@@ -978,43 +970,6 @@ export class MessageReceiptsService implements OnModuleInit, OnModuleDestroy {
       taskId: input.taskId,
       type: EVENT_TYPES.ROUND_STALE,
       payload: input,
-    });
-  }
-
-  /**
-   * 计划翻转：广播 plan.status.<to>。teamId 缺省时经任务行回查；
-   * 查不到则仅告警不抛错（事件缺席可由订阅者清单单测发现，不阻断翻转）。
-   */
-  async emitPlanStatusChanged(input: {
-    taskId: string;
-    teamId?: string | null;
-    from: string | null;
-    to: string;
-  }): Promise<void> {
-    let teamId = input.teamId ?? null;
-    if (!teamId) {
-      const task = (await this.prisma.task.findUnique({
-        where: { id: input.taskId },
-        select: { teamId: true },
-      })) as unknown as { teamId?: string | null } | null;
-      teamId = task?.teamId ?? null;
-    }
-    if (!teamId) {
-      this.logger.warn(
-        `[receipts] plan.status 事件无归属团队 task=${input.taskId} to=${input.to}（跳过广播）`,
-      );
-      return;
-    }
-    await this.emitTeamChannel({
-      teamId,
-      taskId: input.taskId,
-      type: `plan.status.${input.to}`,
-      payload: {
-        taskId: input.taskId,
-        teamId,
-        from: input.from,
-        to: input.to,
-      } satisfies PlanStatusChangedPayload,
     });
   }
 

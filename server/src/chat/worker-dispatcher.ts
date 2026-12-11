@@ -19,7 +19,6 @@ import {
   taskDirOf,
   teamDirOf,
 } from '../tasks/work-dir.util';
-import { PlanLifecycleService } from '../tasks/plan-lifecycle.service';
 import { FileStorageService } from '../uploads/uploads.service';
 import {
   CHANNEL_TYPE,
@@ -75,12 +74,6 @@ import {
   MessageDispatcher,
 } from './message-dispatcher';
 import { inferErrorType, isQuotaError } from '../workers/infer-error-type';
-import {
-  buildStalePlanHashHint,
-  isStalePlanHash,
-  normalizePlanHash,
-  selectFrozenPlanHash,
-} from '../issues/plan-hash-gate';
 import {
   hasRenderableContent,
   isStaleToolOnlyContent,
@@ -334,7 +327,7 @@ export const PENDING_INSTANCE_REF = 'pending';
 export type DispatchExecutionKind = 'execution' | 'review' | 'nudge' | 'wake';
 
 /**
- * vteam 注册的 opencode agent 名全集（`vteam-<role>` / `vteam-plan`）。
+ * vteam 注册的 opencode agent 名全集（`vteam-<role>`）。
  * 与 Todo 2 的 `VteamAgentName` + `ROLE_BOUNDARIES` 键严格一致（单一命名空间来源）。
  */
 const VTEAM_AGENT_NAMES: readonly VteamAgentName[] = [
@@ -343,13 +336,12 @@ const VTEAM_AGENT_NAMES: readonly VteamAgentName[] = [
   'vteam-developer',
   'vteam-tester',
   'vteam-project_manager',
-  'vteam-plan',
   'vteam-librarian',
 ];
 
 /**
  * 是否为 vteam 注册的 opencode agent 名（Todo 4）。
- * 仅已知角色命名空间（`vteam-<role>` / `vteam-plan`）才注入【职责边界】段；
+ * 仅已知角色命名空间（`vteam-<role>`）才注入【职责边界】段；
  * 未知 agent 名 → false，调用方省略 boundarySection（保持基线输出字节不变）。
  */
 export function isVteamAgentName(x: unknown): x is VteamAgentName {
@@ -570,22 +562,12 @@ export const TASK_TRANSITION_INSTRUCTION =
 export const HOSTED_CONFIRM_INSTRUCTION =
   '【托管模式】若当前任务开启托管（任务设置 managedMode=on），团队成员的 question/permission 请求不再弹窗给用户，改由主 Agent 确认：收到【托管确认】消息时，调用 vteam MCP 的 vteam_question_confirm 工具决策（参数细节查工具 schema）。仅主实例可调用 vteam_question_confirm。';
 
-export const HOSTED_PLAN_TODO_INSTRUCTION =
-  '【执行步骤｜计划 Tab 执行步骤卡的数据源】计划拆解后必须用 vteam_todo(action:"write", title, content?, assignee?, seq 按 1..n 缺省自增) 把步骤写入平台（落 plan_tasks，跨会话持久），完成自己负责的那一步时调 vteam_todo(action:"done", seq) 标记完成——只建 issues 不写 vteam_todo，执行步骤卡会永远是「暂无执行步骤」。步骤与 issue 的分工：步骤=有序执行序列（谁做第几步、完成态），issue=可流转的工作项。';
-
-export const HOSTED_PLAN_SIGNOFF_INSTRUCTION =
-  '【计划签署】托管模式（managedMode=on）下计划由你（主 Agent）代用户签署：定稿用 vteam_plan_finalize（pending_final→approved，托管模式额外允许 draft→approved），开始执行用 vteam_plan_confirm（approved→executing，托管模式额外允许 draft/pending_final 直推）。派发执行类工作前必须先 vteam_plan_confirm 把计划推进到 executing，否则计划会卡在 draft，且后续 vteam_plan_complete 必然报错（仅 executing 可完工）。托管模式未开启时这两个工具返回 403，此时须提示用户在计划 Tab 人工确认（确认定稿 / 确认开始执行）；若你岗位未被授予 task.complete 能力（工具返回未获授权），请 @项目经理 或 @计划员 执行。';
-
-export const HOSTED_PLAN_REVIEW_INSTRUCTION =
-  '【计划评审派发｜决定计划状态能否动】计划文档产出后，评审必须用 vteam_notify_agent 且 kind=review 派发（不带 issueId 即可绕开工单门），派发词必须带三元组：round=第几轮（首轮 1）、planVersion=版本（如 v1；已落盘的再带 planHash）、expected=评审人名单（如 架构师-1、产品经理-1）。缺任一项 reason=review-triplet 会拦截且不落库不广播。评审回执 N/N 收敛后平台自动把计划 draft→reviewing→pending_final，【计划 Tab】才会出现「确认定稿」按钮；⚠️ 只在群聊里口头说 VERDICT: APPROVE 不算收敛——没有三元组账本，状态永远停在草稿、按钮永远不出现，你和用户都会卡住。到 pending_final 后请提示用户点「确认定稿」→ approved → 再点「确认开始执行」→ executing。';
-
 /** 非主成员协作指引（替代【任务状态】/【托管模式】工具段，避免教非主成员调用必 403 的工具）。 */
 export const NON_MAIN_AGENT_NOTE =
   '【协作说明】状态流转/托管确认由主Agent操作，有事@主Agent（相关工具 vteam_task_transition / vteam_question_confirm 仅主实例可调，误调返回 403）。定向通知仅可直达主Agent，需触达其他成员时请主Agent中转，成员间直连调用将被拒绝。' +
   '回执节奏：进度汇报或非公开回执用 vteam_notify_agent（type=answer, stage=process，不唤醒主Agent）；' +
   '公开完工结论用 vteam_group_post 的 completion(targetInstanceId=主Agent,stage=end)，同一条消息清除回执并触发主Agent汇总唤醒，不要再额外发 notify_agent；' +
-  '遇阻塞/决策/依赖缺失用 type=question 或 help（立即中断唤醒主Agent，不计完工）。' +
-  '执行步骤：认领的任务步骤由主 Agent 用 vteam_todo 写入，你**自己完成时**调用 vteam_todo(action:"done", seq) 标记完成（计划 Tab 执行步骤卡据此显示进度）；先 vteam_todo(action:"list") 可查 seq。';
+  '遇阻塞/决策/依赖缺失用 type=question 或 help（立即中断唤醒主Agent，不计完工）。';
 
 /** 企微系统段（仅企微渠道注入；dispatch 侧按正文 [WeCom:] 标记判定后经 opts.isWecomChannel 传入）。 */
 export const WECOM_SYSTEM_INSTRUCTION =
@@ -595,7 +577,7 @@ export const WECOM_SYSTEM_INSTRUCTION =
  * 平台级共享块（agent-role-entity 计划 todo 3）：原在 seed 的 7 个 prompt 内各抄一份，
  * 现上提为唯一常量、由 buildSystemInstructions 对**全部内置 Agent 无条件注入**。
  * 逐行取自 `prisma/seed.ts` 的原样文本（仅移动位置，字节不变）：
- * - 团队协作规约 7 处（product/PM/architect/developer/tester/plan/librarian）→
+ * - 团队协作规约 7 处（product/PM/architect/developer/tester/librarian）→
  *   TEAM_COLLABORATION_CHARTER_INSTRUCTION。
  * - 回执铁律 4 处（product/architect/developer/tester）→ AGENT_RECEIPT_IRON_LAW_INSTRUCTION。
  */
@@ -998,7 +980,7 @@ export function buildSystemInstructions(
     // P0 条件注入：主 Agent 追加【任务状态】+【托管模式】工具段；非主成员仅给协作指引
     // （不再教非主成员调用必 403 的 vteam_task_transition / vteam_question_confirm）。
     opts?.isMainAgent
-      ? `${TASK_TRANSITION_INSTRUCTION}\n\n${HOSTED_CONFIRM_INSTRUCTION}\n\n${HOSTED_PLAN_TODO_INSTRUCTION}\n\n${HOSTED_PLAN_REVIEW_INSTRUCTION}\n\n${HOSTED_PLAN_SIGNOFF_INSTRUCTION}`
+      ? `${TASK_TRANSITION_INSTRUCTION}\n\n${HOSTED_CONFIRM_INSTRUCTION}`
       : NON_MAIN_AGENT_NOTE,
     // P0 条件注入：企微渠道才追加【企业微信】段，缺省不注入。
     opts?.isWecomChannel === true ? WECOM_SYSTEM_INSTRUCTION : '',
@@ -2230,12 +2212,6 @@ export class WorkerDispatcher
     /** 执行分类（缺省 execution；内部唤醒/轮次通知传 wake，评审传 review，催办传 nudge）。 */
     kind?: DispatchExecutionKind;
     /**
-     * 调用方携带的计划哈希（实际值，planVersion.hash sha1-8 口径；todo 3 执行认哈希）。
-     * 与冻结哈希不一致即抛错拦截；缺省 → 哈希门禁未武装（原状态门禁语义不变）。
-     * notifyAgent 层不透传本字段（各层以自有输入独立执法）。
-     */
-    planHash?: string | null;
-    /**
      * 平台内部派发（Todo 9 记忆整理）：团队直聊时不注入【团队接待】人格段——
      * 收件方此刻执行的是后台整理任务，不是接待用户开工，教它追问「可以开始了吗」只会污染 prompt。
      * 其余门禁（kind/终态任务/计划哈希）一律不变。缺省 undefined = 存量行为逐字节不变。
@@ -2279,12 +2255,6 @@ export class WorkerDispatcher
           `任务 ${taskIdForDispatch} 已终态终止 (terminal, status=${taskStatusForDispatch})：execution 派发已拒绝，请主 Agent 调用 task_create 创建新任务后再派发`,
         );
       }
-      // 计划门禁对每个目标一律生效（a_plan 角色豁免已删除）：任一目标携带过期
-      // planHash 都必须被拒，否则过期计划可经计划员目标绕过哈希门禁。
-      await this.assertPlanExecutionAllowed(
-        taskIdForDispatch,
-        input.planHash ?? null,
-      );
     }
     const ensured = await this.sessionLifecycle.ensureTeamSession(
       teamId,
@@ -2358,79 +2328,6 @@ export class WorkerDispatcher
       void err; // 故意忽略：降级路径，错误原因不改变语义
       this.logger.warn(
         `会话 ${sessionId} 复活判定失败（按保留绑定继续）: ${this.describeError(err)}`,
-      );
-      return null;
-    }
-  }
-
-  /**
-   * 计划执行门禁（todo4 第二道防线；第一道在 notifyAgent 层组装 plan-gated 返回）。
-   * 计划状态不再作为派发条件（todo 3）：状态门禁已移除，仅保留计划行兜底创建与
-   * 冻结哈希比对。调用方携带 planHash 且冻结哈希齐备时比对，不一致即抛错
-   * （报错同时命名期望/实际短哈希）；任一侧缺失 → 哈希门禁未武装（fail-open）。
-   * 读错/建行失败/未装配即 fail-open + warn。门禁对每个目标一律生效（无角色豁免）。
-   */
-  private async assertPlanExecutionAllowed(
-    taskId: string,
-    callerHash?: string | null,
-  ): Promise<void> {
-    let planLifecycle: PlanLifecycleService | null = null;
-    try {
-      planLifecycle =
-        this.moduleRef?.get(PlanLifecycleService, { strict: false }) ?? null;
-    } catch (err) {
-      void err; // 故意忽略：降级路径，错误原因不改变语义
-      this.logger.warn(
-        `门禁 PlanLifecycleService 未装配 task=${taskId}，fail-open 放行：${this.describeError(err)}`,
-      );
-      planLifecycle = null;
-    }
-    if (!planLifecycle) {
-      return;
-    }
-    try {
-      await planLifecycle.autoEnsureRow(taskId);
-    } catch (err) {
-      void err; // 故意忽略：降级路径，错误原因不改变语义
-      this.logger.warn(
-        `门禁读失败 task=${taskId}，fail-open 放行：${this.describeError(err)}`,
-      );
-      return;
-    }
-    const actual = normalizePlanHash(callerHash);
-    if (actual) {
-      const expected = await this.resolveFrozenPlanHash(taskId);
-      if (isStalePlanHash(expected, actual)) {
-        throw new Error(buildStalePlanHashHint(expected as string, actual));
-      }
-    }
-  }
-
-  /**
-   * 冻结哈希读端（todo 3；todo 2 落 frozenHash 列前过渡口径）：
-   * 任务下各轮次账本取最大 round 者 planVersion.hash。无账本/读错/
-   * 未装配 → null（哈希门禁未武装，fail-open）。只读 issues 表，不碰计划表。
-   */
-  private async resolveFrozenPlanHash(taskId: string): Promise<string | null> {
-    try {
-      const issueRepo = (this.prisma as any)?.issue;
-      if (!issueRepo || typeof issueRepo.findMany !== 'function') {
-        return null;
-      }
-      const rows = await issueRepo.findMany({
-        where: { taskId },
-        select: { description: true },
-      });
-      const descriptions: Array<string | null | undefined> = Array.isArray(rows)
-        ? rows.map(
-            (row: { description?: string | null }) => row?.description ?? null,
-          )
-        : [];
-      return selectFrozenPlanHash(descriptions);
-    } catch (err) {
-      void err; // 故意忽略：降级路径，错误原因不改变语义
-      this.logger.warn(
-        `冻结哈希读取失败 task=${taskId}，哈希门禁未武装：${this.describeError(err)}`,
       );
       return null;
     }

@@ -116,7 +116,6 @@ model Workspace {
   messageReceipts            MessageReceipt[]
   issues                     Issue[]
   artifacts                  Artifact[]
-  plans                      Plan[]
   agents                     Agent[]
   agentRoles                 AgentRole[]
   skills                     Skill[]
@@ -487,9 +486,6 @@ model Task {
   taskGroupInstances       TaskGroupInstance[]
   issues                   Issue[]
   memories                 Memory[]
-  // 2026-09-24 订正：上条"plan 域下线"已过时——plans/plan_tasks 均为 live 表，业务层经
-  // PlanLifecycleService/PlanStepsService 读写；关系保留（见 Plan 模型注释）。
-  plan                     Plan?
   messageChannelLinks      TaskMessageChannel[]
   notificationChannelLinks TaskNotificationChannel[]
 
@@ -1485,70 +1481,6 @@ model RealtimeEvent {
 // ==================================================================
 // 模型提问 / 工具权限确认域（worker 检测 serve pending → 落库 → 前端弹窗 → reply 收敛）
 // ==================================================================
-
-// ==================================================================
-// 协作计划域（vteam-team-collaboration：pl_/pt_ 前缀主键；
-// 双库兼容——不声明 Prisma enum，状态为 String 列 + 应用层常量）
-// ==================================================================
-
-// 任务执行计划（一任务一计划，taskId 唯一；status 字符串枚举：
-// draft/reviewing/pending_final/approved/rejected/executing/completed，draft 为预留态）
-// 2026-09-24 订正：上条"整体下线/保留空置"已过时——两表均为 live 表（2026-09-23 决策复活，
-// 见 plan-steps.service.ts 头注释：opencode todos 会话级易失，plan_tasks 为 durable 跨会话存储）。
-// plan_tasks 是唯一 choke 点，经 PlanStepsService 由 `vteam_todo` MCP 工具写入；
-// opencode-todos 链已退役。两表勿 DROP。
-model Plan {
-  workspaceId        String    @default("ws_default") @map("workspace_id")
-  workspace          Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  id                 String    @id // pl_ 前缀，服务层 IdGeneratorService 生成
-  taskId             String    @unique @map("task_id") // 一任务一计划
-  title              String
-  summary            String?   @db.Text
-  scopeIn            String?   @db.Text
-  scopeOut           String?   @db.Text
-  status             String // draft/reviewing/pending_final/approved/rejected/executing/completed
-  createdBy          String    @map("created_by") // 主 Agent 实例 id
-  reviewerInstanceId String?   @map("reviewer_instance_id") // 被指派评审者实例（null=用户评审/未指派)
-  rejectCount        Int       @default(0) @map("reject_count")
-  // todo2 plans 复活：用户确认审计（加法-only 可空列，todo11 确认门消费，命名锁定勿改）
-  confirmedBy        String?   @map("confirmed_by")
-  confirmedAt        DateTime? @map("confirmed_at")
-  rejectReason       String?   @map("reject_reason") @db.Text
-  // 定稿门审计（加法-only 可空列，finalize pending_final→approved 消费，命名锁定勿改）
-  finalizedBy        String?   @map("finalized_by")
-  finalizedAt        DateTime? @map("finalized_at")
-  // 定稿冻结双锚（加法-only 可空列，plan-finalize-actions todo 2 finalize 消费，命名锁定勿改）
-  frozenVersion      String?   @map("frozen_version")
-  frozenHash         String?   @map("frozen_hash")
-  createdAt          DateTime  @default(now()) @map("created_at")
-  updatedAt          DateTime  @updatedAt @map("updated_at")
-
-  task      Task       @relation(fields: [taskId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  planTasks PlanTask[]
-
-  @@index([workspaceId], map: "idx_plans_workspace")
-  @@map("plans")
-}
-
-// 计划子任务（pt_ 前缀；content 六要素 {what, mustNot, references, acceptance, qa, commit}，
-// 允许字段缺省但 what 必填；assigneeInstanceId 指派实例，同角色多实例并行分发）
-model PlanTask {
-  id                 String   @id // pt_ 前缀，服务层 IdGeneratorService 生成
-  planId             String   @map("plan_id")
-  seq                Int
-  title              String
-  content            Json // 六要素 {what, mustNot, references, acceptance, qa, commit}
-  assigneeInstanceId String?  @map("assignee_instance_id")
-  status             String // pending/in_progress/done/blocked/skipped
-  createdAt          DateTime @default(now()) @map("created_at")
-  updatedAt          DateTime @updatedAt @map("updated_at")
-
-  plan Plan @relation(fields: [planId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-
-  @@unique([planId, seq], map: "uk_plan_tasks_plan_seq")
-  @@index([planId], map: "idx_plan_tasks_plan")
-  @@map("plan_tasks")
-}
 
 // ==================================================================
 // 记忆域（memory-management：me_ 前缀主键；task|team|global 字符串枚举，

@@ -51,7 +51,6 @@ const roleTheme: Record<string, { color: string; bg: string; border: string }> =
   architect: { color: "var(--color-role-architect-color)", bg: "var(--color-role-architect-bg)", border: "var(--color-role-architect-border)" },
   developer: { color: "var(--color-role-developer-color)", bg: "var(--color-role-developer-bg)", border: "var(--color-role-developer-border)" },
   tester: { color: "var(--color-role-tester-color)", bg: "var(--color-role-tester-bg)", border: "var(--color-role-tester-border)" },
-  plan: { color: "var(--color-role-plan-color)", bg: "var(--color-role-plan-bg)", border: "var(--color-role-plan-border)" },
   librarian: { color: "var(--color-role-librarian-color)", bg: "var(--color-role-librarian-bg)", border: "var(--color-role-librarian-border)" },
   general: { color: "var(--color-role-general-color)", bg: "var(--color-role-general-bg)", border: "var(--color-role-general-border)" },
 };

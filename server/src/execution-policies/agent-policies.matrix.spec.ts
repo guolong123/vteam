@@ -28,7 +28,6 @@ describe('agent-policies matrix self-check (Todo 24 anti-drift)', () => {
     'vteam_task_transition',
     'vteam_question_confirm',
     'vteam_task_create',
-    'vteam_plan_complete',
     'vteam_team_add_member',
     'vteam_skill_create',
   ] as const;
@@ -42,14 +41,13 @@ describe('agent-policies matrix self-check (Todo 24 anti-drift)', () => {
     PLATFORM_MCP_READONLY_TOOLS.map((name) => `vteam_${name}`),
   );
 
-  it('7 agents：vteam-plan + 5 角色 + vteam-librarian（key 即 opencode agent 名）', () => {
-    expect(AGENT_NAMES).toHaveLength(7);
+  it('6 agents：5 角色 + vteam-librarian（key 即 opencode agent 名）', () => {
+    expect(AGENT_NAMES).toHaveLength(6);
     expect(AGENT_NAMES).toEqual(
       [
         'vteam-architect',
         'vteam-developer',
         'vteam-librarian',
-        'vteam-plan',
         'vteam-product',
         'vteam-project_manager',
         'vteam-tester',
@@ -74,24 +72,6 @@ describe('agent-policies matrix self-check (Todo 24 anti-drift)', () => {
     }
   });
 
-  it('vteam-plan：具 vteam_notify_agent + vteam_memory_list（读/通知）与 vteam_submit_artifact（可主动归档计划）', () => {
-    const plan = ROLE_BOUNDARIES['vteam-plan'].toolAllows;
-    expect(plan).toHaveProperty('vteam_notify_agent', 'allow');
-    expect(plan).toHaveProperty('vteam_memory_list', 'allow');
-    expect(plan).toHaveProperty('vteam_submit_artifact', 'allow');
-    // vteam-librarian 防环：仍无 notify_agent / submit_artifact（刻意拒绝，不随 plan 改动）
-    expect(ROLE_BOUNDARIES['vteam-librarian'].toolAllows).not.toHaveProperty(
-      'vteam_notify_agent',
-    );
-    expect(ROLE_BOUNDARIES['vteam-librarian'].toolAllows).not.toHaveProperty(
-      'vteam_submit_artifact',
-    );
-    expect(ROLE_BOUNDARIES['vteam-librarian'].toolAllows).toHaveProperty(
-      'vteam_memory_list',
-      'allow',
-    );
-  });
-
   it('mcpDenies ∈ MCP 注册表，且与该角色 toolAllows 互斥（补集 = 全集减 allowlist，无例外）', () => {
     for (const name of AGENT_NAMES) {
       const { toolAllows, mcpDenies } = ROLE_BOUNDARIES[name];
@@ -114,7 +94,7 @@ describe('agent-policies matrix self-check (Todo 24 anti-drift)', () => {
         edit: buildEditPermission(boundary.writeGlobs),
         read: buildReadPermission(),
         bash: boundary.bashEffect,
-        task: name === 'vteam-plan' ? 'allow' : 'deny',
+        task: 'deny',
         ...Object.fromEntries(
           VTEAM_MCP_TOOL_NAMES.map((tool) => [tool, 'allow' as const]),
         ),
@@ -123,7 +103,7 @@ describe('agent-policies matrix self-check (Todo 24 anti-drift)', () => {
       expect(expected.edit).toEqual(buildEditPermission(boundary.writeGlobs));
       expect(expected.read).toEqual(buildReadPermission());
       expect(expected.bash).toBe(boundary.bashEffect);
-      expect(expected.task).toBe(name === 'vteam-plan' ? 'allow' : 'deny');
+      expect(expected.task).toBe('deny');
       expect(expected).not.toHaveProperty('write');
       for (const tool of VTEAM_MCP_TOOL_NAMES) {
         expect(expected[tool]).toBe('allow');
@@ -173,7 +153,7 @@ describe('agent-policies matrix self-check (Todo 24 anti-drift)', () => {
       { broadcastCommand: jest.fn().mockResolvedValue(0) } as never,
     );
     const policies = await service.buildAgentPolicies();
-    expect(policies.agents).toHaveLength(7);
+    expect(policies.agents).toHaveLength(6);
     for (const agent of policies.agents) {
       expect(agent.permission).not.toHaveProperty('github_merge_pr');
       expect(policies.guard.roles[agent.name].permission).not.toHaveProperty(
@@ -212,8 +192,8 @@ describe('agent-policies matrix self-check (Todo 24 anti-drift)', () => {
       );
     });
 
-    it('返回 7 agents（vteam-plan + 5 角色 + vteam-librarian），guard.enabled === true', () => {
-      expect(policies.agents).toHaveLength(7);
+    it('返回 6 agents（5 角色 + vteam-librarian），guard.enabled === true', () => {
+      expect(policies.agents).toHaveLength(6);
       expect(policies.guard.enabled).toBe(true);
     });
 
@@ -234,14 +214,14 @@ describe('agent-policies matrix self-check (Todo 24 anti-drift)', () => {
       }
     });
 
-    it('guard role permission 与层①派生 map 一致；agents[] 为原生键投影；仅 vteam-plan task allow、无 write', () => {
+    it('guard role permission 与层①派生 map 一致；agents[] 为原生键投影；task 一律 deny、无 write', () => {
       for (const agent of policies.agents) {
         const boundary = ROLE_BOUNDARIES[agent.name];
         const expectedPermission = {
           edit: buildEditPermission(boundary.writeGlobs),
           read: buildReadPermission(),
           bash: boundary.bashEffect,
-          task: agent.name === 'vteam-plan' ? 'allow' : 'deny',
+          task: 'deny',
           ...Object.fromEntries(
             VTEAM_MCP_TOOL_NAMES.map((tool) => [tool, 'allow' as const]),
           ),
@@ -258,44 +238,15 @@ describe('agent-policies matrix self-check (Todo 24 anti-drift)', () => {
         expect(policies.guard.roles[agent.name].permission).not.toHaveProperty(
           'write',
         );
-        expect(agent.permission.task).toBe(
-          agent.name === 'vteam-plan' ? 'allow' : 'deny',
-        );
-        expect(policies.guard.roles[agent.name].permission.task).toBe(
-          agent.name === 'vteam-plan' ? 'allow' : 'deny',
-        );
+        expect(agent.permission.task).toBe('deny');
+        expect(policies.guard.roles[agent.name].permission.task).toBe('deny');
       }
     });
 
-    it('mode 仅 vteam-plan 为 all，其余为 primary', () => {
+    it('mode 一律 primary', () => {
       for (const agent of policies.agents) {
-        expect(agent.mode).toBe(
-          agent.name === 'vteam-plan' ? 'all' : 'primary',
-        );
+        expect(agent.mode).toBe('primary');
       }
-    });
-
-    it('vteam-plan 层①含 plans 窄写 + 层②含 group_post', () => {
-      const plan = policies.agents.find((a) => a.name === 'vteam-plan');
-      expect(plan).toBeDefined();
-      const edit = (plan?.permission.edit ?? {}) as Record<string, string>;
-      const plansGlobs = Object.keys(edit).filter((glob) =>
-        glob.includes('.opencode/plans'),
-      );
-      expect(plansGlobs.length).toBeGreaterThan(0);
-      for (const glob of plansGlobs) {
-        expect(edit[glob]).toBe('allow');
-      }
-      expect(policies.guard.roles['vteam-plan'].permission).toHaveProperty(
-        'vteam_group_post',
-        'allow',
-      );
-      expect(
-        Object.prototype.hasOwnProperty.call(
-          ROLE_BOUNDARIES['vteam-plan'].toolAllows,
-          'vteam_group_post',
-        ),
-      ).toBe(true);
     });
   });
 });

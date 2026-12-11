@@ -86,7 +86,6 @@ describe('TasksService.remove（DELETE /api/v1/tasks/:id）', () => {
       { broadcast: jest.fn() } as never,
       {} as never,
       {} as never,
-      {} as never,
     );
   });
 

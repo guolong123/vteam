@@ -15,7 +15,6 @@ import { NotificationDispatcherService } from '../notifications/notification-dis
 import { ExecutionPolicyService } from '../execution-policies/execution-policy.service';
 import { SkillsService } from '../skills/skills.service';
 import { GitReposService } from '../git-repos/git-repos.service';
-import { PlanLifecycleService } from '../tasks/plan-lifecycle.service';
 import { TriggerService } from '../timers/trigger.service';
 
 /**
@@ -223,10 +222,6 @@ describe('PlatformMcpService 回执结算接线（批次 A4）', () => {
         { provide: ExecutionPolicyService, useValue: {} },
         { provide: SkillsService, useValue: {} },
         { provide: GitReposService, useValue: { findAll: jest.fn() } },
-        {
-          provide: PlanLifecycleService,
-          useValue: { autoEnsureRow: jest.fn() },
-        },
         { provide: TriggerService, useValue: timers },
       ],
     }).compile();

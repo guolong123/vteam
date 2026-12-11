@@ -61,17 +61,13 @@ describe('unified agent policy fallback (Todo 5)', () => {
   });
 
   it('resolveManyByAgents：DB 行缺失的内置 agentKey → 常量派生策略（非 null），与单条解析同源', async () => {
-    const [product, plan, custom] = await serviceWith(null).resolveManyByAgents(
-      [
-        { policyId: 'ep_product', agentKey: 'product' },
-        { policyId: 'ep_plan', agentKey: 'plan' },
-        { policyId: 'ep_demo', agentKey: 'demo' },
-      ],
-    );
+    const [product, custom] = await serviceWith(null).resolveManyByAgents([
+      { policyId: 'ep_product', agentKey: 'product' },
+      { policyId: 'ep_demo', agentKey: 'demo' },
+    ]);
 
     expect(product?.tools).toEqual(ROLE_BOUNDARIES['vteam-product'].toolAllows);
-    expect(plan?.permission.task).toBe('allow');
-    expect(plan?.tools).toEqual(ROLE_BOUNDARIES['vteam-plan'].toolAllows);
+    expect(product?.permission.task).toBe('deny');
     expect(custom).toBeNull();
   });
 
@@ -220,12 +216,13 @@ describe('unified agent policy fallback (Todo 5)', () => {
 
     it('role 键被忽略：agentKey 缺席时解析名不取 vteam-<role>（规则 4 收窄）', async () => {
       const resolved = await serviceWith(editedProductRow).resolveByAgent({
-        policyId: 'ep_product',
-        role: 'product',
+        policyId: 'ep_architect',
+        role: 'tester',
       } as never);
 
-      expect(resolved?.agentName).toBe('vteam-plan');
-      expect(resolved?.agentName).not.toBe('vteam-product');
+      // 解析名取首个内置角色的兜底，绝不取 vteam-<role>（role 键被忽略）。
+      expect(resolved?.agentName).toBe('vteam-product');
+      expect(resolved?.agentName).not.toBe('vteam-tester');
     });
   });
 });

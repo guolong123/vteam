@@ -827,7 +827,7 @@ export class TeamsService implements OnModuleInit {
           });
       } catch {}
       // 任务级联（依赖 → 被依赖：先清任务子表再删任务行）：
-      // 链接表(Cascade 兜底仍显式清) → 事件/计划子任务/问题动态 → 计划/问题/产出物版本 →
+      // 链接表(Cascade 兜底仍显式清) → 事件/问题动态 → 问题/产出物版本 →
       // 产出物/记忆 → 任务消息 → 会话/实例解绑任务 → 队列 → 任务行。
       if (taskIds.length > 0) {
         await tx.taskMessageChannel.deleteMany({
@@ -839,17 +839,6 @@ export class TeamsService implements OnModuleInit {
         await tx.taskEvent.deleteMany({
           where: { taskId: { in: taskIds } },
         });
-        const plans = await tx.plan.findMany({
-          where: { taskId: { in: taskIds } },
-          select: { id: true },
-        });
-        const planIds = plans.map((p: { id: string }) => p.id);
-        if (planIds.length > 0) {
-          await tx.planTask.deleteMany({
-            where: { planId: { in: planIds } },
-          });
-        }
-        await tx.plan.deleteMany({ where: { taskId: { in: taskIds } } });
         const issues = await tx.issue.findMany({
           where: { taskId: { in: taskIds } },
           select: { id: true },

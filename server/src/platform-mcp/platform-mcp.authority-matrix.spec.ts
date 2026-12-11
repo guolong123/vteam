@@ -17,7 +17,6 @@ import { IssuesService } from '../issues/issues.service';
 import { QuestionsService } from '../questions/questions.service';
 import { GitReposService } from '../git-repos/git-repos.service';
 import { SessionLifecycleService } from '../workers/session-lifecycle.service';
-import { PlanLifecycleService } from '../tasks/plan-lifecycle.service';
 import { TasksService } from '../tasks/tasks.service';
 import {
   capabilityKeyForTool,
@@ -191,7 +190,6 @@ describe('role×tool authority matrix (server-gate-removal-tool-authority todo 9
     createByAgent: jest.Mock;
     updateTeam: jest.Mock;
   };
-  let planLifecycle: { completePlan: jest.Mock; autoEnsureRow: jest.Mock };
   let workerDispatcher: {
     dispatchAgentMention: jest.Mock;
     isAgentExecuting: jest.Mock;
@@ -234,10 +232,6 @@ describe('role×tool authority matrix (server-gate-removal-tool-authority todo 9
       createByAgent: jest.fn(),
       updateTeam: jest.fn(),
     };
-    planLifecycle = {
-      completePlan: jest.fn(),
-      autoEnsureRow: jest.fn(),
-    };
     workerDispatcher = {
       dispatchAgentMention: jest.fn().mockResolvedValue(undefined),
       isAgentExecuting: jest.fn().mockReturnValue(null),
@@ -268,7 +262,6 @@ describe('role×tool authority matrix (server-gate-removal-tool-authority todo 9
           useValue: { confirmByAgent: jest.fn(), createForPlatform: jest.fn() },
         },
         { provide: GitReposService, useValue: { findAll: jest.fn() } },
-        { provide: PlanLifecycleService, useValue: planLifecycle },
       ],
     }).compile();
     service = module.get(PlatformMcpService);
@@ -402,9 +395,6 @@ describe('role×tool authority matrix (server-gate-removal-tool-authority todo 9
         ['vteam-developer', 'vteam_task_create'],
         ['vteam-tester', 'vteam_task_transition'],
         ['vteam-librarian', 'vteam_skill_create'],
-        ['vteam-plan', 'vteam_task_create'],
-        ['vteam-plan', 'vteam_question_confirm'],
-        ['vteam-product', 'vteam_plan_complete'],
         ['vteam-product', 'vteam_skill_create'],
       ];
       for (const [agent, tool] of negatives) {
@@ -543,21 +533,6 @@ describe('role×tool authority matrix (server-gate-removal-tool-authority todo 9
         result: started,
       });
 
-      // 3) plan_complete
-      planLifecycle.completePlan.mockResolvedValue({
-        plan: { status: 'completed' },
-        idempotent: false,
-      });
-      const planComplete = await service.planComplete(ctx, {
-        taskId: 't_happy',
-        selfInstanceId: mainId,
-      });
-      steps.push({
-        step: 'plan_complete',
-        ok: planComplete.status === 'completed',
-        result: planComplete,
-      });
-
       // 4) mark-pending-review
       tasksService.transitionByAgent.mockResolvedValueOnce({
         id: 't_happy',
@@ -581,7 +556,6 @@ describe('role×tool authority matrix (server-gate-removal-tool-authority todo 9
       expect(steps.map((s) => s.step)).toEqual([
         'task_create',
         'task_transition.start',
-        'plan_complete',
         'task_transition.mark-pending-review',
       ]);
     });
@@ -655,14 +629,12 @@ function buildRealTasksService(
     unregister: jest.fn(),
     triggerMemoryHarvest: jest.fn().mockResolvedValue(undefined),
   };
-  const planLifecycle = { autoEnsureRow: jest.fn().mockResolvedValue({}) };
   return new TasksService(
     prisma as unknown as PrismaService,
     idGen as unknown as IdGeneratorService,
     realtime as unknown as RealtimeService,
     sessionLifecycle as unknown as SessionLifecycleService,
     progression as never,
-    planLifecycle as unknown as PlanLifecycleService,
   );
 }
 

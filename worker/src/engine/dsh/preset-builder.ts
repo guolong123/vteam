@@ -211,7 +211,6 @@ export const VTEAM_BUILTIN_ROLES: readonly { agentKey: string; name: string }[] 
   { agentKey: 'vteam-architect', name: '架构师' },
   { agentKey: 'vteam-developer', name: '开发者' },
   { agentKey: 'vteam-tester', name: '测试' },
-  { agentKey: 'vteam-plan', name: '计划员' },
   { agentKey: 'vteam-librarian', name: '知识管理员' },
 ];
 

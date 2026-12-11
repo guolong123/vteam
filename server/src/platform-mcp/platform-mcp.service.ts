@@ -42,7 +42,6 @@ import { ArtifactsService } from '../artifacts/artifacts.service';
 import { ARTIFACT_CATEGORIES } from '../artifacts/artifacts.constants';
 import { FileStorageService } from '../uploads/uploads.service';
 import { DEFAULT_TASK_WORK_DIR, taskDirOf } from '../tasks/work-dir.util';
-import { PlanStepsService } from '../tasks/plan-steps.service';
 import {
   SecretCommandResult,
   WorkerClient,
@@ -129,26 +128,6 @@ import {
   RECEIPT_TIMEOUT_DEFAULT_MIN,
   ReceiptNudgePayload,
 } from '../chat/receipt-nudge.handler';
-import {
-  REVIEW_TRIPLET_HINT,
-  ensureRoleViewFooter,
-  parseReviewTriplet,
-  type ReviewDispatchTriplet,
-} from '../chat/review-dispatch-triplet';
-import { REVIEW_ROUND_TIMEOUT_KIND } from '../chat/review-round-timeout.handler';
-import {
-  buildStalePlanHashHint,
-  isStalePlanHash,
-  normalizePlanHash,
-  selectFrozenPlanHash,
-} from '../issues/plan-hash-gate';
-import {
-  PLAN_LIFECYCLE_ERRORS,
-  PlanLifecycleService,
-} from '../tasks/plan-lifecycle.service';
-import { REVIEW_ROUND_TIMEOUT_MS } from '../issues/review-round-gate.service';
-import { ReviewRoundService } from '../issues/review-round.service';
-import { tryParseLedger } from '../issues/review-round-ledger';
 import { HookService } from '../triggers/hook.service';
 import {
   buildHookDedupKey,
@@ -199,7 +178,7 @@ const WECOM_CHAT_ANCHOR_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** 所有 triggered=false 拦截路径的统一人读提示：本次调用未发布，重发无用。 */
 const NOTIFY_NOT_PUBLISHED_HINT =
-  '本次调用未在群聊发布任何消息：triggered:false 不是投递失败，请勿重发；请按 reason 处理（throttled 稍后按需重派，plan-gated 待计划放行，review-triplet 补齐三元组，duplicate/dedup 说明已有在途或已发送）。';
+  '本次调用未在群聊发布任何消息：triggered:false 不是投递失败，请勿重发；请按 reason 处理（throttled 稍后按需重派，duplicate/dedup 说明已有在途或已发送）。';
 
 /**
  * A3：团队维度「无进行中任务」死路的**可执行**提示（me_0000000236）。
@@ -558,8 +537,6 @@ export interface ReadFileResult {
  * - dedup：内容幂等命中（同发送者→同目标、同归一化正文、窗口内已有行），
  *   未新建行，直接回既有 messageId。
  * - throttled：@ storm 节流拦截，未发布。
- * - plan-gated：计划门禁/哈希门禁拦截，未发布。
- * - review-triplet：评审三元组缺失拦截，未发布。
  * - no-active-task：主 agent 门禁拦截（团队当前任务非进行中，定向派活关闭），未发布。
  *   开门前只允许与主 agent 沟通；主 agent 须先建任务并流转到进行中。
  * - join-pending：子 Agent 回执（answer、目标为主 Agent）已落库记账，
@@ -575,8 +552,6 @@ export type DispatchReason =
   | 'duplicate'
   | 'dedup'
   | 'throttled'
-  | 'plan-gated'
-  | 'review-triplet'
   | 'no-active-task'
   | 'join-pending';
 
@@ -592,7 +567,6 @@ export type DispatchReason =
  * - issueBound：调用带 issueId 即 true；缺省 false（hint，不硬拦）。
  * - origMessageId：duplicate 拦因回显 issue 锁关联的原派发消息 id；
  *   dedup 命中时不写 origMessageId（messageId 本身即既有行）。
- * - review-triplet（todo 8）：kind=review 派发词缺三元组时拒绝触发并回精确 hint。
  * - dispatchAgentMention 内部返回保持 void，triggered 只在本层组装。
  * - claimed（批次 A1）：平台已受理派发 **且** 目标存在可消费的活会话。failed/archived
  *   的会话不会消费这条派发（me_0000000080：目标会话 failed 时派发永远不被消费，
@@ -610,7 +584,7 @@ export interface NotifyAgentResult {
   reason: DispatchReason;
   /** duplicate 拦因回显的原派发消息 id（todo 4 填充）。 */
   origMessageId?: string;
-  /** 阻断时的人读提示（如 plan-gated 的“计划未放行”说明）；成功时缺省。 */
+  /** 阻断时的人读提示；成功时缺省。 */
   hint?: string;
   /** true=本次派发已绑定 issue；false=未带 issueId（提醒，不硬拦）。 */
   issueBound: boolean;
@@ -790,11 +764,6 @@ export class PlatformMcpService implements OnModuleInit {
     @Optional()
     @Inject(SkillsService)
     private readonly skillsService?: SkillsService,
-    // 计划门禁（todo4 执行门禁）：缺省可空——单测/旧装配未提供时门禁 fail-open
-    // 放行；生产装配经 TasksModule（已 import）提供。
-    @Optional()
-    @Inject(PlanLifecycleService)
-    private readonly planLifecycle?: PlanLifecycleService,
     // 回执计数（todo5 待回执看板口径）：缺省可空——单测/旧装配未提供时计数
     // 回退 {pending:0,total:0}，不阻断其余字段；生产装配经 ChatModule 提供。
     @Optional()
@@ -803,23 +772,12 @@ export class PlatformMcpService implements OnModuleInit {
     @Optional()
     @Inject(TriggerService)
     private readonly timers?: TriggerService,
-    // 评审轮次账本串行写（review-round-open）：缺省可空——单测/旧装配未提供时
-    // 开轮跳过 + warn，派发本身不受影响；生产装配经 IssuesModule（已 import）提供。
-    @Optional()
-    @Inject(ReviewRoundService)
-    private readonly rounds?: ReviewRoundService,
     // agent-hook（trigger-unification todo-12）：缺省可空——单测/旧装配未提供时
     // hook_register/hook_cancel 调用抛 503 而非启动期崩溃；生产装配经 ChatModule
     //（已 import 且 export HookService，本模块单向依赖）提供，无新增模块边。
     @Optional()
     @Inject(HookService)
     private readonly hooks?: HookService,
-    // 执行步骤域（vteam_todo）：缺省可空——单测/旧装配未提供时写入类动作抛 503
-    // 而非启动期崩溃；生产装配经 TasksModule（已 import）提供，plan_tasks 读写
-    // 集中在该服务（见 plan-removal guard 的窄豁免）。
-    @Optional()
-    @Inject(PlanStepsService)
-    private readonly planSteps?: PlanStepsService,
     // 团队增员（team_add_member 团队维度）：缺省可空——单测/旧装配未提供时调用抛
     // 503 而非启动期崩溃；生产装配经 TeamsModule（已 import，导出 TeamsService）提供。
     @Optional()
@@ -2032,9 +1990,9 @@ export class PlatformMcpService implements OnModuleInit {
    * 仅表示 @ 归属，目标实例被 dispatchAgentMention 触发。
    * 1. 归属校验（selfInstanceId 与 session.teamMemberId 一致）+ 定位任务群聊频道（对齐 groupPost）。
    * 2. 目标实例校验 + 主 Agent 路由门（403 硬拦，不落库不广播）。
-   * 3. kind 归一 + forceReason 提取 → 节流门 → issue 锁 → 计划门禁+哈希门禁 →
-   *    评审三元组门：任一拦截直接返回 triggered:false + reason（notify-dedup 起
-   *    拦截路径不落库不广播，messageId:null；调用方禁止重发）。
+   * 3. kind 归一 + forceReason 提取 → 节流门 → issue 锁：任一拦截直接返回
+   *    triggered:false + reason（notify-dedup 起拦截路径不落库不广播，
+   *    messageId:null；调用方禁止重发）。
    * 4. 内容幂等探针（A2）：窗口内同对同文已有行 → 复用既有 messageId，
    *    reason=dedup，不新建行。
    * 5. 落库一条 agent 消息（sender=发送者、@目标；内容已带目标 mention 时
@@ -2043,7 +2001,7 @@ export class PlatformMcpService implements OnModuleInit {
    *    （assignWorker → createSession/bind → execute → 回复经 task.completed 回流群聊）。
    *    任务维度传 taskId；团队维度（无任务）传 teamId 直走团队路径（会话即建即得）。
    *    统一返回契约（plan-review todo 3，见 NotifyAgentResult）：
-   *    {triggered, reason: ok|duplicate|dedup|throttled|plan-gated|review-triplet|join-pending,
+   *    {triggered, reason: ok|duplicate|dedup|throttled|join-pending,
    *    origMessageId?, messageId: string|null, issueBound}（+既有 channelId/targetInstanceId）——
    *    成功 triggered=true+reason=ok；子 Agent 回执（answer、目标为主 Agent）
    *    triggered=false+reason=join-pending（消息已落库已广播、回执照记，
@@ -2077,15 +2035,14 @@ export class PlatformMcpService implements OnModuleInit {
        */
       stage?: string;
       /**
-       * 派发 kind（todo5 节流豁免；todo4 门禁复用同一参数）：
+       * 派发 kind（todo5 节流豁免）：
        * wake/round-notify 为内部派发，免 pair/task 节流预算（预算只约束外部派发）；
-       * 缺省按外部派发计预算。todo4 门禁：仅 'execution'（缺省）走计划门禁，
-       * review/nudge/wake（及 round-notify/未知取值，按内部豁免）不经门禁。
+       * 缺省按外部派发计预算。
        */
       kind?: string;
-      /** 强行绕过门禁（须同时给非空 forceReason 留审计行，否则仍被拦）。 */
+      /** 强行绕过 issue 锁（须同时给非空 forceReason，否则仍被拦）。 */
       force?: boolean;
-      /** force 绕过的审计原因（落回执行 forceReason 列）。 */
+      /** force 绕过的原因（落回执行 forceReason 列）。 */
       forceReason?: string;
       /**
        * 一等「更正」语义（批次 A2，me_0000000238）：本次派发是「对我此前发给同一
@@ -2093,15 +2050,10 @@ export class PlatformMcpService implements OnModuleInit {
        * 引用原派发 messageId（返回 origMessageId）并以本条为准。
        *
        * **不是 force**：force 是「审计留痕地强行绕过门禁」（须给非空 forceReason），
-       * supersede 不绕过任何门禁——路由 403 / 节流 / issue 锁 / 计划哈希门 / 评审
-       * 三元组门一律照旧（me_0000000238 的死路正因 force 败给 dedup 而非缺审计豁免）。
+       * supersede 不绕过任何门禁——路由 403 / 节流 / issue 锁一律照旧
+       * （me_0000000238 的死路正因 force 败给 dedup 而非缺审计豁免）。
        */
       supersede?: boolean;
-      /**
-       * 调用方携带的计划哈希（实际值，planVersion.hash sha1-8 口径；todo 3 执行认哈希）。
-       * 与冻结哈希不一致即 plan-gated 拦截；缺省 → 哈希门禁未武装（原门禁语义不变）。
-       */
-      planHash?: string;
       /** 回执超时分钟数（缺省 30，与 RECEIPT_TIMEOUT_DEFAULT_MIN 同源；范围 1-1440；仅 execution 派发记账并排平台自动催办）。 */
       receiptTimeoutMin?: number;
     },
@@ -2350,66 +2302,6 @@ export class PlatformMcpService implements OnModuleInit {
         };
       }
     }
-    // force 是否绕过了计划哈希门禁：审计行需 messageId，故只记标记，落库后补写。
-    let forceBypassedPlanGate = false;
-    if (kind === 'execution' && !isTeam && effTaskId) {
-      // 计划状态不再作为派发门禁（todo 3）：仅保留计划行兜底创建 + 冻结哈希比对。
-      // a_plan 角色豁免已删除（todo 3）：哈希门禁对每个目标一律生效，否则过期
-      // planHash 可经计划员目标绕过。
-      await this.ensurePlanRowForDispatch(effTaskId);
-      const callerHash = normalizePlanHash(args.planHash);
-      let staleHash: { expected: string; actual: string } | null = null;
-      if (callerHash) {
-        const expected = await this.resolveFrozenPlanHash(effTaskId);
-        if (isStalePlanHash(expected, callerHash)) {
-          staleHash = { expected: expected as string, actual: callerHash };
-        }
-      }
-      if (staleHash) {
-        if (!forceReason) {
-          const stale = staleHash;
-          this.logger.warn(
-            `[mcp] notify_agent 哈希门禁拦截 task=${effTaskId} expected=${stale.expected} actual=${stale.actual}（未发布）`,
-          );
-          return {
-            messageId: null,
-            channelId: channel.id,
-            targetInstanceId: args.targetInstanceId,
-            triggered: false,
-            reason: 'plan-gated',
-            hint: `${buildStalePlanHashHint(stale.expected, stale.actual)}；${NOTIFY_NOT_PUBLISHED_HINT}`,
-            issueBound: !!args.issueId,
-            claimed: false,
-            sessionStatus: await probeSessionStatus(),
-          };
-        }
-        forceBypassedPlanGate = true;
-      }
-    }
-    // 评审三元组门（todo 8，docs 33 §3.2：唯一 choke 点选 notifyAgent——
-    // dispatchAgentMention 返回 void 无法回精确 hint，且内部 wake/round-notify
-    // 走 kind=wake 永不命中本门；worker-dispatcher 层不加第二道检查）。
-    // kind=review 派发词须携带 round + planVersion(+hash) + expected 名单，
-    // 缺三元组 → 拒绝触发并回精确 hint（修订不开始；未落库未广播）。
-    if (kind === 'review') {
-      const triplet = parseReviewTriplet(args.content);
-      if (!triplet.ok) {
-        this.logger.warn(
-          `[mcp] notify_agent 评审三元组缺失 to=${args.targetInstanceId} missing=${triplet.missing?.join(',')}（未发布）`,
-        );
-        return {
-          messageId: null,
-          channelId: channel.id,
-          targetInstanceId: args.targetInstanceId,
-          triggered: false,
-          reason: 'review-triplet',
-          hint: `${REVIEW_TRIPLET_HINT}；${NOTIFY_NOT_PUBLISHED_HINT}`,
-          issueBound: !!args.issueId,
-          claimed: false,
-          sessionStatus: await probeSessionStatus(),
-        };
-      }
-    }
     // A2 内容幂等：窗口内同发送者→同目标已有同归一化正文行时复用其
     // messageId，不新建行、不重触发。读错 fail-open（告警后继续落库）。
     //
@@ -2496,36 +2388,6 @@ export class PlatformMcpService implements OnModuleInit {
       { type: 'channel', id: channel.id },
     );
 
-    if (forceBypassedPlanGate && forceReason && effTaskId) {
-      await this.writeForceAuditReceipt({
-        messageId: message.id,
-        taskId: effTaskId,
-        teamId: notifyTeamId,
-        fromInstanceId: args.selfInstanceId,
-        toInstanceId: args.targetInstanceId,
-        content: args.content,
-        issueId: args.issueId ?? null,
-        forceReason,
-      });
-    }
-    // review 开轮（best-effort sidecar）：落库成功后执行，失败不阻断派发。
-    if (kind === 'review') {
-      const triplet = parseReviewTriplet(args.content);
-      if (triplet.ok && triplet.triplet) {
-        try {
-          await this.openReviewRound(triplet.triplet, {
-            taskId: effTaskId,
-            teamId: notifyTeamId,
-            issueId: args.issueId,
-            callerInstanceId: args.selfInstanceId,
-          });
-        } catch (err) {
-          this.logger.warn(
-            `[mcp] review-round 开轮失败（不阻断派发） to=${args.targetInstanceId}：${err instanceof Error ? err.message : String(err)}`,
-          );
-        }
-      }
-    }
     // ---- reply-join 行为矩阵（type/stage）：type/stage 提前解析，
     // sub→main 的 answer 报告走 join 抑制分支（teamMainId 复用路由门已解析值，不再查库）。
     // 子 Agent 回执（answer、任意 stage、任意 kind）永不在主 Agent 上开执行 turn：
@@ -2646,10 +2508,8 @@ export class PlatformMcpService implements OnModuleInit {
         );
       }
     }
-    // 放行派发嵌入视角边界（todo 8，docs 33 §3.5；非 review 原样透传）。
     // join 抑制分支跳过：在主 Agent 上不开执行 turn（消息已落库已广播，回执照记）。
-    const dispatchText =
-      kind === 'review' ? ensureRoleViewFooter(finalText) : finalText;
+    const dispatchText = finalText;
     if (!isJoinReport) {
       if (effIsTeam && execTeamId) {
         await this.workerDispatcher.dispatchAgentMention({
@@ -3657,44 +3517,6 @@ export class PlatformMcpService implements OnModuleInit {
   }
 
   /**
-   * 计划行兜底建行（原 checkPlanExecutionAllowed 的状态读端）：执行派发前确保 plans 行
-   * 存在（plan_complete → loadWritablePlan 依赖该行；无行则建 draft）。
-   * 计划状态不再作为派发门禁（todo 3）：状态门禁已移除，仅保留行创建副作用；
-   * 读错/建行失败/未装配即 fail-open + warn（永不转 fail-closed）。
-   */
-  private async ensurePlanRowForDispatch(taskId: string): Promise<void> {
-    try {
-      if (!this.planLifecycle) {
-        return;
-      }
-      await this.planLifecycle.autoEnsureRow(taskId);
-    } catch (err) {
-      this.logger.warn(
-        `[mcp] plans 兜底建行失败 task=${taskId}，fail-open 放行：${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-  }
-
-  private async resolveFrozenPlanHash(taskId: string): Promise<string | null> {
-    try {
-      const rows = await this.prisma.issue.findMany({
-        where: { taskId },
-        select: { description: true },
-      });
-      return selectFrozenPlanHash(
-        (Array.isArray(rows) ? rows : []).map(
-          (row: { description?: string | null }) => row?.description ?? null,
-        ),
-      );
-    } catch (err) {
-      this.logger.warn(
-        `[mcp] 冻结哈希读取失败 task=${taskId}，哈希门禁未武装：${err instanceof Error ? err.message : String(err)}`,
-      );
-      return null;
-    }
-  }
-
-  /**
    * join 报告行审计记账（v1.0.3 D4/D5）：sub→main 的 answer 报告不立 pending 债，
    * 落库即 acked（纯审计行）——不排自动催办 timer、不入 fan-out pending 计数、
    * 不参与到期扫描；消灭回执错误轴向（from=sub）触发的幽灵 drain 与 join 行
@@ -3750,223 +3572,6 @@ export class PlatformMcpService implements OnModuleInit {
         );
       }
       // P2002（含主键冲突极端形态）→ 同内容报告重复，审计行已存在，静默跳过
-    }
-  }
-
-  /**
-   * force 绕过审计行（todo4）：门禁被 force+原因绕过时记账（kind=dispatch，
-   * forceReason 落库）。wake/round-notify 保留位永不写入——豁免路径不经过本方法。
-   * 写失败仅 warn，不阻断已放行的派发。
-   */
-  private async writeForceAuditReceipt(input: {
-    messageId: string;
-    taskId: string | null;
-    teamId: string | null;
-    fromInstanceId: string;
-    toInstanceId: string;
-    content: string;
-    issueId: string | null;
-    forceReason: string;
-  }): Promise<void> {
-    try {
-      if (!input.teamId) {
-        this.logger.warn(
-          `[mcp] force 审计行缺团队归属 message=${input.messageId}，跳过记账`,
-        );
-        return;
-      }
-      await this.prisma.messageReceipt.create({
-        data: {
-          id: await this.idGen.nextId('mr'),
-          messageId: input.messageId,
-          fromInstanceId: input.fromInstanceId,
-          toInstanceId: input.toInstanceId,
-          taskId: input.taskId,
-          teamId: input.teamId,
-          summary: input.content.slice(0, 100),
-          status: MESSAGE_RECEIPT_STATUSES.pending,
-          dedupKey: buildMessageReceiptDedupKey({
-            fromInstanceId: input.fromInstanceId,
-            toInstanceId: input.toInstanceId,
-            content: input.content,
-          }),
-          issueId: input.issueId,
-          expiresAt: new Date(Date.now() + 30 * 60 * 1000),
-          kind: MESSAGE_RECEIPT_KINDS.dispatch,
-          forceReason: input.forceReason,
-        },
-      });
-    } catch (err) {
-      this.logger.warn(
-        `[mcp] force 审计行落库失败 message=${input.messageId}（不阻断派发）：${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-  }
-
-  private async openReviewRound(
-    triplet: ReviewDispatchTriplet,
-    opts: {
-      taskId: string | null;
-      teamId: string | null;
-      issueId?: string;
-      callerInstanceId: string;
-    },
-  ): Promise<void> {
-    let hostIssueId: string | null = opts.issueId ?? null;
-    if (!hostIssueId && opts.taskId) {
-      hostIssueId = await this.findReviewRoundHost(opts.taskId);
-    }
-    if (!hostIssueId) {
-      if (!opts.taskId) {
-        this.logger.warn(
-          `[mcp] review-round 开轮跳过（团队维度无 issueId 且无 taskId，无法定位宿主）`,
-        );
-        return;
-      }
-      try {
-        const created = await this.issuesService.createByAgent(
-          opts.callerInstanceId,
-          opts.taskId,
-          {
-            taskId: opts.taskId,
-            title: `计划评审 R${triplet.round} ${triplet.planVersion}`,
-          },
-        );
-        hostIssueId =
-          ((created as unknown as { id?: unknown } | null)?.id as string) ??
-          null;
-      } catch (err) {
-        this.logger.warn(
-          `[mcp] review-round 宿主 issue 创建失败 task=${opts.taskId}（不阻断派发）：${err instanceof Error ? err.message : String(err)}`,
-        );
-        return;
-      }
-      if (!hostIssueId) {
-        this.logger.warn(
-          `[mcp] review-round 宿主 issue 创建返回缺 id task=${opts.taskId}（不阻断派发）`,
-        );
-        return;
-      }
-    }
-    if (!this.rounds) {
-      this.logger.warn(
-        `[mcp] review-round 开轮跳过 issue=${hostIssueId}（ReviewRoundService 未装配，不阻断派发）`,
-      );
-      return;
-    }
-    let existing: ReturnType<typeof tryParseLedger> = null;
-    try {
-      const host = await this.prisma.issue.findUnique({
-        where: { id: hostIssueId },
-        select: { description: true },
-      });
-      existing = tryParseLedger(
-        (host as unknown as { description?: string | null } | null)
-          ?.description ?? null,
-      );
-    } catch (err) {
-      this.logger.warn(
-        `[mcp] review-round 账本读取失败 issue=${hostIssueId}（fail-closed 跳过开轮，不覆盖终态，不阻断派发）：${err instanceof Error ? err.message : String(err)}`,
-      );
-      return;
-    }
-    if (existing) {
-      const terminal =
-        existing.status === 'complete' || existing.status === 'stale';
-      if (terminal && triplet.round <= existing.round) {
-        this.logger.warn(
-          `[mcp] review-round 重派跳过 issue=${hostIssueId} R${triplet.round}（终态 ${existing.status} R${existing.round} 不回退 collecting，不阻断派发）`,
-        );
-        return;
-      }
-      if (triplet.round < existing.round) {
-        this.logger.warn(
-          `[mcp] review-round 旧轮重派跳过 issue=${hostIssueId} R${triplet.round}（当前 R${existing.round}，不覆盖 expected/timeout，不阻断派发）`,
-        );
-        return;
-      }
-    }
-    const timeoutAt = new Date(Date.now() + REVIEW_ROUND_TIMEOUT_MS);
-    try {
-      await this.rounds.applyRoundUpdate(hostIssueId, {
-        round: triplet.round,
-        planVersion: {
-          version: triplet.planVersion,
-          hash: triplet.planHash,
-        },
-        expected: [...triplet.expected],
-        ...(opts.taskId ? { taskId: opts.taskId } : {}),
-        status: 'collecting',
-        timeoutAt: timeoutAt.toISOString(),
-      });
-    } catch (err) {
-      this.logger.warn(
-        `[mcp] review-round 账本写入失败 issue=${hostIssueId}（不阻断派发）：${err instanceof Error ? err.message : String(err)}`,
-      );
-      return;
-    }
-    await this.scheduleReviewRoundTimeout({
-      issueId: hostIssueId,
-      taskId: opts.taskId,
-      teamId: opts.teamId,
-      round: triplet.round,
-      timeoutAt,
-    });
-  }
-
-  private async findReviewRoundHost(taskId: string): Promise<string | null> {
-    try {
-      const rows = (await this.prisma.issue.findMany({
-        where: { taskId },
-        orderBy: { updatedAt: 'desc' },
-        take: 20,
-        select: { id: true, description: true },
-      })) as unknown as Array<{ id: string; description?: string | null }>;
-      for (const row of rows ?? []) {
-        if (tryParseLedger(row?.description ?? null)) return row.id;
-      }
-      return null;
-    } catch (err) {
-      this.logger.warn(
-        `[mcp] review-round 宿主查找失败 task=${taskId}（走创建兜底）：${err instanceof Error ? err.message : String(err)}`,
-      );
-      return null;
-    }
-  }
-
-  private async scheduleReviewRoundTimeout(input: {
-    issueId: string;
-    taskId: string | null;
-    teamId: string | null;
-    round: number;
-    timeoutAt: Date;
-  }): Promise<void> {
-    try {
-      if (!this.timers) {
-        this.logger.warn(
-          `[mcp] review-round 超时 timer 跳过 issue=${input.issueId} R${input.round}（TriggerService 未装配，不阻断派发）`,
-        );
-        return;
-      }
-      await this.timers.schedule(
-        REVIEW_ROUND_TIMEOUT_KIND,
-        input.timeoutAt,
-        {
-          issueId: input.issueId,
-          taskId: input.taskId,
-          teamId: input.teamId,
-          round: input.round,
-        },
-        buildTriggerDedupKey(
-          TRIGGER_KIND.REVIEW_ROUND_TIMEOUT,
-          input.issueId,
-          input.round,
-        ),
-      );
-    } catch (err) {
-      this.logger.warn(
-        `[mcp] review-round 超时 timer 排期失败 issue=${input.issueId}（不阻断派发）：${err instanceof Error ? err.message : String(err)}`,
-      );
     }
   }
 
@@ -6237,7 +5842,7 @@ export class PlatformMcpService implements OnModuleInit {
       roleKey: string;
       capabilities: Record<string, boolean>;
     } | null;
-    /** 调用方 opencode agent 名（`vteam-<role>`，无 role 回退 `vteam-plan`）。 */
+    /** 调用方 opencode agent 名（`vteam-<role>`，无 role 回退 agentKey）。 */
     agentName: string;
     promptSummary: string;
     promptTruncated: boolean;
@@ -6261,6 +5866,7 @@ export class PlatformMcpService implements OnModuleInit {
           select: {
             id: true,
             name: true,
+            agentKey: true,
             prompt: true,
             defaultModelId: true,
           },
@@ -6306,7 +5912,9 @@ export class PlatformMcpService implements OnModuleInit {
       workDir: profile.workDir,
       defaultModelId: profile.agent.defaultModelId,
       effectivePermission,
-      agentName: roleKey ? `vteam-${roleKey}` : 'vteam-plan',
+      agentName: roleKey
+        ? `vteam-${roleKey}`
+        : `vteam-${profile.agent.agentKey ?? 'developer'}`,
       promptSummary: truncated ? prompt.slice(0, 500) : prompt,
       promptTruncated: truncated,
     };
@@ -7009,248 +6617,6 @@ export class PlatformMcpService implements OnModuleInit {
       stderr,
       stdoutTruncated: stdoutCut || input.result?.stdoutTruncated === true,
       stderrTruncated: stderrCut || input.result?.stderrTruncated === true,
-    };
-  }
-
-  /**
-   * plan_complete：标记计划执行完成（executing→completed）。
-   * 归属校验（assertWorkerTask）→ PlanLifecycleService.completePlan（仅 executing 可完工，
-   * 已 completed 幂等返回）。身份门禁（原「仅主成员」403）已移除：调用权限由调用方 ROLE
-   * 的 toolAllows 决定。
-   */
-  async planComplete(
-    ctx: PlatformMcpContext,
-    args: { taskId: string; selfInstanceId?: string },
-  ): Promise<{ taskId: string; status: string; idempotent: boolean }> {
-    args.selfInstanceId = await this.assertWorkerTask(
-      ctx,
-      args.taskId,
-      args.selfInstanceId,
-    );
-
-    if (!this.planLifecycle) {
-      throw new ServiceUnavailableException({
-        code: PLAN_LIFECYCLE_ERRORS.PLAN_COMPLETE_UNAVAILABLE,
-        message: '计划服务未装配，暂不可标记完工',
-      });
-    }
-
-    const result = await this.planLifecycle.completePlan(args.taskId, {
-      userId: args.selfInstanceId,
-      userName: null,
-      instanceId: args.selfInstanceId,
-    });
-    this.logger.log(
-      `[plan-complete] 主 Agent 标记计划完工 task=${args.taskId} status=${result.plan.status} idempotent=${result.idempotent}`,
-    );
-    return {
-      taskId: args.taskId,
-      status: result.plan.status,
-      idempotent: result.idempotent,
-    };
-  }
-
-  /**
-   * 托管模式计划签署门禁：团队 managedMode=on 且调用方为团队主 Agent 成员，
-   * 才允许由 Agent 代用户签署（否则 403 并指向计划 Tab 人工确认入口）。
-   */
-  private async assertManagedPlanSignOff(
-    taskId: string,
-    selfInstanceId?: string,
-  ): Promise<void> {
-    const teamId = await this.teamIdOfTask(taskId);
-    const team = teamId
-      ? await this.prisma.team.findUnique({
-          where: { id: teamId },
-          select: { managedMode: true, mainAgentMemberId: true },
-        })
-      : null;
-    const row = team as {
-      managedMode?: boolean | null;
-      mainAgentMemberId?: string | null;
-    } | null;
-    if (row?.managedMode !== true) {
-      throw new ForbiddenException({
-        code: PLAN_LIFECYCLE_ERRORS.PLAN_MANAGED_MODE_DISABLED,
-        message:
-          '当前团队未开启托管模式，计划签署须由用户在计划 Tab 人工确认（确认定稿 / 确认开始执行）。',
-      });
-    }
-    if (row.mainAgentMemberId !== selfInstanceId) {
-      throw new ForbiddenException({
-        code: PLAN_LIFECYCLE_ERRORS.PLAN_MANAGED_MODE_MAIN_ONLY,
-        message: '托管模式下计划签署仅限团队主 Agent 调用。',
-      });
-    }
-  }
-
-  /**
-   * plan_finalize：确认定稿（pending_final→approved；托管模式额外允许 draft→approved）。
-   * 归属校验 → 托管模式主 Agent 门禁 → PlanLifecycleService.confirmPlan(action:'finalize')。
-   */
-  async planFinalize(
-    ctx: PlatformMcpContext,
-    args: { taskId: string; selfInstanceId?: string },
-  ): Promise<{
-    taskId: string;
-    status: string;
-    idempotent: boolean;
-    action: string;
-  }> {
-    args.selfInstanceId = await this.assertWorkerTask(
-      ctx,
-      args.taskId,
-      args.selfInstanceId,
-    );
-    if (!this.planLifecycle) {
-      throw new ServiceUnavailableException({
-        code: PLAN_LIFECYCLE_ERRORS.PLAN_COMPLETE_UNAVAILABLE,
-        message: '计划服务未装配，暂不可确认定稿',
-      });
-    }
-    await this.assertManagedPlanSignOff(args.taskId, args.selfInstanceId);
-    const result = await this.planLifecycle.confirmPlan(args.taskId, {
-      userId: args.selfInstanceId,
-      userName: null,
-      action: 'finalize',
-      managed: true,
-    });
-    this.logger.log(
-      `[plan-finalize] 托管模式主 Agent 确认定稿 task=${args.taskId} status=${result.plan.status} idempotent=${result.idempotent}`,
-    );
-    return {
-      taskId: args.taskId,
-      status: result.plan.status,
-      idempotent: result.idempotent,
-      action: result.action,
-    };
-  }
-
-  /**
-   * plan_confirm：确认开始执行（approved→executing；托管模式允许 draft/pending_final 直推执行）。
-   * 归属校验 → 托管模式主 Agent 门禁 → PlanLifecycleService.confirmPlan(action:'confirm')。
-   */
-  async planConfirm(
-    ctx: PlatformMcpContext,
-    args: { taskId: string; selfInstanceId?: string },
-  ): Promise<{
-    taskId: string;
-    status: string;
-    idempotent: boolean;
-    action: string;
-  }> {
-    args.selfInstanceId = await this.assertWorkerTask(
-      ctx,
-      args.taskId,
-      args.selfInstanceId,
-    );
-    if (!this.planLifecycle) {
-      throw new ServiceUnavailableException({
-        code: PLAN_LIFECYCLE_ERRORS.PLAN_COMPLETE_UNAVAILABLE,
-        message: '计划服务未装配，暂不可确认开始执行',
-      });
-    }
-    await this.assertManagedPlanSignOff(args.taskId, args.selfInstanceId);
-    const result = await this.planLifecycle.confirmPlan(args.taskId, {
-      userId: args.selfInstanceId,
-      userName: null,
-      action: 'confirm',
-      managed: true,
-    });
-    this.logger.log(
-      `[plan-confirm] 托管模式主 Agent 确认开始执行 task=${args.taskId} status=${result.plan.status} idempotent=${result.idempotent}`,
-    );
-    return {
-      taskId: args.taskId,
-      status: result.plan.status,
-      idempotent: result.idempotent,
-      action: result.action,
-    };
-  }
-
-  /**
-   * vteam_todo：计划执行步骤读写（薄委托——plan_tasks 的读写全部集中在
-   * PlanStepsService，这样 plan-removal guard 只需窄豁免那一个文件）。
-   * 归属：assertWorkerTask（防跨任务/冒充）；契约见 PlanStepsService 文档：
-   * write 幂等（planId+seq upsert）、done 需 seq（miss → 404）、list 按 seq 升序。
-   */
-  async vteamTodo(
-    ctx: PlatformMcpContext,
-    args: {
-      taskId: string;
-      action: 'write' | 'done' | 'list';
-      seq?: number;
-      title?: string;
-      content?: string;
-      status?: 'pending' | 'in_progress' | 'done' | 'blocked' | 'skipped';
-      assignee?: string;
-      selfInstanceId?: string;
-    },
-  ): Promise<{
-    action: string;
-    seq?: number;
-    title?: string;
-    status?: string;
-    assignee?: string | null;
-    steps?: unknown[];
-  }> {
-    args.selfInstanceId = await this.assertWorkerTask(
-      ctx,
-      args.taskId,
-      args.selfInstanceId,
-    );
-    if (!this.planSteps) {
-      throw new ServiceUnavailableException({
-        code: PLAN_LIFECYCLE_ERRORS.PLAN_COMPLETE_UNAVAILABLE,
-        message: '计划步骤服务未装配，暂不可使用 vteam_todo',
-      });
-    }
-
-    if (args.action === 'list') {
-      return {
-        action: 'list',
-        steps: await this.planSteps.listSteps(args.taskId),
-      };
-    }
-
-    if (args.action === 'done') {
-      if (typeof args.seq !== 'number') {
-        throw new BadRequestException(
-          'action=done 必须提供 seq（按 planId+seq 定位步骤）',
-        );
-      }
-      const step = await this.planSteps.markDone(args.taskId, args.seq);
-      this.logger.log(
-        `[vteam_todo] 步骤完成 task=${args.taskId} seq=${step.seq} by=${args.selfInstanceId}`,
-      );
-      return {
-        action: 'done',
-        seq: step.seq,
-        title: step.title,
-        status: step.status,
-        assignee: step.assignee,
-      };
-    }
-
-    if (!args.title || !args.title.trim()) {
-      throw new BadRequestException('action=write 必须提供 title');
-    }
-    const step = await this.planSteps.writeStep(args.taskId, {
-      seq: args.seq,
-      title: args.title,
-      content: args.content,
-      status: args.status,
-      assignee: args.assignee,
-    });
-    this.logger.log(
-      `[vteam_todo] 步骤写入 task=${args.taskId} seq=${step.seq} status=${step.status} by=${args.selfInstanceId}`,
-    );
-    return {
-      action: 'write',
-      seq: step.seq,
-      title: step.title,
-      status: step.status,
-      assignee: step.assignee,
     };
   }
 

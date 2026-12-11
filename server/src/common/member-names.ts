@@ -2,7 +2,7 @@
  * 成员默认中文姓名生成（种子与新建共用规则）。
  *
  * 规则：<姓><中文序号><岗位末字>，例如开发者第 1 位 = 胡一开、第 2 位 = 胡二开。
- * 岗位 key 取 AgentRole.key（product/project_manager/architect/developer/tester/plan/librarian）。
+ * 岗位 key 取 AgentRole.key（product/project_manager/architect/developer/tester/librarian）。
  */
 const NAME_PARTS: Record<string, { surname: string; tail: string }> = {
   product: { surname: '苏', tail: '产' },
@@ -10,7 +10,6 @@ const NAME_PARTS: Record<string, { surname: string; tail: string }> = {
   architect: { surname: '林', tail: '架' },
   developer: { surname: '胡', tail: '开' },
   tester: { surname: '秦', tail: '测' },
-  plan: { surname: '许', tail: '计' },
   librarian: { surname: '文', tail: '知' },
 };
 

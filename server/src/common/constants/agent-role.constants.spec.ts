@@ -25,12 +25,12 @@ describe('agent-role.constants（agent_roles 单一事实来源）', () => {
     expect(AGENT_ROLE_TYPES).toEqual({ builtin: 'builtin', custom: 'custom' });
   });
 
-  it('恰有 7 个内置角色，key/name/id/defaultAgentId/sortOrder 齐全且互异', () => {
-    expect(BUILTIN_AGENT_ROLES).toHaveLength(7);
-    expect(new Set(BUILTIN_AGENT_ROLES.map((r) => r.key)).size).toBe(7);
-    expect(new Set(BUILTIN_AGENT_ROLES.map((r) => r.id)).size).toBe(7);
+  it('恰有 6 个内置角色，key/name/id/defaultAgentId/sortOrder 齐全且互异', () => {
+    expect(BUILTIN_AGENT_ROLES).toHaveLength(6);
+    expect(new Set(BUILTIN_AGENT_ROLES.map((r) => r.key)).size).toBe(6);
+    expect(new Set(BUILTIN_AGENT_ROLES.map((r) => r.id)).size).toBe(6);
     expect(BUILTIN_AGENT_ROLES.map((r) => r.sortOrder)).toEqual([
-      1, 2, 3, 4, 5, 6, 7,
+      1, 2, 3, 4, 5, 7,
     ]);
     for (const role of BUILTIN_AGENT_ROLES) {
       expect(role.defaultAgentId).toBeTruthy();
@@ -82,7 +82,7 @@ describe('agent-role.constants（agent_roles 单一事实来源）', () => {
     );
   });
 
-  it('BUILTIN_ROLE_CAPABILITY_MAPS 恰覆盖 7 内置岗 × 31 目录键（键序 = 目录序）', () => {
+  it('BUILTIN_ROLE_CAPABILITY_MAPS 恰覆盖 6 内置岗 × 29 目录键（键序 = 目录序）', () => {
     expect(Object.keys(BUILTIN_ROLE_CAPABILITY_MAPS).sort()).toEqual(
       BUILTIN_AGENT_ROLES.map((r) => r.key).sort(),
     );
@@ -93,15 +93,15 @@ describe('agent-role.constants（agent_roles 单一事实来源）', () => {
     }
   });
 
-  it('契约：project_manager = 全 31 点 true（显式覆盖，不按 ROLE_BOUNDARIES 派生）', () => {
+  it('契约：project_manager = 全 29 点 true（显式覆盖，不按 ROLE_BOUNDARIES 派生）', () => {
     const pm = BUILTIN_ROLE_CAPABILITY_MAPS.project_manager;
-    expect(Object.keys(pm)).toHaveLength(35);
+    expect(Object.keys(pm)).toHaveLength(33);
     for (const key of PLATFORM_CAPABILITY_KEYS) {
       expect(`${key}=${pm[key]}`).toBe(`${key}=true`);
     }
   });
 
-  it('契约：其余 6 内置岗矩阵 ⊆ ROLE_BOUNDARIES 全组放行派生集（只收窄，绝不超授权）', () => {
+  it('契约：其余内置岗矩阵 ⊆ ROLE_BOUNDARIES 全组放行派生集（只收窄，绝不超授权）', () => {
     for (const role of BUILTIN_AGENT_ROLES) {
       if (role.key === 'project_manager') continue;
       const map = BUILTIN_ROLE_CAPABILITY_MAPS[role.key];
@@ -133,7 +133,7 @@ describe('agent-role.constants（agent_roles 单一事实来源）', () => {
     expect(buildFactoryCapabilityMatrix()['secret.command']).toBe(true);
   });
 
-  it('外部 3 岗定义：key 清单/平台 Agent 槽位/sortOrder 紧随内置 1..7/一行式 rolePrompt', () => {
+  it('外部 3 岗定义：key 清单/平台 Agent 槽位/sortOrder 紧随内置/一行式 rolePrompt', () => {
     expect(EXTERNAL_AGENT_ROLES.map((r) => r.key)).toEqual([
       'sisyphus',
       'prometheus',

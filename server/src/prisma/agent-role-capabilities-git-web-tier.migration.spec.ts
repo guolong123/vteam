@@ -107,8 +107,9 @@ describe('T11 三键存量回填迁移 20260929000000', () => {
   };
 
   it('每条语句都写且仅写一个 T11 键；每个键都有一条 NOT IN 语句覆盖其余行', () => {
-    // 显式岗位的条数随派生结果而变（read 2 条、write 2 条、browse 1 条——7 岗 browse 全 true），
-    // 所以这里断言「结构」而非「固定条数」：每键必有 1 条 NOT IN，且 NOT IN 名单恒含全部 10 岗。
+    // 显式岗位的条数随派生结果而变（read 2 条、write 2 条、browse 1 条），
+    // 所以这里断言「结构」而非「固定条数」：每键必有 1 条 NOT IN，且 NOT IN 名单恒含
+    // 迁移编写时存在的全部岗位（历史迁移不随计划模式下线变化）。
     for (const a of parsed) {
       expect(T11_KEYS).toContain(a.key as (typeof T11_KEYS)[number]);
     }
@@ -116,10 +117,14 @@ describe('T11 三键存量回填迁移 20260929000000', () => {
       const negated = parsed.filter((a) => a.key === key && a.negated);
       expect(negated).toHaveLength(1);
       expect(negated[0].keys).toEqual(
-        expect.arrayContaining([...BUILTIN_KEYS, ...EXTERNAL_AGENT_ROLE_KEYS]),
+        expect.arrayContaining([
+          ...BUILTIN_KEYS,
+          'plan',
+          ...EXTERNAL_AGENT_ROLE_KEYS,
+        ]),
       );
       expect(negated[0].keys).toHaveLength(
-        BUILTIN_KEYS.length + EXTERNAL_AGENT_ROLE_KEYS.length,
+        BUILTIN_KEYS.length + 1 + EXTERNAL_AGENT_ROLE_KEYS.length,
       );
     }
   });

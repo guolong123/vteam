@@ -7,11 +7,11 @@ import { LANDING_ADMIN } from "@/lib/landing";
  * 覆盖 37a1b0c（refactor(web): remove agent picker from message input）：
  * 1. 选择器消失：会话页输入区无 `message-agent-select` testid，全页零 `<select>`
  *   （message-input.tsx 的选择器渲染块 + 4 props 已删；唯一调用方即此页）。
- * 2. `@` 提及可用：输入 `@` 弹出候选（含计划员-1），点击插入 `@名称 `。
+ * 2. `@` 提及可用：输入 `@` 弹出候选（含知识管理员-1），点击插入 `@名称 `。
  * 3. 发送可用：POST /channels/:id/messages 走 mock fulfill（探针永不落库，
  *    共享频道零残留），消息渲染 + 输入清空 + console/pageerror 零错误。
- * 4. 计划员可达（API，不触发真实 LLM 执行）：GET /teams/<resolved>
- *    成员含运行时解析的计划员成员且成员行保留 opencodeAgentName 键。
+ * 4. 知识管理员可达（API，不触发真实 LLM 执行）：GET /teams/<resolved>
+ *    成员含运行时解析的知识管理员成员且成员行保留 opencodeAgentName 键。
  *
  * M6 边界（third-party-agent-display Todo 3 提出；opencode-native-permissions-and-fixes todo 7 收窄）：
  * ----------------------------------------------------------------------------------------------
@@ -111,12 +111,12 @@ test.beforeAll(async ({ request }) => {
   const payload = (await response.json()) as { items?: SeedTeam[] };
   const seedTeam = payload.items?.find((team) => team.name === SEED_TEAM_NAME);
   expect(seedTeam).toBeDefined();
-  const planMember = seedTeam?.members?.find(
-    (member) => member.role?.key === "plan" || member.alias.includes("计划员"),
+  const librarianMember = seedTeam?.members?.find(
+    (member) => member.role?.key === "librarian" || member.alias.includes("知识管理员"),
   );
-  expect(planMember).toBeDefined();
+  expect(librarianMember).toBeDefined();
   TEAM_ID = seedTeam?.id ?? "";
-  PLAN_MEMBER_ID = planMember?.id ?? "";
+  PLAN_MEMBER_ID = librarianMember?.id ?? "";
   expect(TEAM_ID).toBeTruthy();
   expect(PLAN_MEMBER_ID).toBeTruthy();
 });
@@ -137,7 +137,7 @@ test.describe("no-agent-picker 选择器移除回归", () => {
     await expect(page.getByTestId("member-external-agent-select")).toHaveCount(0);
   });
 
-  test("2. @ 可用：候选含计划员-1，点击插入", async ({ page }) => {
+  test("2. @ 可用：候选含知识管理员-1，点击插入", async ({ page }) => {
     await loginAsAdmin(page);
     await installMocks(page, { probeSent: false });
     await page.goto(`/teams/${TEAM_ID}/session`);
@@ -147,9 +147,9 @@ test.describe("no-agent-picker 选择器移除回归", () => {
     await input.pressSequentially("@", { delay: 30 });
     const box = page.getByTestId("message-input-mentions");
     await expect(box).toBeVisible({ timeout: 10_000 });
-    await expect(box.getByText("计划员-1")).toBeVisible();
-    await box.getByText("计划员-1").click();
-    await expect(input).toHaveValue(/@计划员-1 /);
+    await expect(box.getByText("知识管理员-1")).toBeVisible();
+    await box.getByText("知识管理员-1").click();
+    await expect(input).toHaveValue(/@知识管理员-1 /);
   });
 
   test("3. 发送可用：探针渲染 + 输入清空 + 零 console 错误", async ({ page }) => {
@@ -178,7 +178,7 @@ test.describe("no-agent-picker 选择器移除回归", () => {
     expect(errors).toEqual([]);
   });
 
-  test("4. 计划员可达：团队成员含运行时计划员且保留 opencodeAgentName（无 LLM 执行）", async ({
+  test("4. 知识管理员可达：团队成员含运行时知识管理员且保留 opencodeAgentName（无 LLM 执行）", async ({
     request,
   }) => {
     const login = await request.post(`${SERVER_URL}/api/v1/auth/login`, {
@@ -195,7 +195,7 @@ test.describe("no-agent-picker 选择器移除回归", () => {
     };
     const member = body.members.find((m) => m.id === PLAN_MEMBER_ID);
     expect(member).toBeTruthy();
-    expect(member!.alias).toContain("计划员");
+    expect(member!.alias).toContain("知识管理员");
     // buildTeamMemberTrigger 按 (teamId, memberId) 定位成员（worker-dispatcher.ts:1290）：
     // 成员存在即触发链可达；opencodeAgentName 键保留即回退链载体未动。
     expect("opencodeAgentName" in member!).toBe(true);

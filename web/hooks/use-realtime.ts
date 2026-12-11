@@ -39,9 +39,6 @@ const EVENT = {
   ROUND_STALE: "round.stale",
 } as const;
 
-/** plan.status.* 为动态事件族（后缀对齐后端 PLAN_LIFECYCLE_STATUS 六态），前缀匹配。 */
-export const PLAN_STATUS_PREFIX = "plan.status.";
-
 /* ------------------------------ 事件 payload 类型（对齐后端） ------------------------------ */
 
 /** 消息发送方（对齐 event.constants SENDER_TYPE）。 */
@@ -209,15 +206,6 @@ export interface RoundEvent {
   reason?: string;
 }
 
-/** plan.status.* 事件 payload（对齐后端 PlanStatusChangedPayload，Todo 5）。 */
-export interface PlanStatusEvent {
-  taskId: string;
-  teamId: string;
-  channelId?: string | null;
-  from: string | null;
-  to: string;
-}
-
 /** serve question 选项（对齐 worker SessionQuestionOption）。 */
 export interface RealtimeQuestionOption {
   label: string;
@@ -305,7 +293,6 @@ export interface UseRealtimeEventsOptions {
   onReceiptExpired?: (payload: ReceiptEvent, event: SSEEvent<ReceiptEvent>) => void;
   onRoundComplete?: (payload: RoundEvent, event: SSEEvent<RoundEvent>) => void;
   onRoundStale?: (payload: RoundEvent, event: SSEEvent<RoundEvent>) => void;
-  onPlanStatusChanged?: (payload: PlanStatusEvent, event: SSEEvent<PlanStatusEvent>) => void;
 }
 
 /**
@@ -332,7 +319,6 @@ export function useRealtimeEvents(options: UseRealtimeEventsOptions): void {
     onReceiptExpired,
     onRoundComplete,
     onRoundStale,
-    onPlanStatusChanged,
   } = options;
   const queryClient = useQueryClient();
 
@@ -398,12 +384,6 @@ export function useRealtimeEvents(options: UseRealtimeEventsOptions): void {
         case EVENT.ROUND_STALE:
           onRoundStale?.(ev.payload as RoundEvent, ev as SSEEvent<RoundEvent>);
           break;
-        default: {
-          if (ev.type.startsWith(PLAN_STATUS_PREFIX)) {
-            onPlanStatusChanged?.(ev.payload as PlanStatusEvent, ev as SSEEvent<PlanStatusEvent>);
-          }
-          break;
-        }
       }
     },
   });

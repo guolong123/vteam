@@ -297,11 +297,13 @@ describe('记忆整理能力点存量回填迁移 20261009020000', () => {
     });
 
     for (const key of CAPABILITY_KEYS) {
-      it(`${key}：PM=true、其余 6 内置岗=false、外部 3 岗=false，逐岗与出厂矩阵一致`, () => {
+      it(`${key}：PM=true、其余内置岗=false、外部 3 岗=false，逐岗与出厂矩阵一致`, () => {
         const written = writtenFor(key);
         expect(written).toEqual({
           [PM_KEY]: true,
           ...Object.fromEntries(NON_PM_BUILTIN_KEYS.map((k) => [k, false])),
+          // 历史迁移编写时尚有 plan 岗（现已被计划模式下线移除）。
+          plan: false,
           ...Object.fromEntries(
             EXTERNAL_AGENT_ROLE_KEYS.map((k) => [k, false]),
           ),
@@ -317,12 +319,12 @@ describe('记忆整理能力点存量回填迁移 20261009020000', () => {
       it(`${key}：NOT IN 语句覆盖其余行，取值为出厂默认（defaultDeny:false ⇒ true）`, () => {
         const exclusion = restExclusion(key);
         expect(exclusion).not.toBeNull();
-        // 排除名单必须恰好是 7 内置 + 3 外部，多一个少一个都会让某类行漏写或被写两次。
+        // 排除名单必须恰好是历史岗位（含已移除的 plan）+ 3 外部，多一个少一个都会让某类行漏写或被写两次。
         expect([...(exclusion as string[])].sort()).toEqual(
-          [...BUILTIN_KEYS, ...EXTERNAL_AGENT_ROLE_KEYS].sort(),
+          [...BUILTIN_KEYS, 'plan', ...EXTERNAL_AGENT_ROLE_KEYS].sort(),
         );
         expect(restExclusion(key)).toHaveLength(
-          BUILTIN_KEYS.length + EXTERNAL_AGENT_ROLE_KEYS.length,
+          BUILTIN_KEYS.length + 1 + EXTERNAL_AGENT_ROLE_KEYS.length,
         );
         const restStmt = roleAssignments().find(
           (a) => a.key === key && a.negated,

@@ -25,13 +25,11 @@ describe('agent-policies custom agents (Todo 2)', () => {
     'vteam_task_transition',
     'vteam_question_confirm',
     'vteam_task_create',
-    'vteam_plan_complete',
     'vteam_team_add_member',
     'vteam_skill_create',
   ] as const;
 
   const BUILTIN_ORDER = [
-    'vteam-plan',
     'vteam-product',
     'vteam-architect',
     'vteam-developer',
@@ -46,12 +44,12 @@ describe('agent-policies custom agents (Todo 2)', () => {
       return {
         name,
         description: boundary.scopeSummary,
-        mode: (name === 'vteam-plan' ? 'all' : 'primary') as 'primary' | 'all',
+        mode: 'primary' as const,
         permission: projectNativePermission({
           edit: buildEditPermission(boundary.writeGlobs),
           read: buildReadPermission(),
           bash: boundary.bashEffect,
-          task: name === 'vteam-plan' ? 'allow' : 'deny',
+          task: 'deny',
           ...Object.fromEntries(
             VTEAM_MCP_TOOL_NAMES.map((tool) => [tool, 'allow' as const]),
           ),
@@ -70,7 +68,7 @@ describe('agent-policies custom agents (Todo 2)', () => {
               edit: buildEditPermission(boundary.writeGlobs),
               read: buildReadPermission(),
               bash: boundary.bashEffect,
-              task: name === 'vteam-plan' ? 'allow' : 'deny',
+              task: 'deny',
               ...Object.fromEntries(
                 VTEAM_MCP_TOOL_NAMES.map((tool) => [tool, 'allow' as const]),
               ),
@@ -91,7 +89,7 @@ describe('agent-policies custom agents (Todo 2)', () => {
   }
 
   describe('内置字节一致（无自定义 agent）', () => {
-    it('7 内置首位输出、顺序固定、全字段与独立推导夹具深一致', async () => {
+    it('内置首位输出、顺序固定、全字段与独立推导夹具深一致', async () => {
       const service = serviceWith({
         agent: { findMany: jest.fn().mockResolvedValue([]) },
         executionPolicy: { findMany: jest.fn().mockResolvedValue([]) },
@@ -137,7 +135,7 @@ describe('agent-policies custom agents (Todo 2)', () => {
       expect(assertions).toBeGreaterThan(0);
     });
 
-    it('policyId 缺失的 agent 行不进入自定义块（仍纯 7 内置）', async () => {
+    it('policyId 缺失的 agent 行不进入自定义块（仍纯内置）', async () => {
       const service = serviceWith({
         agent: {
           findMany: jest.fn().mockResolvedValue([]),
@@ -145,8 +143,8 @@ describe('agent-policies custom agents (Todo 2)', () => {
         executionPolicy: { findMany: jest.fn().mockResolvedValue([]) },
       });
       const policies = await service.buildAgentPolicies();
-      expect(policies.agents).toHaveLength(7);
-      expect(Object.keys(policies.guard.roles)).toHaveLength(7);
+      expect(policies.agents).toHaveLength(6);
+      expect(Object.keys(policies.guard.roles)).toHaveLength(6);
     });
   });
 
@@ -221,7 +219,7 @@ describe('agent-policies custom agents (Todo 2)', () => {
     it('/agent-policies 同时在 agents 与 guard.roles 含 vteam-demo-agent（tools 矩阵透出，非法值丢弃）', async () => {
       const policies = await customService().buildAgentPolicies();
 
-      expect(policies.agents.map((a) => a.name).slice(0, 7)).toEqual(
+      expect(policies.agents.map((a) => a.name).slice(0, 6)).toEqual(
         BUILTIN_ORDER,
       );
       const names = policies.agents.map((a) => a.name);

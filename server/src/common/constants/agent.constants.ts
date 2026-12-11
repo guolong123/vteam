@@ -93,7 +93,7 @@ export const POLICY_ID_PREFIX = 'ep' as const;
 
 /**
  * opencode agent 名 == 统一角色命名空间（计划 Decision highlights L19）。
- * key 一律用 opencode agent 名（`vteam-<role>` / `vteam-plan`），不含裸角色名。
+ * key 一律用 opencode agent 名（`vteam-<role>`），不含裸角色名。
  */
 export type VteamAgentName =
   | 'vteam-product'
@@ -101,11 +101,10 @@ export type VteamAgentName =
   | 'vteam-developer'
   | 'vteam-tester'
   | 'vteam-project_manager'
-  | 'vteam-plan'
   | 'vteam-librarian';
 
-/** 协作角色（不含 `vteam-plan`）：`handoffTo` 的合法目标集。 */
-export type VteamRoleAgentName = Exclude<VteamAgentName, 'vteam-plan'>;
+/** 协作角色：`handoffTo` 的合法目标集。 */
+export type VteamRoleAgentName = VteamAgentName;
 
 /** vteam 注册的 MCP server 名（seed `mcpServer.upsert name:'vteam'`）。 */
 export const VTEAM_MCP_SERVER_NAME = 'vteam' as const;
@@ -141,10 +140,6 @@ export const VTEAM_MCP_TOOL_NAMES: readonly string[] = [
   'vteam_team_view',
   'vteam_my_profile',
   'vteam_team_add_member',
-  'vteam_plan_complete',
-  'vteam_plan_finalize',
-  'vteam_plan_confirm',
-  'vteam_todo',
   'vteam_channel_send',
   'vteam_wecom_reply',
   'vteam_task_create',
@@ -244,13 +239,6 @@ export function taskAllGlob(): string {
   return `${ROLE_TASK_GLOB_BASE}/**`;
 }
 
-// 计划目录写 glob：命中任意基址下的 `.opencode/plans/` 子树
-// （与 taskSubdirGlob 同风格的根无关形式；`*` 跨分隔符，故省略基址与 worktree
-// 相对前缀两种形式均命中）。仅匹配 plans 子树，不匹配仓库常规路径。
-export function planDirGlob(): string {
-  return '**.opencode/plans/**';
-}
-
 /**
  * 由 writeGlobs 派生层① edit permission map：`{"*":"deny","<glob>":"allow",...}`。
  * 与 opencode `agent.<name>.permission.edit` 结构一致（**无 `write` 键**）。
@@ -335,7 +323,6 @@ export const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
       vteam_hook_register: 'allow',
       vteam_hook_cancel: 'allow',
       browser: 'allow',
-      vteam_todo: 'allow',
       vteam_secret_command: 'allow',
     },
   }),
@@ -380,7 +367,6 @@ export const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
       git_status: 'allow',
       git_diff: 'allow',
       git_log: 'allow',
-      vteam_todo: 'allow',
       vteam_secret_command: 'allow',
     },
   }),
@@ -433,7 +419,6 @@ export const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
       // 工具源码**（worker/src/git/git-tools.ts 内 push 工具模板里的 permission
       // !== 'write' 抛错），不存在同名 guard 函数；无仓库授权照样拒绝
       git_push: 'allow',
-      vteam_todo: 'allow',
       vteam_secret_command: 'allow',
     },
   }),
@@ -481,7 +466,6 @@ export const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
       git_status: 'allow',
       git_diff: 'allow',
       git_log: 'allow',
-      vteam_todo: 'allow',
       vteam_secret_command: 'allow',
     },
   }),
@@ -506,9 +490,6 @@ export const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
       vteam_issue_transition: 'allow',
       vteam_task_create: 'allow',
       vteam_task_transition: 'allow',
-      vteam_plan_complete: 'allow',
-      vteam_plan_finalize: 'allow',
-      vteam_plan_confirm: 'allow',
       vteam_team_add_member: 'allow',
       vteam_question_confirm: 'allow',
       vteam_skill_create: 'allow',
@@ -531,44 +512,6 @@ export const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
       vteam_channel_send: 'allow',
       vteam_hook_register: 'allow',
       vteam_hook_cancel: 'allow',
-      vteam_todo: 'allow',
-      vteam_secret_command: 'allow',
-    },
-  }),
-
-  'vteam-plan': defineBoundary({
-    scopeSummary: '计划职责：只读分析并产出实施计划；不写文件、不执行变更。',
-    deliverables: ['实施计划'],
-    handoffTo: {
-      requirements: 'vteam-product',
-      design: 'vteam-architect',
-      code: 'vteam-developer',
-      test: 'vteam-tester',
-      process: 'vteam-project_manager',
-    },
-    writeGlobs: [planDirGlob()],
-    readGlobs: ['*'],
-    bashEffect: 'allow',
-    toolAllows: {
-      vteam_tool_schema: 'allow',
-      vteam_task_context: 'allow',
-      vteam_read_file: 'allow',
-      vteam_doclib: 'allow',
-      vteam_team_view: 'allow',
-      vteam_my_profile: 'allow',
-      vteam_chat_history: 'allow',
-      vteam_wecom_reply: 'allow',
-      vteam_group_post: 'allow',
-      vteam_notify_agent: 'allow',
-      vteam_memory_list: 'allow',
-      vteam_skill_list: 'allow',
-      vteam_skill_get: 'allow',
-      vteam_plan_complete: 'allow',
-      vteam_plan_finalize: 'allow',
-      vteam_plan_confirm: 'allow',
-      vteam_submit_artifact: 'allow',
-      browser: 'allow',
-      vteam_todo: 'allow',
       vteam_secret_command: 'allow',
     },
   }),
@@ -607,7 +550,6 @@ export const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
       git_diff: 'allow',
       git_log: 'allow',
       browser: 'allow',
-      vteam_todo: 'allow',
       vteam_secret_command: 'allow',
     },
   }),

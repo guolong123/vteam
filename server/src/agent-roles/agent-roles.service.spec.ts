@@ -109,7 +109,7 @@ describe('AgentRolesService', () => {
   });
 
   describe('findAll（列表：type 过滤 + 分页 + 内置优先排序）', () => {
-    it('无参返回全部角色，按 type asc + sortOrder asc（7 内置在前）', async () => {
+    it('无参返回全部角色，按 type asc + sortOrder asc（6 内置在前）', async () => {
       prisma.$transaction.mockResolvedValue([
         builtinRows.length + 1,
         [...builtinRows, { ...customRow, type: 'custom' }],
@@ -117,26 +117,25 @@ describe('AgentRolesService', () => {
 
       const result = await service.findAll();
 
-      expect(result.total).toBe(8);
+      expect(result.total).toBe(7);
       expect(result.page).toBe(1);
       expect(result.pageSize).toBe(20);
-      expect(result.items).toHaveLength(8);
+      expect(result.items).toHaveLength(7);
       expect(prisma.agentRole.findMany).toHaveBeenCalledWith({
         where: { type: undefined },
         orderBy: [{ type: 'asc' }, { sortOrder: 'asc' }],
         skip: 0,
         take: 20,
       });
-      // 7 个内置在前，key/defaultAgentId/rolePrompt 齐全
+      // 6 个内置在前，key/defaultAgentId/rolePrompt 齐全
       const builtin = result.items.filter((r) => r.type === 'builtin');
-      expect(builtin).toHaveLength(7);
+      expect(builtin).toHaveLength(6);
       expect(builtin.map((r) => r.key)).toEqual([
         'product',
         'project_manager',
         'architect',
         'developer',
         'tester',
-        'plan',
         'librarian',
       ]);
       expect(builtin.every((r) => r.defaultAgentId !== null)).toBe(true);
@@ -145,20 +144,20 @@ describe('AgentRolesService', () => {
       expect(builtin[0].rolePrompt).toBe('role-prompt-product');
     });
 
-    it('7 个内置角色 defaultAgentId 全为内置绑定、外部槽位为 null（既有 7 行不被新列触碰）', async () => {
-      prisma.$transaction.mockResolvedValue([8, [...builtinRows, customRow]]);
+    it('6 个内置角色 defaultAgentId 全为内置绑定、外部槽位为 null', async () => {
+      prisma.$transaction.mockResolvedValue([7, [...builtinRows, customRow]]);
 
       const result = await service.findAll();
       const builtin = result.items.filter((r) => r.type === 'builtin');
 
-      expect(builtin).toHaveLength(7);
+      expect(builtin).toHaveLength(6);
       expect(builtin.map((r) => [r.id, r.defaultAgentId])).toEqual(
         BUILTIN_AGENT_ROLES.map((r) => [r.id, r.defaultAgentId]),
       );
     });
 
     it('type=builtin 过滤 + 自定义分页（page=2, pageSize=5）', async () => {
-      prisma.$transaction.mockResolvedValue([7, builtinRows]);
+      prisma.$transaction.mockResolvedValue([6, builtinRows]);
 
       await service.findAll({ type: 'builtin', page: 2, pageSize: 5 });
 

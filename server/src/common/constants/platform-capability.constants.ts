@@ -91,18 +91,6 @@ export const PLATFORM_CAPABILITIES: readonly PlatformCapability[] = [
     defaultDeny: true,
   },
   {
-    key: 'task.complete',
-    label: '完成/确认计划',
-    tools: ['vteam_plan_complete', 'vteam_plan_finalize', 'vteam_plan_confirm'],
-    defaultDeny: true,
-  },
-  {
-    key: 'plan.steps',
-    label: '计划执行步骤',
-    tools: ['vteam_todo'],
-    defaultDeny: false,
-  },
-  {
     key: 'task.context',
     label: '读取任务上下文',
     tools: ['vteam_task_context'],
@@ -200,7 +188,7 @@ export const PLATFORM_CAPABILITIES: readonly PlatformCapability[] = [
     tools: ['vteam_issue_transition'],
     defaultDeny: true,
   },
-  // 团队记忆 3 点（同批拆分原组能力点 memory.manage：plan/librarian 只放行检索，
+  // 团队记忆 3 点（同批拆分原组能力点 memory.manage：librarian 只放行检索，
   // 拆分后重获 memory.search，写入/更新点仍按各自 toolAllows 判定）。
   // 2026-10-14：底层 MCP 工具改名 vteam_memory_search → vteam_memory_list（语义由「检索」
   // 扩展为「列出/检索」）；能力点键 memory.search 保持不变（岗位矩阵/迁移不随工具名漂移）。
@@ -358,7 +346,7 @@ export function buildFactoryCapabilityMatrix(): Record<string, boolean> {
  *
  * 2026-09-22 拆分组能力点后目录仅 `hook.manage` 覆盖 2 工具，issue/memory 各点均单工具
  * ⇒ 本规则对单工具点退化为「该工具放行即授予」，不再产生组塌缩（原 issue.manage 对
- * architect/tester、memory.manage 对 plan/librarian 的塌缩格由拆分消除）。
+ * architect/tester、memory.manage 对 librarian 的塌缩格由拆分消除）。
  */
 export function buildCapabilityMatrixFromTools(
   tools: Readonly<Record<string, unknown>> | null | undefined,

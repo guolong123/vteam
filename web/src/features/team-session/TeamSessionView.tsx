@@ -87,10 +87,7 @@ import { PanelGutter, PanelExpandRail } from "@/src/components/layout";
 import { TeamSwitcher } from "@/src/components/teams/TeamSwitcher";
 import { stripInjectedContext } from "@/lib/strip-injected-context";
 import { stripExternalChannelPrefix } from "@/lib/strip-external-channel";
-import {
-  TaskRightTabs,
-  type PlanStepItem,
-} from "@/src/components/teams/TeamRightPanel";
+import { TaskRightTabs } from "@/src/components/teams/TeamRightPanel";
 import { MemberProcessAggregate } from "@/src/components/chat/dsh/member-process-aggregate";
 import {
   MessageNavigator,
@@ -287,22 +284,6 @@ interface TeamTaskListResponse {
   pageSize: number;
 }
 
-/**
- * GET /tasks/:id/plan-docs 响应：任务目录 `.opencode/plans/*.md` 的实时同步。
- * degraded=true 表示读不到（非"没有计划"）；directory 是服务端定位的任务目录。
- */
-interface PlanDocsResponse {
-  files: Array<{
-    name: string;
-    updatedAt: string;
-    size: number;
-    content: string;
-    truncated: boolean;
-  }>;
-  workerId: string | null;
-  directory: string | null;
-  degraded: boolean;
-}
 
 export function TeamSessionView({
   teamId: teamIdProp,
@@ -385,8 +366,6 @@ export function TeamSessionView({
   /** 详情抽屉目标任务 id（顶栏胶囊/任务列表行点击写入，与聚焦任务解耦）。 */
   const [taskDetailTaskId, setTaskDetailTaskId] = useState<string | null>(null);
   /** 计划文件上传：隐藏 input 触发（无原生控件样式依赖）+ 错误提示。 */
-  const planUploadInputRef = useRef<HTMLInputElement | null>(null);
-  const [planUploadError, setPlanUploadError] = useState<string | null>(null);
   // 会话操作反馈条（success=重置成功 / error=重置失败或找不到成员）；3s 自动消失（对齐 integrations/skills 页）。
   const [notice, setNotice] = useState<{ kind: string; text: string } | null>(
     null,
@@ -802,87 +781,6 @@ export function TeamSessionView({
     enabled: !!effectivePanelTaskId && !!user?.id,
     refetchInterval: 30_000,
   });
-  /**
-   * 计划类产出物查询（计划 Tab 内容聚合区第二来源）：category=计划
-   * （Phase 3 自动归档落地，服务端 category 过滤已支持）。
-   * 与本地计划文件合并为统一列表，按更新时间倒序。
-   */
-  const planArtifactsQuery = useQuery({
-    queryKey: ["task", effectivePanelTaskId, "plan-artifacts"],
-    queryFn: () =>
-      api.get<ArtifactsResponse>(`/tasks/${effectivePanelTaskId}/artifacts`, {
-        query: { category: "计划", pageSize: 50 },
-      }),
-    enabled: !!effectivePanelTaskId,
-    refetchInterval: 30_000,
-  });
-  /**
-   * 计划文档查询（计划 Tab 上半区）：读任务目录 `.opencode/plans/*.md` 的实时内容。
-   *
-   * 数据源是文件本身（agent 写的 / 用户上传的），vteam 不落库、不维护版本——正文随
-   * 列表一次下发，Modal 直接渲染免二次请求。degraded=true 表示读不到（主会话未建立 /
-   * worker 离线），与"目录为空"区分展示。
-   */
-  const planDocsQuery = useQuery({
-    queryKey: ["task", effectivePanelTaskId, "plan-docs"],
-    queryFn: () =>
-      api.get<PlanDocsResponse>(`/tasks/${effectivePanelTaskId}/plan-docs`),
-    enabled: !!effectivePanelTaskId,
-    refetchInterval: (query) =>
-      query.state.status === "error" ? false : 10_000,
-  });
-  /**
-   * 上传计划文件：写进任务目录 `.opencode/plans/<name>`，agent 同目录可读——
-   * vteam 只做文件同步，不解析内容、不改 agent 行为。
-   */
-  const uploadPlanDocMutation = useMutation({
-    mutationFn: (input: { name: string; content: string }) =>
-      api.post(`/tasks/${effectivePanelTaskId}/plan-docs`, input),
-    onSuccess: () => {
-      setPlanUploadError(null);
-      void planDocsQuery.refetch();
-    },
-    onError: (err: unknown) => {
-      setPlanUploadError(err instanceof Error ? err.message : "上传失败");
-    },
-  });
-  /**
-   * 执行步骤查询（计划 Tab 下半区）：主 Agent 会话的 opencode todo 只读透传。
-   * degraded 时 steps 为空（主会话未建立/worker 离线），由 TaskSubTabs 展示"暂不可用"。
-   */
-  const planStepsQuery = useQuery({
-    queryKey: ["task", effectivePanelTaskId, "plan-steps"],
-    queryFn: () =>
-      api.get<{
-        steps: PlanStepItem[];
-        workerId: string | null;
-        degraded: boolean;
-      }>(`/tasks/${effectivePanelTaskId}/plan-steps`),
-    enabled: !!effectivePanelTaskId,
-    refetchInterval: (query) =>
-      query.state.status === "error" ? false : 30_000,
-  });
-  /**
-   * 选择本地 .md 文件 → 读文本 → POST /tasks/:id/plan-docs（写进任务目录）。
-   * 文件名原样保留（同目录同名即覆盖，与 agent 写文件同一套语义）。
-   */
-  const handlePlanFilePicked = useCallback(
-    async (file: File | null | undefined) => {
-      if (!file) return;
-      if (!/^[A-Za-z0-9][A-Za-z0-9_.\-]*\.md$/i.test(file.name)) {
-        setPlanUploadError("仅支持 .md 文件（文件名需以字母数字开头）");
-        return;
-      }
-      setPlanUploadError(null);
-      try {
-        const content = await file.text();
-        uploadPlanDocMutation.mutate({ name: file.name, content });
-      } catch {
-        setPlanUploadError("文件读取失败");
-      }
-    },
-    [uploadPlanDocMutation],
-  );
 
   const issuesQuery = useQuery({
     queryKey: ["task-issues", effectivePanelTaskId],
@@ -1368,39 +1266,12 @@ export function TeamSessionView({
     privateMessagesQuery.data,
   ]);
 
-  const invalidateTaskCaches = useCallback(
-    (taskId: string) => {
-      queryClient.invalidateQueries({
-        queryKey: ["task", taskId],
-        exact: true,
-      });
-      queryClient.invalidateQueries({
-        queryKey: ["task", taskId, "artifacts"],
-        exact: true,
-      });
-      queryClient.invalidateQueries({
-        queryKey: ["task", taskId, "plan-docs"],
-        exact: true,
-      });
-      queryClient.invalidateQueries({
-        queryKey: ["task", taskId, "plan-steps"],
-        exact: true,
-      });
-      queryClient.invalidateQueries({
-        queryKey: ["task-issues", taskId],
-        exact: true,
-      });
-      queryClient.invalidateQueries({
-        queryKey: ["questions", taskId, "pending"],
-        exact: true,
-      });
-      queryClient.invalidateQueries({
-        queryKey: ["plans", taskId],
-        exact: true,
-      });
-    },
-    [queryClient],
-  );
+  const invalidateTaskCaches = useCallback((taskId: string) => {
+    queryClient.invalidateQueries({ queryKey: ["task", taskId], exact: true });
+    queryClient.invalidateQueries({ queryKey: ["task", taskId, "artifacts"], exact: true });
+    queryClient.invalidateQueries({ queryKey: ["task-issues", taskId], exact: true });
+    queryClient.invalidateQueries({ queryKey: ["questions", taskId, "pending"], exact: true });
+  }, [queryClient]);
 
   const invalidateRouteTeamCaches = useCallback(() => {
     queryClient.invalidateQueries({ queryKey: ["team", teamId], exact: true });
@@ -1794,45 +1665,6 @@ export function TeamSessionView({
       if (effectivePanelTaskId) {
         queryClient.invalidateQueries({
           queryKey: ["plans", effectivePanelTaskId],
-          exact: true,
-        });
-      }
-    },
-    onRoundComplete: (payload) => {
-      if (payload.teamId !== teamId) return;
-      if (effectivePanelTaskId) {
-        queryClient.invalidateQueries({
-          queryKey: ["plans", effectivePanelTaskId],
-          exact: true,
-        });
-        queryClient.invalidateQueries({
-          queryKey: ["task-issues", effectivePanelTaskId],
-          exact: true,
-        });
-      }
-    },
-    onRoundStale: (payload) => {
-      if (payload.teamId !== teamId) return;
-      if (effectivePanelTaskId) {
-        queryClient.invalidateQueries({
-          queryKey: ["plans", effectivePanelTaskId],
-          exact: true,
-        });
-        queryClient.invalidateQueries({
-          queryKey: ["task-issues", effectivePanelTaskId],
-          exact: true,
-        });
-      }
-    },
-    onPlanStatusChanged: (payload) => {
-      if (payload.teamId !== teamId) return;
-      if (effectivePanelTaskId && payload.taskId === effectivePanelTaskId) {
-        queryClient.invalidateQueries({
-          queryKey: ["plans", effectivePanelTaskId],
-          exact: true,
-        });
-        queryClient.invalidateQueries({
-          queryKey: ["task", effectivePanelTaskId],
           exact: true,
         });
       }
@@ -4096,101 +3928,41 @@ export function TeamSessionView({
                   onCollapse={taskPanel.collapse}
                 />
 
-                {/* 右侧双 Tab（团队 / 任务，团队常显，任务有当前任务时显示） */}
-                <div
-                  data-testid="task-panel"
-                  style={{
-                    width: taskPanel.width,
-                    flexShrink: 0,
-                    minHeight: 0,
-                    display: "flex",
-                    flexDirection: "column",
-                    overflow: "hidden",
-                    backgroundColor: "var(--color-surface)",
-                    borderLeft: `1px solid ${neutral[200]}`,
-                  }}
-                >
-                  {/* 计划文件上传：隐藏 input + 错误条（计划 Tab 的"上传"按钮触发） */}
-                  <input
-                    ref={planUploadInputRef}
-                    type="file"
-                    accept=".md,text/markdown"
-                    data-testid="plan-doc-upload-input"
-                    style={{ display: "none" }}
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = "";
-                      void handlePlanFilePicked(file);
-                    }}
-                  />
-                  {planUploadError && (
-                    <div
-                      data-testid="plan-doc-upload-error"
-                      style={{
-                        flexShrink: 0,
-                        padding: `${space.xs}px ${space.md}px`,
-                        fontSize: fontSize.xs,
-                        color: "var(--color-danger-text)",
-                        backgroundColor: "rgba(220,38,38,0.08)",
-                        borderBottom: `1px solid rgba(220,38,38,0.20)`,
-                      }}
-                    >
-                      {planUploadError}
-                    </div>
-                  )}
-                  <TaskRightTabs
-                    team={team}
-                    task={panelTask}
-                    taskId={panelTask?.id ?? ""}
-                    selectedTaskId={effectivePanelTaskId}
-                    onSelectTask={handleSelectPanelTask}
-                    onOpenTaskDetail={(tid: string) => {
-                      setTaskDetailTaskId(tid);
-                      setTaskDetailOpen(true);
-                    }}
-                    artifactsQuery={artifactsQuery}
-                    planArtifactsQuery={planArtifactsQuery}
-                    planDocsQuery={planDocsQuery}
-                    planStepsQuery={planStepsQuery}
-                    issuesQuery={issuesQuery}
-                    agents={panelAgentMembers}
-                    onEditTaskInfo={() => setTaskEditOpen(true)}
-                    onOpenArtifacts={() =>
-                      router.push(`/docs?teamId=${teamId}`)
-                    }
-                    onOpenIssues={() =>
-                      router.push(
-                        panelTask?.id
-                          ? `/issues?teamId=${teamId}&taskId=${panelTask.id}`
-                          : `/teams/${teamId}/tasks`,
-                      )
-                    }
-                    onToggleManagedMode={(v: boolean) => {
-                      if (!managedModeMutation.isPending)
-                        managedModeMutation.mutate(v);
-                    }}
-                    onOpenIssueDetail={(issueId: string) =>
-                      setDetailIssueId(issueId)
-                    }
-                    onOpenArtifactDoc={(a: ArtifactItem) => {
-                      const items = (artifactsQuery.data?.items ?? []) as {
-                        id: string;
-                        title: string;
-                      }[];
-                      if (panelTask)
-                        router.push(
-                          `/docs/${panelTask.id}?doc=${docIdFor(a.title, a.id, items)}`,
-                        );
-                    }}
-                    onUploadPlanDoc={() => {
-                      setPlanUploadError(null);
-                      planUploadInputRef.current?.click();
-                    }}
-                  />
-                </div>
-              </>
-            )}
-          </>
+        {/* 右侧双 Tab（团队 / 任务，团队常显，任务有当前任务时显示） */}
+        <div data-testid="task-panel" style={{ width: taskPanel.width, flexShrink: 0, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", backgroundColor: "var(--color-surface)", borderLeft: `1px solid ${neutral[200]}` }}>
+          <TaskRightTabs
+            team={team}
+            task={panelTask}
+            taskId={panelTask?.id ?? ""}
+            selectedTaskId={effectivePanelTaskId}
+            onSelectTask={handleSelectPanelTask}
+            onOpenTaskDetail={(tid: string) => {
+              setTaskDetailTaskId(tid);
+              setTaskDetailOpen(true);
+            }}
+            artifactsQuery={artifactsQuery}
+            issuesQuery={issuesQuery}
+            agents={panelAgentMembers}
+            onEditTaskInfo={() => setTaskEditOpen(true)}
+            onOpenArtifacts={() => router.push(`/docs?teamId=${teamId}`)}
+            onOpenIssues={() =>
+              router.push(
+                panelTask?.id
+                  ? `/issues?teamId=${teamId}&taskId=${panelTask.id}`
+                  : `/teams/${teamId}/tasks`,
+              )
+            }
+            onToggleManagedMode={(v: boolean) => { if (!managedModeMutation.isPending) managedModeMutation.mutate(v); }}
+            onOpenIssueDetail={(issueId: string) => setDetailIssueId(issueId)}
+            onOpenArtifactDoc={(a: ArtifactItem) => {
+              const items = (artifactsQuery.data?.items ?? []) as { id: string; title: string }[];
+              if (panelTask) router.push(`/docs/${panelTask.id}?doc=${docIdFor(a.title, a.id, items)}`);
+            }}
+          />
+        </div>
+        </>
+        )}
+        </>
         )}
 
         {/* 任务信息编辑弹窗 */}

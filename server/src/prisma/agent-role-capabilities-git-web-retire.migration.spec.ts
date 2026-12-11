@@ -82,7 +82,8 @@ describe('T11 三键退役迁移 20260930000000', () => {
       expect(EXTERNAL_AGENT_ROLE_CAPABILITIES).not.toHaveProperty(key);
     }
     // 外部岗矩阵：9 true（tool_schema 并入既有 my_profile 点，不新增键），false 侧随目录
-    // 增键（memory-enhancement Todo 8a 的 memory.archive / memory.merge）而 +2。
+    // 增键（memory-enhancement Todo 8a 的 memory.archive / memory.merge）而 +2；
+    // 计划模式下线移除 2 个能力点 ⇒ 20。
     expect(
       Object.values(EXTERNAL_AGENT_ROLE_CAPABILITIES).filter((v) => v),
     ).toHaveLength(9);
@@ -90,7 +91,7 @@ describe('T11 三键退役迁移 20260930000000', () => {
       Object.values(EXTERNAL_AGENT_ROLE_CAPABILITIES).filter(
         (v) => v === false,
       ),
-    ).toHaveLength(26);
+    ).toHaveLength(24);
   });
 
   it('三个键全部出现在 SQL 中（漏摘一个即转红）', () => {

@@ -172,7 +172,7 @@ describe('platform tool permission gate (capability model)', () => {
         memberRow({ capabilities: { 'doc.read': false } }),
       );
       await expect(
-        service.assertToolAllowed('tmm_dev', 'plan_complete'),
+        service.assertToolAllowed('tmm_dev', 'task_transition'),
       ).resolves.toBeUndefined();
     });
 
@@ -551,12 +551,12 @@ describe('platform tool permission gate (capability model)', () => {
       expect(service.groupPost).not.toHaveBeenCalled();
     });
 
-    it('tools/list 全量不受权限影响（42 个工具，调用时才拦截）', async () => {
+    it('tools/list 全量不受权限影响（38 个工具，调用时才拦截）', async () => {
       const res = await mcpPost()
         .send({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })
         .expect(200);
 
-      expect((res.body.result.tools as unknown[]).length).toBe(42);
+      expect((res.body.result.tools as unknown[]).length).toBe(38);
       expect(
         (res.body.result.tools as Array<{ name: string }>).map((t) => t.name),
       ).toContain('task_transition');

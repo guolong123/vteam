@@ -359,7 +359,7 @@ describe('PlatformMcpController (HTTP)', () => {
   });
 
   describe('tools/list', () => {
-    it('→ 返回 42 个工具（含 notify_agent/submit_artifact + 5 个 issue_* + task_transition + question_confirm + memory_save/memory_list/memory_update + memory_archive/memory_merge + team_view/my_profile + team_add_member + plan_complete/plan_finalize/plan_confirm + channel_send + wecom_reply + task_create + skill_create/skill_list/skill_get/skill_update/skill_delete + git_repos_list + hook_register + hook_cancel + secret_command + feedback_report/feedback_list + tool_schema；自造 plan 域 5 工具已下线，plan_complete 为完工闭环）且 inputSchema 为 JSON Schema', async () => {
+    it('→ 返回 38 个工具（含 notify_agent/submit_artifact + 5 个 issue_* + task_transition + question_confirm + memory_save/memory_list/memory_update + memory_archive/memory_merge + team_view/my_profile + team_add_member + channel_send + wecom_reply + task_create + skill_create/skill_list/skill_get/skill_update/skill_delete + git_repos_list + hook_register + hook_cancel + secret_command + feedback_report/feedback_list + tool_schema）且 inputSchema 为 JSON Schema', async () => {
       const res = await mcpPost()
         .set('x-worker-id', 'w_0001')
         .send({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })
@@ -399,10 +399,6 @@ describe('PlatformMcpController (HTTP)', () => {
         'team_view',
         'my_profile',
         'team_add_member',
-        'plan_complete',
-        'plan_finalize',
-        'plan_confirm',
-        'todo',
         'channel_send',
         'wecom_reply',
         'task_create',
@@ -611,12 +607,6 @@ describe('PlatformMcpController (HTTP)', () => {
       const myProfile = tools.find((t) => t.name === 'my_profile')!;
       expect(myProfile.inputSchema.required).toEqual(['taskId']);
       expect(myProfile.inputSchema.properties.selfInstanceId).toEqual({
-        type: 'string',
-      });
-      // plan_complete：taskId/selfInstanceId 全必填
-      const planComplete = tools.find((t) => t.name === 'plan_complete')!;
-      expect(planComplete.inputSchema.required).toEqual(['taskId']);
-      expect(planComplete.inputSchema.properties.selfInstanceId).toEqual({
         type: 'string',
       });
       // team_add_member：team-free —— taskId/teamId 双可选，selfInstanceId/agentId 必填，alias/workDir 可选
@@ -1216,95 +1206,6 @@ describe('PlatformMcpController (HTTP)', () => {
         taskId: 't_1',
         agentId: 'a_developer',
         alias: '开发者-1',
-      });
-    });
-
-    it('plan_complete → service.planComplete 收到 taskId/selfInstanceId', async () => {
-      const res = await mcpPost()
-        .set('x-worker-id', 'w_0001')
-        .send({
-          jsonrpc: '2.0',
-          id: 18,
-          method: 'tools/call',
-          params: {
-            name: 'plan_complete',
-            arguments: {
-              taskId: 't_1',
-              selfInstanceId: 'ta_main',
-            },
-          },
-        })
-        .expect(200);
-
-      expect(service.planComplete).toHaveBeenCalledWith(
-        // handler ctx 现额外携带 resolvedContext（回填溯源）——断言只锚定 workerId
-        expect.objectContaining({ workerId: 'w_0001' }),
-        {
-          taskId: 't_1',
-          selfInstanceId: 'ta_main',
-        },
-      );
-      const text = res.body.result.content[0].text as string;
-      expect(JSON.parse(text)).toEqual({
-        taskId: 't_1',
-        status: 'completed',
-        idempotent: false,
-      });
-    });
-
-    it('plan_finalize → service.planFinalize 收到 taskId/selfInstanceId', async () => {
-      const res = await mcpPost()
-        .set('x-worker-id', 'w_0001')
-        .send({
-          jsonrpc: '2.0',
-          id: 118,
-          method: 'tools/call',
-          params: {
-            name: 'plan_finalize',
-            arguments: { taskId: 't_1', selfInstanceId: 'ta_main' },
-          },
-        })
-        .expect(200);
-
-      expect(service.planFinalize).toHaveBeenCalledWith(
-        // handler ctx 现额外携带 resolvedContext（回填溯源）——断言只锚定 workerId
-        expect.objectContaining({ workerId: 'w_0001' }),
-        { taskId: 't_1', selfInstanceId: 'ta_main' },
-      );
-      const text = res.body.result.content[0].text as string;
-      expect(JSON.parse(text)).toEqual({
-        taskId: 't_1',
-        status: 'approved',
-        idempotent: false,
-        action: 'finalize',
-      });
-    });
-
-    it('plan_confirm → service.planConfirm 收到 taskId/selfInstanceId', async () => {
-      const res = await mcpPost()
-        .set('x-worker-id', 'w_0001')
-        .send({
-          jsonrpc: '2.0',
-          id: 119,
-          method: 'tools/call',
-          params: {
-            name: 'plan_confirm',
-            arguments: { taskId: 't_1', selfInstanceId: 'ta_main' },
-          },
-        })
-        .expect(200);
-
-      expect(service.planConfirm).toHaveBeenCalledWith(
-        // handler ctx 现额外携带 resolvedContext（回填溯源）——断言只锚定 workerId
-        expect.objectContaining({ workerId: 'w_0001' }),
-        { taskId: 't_1', selfInstanceId: 'ta_main' },
-      );
-      const text = res.body.result.content[0].text as string;
-      expect(JSON.parse(text)).toEqual({
-        taskId: 't_1',
-        status: 'executing',
-        idempotent: false,
-        action: 'confirm',
       });
     });
 
@@ -2322,7 +2223,7 @@ describe('PlatformMcpController (HTTP)', () => {
         count: number;
         tools: string[];
       };
-      expect(body.count).toBe(42);
+      expect(body.count).toBe(38);
       expect(
         body.tools.some((line) => line.startsWith('issue_transition ')),
       ).toBe(true);

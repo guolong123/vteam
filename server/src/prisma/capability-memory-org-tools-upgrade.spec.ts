@@ -176,7 +176,7 @@ function storedConfigOf(name: VteamAgentName): Record<string, unknown> {
       edit: { '*': 'deny' },
       read: { '*': 'allow' },
       bash: boundary.bashEffect,
-      task: name === 'vteam-plan' ? 'allow' : 'deny',
+      task: 'deny',
     },
     correction: {
       scopeSummary: boundary.scopeSummary,

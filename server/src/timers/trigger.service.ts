@@ -68,7 +68,7 @@ export interface TriggerFireContext {
   id: string;
   kind: string;
   // dueAt/fireCount 可选：todo-5/6 前的旧消费者仍以 { id, kind, payload }
-  // 字面量直调 handle（见 receipt-nudge/review-round-timeout spec），
+  // 字面量直调 handle（见 receipt-nudge spec），
   // 基座 fireDue 永远填充两者；消费者迁移时再收紧为必填。
   dueAt?: Date | null;
   fireCount?: number;

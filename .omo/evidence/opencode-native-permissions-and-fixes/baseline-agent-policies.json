@@ -1,22 +1,6 @@
 {
   "agents": [
     {
-      "name": "vteam-plan",
-      "description": "计划职责：只读分析并产出实施计划；不写文件、不执行变更。",
-      "mode": "all",
-      "permission": {
-        "edit": {
-          "*": "deny",
-          "**.opencode/plans/**": "allow"
-        },
-        "read": {
-          "*": "allow"
-        },
-        "bash": "allow",
-        "task": "allow"
-      }
-    },
-    {
       "name": "vteam-product",
       "description": "需求分析与原型设计：澄清并定义需求，产出需求文档与原型；不编写实现代码、不做技术方案、不替代测试判定。",
       "mode": "primary",
@@ -116,57 +100,6 @@
   "guard": {
     "enabled": true,
     "roles": {
-      "vteam-plan": {
-        "permission": {
-          "edit": {
-            "*": "deny",
-            "**.opencode/plans/**": "allow"
-          },
-          "read": {
-            "*": "allow"
-          },
-          "bash": "allow",
-          "task": "allow",
-          "vteam_chat_history": "allow",
-          "vteam_doclib": "allow",
-          "vteam_task_context": "allow",
-          "vteam_group_post": "allow",
-          "vteam_read_file": "allow",
-          "vteam_notify_agent": "allow",
-          "vteam_submit_artifact": "allow",
-          "vteam_issue_create": "allow",
-          "vteam_issue_list": "allow",
-          "vteam_issue_get": "allow",
-          "vteam_issue_update": "allow",
-          "vteam_issue_transition": "allow",
-          "vteam_task_transition": "allow",
-          "vteam_question_confirm": "allow",
-          "vteam_memory_save": "allow",
-          "vteam_memory_list": "allow",
-          "vteam_memory_update": "allow",
-          "vteam_memory_archive": "allow",
-          "vteam_memory_merge": "allow",
-          "vteam_team_view": "allow",
-          "vteam_my_profile": "allow",
-          "vteam_team_add_member": "allow",
-          "vteam_plan_complete": "allow",
-          "vteam_plan_finalize": "allow",
-          "vteam_plan_confirm": "allow",
-          "vteam_todo": "allow",
-          "vteam_channel_send": "allow",
-          "vteam_wecom_reply": "allow",
-          "vteam_task_create": "allow",
-          "vteam_skill_create": "allow",
-          "vteam_skill_list": "allow",
-          "vteam_skill_get": "allow",
-          "vteam_skill_update": "allow",
-          "vteam_skill_delete": "allow",
-          "vteam_git_repos_list": "allow",
-          "vteam_hook_register": "allow",
-          "vteam_hook_cancel": "allow",
-          "vteam_secret_command": "allow"
-        }
-      },
       "vteam-product": {
         "permission": {
           "edit": {
@@ -201,10 +134,6 @@
           "vteam_team_view": "allow",
           "vteam_my_profile": "allow",
           "vteam_team_add_member": "allow",
-          "vteam_plan_complete": "allow",
-          "vteam_plan_finalize": "allow",
-          "vteam_plan_confirm": "allow",
-          "vteam_todo": "allow",
           "vteam_channel_send": "allow",
           "vteam_wecom_reply": "allow",
           "vteam_task_create": "allow",
@@ -252,10 +181,6 @@
           "vteam_team_view": "allow",
           "vteam_my_profile": "allow",
           "vteam_team_add_member": "allow",
-          "vteam_plan_complete": "allow",
-          "vteam_plan_finalize": "allow",
-          "vteam_plan_confirm": "allow",
-          "vteam_todo": "allow",
           "vteam_channel_send": "allow",
           "vteam_wecom_reply": "allow",
           "vteam_task_create": "allow",
@@ -303,10 +228,6 @@
           "vteam_team_view": "allow",
           "vteam_my_profile": "allow",
           "vteam_team_add_member": "allow",
-          "vteam_plan_complete": "allow",
-          "vteam_plan_finalize": "allow",
-          "vteam_plan_confirm": "allow",
-          "vteam_todo": "allow",
           "vteam_channel_send": "allow",
           "vteam_wecom_reply": "allow",
           "vteam_task_create": "allow",
@@ -355,10 +276,6 @@
           "vteam_team_view": "allow",
           "vteam_my_profile": "allow",
           "vteam_team_add_member": "allow",
-          "vteam_plan_complete": "allow",
-          "vteam_plan_finalize": "allow",
-          "vteam_plan_confirm": "allow",
-          "vteam_todo": "allow",
           "vteam_channel_send": "allow",
           "vteam_wecom_reply": "allow",
           "vteam_task_create": "allow",
@@ -405,10 +322,6 @@
           "vteam_team_view": "allow",
           "vteam_my_profile": "allow",
           "vteam_team_add_member": "allow",
-          "vteam_plan_complete": "allow",
-          "vteam_plan_finalize": "allow",
-          "vteam_plan_confirm": "allow",
-          "vteam_todo": "allow",
           "vteam_channel_send": "allow",
           "vteam_wecom_reply": "allow",
           "vteam_task_create": "allow",
@@ -455,10 +368,6 @@
           "vteam_team_view": "allow",
           "vteam_my_profile": "allow",
           "vteam_team_add_member": "allow",
-          "vteam_plan_complete": "allow",
-          "vteam_plan_finalize": "allow",
-          "vteam_plan_confirm": "allow",
-          "vteam_todo": "allow",
           "vteam_channel_send": "allow",
           "vteam_wecom_reply": "allow",
           "vteam_task_create": "allow",

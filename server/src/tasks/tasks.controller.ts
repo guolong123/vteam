@@ -8,7 +8,6 @@ import {
   Patch,
   Post,
   Query,
-  ServiceUnavailableException,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -31,8 +30,6 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { CompleteTaskDto } from './dto/complete-task.dto';
 import { CreateTaskDto } from './dto/create-task.dto';
-import { PlanCompleteDto } from './dto/plan-complete.dto';
-import { PlanConfirmDto } from './dto/plan-confirm.dto';
 import { QueryTasksDto } from './dto/query-tasks.dto';
 import { RejectTaskDto } from './dto/reject-task.dto';
 import { BlockTaskDto } from './dto/block-task.dto';
@@ -40,11 +37,6 @@ import { UpdateTaskDto } from './dto/update-task.dto';
 import { UpdateTaskTeamDto } from './dto/update-team.dto';
 import { UpdateInstanceDto } from './dto/update-instance.dto';
 import { TasksService } from './tasks.service';
-import { PlanLifecycleService } from './plan-lifecycle.service';
-import { PLAN_FILE_DISPLAY_ONLY_WARNING } from './plan-lifecycle.service';
-import { PlanStepsService } from './plan-steps.service';
-import { PlanDocsService } from './plan-docs.service';
-import { UploadPlanDocDto } from './dto/upload-plan-doc.dto';
 
 /**
  * 任务端点（09 篇 §3.4 Tasks 部分）。
@@ -67,9 +59,6 @@ export class TasksController {
   constructor(
     private readonly tasksService: TasksService,
     private readonly prisma: PrismaService,
-    private readonly planStepsService: PlanStepsService,
-    private readonly planDocsService: PlanDocsService,
-    private readonly planLifecycle: PlanLifecycleService,
   ) {}
 
   /**
@@ -170,70 +159,6 @@ export class TasksController {
   @ApiOperation({ summary: '任务详情' })
   findOne(@Param('id') id: string) {
     return this.tasksService.findOne(id);
-  }
-
-  /**
-   * 计划执行步骤（只读，计划 Tab 步骤区数据源）。
-   * GET /api/v1/tasks/:id/plan-steps → {steps, workerId, degraded}
-   *
-   * 定位链：任务 → 团队主 Agent 成员 session（workerId + instanceRef）→
-   * worker GET /todos（→ 驱动端的会话步骤接口）。任一环节缺失 → degraded，
-   * 不抛错（列表类端点不阻断页面）。步骤状态只由 agent 经 opencode todo 工具推进，
-   * vteam 不写。
-   */
-  @Get('tasks/:id/plan-steps')
-  @UseGuards(PermissionGuard)
-  @RequirePermission('tasks.view')
-  @ApiOperation({ summary: '计划执行步骤（opencode todo 只读透传）' })
-  listPlanSteps(@Param('id') id: string) {
-    return this.planStepsService.listPlanSteps(id);
-  }
-
-  /**
-   * 计划文档列表（只读，计划 Tab 列表区数据源）。
-   * GET /api/v1/tasks/:id/plan-docs → {files, workerId, directory, degraded}
-   *
-   * 数据源是任务目录 `.opencode/plans/*.md` 的真实文件（agent 写的、或用户上传的），
-   * 一并下发正文供 Modal 直接渲染（免二次请求）。vteam 不落库、不维护版本——文件即真相；
-   * 目录为空是常态（degraded=false + files=[]），读不到才是 degraded=true。
-   */
-  @Get('tasks/:id/plan-docs')
-  @UseGuards(PermissionGuard)
-  @RequirePermission('tasks.view')
-  @ApiOperation({
-    summary: '计划文档列表（任务目录 .opencode/plans 只读同步）',
-  })
-  listPlanDocs(@Param('id') id: string) {
-    return this.planDocsService.listPlanDocs(id);
-  }
-
-  /**
-   * 上传/覆盖计划文档（写路径）。
-   * POST /api/v1/tasks/:id/plan-docs {name, content} → {name, updatedAt, directory}
-   *
-   * 文件写进任务目录 `.opencode/plans/<name>`——agent 侧同目录立即可读，页面下轮轮询可见。
-   * 只做文件同步：不解析内容、不改 agent 行为（要不要采纳计划由 agent 自己决定）。
-   * 权限点用 tasks.edit（与任务编辑同级：都会影响任务的执行输入）。
-   */
-  @Post('tasks/:id/plan-docs')
-  @UseGuards(PermissionGuard)
-  @RequirePermission('tasks.edit')
-  @ApiOperation({ summary: '上传计划文档（写入任务目录 .opencode/plans）' })
-  async uploadPlanDoc(@Param('id') id: string, @Body() dto: UploadPlanDocDto) {
-    try {
-      return await this.planDocsService.writePlanDoc(id, {
-        name: dto.name,
-        content: dto.content,
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      // 定位不到 worker（团队无主 Agent / 无会话 / 离线）是"暂时不可用"而非服务端 bug，
-      // 用 503 + 可读原因回给前端（否则用户只看到 500，无法判断该找主 Agent 还是重试）。
-      if (message.includes('未定位到可用的 worker')) {
-        throw new ServiceUnavailableException(message);
-      }
-      throw err;
-    }
   }
 
   /**
@@ -406,94 +331,6 @@ export class TasksController {
   @ApiOperation({ summary: '删除任务（硬删；执行中/待验收拒绝）' })
   remove(@Param('id') id: string) {
     return this.tasksService.remove(id);
-  }
-
-  /**
-   * 用户确认门（todo11：任一团队成员可点，主确认链仅作模式参照，不照搬主可点规则）。
-   * POST /api/v1/tasks/:id/plan/confirm {action?, reason?}
-   * finalize：pending_final→approved 定稿确认（用户显式定稿，幂等，已 approved 二次
-   *   POST 同结果），记 finalizedBy/finalizedAt，落系统消息；
-   * confirm（缺省）：approved→executing，幂等（已 executing 二次 POST 同结果），
-   *   记 confirmedBy/confirmedAt，落系统消息，plan.status.executing 事件触发 PM 续推 W2；
-   * reject：approved/rejected→draft 打回（reason 必填，版本号+1 轮次不变重走收敛）；
-   * revise：executing/completed→draft 修订（reason 必填，版本号+1 轮次+1 重走完整 N/N 复评）。
-   * 错态 409 精确码（details.current 携带 DB 真值状态）。
-   */
-  @Post('tasks/:id/plan/confirm')
-  @UseGuards(PermissionGuard)
-  @RequirePermission('tasks.edit')
-  @ApiOperation({
-    summary:
-      '用户确认门（定稿 finalize / 开始执行 confirm 幂等 / 打回 draft / 修订重评 revise）',
-  })
-  confirmPlan(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('id') id: string,
-    @Body() dto: PlanConfirmDto,
-  ) {
-    return this.planLifecycle.confirmPlan(id, {
-      userId: user.id,
-      userName: user.username,
-      action: dto.action ?? 'confirm',
-      reason: dto.reason ?? null,
-      skipReview: dto.skipReview === true,
-    });
-  }
-
-  /**
-   * 完工标记（todo11：PM/主实例鉴权）。
-   * PATCH /api/v1/tasks/:id/plan/complete {instanceId?}
-   * executing→completed（已 completed 幂等同结果）；instanceId 须等于团队主成员，
-   * 否则 403；用户路径由 tasks.review 权限守卫（PM 操作）。
-   */
-  @Patch('tasks/:id/plan/complete')
-  @UseGuards(PermissionGuard)
-  @RequirePermission('tasks.review')
-  @ApiOperation({ summary: '完工标记（executing→completed，PM/主实例）' })
-  completePlan(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('id') id: string,
-    @Body() dto: PlanCompleteDto,
-  ) {
-    return this.planLifecycle.completePlan(id, {
-      userId: user.id,
-      userName: user.username,
-      instanceId: dto.instanceId ?? null,
-    });
-  }
-
-  /**
-   * 计划状态（todo11 真值源=DB plans.status，文件 plan-docs 仅展示）。
-   * GET /api/v1/tasks/:id/plan → {plan, status, source:'db', fileDocs, warning?}
-   * 徽标/按钮/checklist 一律读本端点 status；文件与 DB 不一致时以 DB 为准并附告警。
-   */
-  @Get('tasks/:id/plan')
-  @UseGuards(PermissionGuard)
-  @RequirePermission('tasks.view')
-  @ApiOperation({ summary: '计划状态（DB 真值源，文件仅展示）' })
-  async getPlan(@Param('id') id: string) {
-    const plan = await this.planLifecycle.getPlan(id);
-    let fileCount = 0;
-    let fileDocsDegraded = false;
-    try {
-      const docs = await this.planDocsService.listPlanDocs(id);
-      fileCount = docs?.files?.length ?? 0;
-      fileDocsDegraded = docs?.degraded ?? false;
-    } catch {
-      fileDocsDegraded = true;
-    }
-    const diverged = fileCount > 0;
-    return {
-      plan,
-      status: (plan as { status?: string } | null)?.status ?? null,
-      source: 'db' as const,
-      fileDocs: {
-        displayOnly: true,
-        count: fileCount,
-        degraded: fileDocsDegraded,
-      },
-      ...(diverged ? { warning: PLAN_FILE_DISPLAY_ONLY_WARNING } : {}),
-    };
   }
 
   private normalizePageSize(pageSize?: number): number {

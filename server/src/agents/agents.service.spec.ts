@@ -198,7 +198,9 @@ describe('AgentsService', () => {
             ) {
               return null;
             }
-            const agentName = a.agentKey ? `vteam-${a.agentKey}` : 'vteam-plan';
+            const agentName = a.agentKey
+              ? `vteam-${a.agentKey}`
+              : 'vteam-product';
             const boundary = (
               ROLE_BOUNDARIES as Record<
                 string,
@@ -220,7 +222,6 @@ describe('AgentsService', () => {
       // （build/plan/prometheus 等）不在集合内 → governed:false；用例可覆盖。
       buildAgentPolicies: jest.fn(async () => ({
         agents: [
-          { name: 'vteam-plan', description: '', mode: 'all', permission: {} },
           {
             name: 'vteam-product',
             description: '',
@@ -1478,8 +1479,7 @@ describe('AgentsService', () => {
           edit: buildEditPermission(boundary.writeGlobs),
           read: buildReadPermission(),
           bash: boundary.bashEffect,
-          // 与 seed.ts:900-905 一致：仅 vteam-plan 放行 task。
-          task: agentName === 'vteam-plan' ? 'allow' : 'deny',
+          task: 'deny',
           ...Object.fromEntries(
             VTEAM_MCP_TOOL_NAMES.map((tool) => [tool, 'allow' as const]),
           ),

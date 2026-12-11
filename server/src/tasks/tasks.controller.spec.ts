@@ -18,13 +18,9 @@ import { CreateTaskDto } from './dto/create-task.dto';
 import { QueryTasksDto } from './dto/query-tasks.dto';
 import { RejectTaskDto } from './dto/reject-task.dto';
 import { UpdateTaskDto } from './dto/update-task.dto';
-import { UploadPlanDocDto } from './dto/upload-plan-doc.dto';
 import { UpdateTaskTeamDto } from './dto/update-team.dto';
 import { TasksController } from './tasks.controller';
 import { TasksService } from './tasks.service';
-import { PlanLifecycleService } from './plan-lifecycle.service';
-import { PlanStepsService } from './plan-steps.service';
-import { PlanDocsService } from './plan-docs.service';
 
 describe('TasksController', () => {
   let controller: TasksController;
@@ -43,12 +39,6 @@ describe('TasksController', () => {
   let prisma: {
     teamUserMember: { findUnique: jest.Mock; findMany: jest.Mock };
   };
-  let planLifecycle: {
-    confirmPlan: jest.Mock;
-    completePlan: jest.Mock;
-    getPlan: jest.Mock;
-  };
-  let planDocs: { listPlanDocs: jest.Mock; writePlanDoc: jest.Mock };
 
   beforeEach(async () => {
     service = {
@@ -66,24 +56,12 @@ describe('TasksController', () => {
     prisma = {
       teamUserMember: { findUnique: jest.fn(), findMany: jest.fn() },
     };
-    planLifecycle = {
-      confirmPlan: jest.fn(),
-      completePlan: jest.fn(),
-      getPlan: jest.fn(),
-    };
-    planDocs = { listPlanDocs: jest.fn(), writePlanDoc: jest.fn() };
 
     const module: TestingModule = await Test.createTestingModule({
       controllers: [TasksController],
       providers: [
         { provide: TasksService, useValue: service },
         { provide: PrismaService, useValue: prisma },
-        { provide: PlanStepsService, useValue: { listPlanSteps: jest.fn() } },
-        {
-          provide: PlanDocsService,
-          useValue: planDocs,
-        },
-        { provide: PlanLifecycleService, useValue: planLifecycle },
         TeamMembershipGuard,
       ],
     })
@@ -259,95 +237,6 @@ describe('TasksController', () => {
 
       expect(service.findOne).toHaveBeenCalledWith('t_1');
       expect(out).toEqual({ id: 't_1' });
-    });
-
-    it('GET tasks/:id/plan-steps 转发 id 到 planStepsService（计划 Tab 步骤区）', async () => {
-      const planSteps = {
-        listPlanSteps: jest
-          .fn()
-          .mockResolvedValue({ steps: [], workerId: null, degraded: true }),
-      };
-      (controller as any).planStepsService = planSteps;
-
-      const out = await controller.listPlanSteps('t_1');
-
-      expect(planSteps.listPlanSteps).toHaveBeenCalledWith('t_1');
-      expect(out).toEqual({ steps: [], workerId: null, degraded: true });
-    });
-
-    it('GET tasks/:id/plan-docs 转发 id 到 planDocsService（计划 Tab 列表区）', async () => {
-      const planDocs = {
-        listPlanDocs: jest.fn().mockResolvedValue({
-          files: [],
-          workerId: null,
-          directory: '/data/vteam-worker/tasks/t_1',
-          degraded: true,
-        }),
-      };
-      (controller as any).planDocsService = planDocs;
-
-      const out = await controller.listPlanDocs('t_1');
-
-      expect(planDocs.listPlanDocs).toHaveBeenCalledWith('t_1');
-      expect(out.degraded).toBe(true);
-    });
-
-    it('POST tasks/:id/plan-docs 只把 name/content 透传（directory 由服务端定位，不由前端指定）', async () => {
-      const planDocs = {
-        writePlanDoc: jest.fn().mockResolvedValue({
-          name: 'up.md',
-          updatedAt: 'x',
-          directory: '/d',
-        }),
-      };
-      (controller as any).planDocsService = planDocs;
-
-      const out = await controller.uploadPlanDoc('t_1', {
-        name: 'up.md',
-        content: '# 正文',
-      } as UploadPlanDocDto);
-
-      expect(planDocs.writePlanDoc).toHaveBeenCalledWith('t_1', {
-        name: 'up.md',
-        content: '# 正文',
-      });
-      expect(out.name).toBe('up.md');
-    });
-
-    it('POST tasks/:id/plan-docs 定位不到 worker → 503（不是 500，用户需能区分"暂不可用"与"服务端故障"）', async () => {
-      const planDocs = {
-        writePlanDoc: jest
-          .fn()
-          .mockRejectedValue(
-            new Error(
-              '未定位到可用的 worker（团队无主 Agent / 无会话 / worker 离线）',
-            ),
-          ),
-      };
-      (controller as any).planDocsService = planDocs;
-
-      await expect(
-        controller.uploadPlanDoc('t_1', {
-          name: 'a.md',
-          content: 'x',
-        } as UploadPlanDocDto),
-      ).rejects.toThrow(ServiceUnavailableException);
-    });
-
-    it('POST tasks/:id/plan-docs 其他错误原样抛出（如 worker 侧 400 不伪装成 503）', async () => {
-      const planDocs = {
-        writePlanDoc: jest
-          .fn()
-          .mockRejectedValue(new Error('plan-file HTTP 400: name 非法')),
-      };
-      (controller as any).planDocsService = planDocs;
-
-      await expect(
-        controller.uploadPlanDoc('t_1', {
-          name: 'a.md',
-          content: 'x',
-        } as UploadPlanDocDto),
-      ).rejects.toThrow(/name 非法/);
     });
 
     it('PATCH tasks/:id 转发 id + dto 到 update', async () => {
@@ -582,84 +471,32 @@ describe('TasksController', () => {
         }),
       ).toHaveLength(0);
     });
-
-    it('UploadPlanDocDto：合法 .md 通过（与 worker PLAN_DOC_NAME_RE 对齐）', async () => {
-      expect(
-        await errorsOf(UploadPlanDocDto, {
-          name: 'plan-v1.2.md',
-          content: '# 正文',
-        }),
-      ).toHaveLength(0);
-      expect(
-        await errorsOf(UploadPlanDocDto, { name: 'a.md', content: 'x' }),
-      ).toHaveLength(0);
-    });
-
-    it('UploadPlanDocDto：非法 name（穿越/子目录/非 .md/点开头/空格/空串）一律拒绝', async () => {
-      for (const name of [
-        '../evil.md',
-        'a/b.md',
-        '/tmp/evil.md',
-        'a.txt',
-        'noext',
-        '.hidden.md',
-        '-bad.md',
-        'a b.md',
-        '',
-      ]) {
-        expect(
-          await errorsOf(UploadPlanDocDto, { name, content: '# x' }),
-        ).not.toHaveLength(0);
-      }
-    });
-
-    it('UploadPlanDocDto：content 缺省/非字符串/空串 → 拒绝（不允许落空文件）', async () => {
-      expect(
-        await errorsOf(UploadPlanDocDto, { name: 'a.md' }),
-      ).not.toHaveLength(0);
-      expect(
-        await errorsOf(UploadPlanDocDto, { name: 'a.md', content: 123 }),
-      ).not.toHaveLength(0);
-      expect(
-        await errorsOf(UploadPlanDocDto, { name: 'a.md', content: '' }),
-      ).not.toHaveLength(0);
-    });
   });
 
   describe('权限点守卫（CONF-02 方案②补齐矩阵守卫）', () => {
     const permOf = (handler: (...args: unknown[]) => unknown) =>
       Reflect.getMetadata(REQUIRE_PERMISSION_KEY, handler);
 
-    it('读端点挂 tasks.view（列表/详情/计划步骤/计划文档）', () => {
+    it('读端点挂 tasks.view（列表/详情）', () => {
       expect(permOf(controller.findAll)).toBe('tasks.view');
       expect(permOf(controller.findOne)).toBe('tasks.view');
-      expect(permOf(controller.listPlanSteps)).toBe('tasks.view');
-      expect(permOf(controller.listPlanDocs)).toBe('tasks.view');
     });
 
     it('创建端点挂 tasks.create', () => {
       expect(permOf(controller.create)).toBe('tasks.create');
     });
 
-    it('编辑类端点挂 tasks.edit（update/team/start/mark-pending-review/archive/上传计划文档）', () => {
+    it('编辑类端点挂 tasks.edit（update/team/start/mark-pending-review/archive）', () => {
       expect(permOf(controller.update)).toBe('tasks.edit');
       expect(permOf(controller.updateTeam)).toBe('tasks.edit');
       expect(permOf(controller.start)).toBe('tasks.edit');
       expect(permOf(controller.markPendingReview)).toBe('tasks.edit');
       expect(permOf(controller.archive)).toBe('tasks.edit');
-      // 上传计划文档会改变 agent 的执行输入，与任务编辑同级
-      expect(permOf(controller.uploadPlanDoc)).toBe('tasks.edit');
     });
 
     it('验收类端点挂 tasks.review（accept/reject）', () => {
       expect(permOf(controller.accept)).toBe('tasks.review');
       expect(permOf(controller.reject)).toBe('tasks.review');
-    });
-
-    it('todo11：确认门挂 tasks.edit（任一成员可点，不限主）/完工挂 tasks.review/状态读挂 tasks.view', () => {
-      expect(permOf(controller.confirmPlan)).toBe('tasks.edit');
-      expect(permOf(controller.completePlan)).toBe('tasks.review');
-      expect(permOf(controller.getPlan)).toBe('tasks.view');
     });
   });
 
@@ -712,150 +549,6 @@ describe('TasksController', () => {
       } as never;
 
       await expect(guard.canActivate(ctx)).resolves.toBe(true);
-    });
-  });
-
-  describe('todo11 用户确认门路由（POST confirm / PATCH complete / GET plan）', () => {
-    const user = { id: 'u_1', username: '成员甲', roleId: 'r_member' };
-
-    it('POST tasks/:id/plan/confirm 转发确认人+动作+原因', async () => {
-      const result = { plan: { status: 'executing' }, idempotent: false };
-      planLifecycle.confirmPlan.mockResolvedValue(result);
-
-      const out = await controller.confirmPlan(user, 't_1', {
-        action: 'reject',
-        reason: '范围过大',
-      });
-
-      expect(planLifecycle.confirmPlan).toHaveBeenCalledWith('t_1', {
-        userId: 'u_1',
-        userName: '成员甲',
-        action: 'reject',
-        reason: '范围过大',
-        skipReview: false,
-      });
-      expect(out).toEqual(result);
-    });
-
-    it('POST tasks/:id/plan/confirm 缺省动作为 confirm', async () => {
-      planLifecycle.confirmPlan.mockResolvedValue({ idempotent: false });
-
-      await controller.confirmPlan(user, 't_1', {});
-
-      expect(planLifecycle.confirmPlan).toHaveBeenCalledWith('t_1', {
-        userId: 'u_1',
-        userName: '成员甲',
-        action: 'confirm',
-        reason: null,
-        skipReview: false,
-      });
-    });
-
-    it('POST tasks/:id/plan/confirm 转发定稿动作 finalize', async () => {
-      const result = { plan: { status: 'approved' }, idempotent: false };
-      planLifecycle.confirmPlan.mockResolvedValue(result);
-
-      const out = await controller.confirmPlan(user, 't_1', {
-        action: 'finalize',
-      });
-
-      expect(planLifecycle.confirmPlan).toHaveBeenCalledWith('t_1', {
-        userId: 'u_1',
-        userName: '成员甲',
-        action: 'finalize',
-        reason: null,
-        skipReview: false,
-      });
-      expect(out).toEqual(result);
-    });
-
-    it('POST tasks/:id/plan/confirm 转发 skipReview=true（草稿态人工出口）', async () => {
-      const result = { plan: { status: 'executing' }, idempotent: false };
-      planLifecycle.confirmPlan.mockResolvedValue(result);
-
-      await controller.confirmPlan(user, 't_1', {
-        action: 'confirm',
-        skipReview: true,
-      });
-
-      expect(planLifecycle.confirmPlan).toHaveBeenCalledWith('t_1', {
-        userId: 'u_1',
-        userName: '成员甲',
-        action: 'confirm',
-        reason: null,
-        skipReview: true,
-      });
-    });
-
-    it('PATCH tasks/:id/plan/complete 转发主实例（缺省用户 PM 路径）', async () => {
-      planLifecycle.completePlan.mockResolvedValue({ idempotent: false });
-
-      await controller.completePlan(user, 't_1', { instanceId: 'tmm_main' });
-      expect(planLifecycle.completePlan).toHaveBeenCalledWith('t_1', {
-        userId: 'u_1',
-        userName: '成员甲',
-        instanceId: 'tmm_main',
-      });
-
-      await controller.completePlan(user, 't_1', {});
-      expect(planLifecycle.completePlan).toHaveBeenCalledWith('t_1', {
-        userId: 'u_1',
-        userName: '成员甲',
-        instanceId: null,
-      });
-    });
-
-    it('GET tasks/:id/plan 状态读DB：文件存在时以DB为准并附展示告警', async () => {
-      planLifecycle.getPlan.mockResolvedValue({
-        id: 'pl_1',
-        taskId: 't_1',
-        status: 'executing',
-      });
-      planDocs.listPlanDocs.mockResolvedValue({
-        files: [{ name: 'plan.md' }],
-        workerId: 'w_1',
-        directory: '.opencode/plans',
-        degraded: false,
-      });
-
-      const out = (await controller.getPlan('t_1')) as {
-        status: string;
-        source: string;
-        warning?: string;
-        fileDocs: { displayOnly: boolean; count: number };
-      };
-
-      expect(out.status).toBe('executing');
-      expect(out.source).toBe('db');
-      expect(out.fileDocs).toMatchObject({ displayOnly: true, count: 1 });
-      expect(out.warning).toContain('仅展示');
-    });
-
-    it('GET tasks/:id/plan 无文件时无告警；文档降级不阻断状态读取', async () => {
-      planLifecycle.getPlan.mockResolvedValue({
-        id: 'pl_1',
-        taskId: 't_1',
-        status: 'draft',
-      });
-      planDocs.listPlanDocs.mockResolvedValue({
-        files: [],
-        workerId: null,
-        directory: '',
-        degraded: true,
-      });
-
-      const out = (await controller.getPlan('t_1')) as {
-        status: string;
-        warning?: string;
-      };
-      expect(out.status).toBe('draft');
-      expect(out.warning).toBeUndefined();
-
-      planDocs.listPlanDocs.mockRejectedValue(new Error('worker down'));
-      const degraded = (await controller.getPlan('t_1')) as {
-        status: string;
-      };
-      expect(degraded.status).toBe('draft');
     });
   });
 });

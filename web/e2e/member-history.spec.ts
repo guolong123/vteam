@@ -318,8 +318,6 @@ async function installMocks(
     if (method === "GET" && apiPath === `/tasks/${TASK_ID}/artifacts`) {
       return route.fulfill({ json: { items: [], total: 0, page: 1, pageSize: 10 } });
     }
-    if (method === "GET" && apiPath === `/tasks/${TASK_ID}/plan-docs`) return route.fulfill({ json: { items: [], total: 0 } });
-    if (method === "GET" && apiPath === `/tasks/${TASK_ID}/plan-steps`) return route.fulfill({ json: { items: [], total: 0 } });
     if (method === "GET" && apiPath === "/issues") return route.fulfill({ json: { items: [], total: 0, page: 1, pageSize: 100 } });
     if (method === "GET" && apiPath === "/questions") return route.fulfill({ json: [] });
     /**

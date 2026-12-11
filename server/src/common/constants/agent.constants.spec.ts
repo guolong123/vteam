@@ -2,7 +2,6 @@ import {
   buildEditPermission,
   buildModelSeedRows,
   buildReadPermission,
-  planDirGlob,
   ROLE_BOUNDARIES,
   ROLE_SERVER_GATED_TOOLS,
   STATIC_AVAILABLE_MODELS,
@@ -19,7 +18,6 @@ const ROLE_NAMES: VteamAgentName[] = [
   'vteam-developer',
   'vteam-tester',
   'vteam-project_manager',
-  'vteam-plan',
   'vteam-librarian',
 ];
 
@@ -29,7 +27,6 @@ const COORDINATION_ROLES = [
   'vteam-developer',
   'vteam-tester',
   'vteam-project_manager',
-  'vteam-plan',
 ];
 
 // 复刻 opencode `Wildcard.match`：先转义 regex 特殊字符（不含 * ?），再 *→.*、?→.，锚定 ^...$。
@@ -56,9 +53,9 @@ describe('模型目录 seed 预置（改为动态：静态目录清空，防空�
 });
 
 describe('ROLE_BOUNDARIES — 角色边界映射（agent 名 + 真实工具名）', () => {
-  it('7 个 opencode agent 名 key 齐全（5 角色 + vteam-plan + vteam-librarian）', () => {
+  it('6 个 opencode agent 名 key 齐全（5 角色 + vteam-librarian）', () => {
     expect(Object.keys(ROLE_BOUNDARIES).sort()).toEqual([...ROLE_NAMES].sort());
-    expect(Object.keys(ROLE_BOUNDARIES)).toHaveLength(7);
+    expect(Object.keys(ROLE_BOUNDARIES)).toHaveLength(6);
   });
 
   it('toolAllows 的 MCP 键必须带 vteam_ 前缀（禁止裸 MCP 名；browser 例外，见下）', () => {
@@ -108,7 +105,6 @@ describe('ROLE_BOUNDARIES — 角色边界映射（agent 名 + 真实工具名�
     'vteam_task_transition',
     'vteam_question_confirm',
     'vteam_task_create',
-    'vteam_plan_complete',
     'vteam_team_add_member',
     'vteam_skill_create',
   ];
@@ -119,7 +115,6 @@ describe('ROLE_BOUNDARIES — 角色边界映射（agent 名 + 真实工具名�
     vteam_task_create: ['vteam-product', 'vteam-project_manager'],
     vteam_team_add_member: ['vteam-product', 'vteam-project_manager'],
     vteam_question_confirm: ['vteam-product', 'vteam-project_manager'],
-    vteam_plan_complete: ['vteam-plan', 'vteam-project_manager'],
     vteam_skill_create: ['vteam-project_manager'],
   };
 
@@ -131,7 +126,7 @@ describe('ROLE_BOUNDARIES — 角色边界映射（agent 名 + 真实工具名�
     }
   });
 
-  it('全 7 角色 toolAllows 显式放行 vteam_secret_command（secret.command 能力点全角色开放）', () => {
+  it('全角色 toolAllows 显式放行 vteam_secret_command（secret.command 能力点全角色开放）', () => {
     let granted = 0;
     for (const name of ROLE_NAMES) {
       expect(ROLE_BOUNDARIES[name].toolAllows).toHaveProperty(
@@ -143,11 +138,11 @@ describe('ROLE_BOUNDARIES — 角色边界映射（agent 名 + 真实工具名�
       );
       granted += 1;
     }
-    expect(granted).toBe(7);
+    expect(granted).toBe(6);
   });
 
   it('mcpDenies = 全部 MCP 工具中未列入 toolAllows 者（无 server-gated 例外），且全为 vteam_ 真实名', () => {
-    expect(VTEAM_MCP_TOOL_NAMES).toHaveLength(38);
+    expect(VTEAM_MCP_TOOL_NAMES).toHaveLength(34);
     for (const mcp of VTEAM_MCP_TOOL_NAMES) expect(mcp).toMatch(/^vteam_/);
     for (const name of ROLE_NAMES) {
       const { toolAllows, mcpDenies } = ROLE_BOUNDARIES[name];
@@ -212,9 +207,6 @@ describe('ROLE_BOUNDARIES — 角色边界映射（agent 名 + 真实工具名�
       expect(allowsOf(name).has('vteam_wecom_reply')).toBe(true);
       expect(allowsOf(name).has('vteam_channel_send')).toBe(true);
     }
-    expect(allowsOf('vteam-plan').has('vteam_chat_history')).toBe(true);
-    expect(allowsOf('vteam-plan').has('vteam_wecom_reply')).toBe(true);
-    expect(allowsOf('vteam-plan').has('vteam_channel_send')).toBe(false);
     expect(allowsOf('vteam-project_manager').has('vteam_chat_history')).toBe(
       true,
     );
@@ -226,23 +218,9 @@ describe('ROLE_BOUNDARIES — 角色边界映射（agent 名 + 真实工具名�
       for (const glob of ROLE_BOUNDARIES[name].writeGlobs) {
         expect(glob.startsWith('/')).toBe(false);
         const isTaskGlob = /^\*\*tasks\/\*/.test(glob);
-        const isPlansGlob = glob === planDirGlob();
-        expect(isTaskGlob || isPlansGlob).toBe(true);
+        expect(isTaskGlob).toBe(true);
       }
     }
-    expect(ROLE_BOUNDARIES['vteam-plan'].writeGlobs).toEqual([planDirGlob()]);
-  });
-
-  it('planDirGlob 命中 plans 子树、不命中仓库常规路径', () => {
-    const glob = planDirGlob();
-    expect(glob.startsWith('/')).toBe(false);
-    expect(wildcardMatch('.opencode/plans/x.md', glob)).toBe(true);
-    expect(wildcardMatch('data/vteam-worker/.opencode/plans/x.md', glob)).toBe(
-      true,
-    );
-    expect(wildcardMatch('tasks/t_1/.opencode/plans/x.md', glob)).toBe(true);
-    expect(wildcardMatch('src/a.ts', glob)).toBe(false);
-    expect(wildcardMatch('tasks/t_1/code/x.ts', glob)).toBe(false);
   });
 
   it('readGlobs 统一为 ["*"]（= {"*":"allow"}）', () => {
@@ -304,7 +282,6 @@ describe('ROLE_BOUNDARIES — 角色边界映射（agent 名 + 真实工具名�
     expect(ROLE_BOUNDARIES['vteam-developer'].bashEffect).toBe('allow');
     expect(ROLE_BOUNDARIES['vteam-tester'].bashEffect).toBe('allow');
     expect(ROLE_BOUNDARIES['vteam-project_manager'].bashEffect).toBe('allow');
-    expect(ROLE_BOUNDARIES['vteam-plan'].bashEffect).toBe('allow');
     expect(ROLE_BOUNDARIES['vteam-librarian'].bashEffect).toBe('allow');
 
     expect(
@@ -323,32 +300,7 @@ describe('ROLE_BOUNDARIES — 角色边界映射（agent 名 + 真实工具名�
     expect(
       buildEditPermission(ROLE_BOUNDARIES['vteam-project_manager'].writeGlobs),
     ).toEqual({ '*': 'deny' });
-    expect(
-      buildEditPermission(ROLE_BOUNDARIES['vteam-plan'].writeGlobs),
-    ).toEqual({ '*': 'deny', [planDirGlob()]: 'allow' });
 
-    expect(ROLE_BOUNDARIES['vteam-plan'].toolAllows).toEqual({
-      vteam_task_context: 'allow',
-      vteam_read_file: 'allow',
-      vteam_doclib: 'allow',
-      vteam_team_view: 'allow',
-      vteam_my_profile: 'allow',
-      vteam_chat_history: 'allow',
-      vteam_wecom_reply: 'allow',
-      vteam_group_post: 'allow',
-      vteam_notify_agent: 'allow',
-      vteam_memory_list: 'allow',
-      vteam_skill_list: 'allow',
-      vteam_skill_get: 'allow',
-      vteam_plan_complete: 'allow',
-      vteam_plan_finalize: 'allow',
-      vteam_plan_confirm: 'allow',
-      vteam_todo: 'allow',
-      vteam_submit_artifact: 'allow',
-      vteam_secret_command: 'allow',
-      vteam_tool_schema: 'allow',
-      browser: 'allow',
-    });
     expect(ROLE_BOUNDARIES['vteam-librarian'].toolAllows).toEqual({
       vteam_chat_history: 'allow',
       vteam_task_context: 'allow',
@@ -368,7 +320,6 @@ describe('ROLE_BOUNDARIES — 角色边界映射（agent 名 + 真实工具名�
       git_diff: 'allow',
       git_log: 'allow',
       browser: 'allow',
-      vteam_todo: 'allow',
       vteam_secret_command: 'allow',
       vteam_tool_schema: 'allow',
     });

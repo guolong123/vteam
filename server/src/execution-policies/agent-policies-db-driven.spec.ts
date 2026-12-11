@@ -175,8 +175,6 @@ describe('agent-policies db-driven builtins (Todo 15 proof)', () => {
     ]);
 
     expect(product?.tools).toEqual(DB_TOOLS_CANONICAL);
-    // 未编辑的 vteam-plan 仍等于常量。
-    expect(plan?.tools).toEqual(ROLE_BOUNDARIES['vteam-plan'].toolAllows);
   });
 
   it('发射形状满足 worker buildAgentDefinitions 严格字段契约（字段集不可增减）', async () => {

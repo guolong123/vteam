@@ -1058,13 +1058,13 @@ describe('WorkerDispatcher', () => {
       expect(execArgs.system).toContain('selfInstanceId');
     });
 
-    it('plan 目标：dispatch 按 agentKey 推导策略/职责 → system 无【记忆管理】段（guard 不拒）', async () => {
+    it('librarian 目标：dispatch 按 agentKey 推导策略/职责 → system 无【记忆管理】段（guard 不拒）', async () => {
       prisma.agent.findUnique.mockResolvedValue({
-        id: 'a_plan',
-        name: '计划员',
-        role: 'plan',
-        agentKey: 'plan',
-        prompt: '负责计划编制。',
+        id: 'a_librarian',
+        name: '知识管理员',
+        role: 'librarian',
+        agentKey: 'librarian',
+        prompt: '负责私域知识问答。',
         defaultModelId: 'opencode-go/deepseek-v4-flash',
       });
       const d = createDispatcher();
@@ -1072,7 +1072,7 @@ describe('WorkerDispatcher', () => {
         ...request,
         targets: [
           {
-            agentId: 'a_plan',
+            agentId: 'a_librarian',
             instanceId: 'tmm_0000000001',
             sessionId: 's_0000000001',
           },
@@ -1083,14 +1083,11 @@ describe('WorkerDispatcher', () => {
         system: string;
       };
       expect(execArgs.system).not.toContain('【记忆管理】');
-      expect(execArgs.system).not.toContain('vteam_memory_list');
       expect(execArgs.system).not.toContain('vteam_memory_save');
       // 非记忆段不受影响
       expect(execArgs.system).toContain('【持久化目录】');
-      // 产出物段与记忆段同判据（工具驱动）：plan 已放开 submit_artifact（2026-09-23 决策）→ 注入
-      expect(execArgs.system).toContain('【公开与归档】');
-      expect(execArgs.system).toContain(ARTIFACT_SUBMISSION_INSTRUCTION);
-      expect(execArgs.system).toContain('vteam_submit_artifact');
+      // 产出物段与记忆段同判据（工具驱动）：librarian 无 submit_artifact → 不注入
+      expect(execArgs.system).not.toContain(ARTIFACT_SUBMISSION_INSTRUCTION);
     });
 
     it('Todo 4：角色已知的目标 Agent → system 注入【职责边界】+ 角色 scopeSummary', async () => {
@@ -2478,19 +2475,22 @@ describe('WorkerDispatcher', () => {
       // 提到它 ⇒ agent 只能靠「最小调用 + 校验报错」反推参数（记忆 me_0000000231）。
       expect(GLOBAL_SYSTEM_INSTRUCTIONS).toContain('【工具自省】');
       expect(GLOBAL_SYSTEM_INSTRUCTIONS).toContain('vteam_tool_schema');
-      // 计划员岗位屏蔽【记忆管理】段时走 GLOBAL_BASE_LINES ⇒ 同一提示仍在场
-      const plan: AgentIdentityInfo = {
-        id: 'a_plan',
-        name: '计划员',
-        role: 'plan',
+      // 知识管理员岗位屏蔽【记忆管理】段时走 GLOBAL_BASE_LINES ⇒ 同一提示仍在场
+      const librarian: AgentIdentityInfo = {
+        id: 'a_librarian',
+        name: '知识管理员',
+        role: 'librarian',
         prompt: null,
         persona: null,
         agentKey: null,
       };
-      const planTools = resolveConstantPolicySource('vteam-plan')!.config.tools;
-      const planS = buildSystemInstructions(plan, { resolvedTools: planTools });
-      expect(planS).not.toContain('【记忆管理】');
-      expect(planS).toContain('vteam_tool_schema');
+      const librarianTools =
+        resolveConstantPolicySource('vteam-librarian')!.config.tools;
+      const librarianS = buildSystemInstructions(librarian, {
+        resolvedTools: librarianTools,
+      });
+      expect(librarianS).not.toContain('【记忆管理】');
+      expect(librarianS).toContain('vteam_tool_schema');
     });
 
     it('GLOBAL 常量含【记忆管理】段：引导经 memory_list/memory_save 按需存取记忆（21 篇按需注入哲学）', () => {
@@ -2626,35 +2626,34 @@ describe('WorkerDispatcher', () => {
     });
 
     it('记忆段屏蔽由已解析策略 tools 驱动：缺 vteam_memory_save → 不注入【记忆管理】2行', () => {
-      const plan: AgentIdentityInfo = {
-        id: 'a_plan',
-        name: '计划员',
-        role: 'plan',
+      const librarian: AgentIdentityInfo = {
+        id: 'a_librarian',
+        name: '知识管理员',
+        role: 'librarian',
         prompt: null,
         persona: null,
         agentKey: null,
       };
-      // 出厂 plan 策略 tools 无 memory_save（仍成立）→ 记忆段屏蔽。
-      const planTools = resolveConstantPolicySource('vteam-plan')!.config.tools;
-      const s = buildSystemInstructions(plan, { resolvedTools: planTools });
+      // 出厂 librarian 策略 tools 无 memory_save → 记忆段屏蔽。
+      const librarianTools =
+        resolveConstantPolicySource('vteam-librarian')!.config.tools;
+      const s = buildSystemInstructions(librarian, {
+        resolvedTools: librarianTools,
+      });
       expect(s).not.toContain(MEMORY_INSTRUCTION);
       expect(s).not.toContain('【记忆管理】');
-      expect(s).not.toContain('vteam_memory_list');
       expect(s).not.toContain('vteam_memory_save');
       // 非记忆段不受影响
       expect(s).toContain('【持久化目录】');
-      // 产出物段同判据（工具驱动）：plan 已放开 submit_artifact（2026-09-23）→ 该段照常注入
-      expect(s).toContain('【公开与归档】');
-      expect(s).toContain(ARTIFACT_SUBMISSION_INSTRUCTION);
       // resolvedTools 缺省 → 不屏蔽（存量/未知调用者行为逐字节不变）
-      expect(buildSystemInstructions(plan)).toContain('【记忆管理】');
+      expect(buildSystemInstructions(librarian)).toContain('【记忆管理】');
     });
 
     describe('指令屏蔽由 resolved tools 驱动（todo 2：与 plan-mode 推导解耦）', () => {
       const identity: AgentIdentityInfo = {
-        id: 'a_plan',
-        name: '计划员',
-        role: 'plan',
+        id: 'a_developer',
+        name: '开发者',
+        role: 'developer',
         prompt: null,
         persona: null,
         agentKey: null,
@@ -2662,7 +2661,7 @@ describe('WorkerDispatcher', () => {
       const withTools = (tools: Record<string, 'allow' | 'ask' | 'deny'>) =>
         buildSystemInstructions(identity, { resolvedTools: tools });
 
-      it('(a) 计划员持有 vteam_memory_save → 仍注入【记忆管理】（判据是工具，不是 duty/角色名）', () => {
+      it('(a) 持有 vteam_memory_save → 仍注入【记忆管理】（判据是工具，不是 duty/角色名）', () => {
         const s = withTools({
           vteam_memory_save: 'allow',
           vteam_submit_artifact: 'allow',
@@ -2672,7 +2671,7 @@ describe('WorkerDispatcher', () => {
         expect(s).toContain(ARTIFACT_SUBMISSION_INSTRUCTION);
       });
 
-      it('(b) 缺 vteam_memory_save 的非计划员 → 屏蔽【记忆管理】', () => {
+      it('(b) 缺 vteam_memory_save → 屏蔽【记忆管理】', () => {
         const s = buildSystemInstructions(
           { ...identity, role: 'developer' },
           { resolvedTools: { vteam_submit_artifact: 'allow' } },
@@ -2810,7 +2809,7 @@ describe('WorkerDispatcher', () => {
       expect(agentKeyToVteamAgentName('')).toBeNull();
       expect(agentKeyToVteamAgentName(null)).toBeNull();
       expect(isVteamAgentName('vteam-developer')).toBe(true);
-      expect(isVteamAgentName('vteam-plan')).toBe(true);
+      expect(isVteamAgentName('vteam-librarian')).toBe(true);
       expect(isVteamAgentName('developer')).toBe(false);
       expect(isVteamAgentName(null)).toBe(false);
     });
@@ -2862,7 +2861,6 @@ describe('WorkerDispatcher', () => {
         'architect',
         'developer',
         'tester',
-        'plan',
         'librarian',
       ]) {
         expect(roleLabelOfAgentKey(key)).toBe(key);
@@ -2903,7 +2901,6 @@ describe('WorkerDispatcher', () => {
         'architect',
         'developer',
         'tester',
-        'plan',
         'librarian',
       ]) {
         expect(
