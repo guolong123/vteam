@@ -351,7 +351,7 @@ export class ExternalUsersService implements OnModuleInit {
    */
   async resolveInboundIdentity(
     input: ResolveInboundIdentityInput,
-  ): Promise<{ id: string; externalId: string } | null> {
+  ): Promise<{ id: string; externalId: string; name: string | null } | null> {
     const rawExternalId = (input.externalId ?? '').trim();
     const rawDisplayName = (input.displayName ?? '').trim();
     const displayName = this.clip(

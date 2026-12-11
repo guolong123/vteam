@@ -688,6 +688,90 @@ describe('MessageInboundService', () => {
       expect(res.results[0].ok).toBe(true);
     });
 
+    it('wecom_aibot 用 external_users.name 真人姓名作前缀与 senderId（不会把郭工认成罗工）', async () => {
+      const wecomChannel = { ...baseChannel, type: 'wecom_aibot' };
+      prisma.messageChannel.findUnique.mockResolvedValue(wecomChannel);
+      prisma.teamMessageChannel.findMany.mockResolvedValue([{ teamId }]);
+      prisma.chatChannel.findFirst.mockResolvedValue({
+        id: groupChannelId,
+        type: 'team_group',
+        teamId,
+      });
+      // 企微协议只给 userid；该 userid 在目录里已被人工维护真人姓名「郭龙」
+      externalUsers.resolveInboundIdentity.mockResolvedValue({
+        id: 'eu_guolong',
+        externalId: 'id:woGuoLongEncrypted',
+        name: '郭龙',
+      });
+
+      await service.submitInbound(channelId, [
+        {
+          kind: 'post_message',
+          text: '这个操作系统支持吗',
+          dedupKey: 'ext_wecom_realname',
+          wecomUserId: 'woGuoLongEncrypted',
+          wecomUserName: '企微用户-gLong', // 有损展示名（userid 后 4 位）
+          chattype: 'group',
+          chatid: 'chat_1',
+        } as any,
+      ]);
+
+      const call = chatService.createMessage.mock.calls[0];
+      // agent 从前缀里直接读到真人姓名，不再靠 externalUsers 目录猜身份
+      expect(String(call[2].text)).toContain('[WeCom:郭龙|from 群聊]');
+      expect(String(call[2].text)).not.toContain('企微用户-gLong');
+      expect(call[3]).toEqual(
+        expect.objectContaining({
+          senderType: SENDER_TYPE.external,
+          senderId: '郭龙',
+          externalUserId: 'eu_guolong',
+        }),
+      );
+      // 目录解析仍以渠道原始展示名入参，避免真人姓名被写成 displayName
+      expect(externalUsers.resolveInboundIdentity).toHaveBeenCalledWith({
+        externalId: 'woGuoLongEncrypted',
+        displayName: '企微用户-gLong',
+        source: 'wecom_aibot',
+      });
+    });
+
+    it('wecom_aibot 目录未维护姓名时降级到渠道展示名（既有行为不变）', async () => {
+      const wecomChannel = { ...baseChannel, type: 'wecom_aibot' };
+      prisma.messageChannel.findUnique.mockResolvedValue(wecomChannel);
+      prisma.teamMessageChannel.findMany.mockResolvedValue([{ teamId }]);
+      prisma.chatChannel.findFirst.mockResolvedValue({
+        id: groupChannelId,
+        type: 'team_group',
+        teamId,
+      });
+      externalUsers.resolveInboundIdentity.mockResolvedValue({
+        id: 'eu_x',
+        externalId: 'id:u1',
+        name: null,
+      });
+
+      await service.submitInbound(channelId, [
+        {
+          kind: 'post_message',
+          text: 'hi',
+          dedupKey: 'ext_wecom_fallback',
+          wecomUserId: 'u1',
+          wecomUserName: '企微用户-abcd',
+          chattype: 'group',
+        } as any,
+      ]);
+
+      const call = chatService.createMessage.mock.calls[0];
+      expect(String(call[2].text)).toContain('[WeCom:企微用户-abcd|from 群聊]');
+      expect(call[3]).toEqual(
+        expect.objectContaining({
+          senderType: SENDER_TYPE.external,
+          senderId: '企微用户-abcd',
+          externalUserId: 'eu_x',
+        }),
+      );
+    });
+
     it('does not handle outbound', async () => {
       // post_message is inbound only; outbound kind should be rejected
       prisma.messageChannel.findUnique.mockResolvedValue(baseChannel);
@@ -1149,6 +1233,7 @@ describe('MessageInboundService 成员定向投递', () => {
   let p: any;
   let d: any;
   let cs: any;
+  let euResolve: jest.Mock;
 
   const channelId = 'mc_0000000009';
 
@@ -1184,6 +1269,7 @@ describe('MessageInboundService 成员定向投递', () => {
         .mockResolvedValue({ message: { id: 'm_1' }, triggers: [] }),
       ensureMemberDmChannel: jest.fn().mockResolvedValue({ id: 'c_dm_1' }),
     };
+    euResolve = jest.fn().mockResolvedValue(null);
     const mod: TestingModule = await Test.createTestingModule({
       providers: [
         MessageInboundService,
@@ -1194,7 +1280,7 @@ describe('MessageInboundService 成员定向投递', () => {
         {
           provide: ExternalUsersService,
           useValue: {
-            resolveInboundIdentity: jest.fn().mockResolvedValue(null),
+            resolveInboundIdentity: euResolve,
             touchActivity: jest.fn(),
           },
         },
@@ -1255,5 +1341,37 @@ describe('MessageInboundService 成员定向投递', () => {
     const call = cs.createMessage.mock.calls[0];
     expect(call[1]).toBe('__external__');
     expect(String(call[2].text)).toContain('[WeCom:张三|from 私聊]');
+  });
+
+  it('成员私聊：目录真人姓名同样注入前缀与 senderId', async () => {
+    p.memberMessageChannel.findMany.mockResolvedValue([
+      { memberId: 'mbr_demo_direct' },
+    ]);
+    euResolve.mockResolvedValue({
+      id: 'eu_guolong',
+      externalId: 'id:woGuoLongEncrypted',
+      name: '郭龙',
+    });
+
+    await svc.submitInbound(channelId, [
+      {
+        kind: 'post_message',
+        text: '问题B',
+        dedupKey: 'ext_dm_realname',
+        wecomUserId: 'woGuoLongEncrypted',
+        wecomUserName: '企微用户-gLong',
+        chattype: 'single',
+      } as any,
+    ]);
+
+    const call = cs.createMessage.mock.calls[0];
+    expect(String(call[2].text)).toContain('[WeCom:郭龙|from 私聊]');
+    expect(call[3]).toEqual(
+      expect.objectContaining({
+        senderType: SENDER_TYPE.external,
+        senderId: '郭龙',
+        externalUserId: 'eu_guolong',
+      }),
+    );
   });
 });

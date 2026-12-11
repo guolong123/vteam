@@ -372,7 +372,25 @@ export class MessageInboundService implements MessageHost {
             cmdAny.wecomUserId ?? cmdAny.senderExternalId;
           const wecomUserName: string | undefined =
             cmdAny.wecomUserName ?? cmdAny.senderName;
-          const displayLabel = wecomUserName || wecomUserId || '';
+          const channelDisplayLabel = wecomUserName || wecomUserId || '';
+          // 与团队群聊分支同口径：入站即用 external_users.name 真人姓名，
+          // 成员私聊场景下 agent 同样靠前缀认人，不能只给有损的 userid 后 4 位。
+          let externalUser: { id: string; name: string | null } | null = null;
+          if (this.externalUsers) {
+            try {
+              externalUser = await this.externalUsers.resolveInboundIdentity({
+                externalId: wecomUserId ?? null,
+                displayName: channelDisplayLabel || null,
+                source: (channelRow as any).type ?? null,
+              });
+            } catch (e) {
+              this.logger.warn(
+                `resolveInboundIdentity failed (member DM) channel=${channelId}: ${(e as Error).message}`,
+              );
+            }
+          }
+          const displayLabel =
+            externalUser?.name?.trim() || channelDisplayLabel;
           const chattype: string | undefined = cmdAny.chattype;
           const rawText: string = String(cmdAny.text ?? '');
           const wecomSource = chattype === 'group' ? '群聊' : '私聊';
@@ -418,6 +436,7 @@ export class MessageInboundService implements MessageHost {
                 {
                   senderType: SENDER_TYPE.external,
                   senderId: displayLabel || null,
+                  ...(externalUser ? { externalUserId: externalUser.id } : {}),
                 },
               );
               const internalMessageId = (res as { message?: { id?: string } })
@@ -484,16 +503,18 @@ export class MessageInboundService implements MessageHost {
           cmdAny.wecomUserId ?? cmdAny.senderExternalId;
         const wecomUserName: string | undefined =
           cmdAny.wecomUserName ?? cmdAny.senderName;
-        const displayLabel = wecomUserName || wecomUserId || '';
+        // 渠道原始展示名：企微协议只给 userid，`resolveSenderName` 降级成
+        // `企微用户-<后4位>`（有损、可碰撞），不可作为身份名交给 agent。
+        const channelDisplayLabel = wecomUserName || wecomUserId || '';
         // 目录沉淀（external-users）：解析/创建 external_users 实体。失败不阻断
         // 入站——消息是业务事实，directory 只是增强（external_user_id 留空，
         // 历史可回填）；否则一次目录异常会把整条外部消息吞掉。
-        let externalUser: { id: string } | null = null;
+        let externalUser: { id: string; name: string | null } | null = null;
         if (this.externalUsers) {
           try {
             externalUser = await this.externalUsers.resolveInboundIdentity({
               externalId: wecomUserId ?? null,
-              displayName: displayLabel || null,
+              displayName: channelDisplayLabel || null,
               source: (channelRow as any).type ?? null,
             });
           } catch (e) {
@@ -502,6 +523,11 @@ export class MessageInboundService implements MessageHost {
             );
           }
         }
+        // 真人姓名优先：external_users.name 是人工维护的姓名（如「郭龙」），
+        // 入站时拼进 [WeCom:...] 前缀与 senderId，agent 才能直接认出是谁，
+        // 不再靠 externalUsers 目录去猜、把郭工叫成罗工。没有维护姓名时退回
+        // 渠道展示名（保留既有行为）。
+        const displayLabel = externalUser?.name?.trim() || channelDisplayLabel;
 
         for (const teamId of boundTeamIds) {
           const groupChannel = await (this.prisma as any).chatChannel.findFirst(
