@@ -28,6 +28,7 @@ import {
   SESSION_STATUS,
 } from '../common/constants/event.constants';
 import { IdGeneratorService } from '../common/id-generator';
+import { parseDisciplineRules } from '../common/discipline-rules';
 import {
   AGENT_KEY_PATTERN,
   type VteamAgentName,
@@ -1023,9 +1024,6 @@ export const IN_FLIGHT_INJECT_NOTICE =
  * 注入说明只随 execute 载荷下发，不写回消息行（群聊不可见），口径同 IN_FLIGHT_INJECT_NOTICE。
  */
 export const DISCIPLINE_REMINDER_HEADER = '【纪律提醒】';
-
-/** 纪律注入频率默认（role 行 disciplineEvery 缺省时；0=关闭，1=每条，N=每 N 条）。 */
-export const DEFAULT_DISCIPLINE_EVERY = 3;
 
 /**
  * 纯函数：按计数与频率决定是否注入纪律提醒。
@@ -3261,8 +3259,7 @@ export class WorkerDispatcher
                 capabilities: true,
                 rolePrompt: true,
                 // 纪律固定提示（user 消息级周期注入）：与 rolePrompt 同一次查询带出。
-                disciplinePrompt: true,
-                disciplineEvery: true,
+                disciplineRules: true,
               },
             },
             // 成员级性格/专属提示词（成员是平台级实例，persona/prompt 已从 Agent 迁到
@@ -3310,8 +3307,7 @@ export class WorkerDispatcher
       key?: string | null;
       capabilities?: Record<string, boolean> | null;
       rolePrompt?: string | null;
-      disciplinePrompt?: string | null;
-      disciplineEvery?: number | null;
+      disciplineRules?: unknown;
     } | null = selfSeat?.role ?? null;
     const selfRoleAuthority: MemberRoleAuthority | null = selfRoleRow
       ? {
@@ -3382,25 +3378,33 @@ export class WorkerDispatcher
     // 纪律固定提示（user 消息级周期注入）：只认真·用户消息（isUserMessage），
     // Agent 互派/唤醒/催办既不计数也不注入。岗位未绑/未配置/关闭（every=0）时全不动作。
     // 计数键 = 席位 × 岗位，避免同席位换岗后沿用旧计数；进程内计数，重启归零可接受。
-    const disciplinePrompt = selfRoleRow?.disciplinePrompt?.trim() || null;
-    const disciplineEvery =
-      selfRoleRow?.disciplineEvery ?? DEFAULT_DISCIPLINE_EVERY;
+    const disciplineRules = parseDisciplineRules(
+      selfRoleRow?.disciplineRules,
+    );
     const disciplineKey = `${teamMemberId}|${selfRoleRow?.id ?? agentIdentity.id}`;
     let promptForExec = prompt;
-    if (
-      request.isUserMessage === true &&
-      disciplinePrompt &&
-      Number.isFinite(disciplineEvery) &&
-      disciplineEvery > 0
-    ) {
-      const nextCount = (this.disciplineCounters.get(disciplineKey) ?? 0) + 1;
-      this.disciplineCounters.set(disciplineKey, nextCount);
-      if (
-        shouldInjectDiscipline(disciplinePrompt, disciplineEvery, nextCount)
-      ) {
+    if (request.isUserMessage === true && disciplineRules.length > 0) {
+      // 每条独立计数（键含条目序号）：重排条目会换计数，进程内计数重启归零，
+      // 最坏情况是多注入或少注入一次，不影响正确性。
+      const reminders: string[] = [];
+      disciplineRules.forEach((rule, index) => {
+        if (
+          !Number.isFinite(rule.every) ||
+          rule.every <= 0
+        ) {
+          return;
+        }
+        const counterKey = `${disciplineKey}|${index}`;
+        const nextCount = (this.disciplineCounters.get(counterKey) ?? 0) + 1;
+        this.disciplineCounters.set(counterKey, nextCount);
+        if (shouldInjectDiscipline(rule.prompt, rule.every, nextCount)) {
+          reminders.push(`${DISCIPLINE_REMINDER_HEADER}${rule.prompt}`);
+        }
+      });
+      if (reminders.length > 0) {
         // 注入说明只随 execute 载荷下发并前置到用户消息（对抗长会话遗忘）；
         // 消息回写仍用不带说明的 prompt ⇒ 群聊不可见，口径同 IN_FLIGHT_INJECT_NOTICE。
-        promptForExec = `${DISCIPLINE_REMINDER_HEADER}${disciplinePrompt}\n\n${promptForExec}`;
+        promptForExec = `${reminders.join('\n\n')}\n\n${promptForExec}`;
       }
     }
     // 注入模式在执行提示词首行前置机内说明；消息回写仍用不带说明的 prompt

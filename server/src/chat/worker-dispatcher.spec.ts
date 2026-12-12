@@ -623,8 +623,9 @@ describe('WorkerDispatcher', () => {
             key: 'project_manager',
             capabilities: null,
             rolePrompt: '# 角色：项目经理',
-            disciplinePrompt: '只协调不执行，先派发给对应岗位。',
-            disciplineEvery: 3,
+            disciplineRules: [
+              { prompt: '只协调不执行，先派发给对应岗位。', every: 3 },
+            ],
           },
         }),
       ]);
@@ -672,8 +673,7 @@ describe('WorkerDispatcher', () => {
             key: 'project_manager',
             capabilities: null,
             rolePrompt: '# 角色：项目经理',
-            disciplinePrompt: '只协调不执行。',
-            disciplineEvery: 1,
+            disciplineRules: [{ prompt: '只协调不执行。', every: 1 }],
           },
         }),
       ]);
@@ -697,8 +697,7 @@ describe('WorkerDispatcher', () => {
             key: 'project_manager',
             capabilities: null,
             rolePrompt: '# 角色：项目经理',
-            disciplinePrompt: '只协调不执行。',
-            disciplineEvery: 0,
+            disciplineRules: [{ prompt: '只协调不执行。', every: 0 }],
           },
         }),
       ]);
@@ -707,6 +706,51 @@ describe('WorkerDispatcher', () => {
       expect(
         workerClient.execute.mock.calls[0][1].prompt[0].text as string,
       ).not.toContain('【纪律提醒】');
+    });
+
+    it('纪律固定提示：多条各自独立计数、按各自频率注入（同一条消息可命中多条）', async () => {
+      (prisma as any).teamMember.findMany = jest.fn().mockResolvedValue([
+        memberRow({
+          role: {
+            id: 'ar_project_manager',
+            key: 'project_manager',
+            capabilities: null,
+            rolePrompt: '# 角色：项目经理',
+            disciplineRules: [
+              { prompt: '纪律甲', every: 2 },
+              { prompt: '纪律乙', every: 3 },
+            ],
+          },
+        }),
+      ]);
+      const userDispatch = {
+        ...request,
+        isUserMessage: true,
+        targets: [
+          {
+            agentId: 'a_product',
+            instanceId: 'tmm_0000000001',
+            sessionId: 's_0000000001',
+          },
+        ],
+      };
+      const d = createDispatcher();
+      const texts: string[] = [];
+      for (let i = 1; i <= 6; i++) {
+        await d.dispatch({ ...userDispatch, messageId: `m_multi_${i}` });
+        texts.push(
+          workerClient.execute.mock.calls[i - 1][1].prompt[0].text as string,
+        );
+      }
+      // 第 1 条都不到频率；甲=2 的倍数，乙=3 的倍数，各自独立。
+      expect(texts[0]).not.toContain('【纪律提醒】');
+      expect(texts[1]).toContain('【纪律提醒】纪律甲');
+      expect(texts[1]).not.toContain('纪律乙');
+      expect(texts[2]).toContain('【纪律提醒】纪律乙');
+      expect(texts[2]).not.toContain('纪律甲');
+      expect(texts[3]).toContain('【纪律提醒】纪律甲');
+      expect(texts[3]).not.toContain('纪律乙');
+      expect(texts[5]).toContain('【纪律提醒】纪律甲\n\n【纪律提醒】纪律乙');
     });
 
     it('群聊触发（team_group）：单触发器走任务段 + 任务版群聊指令，任务经 taskContext 进 execute', async () => {
@@ -940,8 +984,7 @@ describe('WorkerDispatcher', () => {
                 key: true,
                 capabilities: true,
                 rolePrompt: true,
-                disciplinePrompt: true,
-                disciplineEvery: true,
+                disciplineRules: true,
               },
             },
           }),

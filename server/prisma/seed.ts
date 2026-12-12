@@ -584,7 +584,7 @@ const BUILTIN_AGENT_ROLES: readonly {
   defaultAgentId: string;
   sortOrder: number;
   rolePrompt: string;
-  disciplinePrompt?: string | null;
+  disciplineRules?: { prompt: string; every: number }[] | null;
 }[] = [
   {
     id: 'ar_product',
@@ -593,7 +593,7 @@ const BUILTIN_AGENT_ROLES: readonly {
     defaultAgentId: 'a_product',
     sortOrder: 1,
     rolePrompt: BUILTIN_ROLE_PROMPTS.product,
-    disciplinePrompt: EXECUTION_ROLE_DISCIPLINE_PROMPT,
+    disciplineRules: [{ prompt: EXECUTION_ROLE_DISCIPLINE_PROMPT, every: 3 }],
   },
   {
     id: 'ar_project_manager',
@@ -602,7 +602,9 @@ const BUILTIN_AGENT_ROLES: readonly {
     defaultAgentId: 'a_project_manager',
     sortOrder: 2,
     rolePrompt: BUILTIN_ROLE_PROMPTS.project_manager,
-    disciplinePrompt: PROJECT_MANAGER_DISCIPLINE_PROMPT,
+    disciplineRules: [
+      { prompt: PROJECT_MANAGER_DISCIPLINE_PROMPT, every: 3 },
+    ],
   },
   {
     id: 'ar_architect',
@@ -611,7 +613,7 @@ const BUILTIN_AGENT_ROLES: readonly {
     defaultAgentId: 'a_architect',
     sortOrder: 3,
     rolePrompt: BUILTIN_ROLE_PROMPTS.architect,
-    disciplinePrompt: EXECUTION_ROLE_DISCIPLINE_PROMPT,
+    disciplineRules: [{ prompt: EXECUTION_ROLE_DISCIPLINE_PROMPT, every: 3 }],
   },
   {
     id: 'ar_developer',
@@ -620,7 +622,7 @@ const BUILTIN_AGENT_ROLES: readonly {
     defaultAgentId: 'a_developer',
     sortOrder: 4,
     rolePrompt: BUILTIN_ROLE_PROMPTS.developer,
-    disciplinePrompt: EXECUTION_ROLE_DISCIPLINE_PROMPT,
+    disciplineRules: [{ prompt: EXECUTION_ROLE_DISCIPLINE_PROMPT, every: 3 }],
   },
   {
     id: 'ar_tester',
@@ -629,7 +631,7 @@ const BUILTIN_AGENT_ROLES: readonly {
     defaultAgentId: 'a_tester',
     sortOrder: 5,
     rolePrompt: BUILTIN_ROLE_PROMPTS.tester,
-    disciplinePrompt: EXECUTION_ROLE_DISCIPLINE_PROMPT,
+    disciplineRules: [{ prompt: EXECUTION_ROLE_DISCIPLINE_PROMPT, every: 3 }],
   },
   {
     id: 'ar_librarian',
@@ -638,7 +640,7 @@ const BUILTIN_AGENT_ROLES: readonly {
     defaultAgentId: 'a_librarian',
     sortOrder: 7,
     rolePrompt: BUILTIN_ROLE_PROMPTS.librarian,
-    disciplinePrompt: EXECUTION_ROLE_DISCIPLINE_PROMPT,
+    disciplineRules: [{ prompt: EXECUTION_ROLE_DISCIPLINE_PROMPT, every: 3 }],
   },
 ];
 
@@ -1027,7 +1029,9 @@ async function main() {
         capabilities,
         capabilitiesConfiguredAt: new Date(),
         rolePrompt: role.rolePrompt,
-        disciplinePrompt: role.disciplinePrompt,
+        disciplineRules: role.disciplineRules
+          ? (role.disciplineRules as Prisma.InputJsonValue)
+          : undefined,
         sortOrder: role.sortOrder,
       },
     });

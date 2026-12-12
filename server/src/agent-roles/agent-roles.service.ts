@@ -19,6 +19,7 @@ import {
   buildFactoryCapabilityMatrix,
   isPlatformCapabilityKey,
 } from '../common/constants/platform-capability.constants';
+import { parseDisciplineRules } from '../common/discipline-rules';
 import { IdGeneratorService } from '../common/id-generator';
 import { resyncIdPrefix } from '../common/id-resync';
 import { PrismaService } from '../prisma/prisma.service';
@@ -37,8 +38,7 @@ type AgentRoleRow = {
   defaultAgentId: string | null;
   capabilities: Prisma.JsonValue | null;
   rolePrompt: string | null;
-  disciplinePrompt: string | null;
-  disciplineEvery: number;
+  disciplineRules: Prisma.JsonValue | null;
   sortOrder: number;
   createdAt: Date;
   updatedAt: Date;
@@ -144,10 +144,7 @@ export class AgentRolesService implements OnModuleInit {
           defaultAgentId: internalAgentId,
           capabilities: capabilities as Prisma.InputJsonValue,
           rolePrompt: dto.rolePrompt ?? null,
-          disciplinePrompt: this.normalizeDisciplinePrompt(
-            dto.disciplinePrompt,
-          ),
-          disciplineEvery: this.normalizeDisciplineEvery(dto.disciplineEvery),
+          disciplineRules: this.normalizeDisciplineRules(dto.disciplineRules),
           sortOrder: dto.sortOrder ?? 0,
         },
       });
@@ -213,17 +210,10 @@ export class AgentRolesService implements OnModuleInit {
           ...(dto.rolePrompt !== undefined
             ? { rolePrompt: dto.rolePrompt }
             : {}),
-          ...(dto.disciplinePrompt !== undefined
+          ...(dto.disciplineRules !== undefined
             ? {
-                disciplinePrompt: this.normalizeDisciplinePrompt(
-                  dto.disciplinePrompt,
-                ),
-              }
-            : {}),
-          ...(dto.disciplineEvery !== undefined
-            ? {
-                disciplineEvery: this.normalizeDisciplineEvery(
-                  dto.disciplineEvery,
+                disciplineRules: this.normalizeDisciplineRules(
+                  dto.disciplineRules,
                 ),
               }
             : {}),
@@ -282,8 +272,7 @@ export class AgentRolesService implements OnModuleInit {
       defaultAgentId: role.defaultAgentId,
       capabilities: role.capabilities,
       rolePrompt: role.rolePrompt,
-      disciplinePrompt: role.disciplinePrompt ?? null,
-      disciplineEvery: role.disciplineEvery ?? 3,
+      disciplineRules: parseDisciplineRules(role.disciplineRules),
       sortOrder: role.sortOrder,
       createdAt: role.createdAt,
       updatedAt: role.updatedAt,
@@ -310,22 +299,21 @@ export class AgentRolesService implements OnModuleInit {
   }
 
   /** 纪律提示正文归一化：trim 后空串视为未配置（null），避免空白提示刷屏。 */
-  private normalizeDisciplinePrompt(
-    value: string | null | undefined,
-  ): string | null {
+  /**
+   * 纪律固定提示归一化：trim 正文、丢弃空白条目、频率非负整数（缺省 3）。
+   * 全部条目为空 → SQL NULL（Prisma.DbNull），不留 `[]` 两种空值。
+   */
+  private normalizeDisciplineRules(
+    value: Array<{ prompt: string; every?: number }> | null | undefined,
+  ): Prisma.InputJsonValue | typeof Prisma.DbNull {
     if (value === undefined || value === null) {
-      return null;
+      return Prisma.DbNull;
     }
-    const trimmed = value.trim();
-    return trimmed.length > 0 ? trimmed : null;
-  }
-
-  /** 注入频率归一化：非负整数，缺省/NaN → 3（每 3 条一次）。 */
-  private normalizeDisciplineEvery(value: number | undefined): number {
-    if (value === undefined || !Number.isFinite(value) || value < 0) {
-      return 3;
-    }
-    return Math.floor(value);
+    const rules = parseDisciplineRules(value).map((rule) => ({
+      prompt: rule.prompt,
+      every: rule.every,
+    }));
+    return rules.length > 0 ? rules : Prisma.DbNull;
   }
 
   /** defaultAgentId 存在性校验：指向不存在的 Agent → 400。 */
