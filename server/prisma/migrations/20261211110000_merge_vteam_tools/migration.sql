@@ -37,8 +37,8 @@ UPDATE `agent_roles`
 SET `capabilities` = JSON_SET(
   `capabilities`,
   '$."issue.use"',
-  IF(JSON_CONTAINS_PATH(`capabilities`, 'one', '$.issue.create', '$.issue.get', '$.issue.list', '$.issue.update', '$.issue.transition') = 0, JSON_EXTRACT(`capabilities`, '$.issue.use'),
-    IF(JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$.issue.create')) = 'false' AND JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$.issue.get')) = 'false' AND JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$.issue.list')) = 'false' AND JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$.issue.update')) = 'false' AND JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$.issue.transition')) = 'false', CAST('false' AS JSON), CAST('true' AS JSON)))
+  IF(JSON_CONTAINS_PATH(`capabilities`, 'one', '$."issue.create"', '$."issue.get"', '$."issue.list"', '$."issue.update"', '$."issue.transition"') = 0, JSON_EXTRACT(`capabilities`, '$."issue.use"'),
+    IF(JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$."issue.create"')) = 'false' AND JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$."issue.get"')) = 'false' AND JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$."issue.list"')) = 'false' AND JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$."issue.update"')) = 'false' AND JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$."issue.transition"')) = 'false', CAST('false' AS JSON), CAST('true' AS JSON)))
 )
 WHERE `capabilities` IS NOT NULL;
 
@@ -47,8 +47,8 @@ UPDATE `agent_roles`
 SET `capabilities` = JSON_SET(
   `capabilities`,
   '$."memory.use"',
-  IF(JSON_CONTAINS_PATH(`capabilities`, 'one', '$.memory.save', '$.memory.search', '$.memory.update') = 0, JSON_EXTRACT(`capabilities`, '$.memory.use'),
-    IF(JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$.memory.save')) = 'false' AND JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$.memory.search')) = 'false' AND JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$.memory.update')) = 'false', CAST('false' AS JSON), CAST('true' AS JSON)))
+  IF(JSON_CONTAINS_PATH(`capabilities`, 'one', '$."memory.save"', '$."memory.search"', '$."memory.update"') = 0, JSON_EXTRACT(`capabilities`, '$."memory.use"'),
+    IF(JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$."memory.save"')) = 'false' AND JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$."memory.search"')) = 'false' AND JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$."memory.update"')) = 'false', CAST('false' AS JSON), CAST('true' AS JSON)))
 )
 WHERE `capabilities` IS NOT NULL;
 
@@ -57,8 +57,8 @@ UPDATE `agent_roles`
 SET `capabilities` = JSON_SET(
   `capabilities`,
   '$."memory.maintain"',
-  IF(JSON_CONTAINS_PATH(`capabilities`, 'one', '$.memory.archive', '$.memory.merge') = 0, JSON_EXTRACT(`capabilities`, '$.memory.maintain'),
-    IF(JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$.memory.archive')) = 'false' AND JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$.memory.merge')) = 'false', CAST('false' AS JSON), CAST('true' AS JSON)))
+  IF(JSON_CONTAINS_PATH(`capabilities`, 'one', '$."memory.archive"', '$."memory.merge"') = 0, JSON_EXTRACT(`capabilities`, '$."memory.maintain"'),
+    IF(JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$."memory.archive"')) = 'false' AND JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$."memory.merge"')) = 'false', CAST('false' AS JSON), CAST('true' AS JSON)))
 )
 WHERE `capabilities` IS NOT NULL;
 
@@ -67,8 +67,8 @@ UPDATE `agent_roles`
 SET `capabilities` = JSON_SET(
   `capabilities`,
   '$."skill.use"',
-  IF(JSON_CONTAINS_PATH(`capabilities`, 'one', '$.skill.create', '$.skill.list', '$.skill.get', '$.skill.update', '$.skill.delete') = 0, JSON_EXTRACT(`capabilities`, '$.skill.use'),
-    IF(JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$.skill.create')) = 'false' AND JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$.skill.list')) = 'false' AND JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$.skill.get')) = 'false' AND JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$.skill.update')) = 'false' AND JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$.skill.delete')) = 'false', CAST('false' AS JSON), CAST('true' AS JSON)))
+  IF(JSON_CONTAINS_PATH(`capabilities`, 'one', '$."skill.create"', '$."skill.list"', '$."skill.get"', '$."skill.update"', '$."skill.delete"') = 0, JSON_EXTRACT(`capabilities`, '$."skill.use"'),
+    IF(JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$."skill.create"')) = 'false' AND JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$."skill.list"')) = 'false' AND JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$."skill.get"')) = 'false' AND JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$."skill.update"')) = 'false' AND JSON_UNQUOTE(JSON_EXTRACT(`capabilities`, '$."skill.delete"')) = 'false', CAST('false' AS JSON), CAST('true' AS JSON)))
 )
 WHERE `capabilities` IS NOT NULL;
 
@@ -76,22 +76,24 @@ WHERE `capabilities` IS NOT NULL;
 UPDATE `agent_roles`
 SET `capabilities` = JSON_REMOVE(
   `capabilities`,
-  '$.issue.create',
-  '$.issue.get',
-  '$.issue.list',
-  '$.issue.update',
-  '$.issue.transition',
-  '$.memory.save',
-  '$.memory.search',
-  '$.memory.update',
-  '$.memory.archive',
-  '$.memory.merge',
-  '$.skill.create',
-  '$.skill.list',
-  '$.skill.get',
-  '$.skill.update',
-  '$.skill.delete',
-  '$.my_profile'
+  '$."issue.create"',
+  '$."issue.get"',
+  '$."issue.list"',
+  '$."issue.update"',
+  '$."issue.transition"',
+  '$."memory.save"',
+  '$."memory.search"',
+  '$."memory.update"',
+  '$."memory.archive"',
+  '$."memory.merge"',
+  '$."skill.create"',
+  '$."skill.list"',
+  '$."skill.get"',
+  '$."skill.update"',
+  '$."skill.delete"',
+  '$."my_profile"',
+  '$."task.complete"',
+  '$."plan.steps"'
 )
 WHERE `capabilities` IS NOT NULL;
 
