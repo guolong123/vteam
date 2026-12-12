@@ -6,7 +6,8 @@
  * 唯一来源：docs/agent-platform/prototypes/agent-role/index.tsx（布局/文案/data-testid 对齐）。
  * - 左栏：岗位列表（7 内置 + 自定义），显示岗位名 / 内置-自定义徽章 / 默认 Agent /
  *   平台能力点摘要 / 职责摘要。
- * - 右栏：岗位详情编辑表单（name / description / 默认 Agent / 平台能力点 / rolePrompt）。
+ * - 右栏：岗位详情编辑表单（name / description / 默认 Agent / rolePrompt / 纪律固定提示
+ *   / 平台能力点）。
  * - 平台 `vteam_* MCP` 工具的调用授权归**岗位的业务能力点**（`capabilities`：
  *   `{ 能力点 key: boolean }`；false=拒绝、缺失=允许、null=未保存按出厂默认展示），
  *   由 RoleCapabilityEditor 直接编辑（分组 / 中文名 / 覆盖工具 / 二进制允许-拒绝）。
@@ -639,24 +640,6 @@ export function AgentRolesTab({
             </div>
 
             <div style={{ display: "flex", flexDirection: "column" }}>
-              <span style={labelStyle}>平台能力点</span>
-              <RoleCapabilityEditor
-                value={draft.capabilities}
-                fromFactory={draft.capabilitiesFromFactory}
-                creating={creating}
-                readOnly={capabilitiesReadOnly}
-                pending={saveMutation.isPending}
-                onChange={(key, allowed) =>
-                  setDraft((d) => ({
-                    ...d,
-                    capabilities: { ...d.capabilities, [key]: allowed },
-                    capabilitiesFromFactory: false,
-                  }))
-                }
-              />
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column" }}>
               <label htmlFor="role-prompt" style={labelStyle}>岗位职责提示词</label>
               <textarea
                 id="role-prompt"
@@ -704,6 +687,24 @@ export function AgentRolesTab({
                   只算真实用户消息，Agent 互派不计数；提示只前置到模型看到的消息，群里不可见。
                 </span>
               </div>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column" }}>
+              <span style={labelStyle}>平台能力点</span>
+              <RoleCapabilityEditor
+                value={draft.capabilities}
+                fromFactory={draft.capabilitiesFromFactory}
+                creating={creating}
+                readOnly={capabilitiesReadOnly}
+                pending={saveMutation.isPending}
+                onChange={(key, allowed) =>
+                  setDraft((d) => ({
+                    ...d,
+                    capabilities: { ...d.capabilities, [key]: allowed },
+                    capabilitiesFromFactory: false,
+                  }))
+                }
+              />
             </div>
 
             <div style={{ display: "flex", alignItems: "center", gap: space.md }}>
