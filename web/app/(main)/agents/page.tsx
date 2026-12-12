@@ -528,30 +528,6 @@ function AgentListItem({
           </span>
         </div>
       </div>
-      {/* 启用状态开关示意（原型静态示意） */}
-      <span
-        aria-hidden
-        style={{
-          flexShrink: 0,
-          width: 34,
-          height: 19,
-          borderRadius: radius.pill,
-          backgroundColor: "#10B981",
-          position: "relative",
-        }}
-      >
-        <span
-          style={{
-            position: "absolute",
-            top: 2,
-            right: 2,
-            width: 15,
-            height: 15,
-            borderRadius: "50%",
-            backgroundColor: "var(--color-surface)",
-          }}
-        />
-      </span>
     </button>
   );
 }
