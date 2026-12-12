@@ -93,9 +93,9 @@ describe('agent-role.constants（agent_roles 单一事实来源）', () => {
     }
   });
 
-  it('契约：project_manager = 全 29 点 true（显式覆盖，不按 ROLE_BOUNDARIES 派生）', () => {
+  it('契约：project_manager = 全 21 点 true（显式覆盖，不按 ROLE_BOUNDARIES 派生）', () => {
     const pm = BUILTIN_ROLE_CAPABILITY_MAPS.project_manager;
-    expect(Object.keys(pm)).toHaveLength(33);
+    expect(Object.keys(pm)).toHaveLength(21);
     for (const key of PLATFORM_CAPABILITY_KEYS) {
       expect(`${key}=${pm[key]}`).toBe(`${key}=true`);
     }
@@ -119,11 +119,11 @@ describe('agent-role.constants（agent_roles 单一事实来源）', () => {
     }
   });
 
-  it('secret.command 全角色开放：外部 allowlist 9 项、外部/出厂矩阵显式 true', () => {
+  it('secret.command 全角色开放：外部 allowlist 8 项、外部/出厂矩阵显式 true', () => {
     expect([...EXTERNAL_AGENT_ROLE_TOOL_ALLOWLIST]).toContain(
       'vteam_secret_command',
     );
-    expect(EXTERNAL_AGENT_ROLE_TOOL_ALLOWLIST).toHaveLength(9);
+    expect(EXTERNAL_AGENT_ROLE_TOOL_ALLOWLIST).toHaveLength(8);
     expect(EXTERNAL_AGENT_ROLE_CAPABILITIES['secret.command']).toBe(true);
     for (const role of BUILTIN_AGENT_ROLES) {
       expect(BUILTIN_ROLE_CAPABILITY_MAPS[role.key]['secret.command']).toBe(

@@ -71,10 +71,10 @@ description: 平台内置五类 Agent 角色（产品经理/项目经理/架构�
 | opencode agent 名 | MCP 工具数（`vteam_<action>`） | 全量 `toolAllows`（含 `git_*` / `browser`） | 本次新增授予 |
 |------|------|------|------|
 | `vteam-product` | 26 | 27 | `vteam_task_transition`、`vteam_task_create`、`vteam_plan_mode`、`vteam_team_add_member`、`vteam_question_confirm`（+5） |
-| `vteam-architect` | 17 | 23 | `vteam_issue_create`（+1） |
-| `vteam-developer` | 19 | 27 | `vteam_issue_create`（+1） |
-| `vteam-tester` | 18 | 25 | 无（`vteam_issue_create` 原已持有）（+0） |
-| `vteam-project_manager` | 27 | 27 | `vteam_task_transition`、`vteam_task_create`、`vteam_plan_mode`、`vteam_team_add_member`、`vteam_question_confirm`、`vteam_plan_complete`、`vteam_skill_create`（+7） |
+| `vteam-architect` | 17 | 23 | `vteam_issue(action:"create")`（+1） |
+| `vteam-developer` | 19 | 27 | `vteam_issue(action:"create")`（+1） |
+| `vteam-tester` | 18 | 25 | 无（`vteam_issue(action:"create")` 原已持有）（+0） |
+| `vteam-project_manager` | 27 | 27 | `vteam_task_transition`、`vteam_task_create`、`vteam_plan_mode`、`vteam_team_add_member`、`vteam_question_confirm`、`vteam_plan_complete`、`vteam_skill(action:"create")`（+7） |
 | `vteam-plan` | 11 | 12 | `vteam_plan_complete`（+1） |
 | `vteam-librarian` | 9 | 16 | 无（+0） |
 

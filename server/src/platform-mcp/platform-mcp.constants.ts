@@ -327,13 +327,13 @@ export const PLATFORM_MCP_TOOLS = [
  * 只读自省工具（权限门**恒放行**，不查能力目录/岗位矩阵）。
  *
  * - `tool_schema`：agent 查工具参数 schema 的唯一通道，任何岗位都不能关掉。
- * - `my_groups`：列**自己**所属的群聊（只读、无副作用、不跨成员）。同类只读自省，
+ * - `my_profile`：查自身配置与所属群聊（原 my_groups 已于 2026-12 并入）。同类只读自省，
  *   且它不属于任何业务能力点（能力目录与 `VTEAM_MCP_TOOL_NAMES` 是历史冻结基线，
  *   新增只读工具走本白名单而不是改基线）。
  */
 export const PLATFORM_MCP_READONLY_TOOLS = [
   'tool_schema',
-  'my_groups',
+  'my_profile',
 ] as const;
 
 /**
@@ -345,18 +345,14 @@ export const PLATFORM_MCP_READONLY_TOOLS = [
  * 只写平台反馈池（feedbacks 表），不触碰任何业务数据，任何岗位都不能被拒绝
  * （反馈通道自身被门禁拒掉 = 通道失效）。
  *
- * - `feedback_report`：上报一条平台反馈（去重命中返 duplicate 不新建）。
- * - `feedback_list`：检索平台反馈（上报前查重 + 查看处理进展）。
+ * - `feedback`：action=report 上报（去重命中返 duplicate 不新建）/ list 检索（查重 + 进展）。
  *
  * ⚠️ 控制器对两个白名单（只读 + 自助）都**跳过归属解析与岗位门**
  * （见 platform-mcp.controller.ts toolsCall）：调用方身份由 handler 经
- * selfSessionId/selfInstanceId **best-effort 自解析**（my_groups 同模式），
+ * selfSessionId/selfInstanceId **best-effort 自解析**（my_profile 同模式），
  * 解析失败不阻断——上报者字段允许为空。
  */
-export const PLATFORM_MCP_UTILITY_TOOLS = [
-  'feedback_report',
-  'feedback_list',
-] as const;
+export const PLATFORM_MCP_UTILITY_TOOLS = ['feedback'] as const;
 
 /**
  * 权限门恒放行全集（只读自省 ∪ 平台自助）——`PlatformToolPermissionService`

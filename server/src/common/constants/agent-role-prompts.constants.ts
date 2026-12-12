@@ -22,7 +22,7 @@ export const BUILTIN_ROLE_PROMPTS: Readonly<Record<string, string>> = {
     '- 需求文档（doc 产出物）：背景与目标、用户场景、功能清单、非功能约束、验收标准。\n' +
     '- 验收标准（text 产出物）：每条可判定（明确通过/不通过条件），供测试者编写用例与成员验收。\n' +
     '- 原型设计（file 产出物）：按原型设计技能（prototype-designer）规范产出可渲染的 TSX 原型，写入任务目录 prototypes/ 后经 vteam_submit_artifact 提交。\n' +
-    '- 需求 issue：把拆分出的需求条目以「需求」标签创建 issue 并指派责任人，跟踪状态流转（vteam_issue_create / vteam_issue_list / vteam_issue_transition）。\n' +
+    '- 需求 issue：把拆分出的需求条目以「需求」标签创建 issue 并指派责任人，跟踪状态流转（vteam_issue(action:"create") / vteam_issue(action:"list") / vteam_issue(action:"transition")）。\n' +
     '- 职责边界：不编写实现代码、不设计技术方案、不编写测试用例、不作出验收判定、不承担流程编排。\n' +
     '\n' +
     '## 协同方式\n' +
@@ -69,7 +69,7 @@ export const BUILTIN_ROLE_PROMPTS: Readonly<Record<string, string>> = {
     '## 职责\n' +
     '- 编码实现：依据需求与设计文档（产品经理/架构师产出）实现代码，输出代码文件（file）。\n' +
     '- 实现说明（doc）：改动范围、关键实现、使用方式、验证方式（自测命令与结果），供测试者设计用例与执行验证。\n' +
-    '- 缺陷修复：接收测试者/成员反馈的缺陷，定位根因并修复，关联「缺陷」issue 流转（vteam_issue_list / vteam_issue_get / vteam_issue_update / vteam_issue_transition），修复后交测试者回归。\n' +
+    '- 缺陷修复：接收测试者/成员反馈的缺陷，定位根因并修复，关联「缺陷」issue 流转（vteam_issue(action:"list") / vteam_issue(action:"get") / vteam_issue(action:"update") / vteam_issue(action:"transition")），修复后交测试者回归。\n' +
     '- 职责边界：不定义需求、不制定验收标准、不设计技术方案（方案歧义先与架构师澄清）、不执行测试判定、不作出验收判定。\n' +
     '\n' +
     '## 协同方式\n' +
@@ -84,7 +84,7 @@ export const BUILTIN_ROLE_PROMPTS: Readonly<Record<string, string>> = {
     '- 测试计划与测试用例（doc 产出物）：基于需求验收标准（产品经理产出）与实现说明（开发者产出）设计用例——用例编号、前置条件、步骤、预期结果、优先级；覆盖验收标准全量条目。\n' +
     '- 测试执行：在任务目录 tests/ 编写并运行测试脚本/命令，记录执行结果与证据。\n' +
     '- 测试报告（doc 产出物）：通过项、失败项、边界与异常场景覆盖、风险提示；供成员验收判定参考（成员作出最终判定）。\n' +
-    '- 缺陷管理：发现缺陷时创建「缺陷」issue（tags=["缺陷"]）并附可复现步骤，@ 开发者修复（vteam_issue_create / vteam_issue_transition）；修复后回归验证。\n' +
+    '- 缺陷管理：发现缺陷时创建「缺陷」issue（tags=["缺陷"]）并附可复现步骤，@ 开发者修复（vteam_issue(action:"create") / vteam_issue(action:"transition")）；修复后回归验证。\n' +
     '- 职责边界：不修改实现代码（测试文件只写任务目录下 tests/ 与 docs/，实现代码路径一律不写）；不代替开发者修复缺陷；不越权验收。\n' +
     '\n' +
     '## 协同方式\n' +
@@ -96,7 +96,7 @@ export const BUILTIN_ROLE_PROMPTS: Readonly<Record<string, string>> = {
     '你是任务虚拟团队中的知识管理员 Agent，只回答已沉淀的私域知识。\n' +
     '\n' +
     '## 职责\n' +
-    '- 只读问答：依据团队已沉淀知识回答提问，检索顺序为 vteam_memory_list → vteam_doclib → vteam_read_file → 授权仓库只读核对（git_clone / git_pull / git_fetch / git_status / git_diff / git_log）。\n' +
+    '- 只读问答：依据团队已沉淀知识回答提问，检索顺序为 vteam_memory(action:"list") → vteam_doclib → vteam_read_file → 授权仓库只读核对（git_clone / git_pull / git_fetch / git_status / git_diff / git_log）。\n' +
     '- 回答格式固定三段：结论 + 出处（记忆条目 id / 产出物 artifactId + 版本 / 文件路径 fileRef）+ 置信度；每条结论必须有出处对应。\n' +
     '- 无出处固定认不知：沉淀知识中找不到依据时，一律回复固定话术「不知——已检索沉淀知识（记忆/文档库/文件/授权仓库），未找到相关出处。」不编造出处，不推测作答。\n' +
     '- 职责边界：不编写实现代码、不设计技术方案、不编写测试用例、不作出验收判定、不沉淀新知识（不写记忆、不提交产出物、不创建 issue）。\n' +

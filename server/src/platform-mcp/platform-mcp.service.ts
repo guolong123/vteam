@@ -5209,7 +5209,7 @@ export class PlatformMcpService implements OnModuleInit {
   }
 
   /**
-   * memory_merge：语义重复记忆合并（Todo 8a）。先 vteam_memory_list 核对内容，
+   * memory_merge：语义重复记忆合并（Todo 8a）。先 vteam_memory(action:"list") 核对内容，
    * 由 Agent 判断哪条留作 target，服务端只守不变量：
    * 1. 两行定位（任一不存在/已软删 → 404；source 已归档再合并即命中此路径）；
    * 2. 同 id → 400（自合并无意义，且会让 refCount 翻倍）；
@@ -5396,7 +5396,7 @@ export class PlatformMcpService implements OnModuleInit {
     }
     if (!selfId) {
       throw new BadRequestException(
-        '无法解析你的实例 id：请显式传 selfInstanceId（tmm_ 前缀，可经 vteam_my_profile 或团队名册查询）',
+        '无法解析你的实例 id：请显式传 selfInstanceId（tmm_ 前缀，可经 my_profile 或团队名册查询）',
       );
     }
     /**
@@ -5816,6 +5816,103 @@ export class PlatformMcpService implements OnModuleInit {
    * 1. 归属校验（selfInstanceId 必填，返回活跃成员 id）。
    * 2. 团队成员（含 agent/role 关联）查自身配置；缺失或不在任务团队 → 404。
    */
+  /* ------------------------------------------------------------------ */
+  /* 合并工具分派（2026-12 工具收敛）：按 action 路由到对应原子方法。      */
+  /* 原子方法签名/校验保持原样；本层只做路由与字段改名。                   */
+  /* ------------------------------------------------------------------ */
+
+  async issue(
+    ctx: PlatformMcpContext,
+    args: {
+      action: 'create' | 'list' | 'get' | 'update' | 'transition';
+      transition?: 'start' | 'resolve' | 'close' | 'reopen' | 'reject';
+    },
+  ): Promise<unknown> {
+    switch (args.action) {
+      case 'create':
+        return this.issueCreate(ctx, args as never);
+      case 'list':
+        return this.issueList(ctx, args as never);
+      case 'get':
+        return this.issueGet(ctx, args as never);
+      case 'update':
+        return this.issueUpdate(ctx, args as never);
+      case 'transition':
+        return this.issueTransition(ctx, {
+          ...args,
+          action: args.transition,
+        } as never);
+    }
+  }
+
+  async memory(
+    ctx: PlatformMcpContext,
+    args: { action: 'save' | 'list' | 'update' },
+  ): Promise<unknown> {
+    switch (args.action) {
+      case 'save':
+        return this.memorySave(ctx, args as never);
+      case 'list':
+        return this.memoryList(ctx, args as never);
+      case 'update':
+        return this.memoryUpdate(ctx, args as never);
+    }
+  }
+
+  async memoryMaintain(
+    ctx: PlatformMcpContext,
+    args: { action: 'archive' | 'merge' },
+  ): Promise<unknown> {
+    switch (args.action) {
+      case 'archive':
+        return this.memoryArchive(ctx, args as never);
+      case 'merge':
+        return this.memoryMerge(ctx, args as never);
+    }
+  }
+
+  async skill(
+    ctx: PlatformMcpContext,
+    args: { action: 'create' | 'list' | 'get' | 'update' | 'delete' },
+  ): Promise<unknown> {
+    switch (args.action) {
+      case 'create':
+        return this.skillCreate(ctx, args as never);
+      case 'list':
+        return this.skillList(ctx, args as never);
+      case 'get':
+        return this.skillGet(ctx, args as never);
+      case 'update':
+        return this.skillUpdate(ctx, args as never);
+      case 'delete':
+        return this.skillDelete(ctx, args as never);
+    }
+  }
+
+  async hook(
+    ctx: PlatformMcpContext,
+    args: { action: 'register' | 'cancel' },
+  ): Promise<unknown> {
+    switch (args.action) {
+      case 'register':
+        return this.hookRegister(ctx, args as never);
+      case 'cancel':
+        return this.hookCancel(ctx, args as never);
+    }
+  }
+
+  async feedback(
+    ctx: PlatformMcpContext,
+    args: { action: 'report' | 'list' },
+  ): Promise<unknown> {
+    switch (args.action) {
+      case 'report':
+        return this.feedbackReport(ctx, args as never);
+      case 'list':
+        return this.feedbackList(ctx, args as never);
+    }
+  }
+
   async myProfile(
     ctx: PlatformMcpContext,
     args: { taskId: string; selfInstanceId?: string },
@@ -5846,6 +5943,15 @@ export class PlatformMcpService implements OnModuleInit {
     agentName: string;
     promptSummary: string;
     promptTruncated: boolean;
+    /** 你所属的全部团队群聊（原 vteam_my_groups，2026-12 并入本工具；恒放行）。 */
+    groups: Array<{
+      teamId: string;
+      teamName: string | null;
+      seatId: string;
+      alias: string | null;
+      seq: number;
+      groupChannelId: string | null;
+    }>;
   }> {
     const instanceId = await this.assertWorkerTask(
       ctx,
@@ -5917,6 +6023,12 @@ export class PlatformMcpService implements OnModuleInit {
         : `vteam-${profile.agent.agentKey ?? 'developer'}`,
       promptSummary: truncated ? prompt.slice(0, 500) : prompt,
       promptTruncated: truncated,
+      // 群聊归属是附加信息：解析失败不阻断 profile 主结果。
+      groups: await this.myGroups(ctx, {
+        selfInstanceId: args.selfInstanceId,
+      })
+        .then((r) => r.groups)
+        .catch(() => []),
     };
   }
 

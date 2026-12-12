@@ -394,8 +394,8 @@ describe('role×tool authority matrix (server-gate-removal-tool-authority todo 9
         ['vteam-architect', 'vteam_task_create'],
         ['vteam-developer', 'vteam_task_create'],
         ['vteam-tester', 'vteam_task_transition'],
-        ['vteam-librarian', 'vteam_skill_create'],
-        ['vteam-product', 'vteam_skill_create'],
+        ['vteam-librarian', 'vteam_issue'],
+        ['vteam-product', 'vteam_memory_maintain'],
       ];
       for (const [agent, tool] of negatives) {
         expect(

@@ -8,7 +8,7 @@ import { VTEAM_MCP_TOOL_NAMES } from '../common/constants/agent.constants';
 
 /**
  * Contract for migration `20261014010000_memory_search_to_list`
- * （MCP 工具改名 vteam_memory_search → vteam_memory_list，纯注册面）。
+ * （MCP 工具改名 vteam_memory_search → vteam_memory，纯注册面）。
  *
  * 本 spec 的职责（全部**文本解析**，从不执行 SQL —— 结构上验证不了运行时，故只锁形状）：
  * 1. **常量一致性（SQL↔TS 防漂移）**：新工具名 ∈ `VTEAM_MCP_TOOL_NAMES`、恰属
@@ -16,7 +16,7 @@ import { VTEAM_MCP_TOOL_NAMES } from '../common/constants/agent.constants';
  * 2. **tools rename**：`tools.name` 与 `tools.action` 各一条 UPDATE，旧值 → 新值，
  *    且只 SET 这两列（不夹带 description/enabled 等其他列）；
  * 3. **JSON 键 rename**：`execution_policies.config.tools` 的键
- *    `vteam_memory_search` → `vteam_memory_list`，值经 `JSON_EXTRACT` 原样搬移
+ *    `vteam_memory_search` → `vteam_memory`，值经 `JSON_EXTRACT` 原样搬移
  *    （保全运营者显式的 'allow'/'ask'/'deny'），先 JSON_SET 新键、后 JSON_REMOVE 旧键；
  * 4. **只-if-exists 守卫 / 幂等**：每条语句都以「旧值/旧键命中」为守卫——fresh install
  *    （seed 已写新名）与重跑均 0 行 no-op；JSON_SET 另带「新键不存在」守卫，迁移在
@@ -102,18 +102,21 @@ function toolsUpdates(): ToolsRowUpdate[] {
 
 describe('MCP 工具改名迁移 20261014010000', () => {
   describe('① 常量一致性（src 侧权威，SQL↔TS 防漂移）', () => {
-    it('新工具名 ∈ VTEAM_MCP_TOOL_NAMES，旧名已出清单', () => {
-      expect(VTEAM_MCP_TOOL_NAMES).toContain(NEW_TOOL);
+    it('历史新名已在后续合并中下线，当前目录只有合并工具 vteam_memory', () => {
+      // 2026-12 工具收敛：memory_save/list/update 合并为 vteam_memory。
+      expect(VTEAM_MCP_TOOL_NAMES).toContain('vteam_memory');
+      expect(VTEAM_MCP_TOOL_NAMES).not.toContain(NEW_TOOL);
       expect(VTEAM_MCP_TOOL_NAMES).not.toContain(OLD_TOOL);
     });
 
-    it('新工具名恰属 memory.search 能力点，键未随工具改名漂移', () => {
-      expect(capabilityKeyForTool(NEW_TOOL)).toBe(CAPABILITY_KEY);
+    it('当前能力点归属：vteam_memory → memory.use；历史键 memory.search 已并入', () => {
+      expect(capabilityKeyForTool('vteam_memory')).toBe('memory.use');
+      expect(capabilityKeyForTool(NEW_TOOL)).toBeNull();
       expect(capabilityKeyForTool(OLD_TOOL)).toBeNull();
       const capability = PLATFORM_CAPABILITIES.find(
-        (c) => c.key === CAPABILITY_KEY,
+        (c) => c.key === 'memory.use',
       );
-      expect(capability?.tools).toEqual([NEW_TOOL]);
+      expect(capability?.tools).toEqual(['vteam_memory']);
     });
 
     it('迁移文件头记录了「能力点键不动」的契约', () => {
@@ -328,10 +331,12 @@ describe('MCP 工具改名迁移 20261014010000', () => {
         path.resolve(__dirname, '..', '..', 'prisma', 'seed.ts'),
         'utf8',
       );
-      expect(seed).toContain(`action: '${NEW_ACTION}'`);
-      expect(seed).toContain(`name: '${NEW_TOOL}'`);
+      // 2026-12 合并后 seed 只写合并工具行。
+      expect(seed).toContain("action: 'memory'");
+      expect(seed).toContain("name: 'vteam_memory'");
       expect(seed).not.toContain(OLD_TOOL);
       expect(seed).not.toContain(OLD_ACTION);
+      expect(seed).not.toContain(NEW_TOOL);
     });
   });
 });

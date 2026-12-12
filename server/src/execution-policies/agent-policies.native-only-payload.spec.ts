@@ -207,7 +207,7 @@ describe('agents[].permission native-only payload (todo 4)', () => {
           bash: 'allow',
           task: 'deny',
           vteam_group_post: 'deny',
-          vteam_memory_list: 'ask',
+          vteam_memory: 'ask',
         },
         correction: { scopeSummary: 'demo' },
         tools: { vteam_group_post: 'allow' },
@@ -244,7 +244,7 @@ describe('agents[].permission native-only payload (todo 4)', () => {
       task: 'deny',
     });
     expect(role.permission).toHaveProperty('vteam_group_post', 'deny');
-    expect(role.permission).toHaveProperty('vteam_memory_list', 'ask');
+    expect(role.permission).toHaveProperty('vteam_memory', 'ask');
     expect(Object.keys(role)).toEqual(['permission']);
   });
 

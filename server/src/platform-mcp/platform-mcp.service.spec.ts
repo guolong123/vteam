@@ -6738,6 +6738,7 @@ describe('PlatformMcpService', () => {
           agentName: 'vteam-developer',
           promptSummary: 'x'.repeat(500),
           promptTruncated: true,
+          groups: [],
         });
       });
 
@@ -8387,8 +8388,7 @@ describe('PlatformMcpService', () => {
         'chat_history',
         'group_post',
         'notify_agent',
-        'memory_save',
-        'memory_list',
+        'memory',
       ]) {
         const tool = tools.find((t) => t.name === name)!;
         const schema = tool.inputSchema as unknown as {
@@ -8405,8 +8405,13 @@ describe('PlatformMcpService', () => {
                     ? { targetInstanceId: 'tmm_2' }
                     : {}),
                 }
-              : name === 'memory_save'
-                ? { selfInstanceId: 'tmm_1', level: 'global', content: 'x' }
+              : name === 'memory'
+                ? {
+                    action: 'save',
+                    selfInstanceId: 'tmm_1',
+                    level: 'global',
+                    content: 'x',
+                  }
                 : {};
         expect(schema.safeParse({ ...base, teamId: 'tm_1' }).success).toBe(
           true,
@@ -8795,15 +8800,16 @@ describe('PlatformMcpService', () => {
       expect(skillsService.create).not.toHaveBeenCalled();
     });
 
-    it('tools/list 含 skill_create；selfInstanceId/name/content 必填', () => {
+    it('tools/list 含 skill；create 时 name/content 必填', () => {
       const tools = buildPlatformMcpTools(service);
-      const tool = tools.find((t) => t.name === 'skill_create')!;
+      const tool = tools.find((t) => t.name === 'skill')!;
       expect(tool).toBeDefined();
       const schema = tool.inputSchema as unknown as {
         safeParse: (v: unknown) => { success: boolean };
       };
       expect(
         schema.safeParse({
+          action: 'create',
           taskId,
           selfInstanceId: senderInstanceId,
           name: 'git-ops',
@@ -8812,6 +8818,7 @@ describe('PlatformMcpService', () => {
       ).toBe(true);
       expect(
         schema.safeParse({
+          action: 'create',
           selfInstanceId: senderInstanceId,
           name: 'git-ops',
         }).success,
@@ -12459,8 +12466,8 @@ describe('PlatformMcpService.feedbackReport / feedbackList', () => {
 
   const validArgs = {
     category: 'platform_tool',
-    target: 'vteam_memory_save',
-    title: 'vteam_memory_save 报错看不懂',
+    target: 'vteam_memory',
+    title: 'vteam_memory 报错看不懂',
     content: '现象：报错；复现：level=task；期望：提示合法取值',
   };
 
@@ -12508,7 +12515,7 @@ describe('PlatformMcpService.feedbackReport / feedbackList', () => {
     expect(report).toHaveBeenCalledWith(
       expect.objectContaining({
         category: 'platform_tool',
-        target: 'vteam_memory_save',
+        target: 'vteam_memory',
         taskId: 't_1',
         teamId: 'tm_1',
         sessionId: 's_1',

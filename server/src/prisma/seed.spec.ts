@@ -147,7 +147,7 @@ const FORMERLY_GATED_TOOLS = [
   'vteam_question_confirm',
   'vteam_task_create',
   'vteam_team_add_member',
-  'vteam_skill_create',
+  'vteam_skill',
 ] as const;
 
 /** 授权矩阵（plan §(d)）：formerly-gated 工具 → 获授权角色集合。 */
@@ -159,7 +159,14 @@ const FORMERLY_GATED_GRANTS: Record<
   vteam_question_confirm: ['vteam-product', 'vteam-project_manager'],
   vteam_task_create: ['vteam-product', 'vteam-project_manager'],
   vteam_team_add_member: ['vteam-product', 'vteam-project_manager'],
-  vteam_skill_create: ['vteam-project_manager'],
+  vteam_skill: [
+    'vteam-product',
+    'vteam-architect',
+    'vteam-developer',
+    'vteam-tester',
+    'vteam-project_manager',
+    'vteam-librarian',
+  ],
 };
 
 /** 层① task 门期望：运行时先读边界 taskEffect 形状（Todo 1 若落地），否则 deny。 */
@@ -177,9 +184,11 @@ const expectedTaskEffect = (
  * 裸 MCP 工具名（剥离 vteam_ 前缀）：prompt 中只允许真实暴露名 `vteam_<action>`，
  * 禁止裸名（`agent.constants.ts` VTEAM_MCP_TOOL_NAMES 为命名空间单一来源）。
  */
-const BARE_MCP_NAMES = VTEAM_MCP_TOOL_NAMES.map((name) =>
-  name.replace(/^vteam_/, ''),
-);
+const BARE_MCP_NAMES = VTEAM_MCP_TOOL_NAMES.map(
+  (name) => name.replace(/^vteam_/, ''),
+  // 合并后的单词名（issue/memory/skill/hook/feedback）同时是普通名词，
+  // 正文里出现属正常表达，不再按「裸工具名」判红。
+).filter((n) => !['issue', 'memory', 'skill', 'hook', 'feedback'].includes(n));
 
 const templateAgentCalls = () =>
   mockPrisma.agent.upsert.mock.calls.filter(

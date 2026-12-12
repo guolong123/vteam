@@ -31,12 +31,12 @@ describe('platform capability catalogue coverage', () => {
     expect(PLATFORM_CAPABILITY_KEYS).toEqual(keys);
   });
 
-  it('目录只覆盖 mcp 命名空间，且每项恰属一个能力点（33 点 ↔ 34 工具）', () => {
+  it('目录只覆盖 mcp 命名空间，且每项恰属一个能力点（21 点 ↔ 21 工具）', () => {
     // git_* / browser 已于 2026-09-30 整组退役：它们是 worker 注入的本地工具、不经
     // platform-mcp，服务端能力门结构上拦不到 ⇒ 目录不再登记（详见常量文件末退役记录）。
     // 补齐它们需要打通 agent 权限投影 + 重新基线化 `/agent-policies`，属独立后续工作。
     // 在此之前这 8 个工具无门（见下方那条 spec 的显式记录）。
-    expect(PLATFORM_CAPABILITIES).toHaveLength(33);
+    expect(PLATFORM_CAPABILITIES).toHaveLength(21);
     const owner = new Map<string, string>();
     let toolSum = 0;
     for (const capability of PLATFORM_CAPABILITIES) {
@@ -46,19 +46,16 @@ describe('platform capability catalogue coverage', () => {
         owner.set(tool, capability.key);
       }
     }
-    // 工具总数 32 = VTEAM_MCP_TOOL_NAMES 全量：git/browser 那 8 个已退役，故 mcp 侧
-    // 目录现在恰好覆盖 VTEAM_MCP_TOOL_NAMES 全部 32 项（此前 29 点覆盖其中 32 工具 +
-    // 另 8 个由退役三键覆盖）。
-    expect(VTEAM_MCP_TOOL_NAMES).toHaveLength(34);
-    expect(toolSum).toBe(34);
+    // 工具总数 = VTEAM_MCP_TOOL_NAMES 全量（git/browser 那 8 个已退役）。
+    expect(VTEAM_MCP_TOOL_NAMES).toHaveLength(21);
+    expect(toolSum).toBe(21);
     expect([...owner.keys()].sort()).toEqual([...VTEAM_MCP_TOOL_NAMES].sort());
     for (const tool of VTEAM_MCP_TOOL_NAMES) {
       expect(capabilityKeyForTool(tool)).toBe(owner.get(tool));
     }
-    // 仍覆盖多工具的：hook.manage（register + cancel）。
+    // 2026-12 合并后每个能力点恰好覆盖一个工具（不存在多工具点）。
     const multiTool = PLATFORM_CAPABILITIES.filter((c) => c.tools.length > 1);
-    expect(multiTool.map((c) => c.key)).toEqual(['hook.manage']);
-    expect(multiTool[0]?.tools).toHaveLength(2);
+    expect(multiTool).toEqual([]);
     // 已拆分的组键、以及已退役的 git/browser 键，均不再是合法能力点键。
     expect(isPlatformCapabilityKey('issue.manage')).toBe(false);
     expect(isPlatformCapabilityKey('memory.manage')).toBe(false);
@@ -115,29 +112,14 @@ describe('platform capability catalogue coverage', () => {
     );
   });
 
-  it('全组工具放行才授予能力点（保守映射，不放大授权；现存唯一多工具点 hook.manage）', () => {
-    const hookTools = PLATFORM_CAPABILITIES.find(
-      (c) => c.key === 'hook.manage',
-    )!.tools;
-    const onlyFirst = buildCapabilityMatrixFromTools({
-      [hookTools[0] as string]: 'allow',
-    });
-    expect(onlyFirst['hook.manage']).toBe(false);
-    const all = buildCapabilityMatrixFromTools(
-      Object.fromEntries(hookTools.map((t) => [t, 'allow'])),
-    );
-    expect(all['hook.manage']).toBe(true);
-    // ask 与 allow 同视为放行（与 worker guard 三态语义一致）。
-    const asked = buildCapabilityMatrixFromTools(
-      Object.fromEntries(hookTools.map((t) => [t, 'ask'])),
-    );
+  it('单工具能力点：该工具放行即授予（allow/ask 同视为放行）', () => {
+    const only = buildCapabilityMatrixFromTools({ vteam_hook: 'allow' });
+    expect(only['hook.manage']).toBe(true);
+    const asked = buildCapabilityMatrixFromTools({ vteam_hook: 'ask' });
     expect(asked['hook.manage']).toBe(true);
-    // 拆分后的单工具点退化为逐工具判定：该工具放行即授予，不存在组塌缩。
-    const single = buildCapabilityMatrixFromTools({
-      vteam_issue_create: 'allow',
-    });
-    expect(single['issue.create']).toBe(true);
-    expect(single['issue.get']).toBe(false);
+    const merged = buildCapabilityMatrixFromTools({ vteam_issue: 'allow' });
+    expect(merged['issue.use']).toBe(true);
+    expect(merged['memory.use']).toBe(false);
   });
 
   it('能力矩阵 → 工具三态表：缺失键/true ⇒ allow，false ⇒ deny', () => {
@@ -154,8 +136,8 @@ describe('platform capability catalogue coverage', () => {
 
   it('isPlatformCapabilityKey：目录内 true，目录外 false', () => {
     expect(isPlatformCapabilityKey('task.create')).toBe(true);
-    expect(isPlatformCapabilityKey('issue.create')).toBe(true);
-    expect(isPlatformCapabilityKey('memory.search')).toBe(true);
+    expect(isPlatformCapabilityKey('issue.use')).toBe(true);
+    expect(isPlatformCapabilityKey('memory.use')).toBe(true);
     expect(isPlatformCapabilityKey('nope')).toBe(false);
     expect(isPlatformCapabilityKey('task.create.extra')).toBe(false);
   });

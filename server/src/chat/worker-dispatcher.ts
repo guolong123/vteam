@@ -482,16 +482,16 @@ export const DEFAULT_CHAT_HISTORY_MAX_BYTES = 32 * 1024;
  * 经 system 通道注入（非 parts 文本）→ 不进入会话 user 消息，不会出现在聊天记录回复中。
  *
  * 【记忆管理】2 行独立为 MEMORY_INSTRUCTION 常量：plan 角色（toolAllows 无
- * vteam_memory_save，教了会被 guard 拒）由 buildSystemInstructions 按 role 跳过该块，
+ * vteam_memory，教了会被 guard 拒）由 buildSystemInstructions 按 role 跳过该块，
  * 其余角色照常注入；GLOBAL_SYSTEM_INSTRUCTIONS 导出值保持不变。
  */
 export const MEMORY_INSTRUCTION =
   '【记忆管理】只存可复用经验：怎么做（howto）、坑与规避（pitfall）、平台硬约束（constraint），不存会话总结。\n' +
-  '开始任务/需要经验时调 vteam_memory_list 检索，沉淀时调 vteam_memory_save 保存；参数细节查工具 schema，文档查 doclib。\n' +
+  '开始任务/需要经验时调 vteam_memory(action:"list") 检索，沉淀时调 vteam_memory(action:"save") 保存；参数细节查工具 schema，文档查 doclib。\n' +
   '【记忆分级与自动注入】level=role 写你当前岗位的专属经验（自动注入给本团队该岗位全体 agent）；' +
   'level=team 写团队共识；level=global 写跨团队经验（仅主 Agent 可写）。' +
   'autoInject=true 让这条记忆每轮自动进你的 prompt、省去主动 search——只对每轮都该记住的高价值条目开；' +
-  '其余留 false，靠 vteam_memory_list 按需检索（注入占 prompt 预算）。' +
+  '其余留 false，靠 vteam_memory(action:"list") 按需检索（注入占 prompt 预算）。' +
   '受众：team/global → 本团队主 Agent；role → 本团队该岗位全体 agent。';
 
 /**
@@ -528,7 +528,7 @@ const GLOBAL_BASE_LINES = [
     '调用 vteam MCP 的 vteam_notify_agent 工具' +
     '——目标实例会收到你的消息并开始执行；回复时也可用 @用户名 在群聊中定向回复特定成员。\n\n' +
     '【@用户】需要用户确认/决策或完成后通知时，在 vteam_group_post 的 content 中写 @user 或 @all（系统动态注入当前任务相关用户，无需写死 @admin），也可写 @用户名 精确@某人；命中后消息对该用户高亮（蓝底+左蓝条+★@你）。',
-  '【Issue协作】任务内 issue 协作经 vteam MCP 的 vteam_issue_* 工具（创建/查询/更新/流转），详见 task_context。',
+  '【Issue协作】任务内 issue 协作经 vteam MCP 的 vteam_issue 工具（创建/查询/更新/流转），详见 task_context。',
   '【持久化目录】唯一持久化位置以【运行时工作目录】注入的实际路径为准，仅该目录重启后保留，工作产物与产出物文件请写入该目录。',
   '【通知重发】vteam_notify_agent 返回 triggered:false 不是投递失败：该次调用未在群聊发布任何消息，请勿重发；请按 reason 与 hint 处理（节流稍后按需重派，计划门禁待放行，三元组缺失先补齐，重复/幂等说明已有在途或已发送）。',
   '【@ 定向机制｜回执】vteam_notify_agent 新增 type 与 stage 参数（默认 type=answer、stage=process）：' +
@@ -693,10 +693,10 @@ export const ARTIFACT_SUBMISSION_INSTRUCTION =
  * 注入（dispatch 按目标角色经 opts.issueDetail 传入，缺省只收 GLOBAL 一句版）。
  */
 export const ISSUE_FULL_INSTRUCTION =
-  '【Issue管理】任务内 issue 协作：创建 issue 调 vteam MCP 的 vteam_issue_create' +
+  '【Issue管理】任务内 issue 协作：创建 issue 调 vteam MCP 的 vteam_issue(action:"create")' +
   '（参数细节查工具 schema）；' +
-  '查询 vteam_issue_list/vteam_issue_get；更新 vteam_issue_update；' +
-  '状态流转 vteam_issue_transition（action: start/resolve/close/reopen/reject）。' +
+  '查询 vteam_issue(action:"list")/vteam_issue(action:"get")；更新 vteam_issue(action:"update")；' +
+  '状态流转 vteam_issue(action:"transition")（transition: start/resolve/close/reopen/reject）。' +
   '产品/测试负责创建需求或缺陷 issue 并指派（assigneeInstanceId 为目标实例 id），' +
   '研发处理指派给自己的 issue 并流转状态。issue 标签（tags）标识类型（如 需求/缺陷/优化）。';
 
@@ -799,7 +799,7 @@ export interface BuildSystemInstructionsOptions {
    * （agent-role-decommission todo 2）。dispatch 调用方传入与边界段同一次解析的
    * `tools`；`null/undefined` = 未知来源，**不屏蔽**（存量调用/未知自定义 agent 行为不变）。
    *
-   * 屏蔽语义：`!toolAllowed(resolvedTools,'vteam_memory_save')` 时不注入 GLOBAL 内
+   * 屏蔽语义：`!toolAllowed(resolvedTools,'vteam_memory')` 时不注入 GLOBAL 内
    * 【记忆管理】2 行；`vteam_submit_artifact` 同理控制产出物段。故意**不**按 duty/角色名
    * 判定：同样持有该工具的“计划员”照常注入，同样缺该工具的非计划员照常屏蔽——指令
    * 必须与实际工具可用性一致，否则教了会被 guard 拒。
@@ -924,13 +924,13 @@ export function buildSystemInstructions(
             ? `也可改传 selfSessionId（${selfSessionId}）由平台反查。`
             : ''));
   // 记忆段屏蔽（agent-role-decommission todo 2）：判据 = 已解析策略 tools 是否放行
-  // vteam_memory_save，**不再按角色名/duty**。`resolvedTools` 缺省（null/undefined）
+  // vteam_memory，**不再按角色名/duty**。`resolvedTools` 缺省（null/undefined）
   // 时不屏蔽——存量调用与未知自定义 agent 行为逐字节不变。
   // 与「计划模式判定」是两条独立推导：这里回答“这个 agent 有没有这个工具”，
   // 计划模式回答“这个 agent 是不是计划职责”，二者故意解耦（见 opencode-agent-duty）。
   const resolvedTools = opts?.resolvedTools;
   const suppressMemory =
-    resolvedTools != null && !toolAllowed(resolvedTools, 'vteam_memory_save');
+    resolvedTools != null && !toolAllowed(resolvedTools, 'vteam_memory');
   // 私聊场景不注入「群聊通知」引导（见 GROUP_POST_HINT 注释）。
   const baseLinesForScenario = opts?.isDirectMessage
     ? GLOBAL_BASE_LINES
@@ -1102,7 +1102,7 @@ export const TEAM_GROUP_TRIGGER_INSTRUCTION =
   '收到企业微信消息时调用 vteam_wecom_reply 并传 teamId（多名用户短时间内先后发言时传 replyToUser=<该用户显示名> 以精确回复）；' +
   '团队直聊没有 taskId，其他团队工具不要传 taskId。' +
   'vteam_team_view 在团队直聊下传 teamId 即可查看团队成员与外部渠道用户档案（externalUsers：需要了解外部用户的姓名/岗位/公司/联系方式时按需查看，不要凭展示名猜测）；' +
-  'vteam_my_profile、vteam_doclib、vteam_issue_*、vteam_task_transition 类工具需要任务上下文，团队直聊下不要调用（如需任务，先调用 vteam_task_create 创建真实任务）。' +
+  'my_profile、vteam_doclib、vteam_issue、vteam_task_transition 类工具需要任务上下文，团队直聊下不要调用（如需任务，先调用 vteam_task_create 创建真实任务）。' +
   '如需向群聊发送文件：直接调用 vteam_group_post 并携带 fileRef，文件将作为群聊附件。';
 
 export const WECOM_TRIGGER_INSTRUCTION =
@@ -1129,11 +1129,11 @@ export const TEAM_SYSTEM_RECEPTION_INSTRUCTION =
   '（之后才允许派活给子 agent）；所在团队不明确 → 先问用户用哪个团队，绝不猜测归属、绝不创建任务；' +
   '用户意图不明 → 普通回复追问（做什么/验收标准），禁止创建任务、' +
   '禁止走 QuestionModal（问题确认弹窗仅任务内可用）。' +
-  '参数规则：vteam_chat_history、vteam_group_post、vteam_notify_agent、vteam_wecom_reply、vteam_memory_save、vteam_memory_list 这 6 个工具在团队直聊下传 teamId，绝不传 taskId' +
+  '参数规则：vteam_chat_history、vteam_group_post、vteam_notify_agent、vteam_wecom_reply、vteam_memory(action:"save")、vteam_memory(action:"list") 这 6 个工具在团队直聊下传 teamId，绝不传 taskId' +
   '（团队直聊没有 taskId，传了必 403）；selfInstanceId 填写 system 身份段中的团队成员 id（tmm_ 前缀）；' +
   'vteam_team_view 在团队直聊下传 teamId 即可查看团队成员与外部渠道用户档案' +
   '（需要了解外部用户的姓名/岗位/公司/联系方式时按需查看 externalUsers，不要凭展示名猜测）；' +
-  'vteam_my_profile 与 delivery 相关工具需要任务上下文，团队直聊下不可用（如需任务，先 vteam_task_create 建任务）。';
+  'my_profile 与 delivery 相关工具需要任务上下文，团队直聊下不可用（如需任务，先 vteam_task_create 建任务）。';
 
 /**
  * 分派后等待回流的默认超时（D8 总超时；F3 MINOR-3：架构师 5 轮 tool 调用实测 72s > 60s，
@@ -2656,7 +2656,7 @@ export class WorkerDispatcher
         `【自动注入记忆 ${scopeCnt} 条${topTags.length ? ` Top tags:${topTags.join(',')}` : ''}】\n` +
         (lines.length
           ? lines.join('\n') +
-            '\n按需用 vteam_memory_list 拉正文，摘要命中再取 content。'
+            '\n按需用 vteam_memory(action:"list") 拉正文，摘要命中再取 content。'
           : '暂无记忆正文。');
       if (memoryIndex.length > 1200) memoryIndex = memoryIndex.slice(0, 1200);
       return memoryIndex;

@@ -106,7 +106,7 @@ describe('ROLE_BOUNDARIES — 角色边界映射（agent 名 + 真实工具名�
     'vteam_question_confirm',
     'vteam_task_create',
     'vteam_team_add_member',
-    'vteam_skill_create',
+    'vteam_skill',
   ];
 
   /** 授权矩阵（plan §(d)）：每个 formerly-gated 工具被授予的角色集合。 */
@@ -115,7 +115,14 @@ describe('ROLE_BOUNDARIES — 角色边界映射（agent 名 + 真实工具名�
     vteam_task_create: ['vteam-product', 'vteam-project_manager'],
     vteam_team_add_member: ['vteam-product', 'vteam-project_manager'],
     vteam_question_confirm: ['vteam-product', 'vteam-project_manager'],
-    vteam_skill_create: ['vteam-project_manager'],
+    vteam_skill: [
+      'vteam-product',
+      'vteam-architect',
+      'vteam-developer',
+      'vteam-tester',
+      'vteam-project_manager',
+      'vteam-librarian',
+    ],
   };
 
   it('ROLE_SERVER_GATED_TOOLS 已退休为空（语义移交 worker guard allowlist，不再有服务端身份门）', () => {
@@ -142,7 +149,7 @@ describe('ROLE_BOUNDARIES — 角色边界映射（agent 名 + 真实工具名�
   });
 
   it('mcpDenies = 全部 MCP 工具中未列入 toolAllows 者（无 server-gated 例外），且全为 vteam_ 真实名', () => {
-    expect(VTEAM_MCP_TOOL_NAMES).toHaveLength(34);
+    expect(VTEAM_MCP_TOOL_NAMES).toHaveLength(21);
     for (const mcp of VTEAM_MCP_TOOL_NAMES) expect(mcp).toMatch(/^vteam_/);
     for (const name of ROLE_NAMES) {
       const { toolAllows, mcpDenies } = ROLE_BOUNDARIES[name];
@@ -306,11 +313,9 @@ describe('ROLE_BOUNDARIES — 角色边界映射（agent 名 + 真实工具名�
       vteam_task_context: 'allow',
       vteam_doclib: 'allow',
       vteam_read_file: 'allow',
-      vteam_memory_list: 'allow',
-      vteam_skill_list: 'allow',
-      vteam_skill_get: 'allow',
+      vteam_memory: 'allow',
+      vteam_skill: 'allow',
       vteam_team_view: 'allow',
-      vteam_my_profile: 'allow',
       vteam_group_post: 'allow',
       vteam_git_repos_list: 'allow',
       git_clone: 'allow',

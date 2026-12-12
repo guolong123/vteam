@@ -29,7 +29,7 @@ describe('agent-policies matrix self-check (Todo 24 anti-drift)', () => {
     'vteam_question_confirm',
     'vteam_task_create',
     'vteam_team_add_member',
-    'vteam_skill_create',
+    'vteam_skill',
   ] as const;
 
   const AGENT_NAMES = Object.keys(ROLE_BOUNDARIES).sort() as VteamAgentName[];

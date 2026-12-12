@@ -86,12 +86,12 @@ describe('T11 三键退役迁移 20260930000000', () => {
     // 计划模式下线移除 2 个能力点 ⇒ 20。
     expect(
       Object.values(EXTERNAL_AGENT_ROLE_CAPABILITIES).filter((v) => v),
-    ).toHaveLength(9);
+    ).toHaveLength(8);
     expect(
       Object.values(EXTERNAL_AGENT_ROLE_CAPABILITIES).filter(
         (v) => v === false,
       ),
-    ).toHaveLength(24);
+    ).toHaveLength(13);
   });
 
   it('三个键全部出现在 SQL 中（漏摘一个即转红）', () => {

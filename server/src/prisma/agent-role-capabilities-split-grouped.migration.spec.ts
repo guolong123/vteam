@@ -106,11 +106,11 @@ describe('agent capability split current-schema contract (historical 20260921000
     expect(roles).toMatch(/`capabilities`\s+JSON NULL/);
   });
 
-  it('the current capability catalog is the complete 33-key catalog', () => {
+  it('the current capability catalog is the complete 21-key catalog', () => {
     // v2.3 T11 曾加到 32（+git.repo.read/write/web.browse），2026-09-30 三键退役 ⇒ 29；
     // memory-enhancement Todo 8a 加 memory.archive / memory.merge ⇒ 31。
-    expect(PLATFORM_CAPABILITY_KEYS).toHaveLength(33);
-    expect(new Set(PLATFORM_CAPABILITY_KEYS).size).toBe(33);
+    expect(PLATFORM_CAPABILITY_KEYS).toHaveLength(21);
+    expect(new Set(PLATFORM_CAPABILITY_KEYS).size).toBe(21);
     for (const retired of RETIRED_KEYS) {
       expect(PLATFORM_CAPABILITY_KEYS).not.toContain(retired);
     }
@@ -126,19 +126,19 @@ describe('agent capability split current-schema contract (historical 20260921000
 
   it('project_manager remains explicitly fully authorized', () => {
     const matrix = BUILTIN_ROLE_CAPABILITY_MAPS.project_manager;
-    expect(Object.keys(matrix)).toHaveLength(33);
+    expect(Object.keys(matrix)).toHaveLength(21);
     expect(Object.values(matrix).every((value) => value === true)).toBe(true);
   });
 
   it('external roles do NOT emit the T11 keys (default-allow => they retain git/browse)', () => {
     expect(
       Object.values(EXTERNAL_AGENT_ROLE_CAPABILITIES).filter((value) => value),
-    ).toHaveLength(9);
+    ).toHaveLength(8);
     expect(
       Object.values(EXTERNAL_AGENT_ROLE_CAPABILITIES).filter(
         (value) => value === false,
       ),
-    ).toHaveLength(24);
+    ).toHaveLength(13);
     expect(EXTERNAL_AGENT_ROLE_CAPABILITIES['secret.command']).toBe(true);
     expectBooleanCatalogMissing(
       EXTERNAL_AGENT_ROLE_CAPABILITIES,
@@ -163,16 +163,16 @@ describe('agent capability split current-schema contract (historical 20260921000
     }
   });
 
-  it('ar_general-equivalent factory matrix has 18 allow and 15 deny', () => {
+  it('ar_general-equivalent factory matrix has 12 allow and 9 deny', () => {
     const factory = buildFactoryCapabilityMatrix();
     // memory-enhancement Todo 8a 加的 memory.archive / memory.merge 均 defaultDeny=false
     // ⇒ +2 allow / deny 不变。
     expect(
       Object.values(factory).filter((value) => value === true),
-    ).toHaveLength(18);
+    ).toHaveLength(12);
     expect(
       Object.values(factory).filter((value) => value === false),
-    ).toHaveLength(15);
+    ).toHaveLength(9);
     expect(factory['secret.command']).toBe(true);
     for (const retired of ['git.repo.read', 'git.repo.write', 'web.browse']) {
       expect(factory).not.toHaveProperty(retired);
@@ -180,32 +180,20 @@ describe('agent capability split current-schema contract (historical 20260921000
     expectBooleanCatalog(factory);
   });
 
-  it('the four formerly collapsed issue/memory cells are open with write-side siblings still denied', () => {
+  it('合并后的能力点：issue/memory/skill 各岗位按并集授予', () => {
     const architect = BUILTIN_ROLE_CAPABILITY_MAPS.architect;
-    for (const key of ['issue.create', 'issue.get', 'issue.list']) {
-      expect(architect[key]).toBe(true);
-    }
-    for (const key of ['issue.update', 'issue.transition']) {
-      expect(architect[key]).toBe(false);
-    }
+    // 架构师原持有 issue.create/get/list → 并集授予 issue.use。
+    expect(architect['issue.use']).toBe(true);
+    expect(architect['memory.use']).toBe(true);
+    expect(architect['memory.maintain']).toBe(false);
 
     const tester = BUILTIN_ROLE_CAPABILITY_MAPS.tester;
-    for (const key of [
-      'issue.create',
-      'issue.get',
-      'issue.list',
-      'issue.transition',
-    ]) {
-      expect(tester[key]).toBe(true);
-    }
-    expect(tester['issue.update']).toBe(false);
+    expect(tester['issue.use']).toBe(true);
 
-    for (const roleKey of ['librarian']) {
-      const role = BUILTIN_ROLE_CAPABILITY_MAPS[roleKey];
-      expect(role['memory.search']).toBe(true);
-      expect(role['memory.save']).toBe(false);
-      expect(role['memory.update']).toBe(false);
-    }
+    const librarian = BUILTIN_ROLE_CAPABILITY_MAPS.librarian;
+    // 知识管理员原只有 memory.list → 并集后拥有 memory 工具。
+    expect(librarian['memory.use']).toBe(true);
+    expect(librarian['issue.use']).toBe(false);
   });
 
   it('baseline has no retired grouped-key literals or one-off capability DML', () => {

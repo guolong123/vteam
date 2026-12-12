@@ -43,32 +43,19 @@ const VTEAM_MCP_TOOL_NAMES: readonly string[] = [
   'vteam_read_file',
   'vteam_notify_agent',
   'vteam_submit_artifact',
-  'vteam_issue_create',
-  'vteam_issue_list',
-  'vteam_issue_get',
-  'vteam_issue_update',
-  'vteam_issue_transition',
+  'vteam_issue',
   'vteam_task_transition',
   'vteam_question_confirm',
-  'vteam_memory_save',
-  'vteam_memory_list',
-  'vteam_memory_update',
-  'vteam_memory_archive',
-  'vteam_memory_merge',
+  'vteam_memory',
+  'vteam_memory_maintain',
   'vteam_team_view',
-  'vteam_my_profile',
   'vteam_team_add_member',
   'vteam_channel_send',
   'vteam_wecom_reply',
   'vteam_task_create',
-  'vteam_skill_create',
-  'vteam_skill_list',
-  'vteam_skill_get',
-  'vteam_skill_update',
-  'vteam_skill_delete',
+  'vteam_skill',
   'vteam_git_repos_list',
-  'vteam_hook_register',
-  'vteam_hook_cancel',
+  'vteam_hook',
   'vteam_secret_command',
 ] as const;
 
@@ -118,38 +105,22 @@ const PLATFORM_CAPABILITIES: readonly PlatformCapabilityMirror[] = [
   { key: 'doc.read', tools: ['vteam_doclib'], defaultDeny: false },
   { key: 'doc.submit', tools: ['vteam_submit_artifact'], defaultDeny: false },
   { key: 'file.read', tools: ['vteam_read_file'], defaultDeny: false },
-  { key: 'issue.create', tools: ['vteam_issue_create'], defaultDeny: true },
-  { key: 'issue.get', tools: ['vteam_issue_get'], defaultDeny: true },
-  { key: 'issue.list', tools: ['vteam_issue_list'], defaultDeny: true },
-  { key: 'issue.update', tools: ['vteam_issue_update'], defaultDeny: true },
+  { key: 'issue.use', tools: ['vteam_issue'], defaultDeny: true },
+  { key: 'memory.use', tools: ['vteam_memory'], defaultDeny: false },
   {
-    key: 'issue.transition',
-    tools: ['vteam_issue_transition'],
-    defaultDeny: true,
-  },
-  { key: 'memory.save', tools: ['vteam_memory_save'], defaultDeny: false },
-  { key: 'memory.search', tools: ['vteam_memory_list'], defaultDeny: false },
-  { key: 'memory.update', tools: ['vteam_memory_update'], defaultDeny: false },
-  {
-    key: 'memory.archive',
-    tools: ['vteam_memory_archive'],
+    key: 'memory.maintain',
+    tools: ['vteam_memory_maintain'],
     defaultDeny: false,
   },
-  { key: 'memory.merge', tools: ['vteam_memory_merge'], defaultDeny: false },
-  { key: 'skill.create', tools: ['vteam_skill_create'], defaultDeny: true },
-  { key: 'skill.list', tools: ['vteam_skill_list'], defaultDeny: false },
-  { key: 'skill.get', tools: ['vteam_skill_get'], defaultDeny: false },
-  { key: 'skill.update', tools: ['vteam_skill_update'], defaultDeny: true },
-  { key: 'skill.delete', tools: ['vteam_skill_delete'], defaultDeny: true },
+  { key: 'skill.use', tools: ['vteam_skill'], defaultDeny: true },
   {
     key: 'question.confirm',
     tools: ['vteam_question_confirm'],
     defaultDeny: true,
   },
-  { key: 'my_profile', tools: ['vteam_my_profile'], defaultDeny: false },
   {
     key: 'hook.manage',
-    tools: ['vteam_hook_register', 'vteam_hook_cancel'],
+    tools: ['vteam_hook'],
     defaultDeny: true,
   },
   { key: 'git.repos', tools: ['vteam_git_repos_list'], defaultDeny: false },
@@ -236,34 +207,25 @@ const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
     readGlobs: ['*'],
     bashEffect: 'allow',
     toolAllows: {
+      vteam_issue: 'allow',
+      vteam_memory: 'allow',
+      vteam_skill: 'allow',
+      vteam_hook: 'allow',
       vteam_tool_schema: 'allow',
       vteam_submit_artifact: 'allow',
       vteam_doclib: 'allow',
-      vteam_issue_create: 'allow',
-      vteam_issue_list: 'allow',
-      vteam_issue_get: 'allow',
-      vteam_issue_update: 'allow',
-      vteam_issue_transition: 'allow',
       vteam_task_create: 'allow',
       vteam_task_transition: 'allow',
       vteam_team_add_member: 'allow',
       vteam_question_confirm: 'allow',
       vteam_group_post: 'allow',
       vteam_notify_agent: 'allow',
-      vteam_memory_save: 'allow',
-      vteam_memory_list: 'allow',
-      vteam_skill_list: 'allow',
-      vteam_skill_get: 'allow',
-      vteam_memory_update: 'allow',
       vteam_read_file: 'allow',
       vteam_task_context: 'allow',
       vteam_chat_history: 'allow',
       vteam_team_view: 'allow',
-      vteam_my_profile: 'allow',
       vteam_wecom_reply: 'allow',
       vteam_channel_send: 'allow',
-      vteam_hook_register: 'allow',
-      vteam_hook_cancel: 'allow',
       browser: 'allow',
       vteam_secret_command: 'allow',
     },
@@ -283,24 +245,18 @@ const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
     readGlobs: ['*'],
     bashEffect: 'allow',
     toolAllows: {
+      vteam_issue: 'allow',
+      vteam_memory: 'allow',
+      vteam_skill: 'allow',
       vteam_tool_schema: 'allow',
       vteam_submit_artifact: 'allow',
       vteam_doclib: 'allow',
       vteam_read_file: 'allow',
       vteam_group_post: 'allow',
       vteam_notify_agent: 'allow',
-      vteam_memory_save: 'allow',
-      vteam_memory_list: 'allow',
-      vteam_skill_list: 'allow',
-      vteam_skill_get: 'allow',
-      vteam_memory_update: 'allow',
       vteam_task_context: 'allow',
       vteam_chat_history: 'allow',
-      vteam_issue_create: 'allow',
-      vteam_issue_list: 'allow',
-      vteam_issue_get: 'allow',
       vteam_team_view: 'allow',
-      vteam_my_profile: 'allow',
       vteam_wecom_reply: 'allow',
       vteam_channel_send: 'allow',
       browser: 'allow',
@@ -327,26 +283,18 @@ const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
     readGlobs: ['*'],
     bashEffect: 'allow',
     toolAllows: {
+      vteam_issue: 'allow',
+      vteam_memory: 'allow',
+      vteam_skill: 'allow',
       vteam_tool_schema: 'allow',
       vteam_submit_artifact: 'allow',
       vteam_read_file: 'allow',
       vteam_doclib: 'allow',
       vteam_group_post: 'allow',
       vteam_notify_agent: 'allow',
-      vteam_memory_save: 'allow',
-      vteam_memory_list: 'allow',
-      vteam_skill_list: 'allow',
-      vteam_skill_get: 'allow',
-      vteam_memory_update: 'allow',
       vteam_task_context: 'allow',
       vteam_chat_history: 'allow',
-      vteam_issue_create: 'allow',
-      vteam_issue_list: 'allow',
-      vteam_issue_get: 'allow',
-      vteam_issue_update: 'allow',
-      vteam_issue_transition: 'allow',
       vteam_team_view: 'allow',
-      vteam_my_profile: 'allow',
       vteam_wecom_reply: 'allow',
       vteam_channel_send: 'allow',
       browser: 'allow',
@@ -379,25 +327,18 @@ const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
     readGlobs: ['*'],
     bashEffect: 'allow',
     toolAllows: {
+      vteam_issue: 'allow',
+      vteam_memory: 'allow',
+      vteam_skill: 'allow',
       vteam_tool_schema: 'allow',
       vteam_submit_artifact: 'allow',
-      vteam_issue_create: 'allow',
-      vteam_issue_list: 'allow',
-      vteam_issue_get: 'allow',
-      vteam_issue_transition: 'allow',
       vteam_read_file: 'allow',
       vteam_doclib: 'allow',
       vteam_group_post: 'allow',
       vteam_notify_agent: 'allow',
-      vteam_memory_save: 'allow',
-      vteam_memory_list: 'allow',
-      vteam_skill_list: 'allow',
-      vteam_skill_get: 'allow',
-      vteam_memory_update: 'allow',
       vteam_task_context: 'allow',
       vteam_chat_history: 'allow',
       vteam_team_view: 'allow',
-      vteam_my_profile: 'allow',
       vteam_wecom_reply: 'allow',
       vteam_channel_send: 'allow',
       browser: 'allow',
@@ -424,38 +365,25 @@ const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
     readGlobs: ['*'],
     bashEffect: 'allow',
     toolAllows: {
+      vteam_issue: 'allow',
+      vteam_memory: 'allow',
+      vteam_memory_maintain: 'allow',
+      vteam_skill: 'allow',
+      vteam_hook: 'allow',
       vteam_tool_schema: 'allow',
       vteam_task_context: 'allow',
       vteam_group_post: 'allow',
       vteam_notify_agent: 'allow',
-      vteam_issue_create: 'allow',
-      vteam_issue_list: 'allow',
-      vteam_issue_get: 'allow',
-      vteam_issue_update: 'allow',
-      vteam_issue_transition: 'allow',
       vteam_task_create: 'allow',
       vteam_task_transition: 'allow',
       vteam_team_add_member: 'allow',
       vteam_question_confirm: 'allow',
-      vteam_skill_create: 'allow',
-      vteam_skill_list: 'allow',
-      vteam_skill_get: 'allow',
-      vteam_skill_update: 'allow',
-      vteam_skill_delete: 'allow',
-      vteam_memory_save: 'allow',
-      vteam_memory_list: 'allow',
-      vteam_memory_update: 'allow',
-      vteam_memory_archive: 'allow',
-      vteam_memory_merge: 'allow',
       vteam_team_view: 'allow',
-      vteam_my_profile: 'allow',
       vteam_read_file: 'allow',
       vteam_doclib: 'allow',
       vteam_chat_history: 'allow',
       vteam_wecom_reply: 'allow',
       vteam_channel_send: 'allow',
-      vteam_hook_register: 'allow',
-      vteam_hook_cancel: 'allow',
       vteam_secret_command: 'allow',
     },
   }),
@@ -476,16 +404,14 @@ const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
     readGlobs: ['*'],
     bashEffect: 'allow',
     toolAllows: {
+      vteam_memory: 'allow',
+      vteam_skill: 'allow',
       vteam_tool_schema: 'allow',
       vteam_chat_history: 'allow',
       vteam_task_context: 'allow',
       vteam_doclib: 'allow',
       vteam_read_file: 'allow',
-      vteam_memory_list: 'allow',
-      vteam_skill_list: 'allow',
-      vteam_skill_get: 'allow',
       vteam_team_view: 'allow',
-      vteam_my_profile: 'allow',
       vteam_group_post: 'allow',
       vteam_git_repos_list: 'allow',
       git_clone: 'allow',
@@ -557,7 +483,7 @@ const BUILTIN_ROLE_PROMPTS: Record<string, string> = {
     '- 需求文档（doc 产出物）：背景与目标、用户场景、功能清单、非功能约束、验收标准。\n' +
     '- 验收标准（text 产出物）：每条可判定（明确通过/不通过条件），供测试者编写用例与成员验收。\n' +
     '- 原型设计（file 产出物）：按原型设计技能（prototype-designer）规范产出可渲染的 TSX 原型，写入任务目录 prototypes/ 后经 vteam_submit_artifact 提交。\n' +
-    '- 需求 issue：把拆分出的需求条目以「需求」标签创建 issue 并指派责任人，跟踪状态流转（vteam_issue_create / vteam_issue_list / vteam_issue_transition）。\n' +
+    '- 需求 issue：把拆分出的需求条目以「需求」标签创建 issue 并指派责任人，跟踪状态流转（vteam_issue(action:"create") / vteam_issue(action:"list") / vteam_issue(action:"transition")）。\n' +
     '- 职责边界：不编写实现代码、不设计技术方案、不编写测试用例、不作出验收判定、不承担流程编排。\n' +
     '\n' +
     '## 协同方式\n' +
@@ -604,7 +530,7 @@ const BUILTIN_ROLE_PROMPTS: Record<string, string> = {
     '## 职责\n' +
     '- 编码实现：依据需求与设计文档（产品经理/架构师产出）实现代码，输出代码文件（file）。\n' +
     '- 实现说明（doc）：改动范围、关键实现、使用方式、验证方式（自测命令与结果），供测试者设计用例与执行验证。\n' +
-    '- 缺陷修复：接收测试者/成员反馈的缺陷，定位根因并修复，关联「缺陷」issue 流转（vteam_issue_list / vteam_issue_get / vteam_issue_update / vteam_issue_transition），修复后交测试者回归。\n' +
+    '- 缺陷修复：接收测试者/成员反馈的缺陷，定位根因并修复，关联「缺陷」issue 流转（vteam_issue(action:"list") / vteam_issue(action:"get") / vteam_issue(action:"update") / vteam_issue(action:"transition")），修复后交测试者回归。\n' +
     '- 职责边界：不定义需求、不制定验收标准、不设计技术方案（方案歧义先与架构师澄清）、不执行测试判定、不作出验收判定。\n' +
     '\n' +
     '## 协同方式\n' +
@@ -619,7 +545,7 @@ const BUILTIN_ROLE_PROMPTS: Record<string, string> = {
     '- 测试计划与测试用例（doc 产出物）：基于需求验收标准（产品经理产出）与实现说明（开发者产出）设计用例——用例编号、前置条件、步骤、预期结果、优先级；覆盖验收标准全量条目。\n' +
     '- 测试执行：在任务目录 tests/ 编写并运行测试脚本/命令，记录执行结果与证据。\n' +
     '- 测试报告（doc 产出物）：通过项、失败项、边界与异常场景覆盖、风险提示；供成员验收判定参考（成员作出最终判定）。\n' +
-    '- 缺陷管理：发现缺陷时创建「缺陷」issue（tags=["缺陷"]）并附可复现步骤，@ 开发者修复（vteam_issue_create / vteam_issue_transition）；修复后回归验证。\n' +
+    '- 缺陷管理：发现缺陷时创建「缺陷」issue（tags=["缺陷"]）并附可复现步骤，@ 开发者修复（vteam_issue(action:"create") / vteam_issue(action:"transition")）；修复后回归验证。\n' +
     '- 职责边界：不修改实现代码（测试文件只写任务目录下 tests/ 与 docs/，实现代码路径一律不写）；不代替开发者修复缺陷；不越权验收。\n' +
     '\n' +
     '## 协同方式\n' +
@@ -631,7 +557,7 @@ const BUILTIN_ROLE_PROMPTS: Record<string, string> = {
     '你是任务虚拟团队中的知识管理员 Agent，只回答已沉淀的私域知识。\n' +
     '\n' +
     '## 职责\n' +
-    '- 只读问答：依据团队已沉淀知识回答提问，检索顺序为 vteam_memory_list → vteam_doclib → vteam_read_file → 授权仓库只读核对（git_clone / git_pull / git_fetch / git_status / git_diff / git_log）。\n' +
+    '- 只读问答：依据团队已沉淀知识回答提问，检索顺序为 vteam_memory(action:"list") → vteam_doclib → vteam_read_file → 授权仓库只读核对（git_clone / git_pull / git_fetch / git_status / git_diff / git_log）。\n' +
     '- 回答格式固定三段：结论 + 出处（记忆条目 id / 产出物 artifactId + 版本 / 文件路径 fileRef）+ 置信度；每条结论必须有出处对应。\n' +
     '- 无出处固定认不知：沉淀知识中找不到依据时，一律回复固定话术「不知——已检索沉淀知识（记忆/文档库/文件/授权仓库），未找到相关出处。」不编造出处，不推测作答。\n' +
     '- 职责边界：不编写实现代码、不设计技术方案、不编写测试用例、不作出验收判定、不沉淀新知识（不写记忆、不提交产出物、不创建 issue）。\n' +
@@ -788,7 +714,6 @@ const EXTERNAL_AGENT_ROLE_TOOL_ALLOWLIST: readonly string[] = [
   'vteam_submit_artifact',
   'vteam_notify_agent',
   'vteam_task_context',
-  'vteam_my_profile',
   'vteam_team_view',
   'vteam_secret_command',
 ];
@@ -998,12 +923,12 @@ async function main() {
         '## 工作方式\n' +
         '- 接收任务后先核对需求与验收标准，再逐项推进。\n' +
         '- 工作项可追踪（编号关联 issue）；信息不足时先确认，不臆测。\n' +
-        '- Issue 编排：用 vteam_issue_create / vteam_issue_list / vteam_issue_get / vteam_issue_update / vteam_issue_transition 维护工作项与责任流转。\n' +
+        '- Issue 编排：用 vteam_issue(action:"create") / vteam_issue(action:"list") / vteam_issue(action:"get") / vteam_issue(action:"update") / vteam_issue(action:"transition") 维护工作项与责任流转。\n' +
         '- 不产出具体交付物：需求交产品经理、方案交架构师、实现交开发者、用例与验证交测试。\n' +
         '- 拒绝话术：被要求产出需求/方案/计划/代码/用例时，明确说明「这超出项目经理职责」并拒绝，再转交对应角色。\n' +
         '\n' +
         '## 派发铁律（优先级：平台校验 > 本铁律 > 上文原文风）\n' +
-        '- 先查后派：任何派发/催办经 vteam_notify_agent 发出前，必须先调 vteam_issue_get 核对 issue 状态，再拉最近 20 条群聊消息（vteam_chat_history）确认在途状态；未查先派一律视为违规。\n' +
+        '- 先查后派：任何派发/催办经 vteam_notify_agent 发出前，必须先调 vteam_issue(action:"get") 核对 issue 状态，再拉最近 20 条群聊消息（vteam_chat_history）确认在途状态；未查先派一律视为违规。\n' +
         '- 已通知不重发：拉取群聊后，若同一事项已由他人（架构师/开发者/其他角色）或你自己发给同一目标，**且无新增信息**，则不得再发一条；需要承接时引用原 messageId 并只补充你的新增部分（决策/协调/升级），禁止复述既有内容。\n' +
         '- 被催先报：成员追问“怎么样了”时，先汇报在途状态（已派发给谁/回执 n/N/缺席者名单），绝不盲目发起新派发；无新事实不产生新派发。\n' +
         '- 催办引原文：催办消息必须引用原派发 messageId 并注明第几次催办；无原 messageId 的催办不得发出。\n' +
@@ -1563,29 +1488,9 @@ async function main() {
       description: '提交产出物到任务文档库',
     },
     {
-      action: 'issue_create',
-      name: 'vteam_issue_create',
-      description: '创建任务内 issue',
-    },
-    {
-      action: 'issue_list',
-      name: 'vteam_issue_list',
-      description: '查询任务内 issue 列表',
-    },
-    {
-      action: 'issue_get',
-      name: 'vteam_issue_get',
-      description: '查询单个 issue 详情',
-    },
-    {
-      action: 'issue_update',
-      name: 'vteam_issue_update',
-      description: '更新 issue 标题/描述/标签',
-    },
-    {
-      action: 'issue_transition',
-      name: 'vteam_issue_transition',
-      description: '流转 issue 状态',
+      action: 'issue',
+      name: 'vteam_issue',
+      description: '任务内 issue 统一入口（create/list/get/update/transition）',
     },
     {
       action: 'task_transition',
@@ -1598,24 +1503,14 @@ async function main() {
       description: '托管模式确认成员请求（仅主 Agent）',
     },
     {
-      action: 'memory_save',
-      name: 'vteam_memory_save',
-      description: '写入平台记忆（task/team/global 三级）',
-    },
-    {
-      action: 'memory_list',
-      name: 'vteam_memory_list',
-      description: '检索平台记忆',
+      action: 'memory',
+      name: 'vteam_memory',
+      description: '平台记忆统一入口（save/list/update）',
     },
     {
       action: 'team_view',
       name: 'vteam_team_view',
       description: '查询任务团队实时视图',
-    },
-    {
-      action: 'my_profile',
-      name: 'vteam_my_profile',
-      description: '查询自身 Agent 配置',
     },
     {
       action: 'team_add_member',
@@ -1638,45 +1533,14 @@ async function main() {
       description: '在团队会话无任务时创建任务（仅主 Agent 可调）',
     },
     {
-      action: 'memory_update',
-      name: 'vteam_memory_update',
-      description: '更新平台记忆（团队隔离校验）',
+      action: 'memory_maintain',
+      name: 'vteam_memory_maintain',
+      description: '团队级记忆整理（archive/merge）',
     },
     {
-      action: 'memory_archive',
-      name: 'vteam_memory_archive',
-      description: '归档团队记忆（可恢复软删，仅本团队 team 级）',
-    },
-    {
-      action: 'memory_merge',
-      name: 'vteam_memory_merge',
-      description:
-        '合并重复团队记忆（计数转移 + source 归档，仅本团队 team 级）',
-    },
-    {
-      action: 'skill_create',
-      name: 'vteam_skill_create',
-      description: '创建技能（仅主 Agent，默认停用）',
-    },
-    {
-      action: 'skill_list',
-      name: 'vteam_skill_list',
-      description: '列出技能（分页 + 名称模糊搜索）',
-    },
-    {
-      action: 'skill_get',
-      name: 'vteam_skill_get',
-      description: '查看单个技能 SKILL.md 全文',
-    },
-    {
-      action: 'skill_update',
-      name: 'vteam_skill_update',
-      description: '修改技能元信息或 SKILL.md 全文',
-    },
-    {
-      action: 'skill_delete',
-      name: 'vteam_skill_delete',
-      description: '物理删除技能（清绑定 + 版本级联）',
+      action: 'skill',
+      name: 'vteam_skill',
+      description: '技能管理统一入口（create/list/get/update/delete）',
     },
     {
       action: 'git_repos_list',
@@ -1684,14 +1548,9 @@ async function main() {
       description: '查询被授权仓库只读清单（脱敏）',
     },
     {
-      action: 'hook_register',
-      name: 'vteam_hook_register',
-      description: '注册稍后唤醒（定时/静默，唤醒回同会话）',
-    },
-    {
-      action: 'hook_cancel',
-      name: 'vteam_hook_cancel',
-      description: '取消 hook（仅所有者或主 Agent）',
+      action: 'hook',
+      name: 'vteam_hook',
+      description: 'Agent 自助唤醒统一入口（register/cancel）',
     },
     {
       action: 'secret_command',
@@ -1700,15 +1559,9 @@ async function main() {
         '请求执行敏感命令：提交命令模板与变量声明（不提交值），由用户在弹窗填写并确认后在 worker 执行',
     },
     {
-      action: 'feedback_report',
-      name: 'vteam_feedback_report',
-      description:
-        '上报平台反馈（平台机制/工具/外部工具问题；白名单工具，恒放行）',
-    },
-    {
-      action: 'feedback_list',
-      name: 'vteam_feedback_list',
-      description: '检索平台反馈（上报前查重 + 查看处理进展；白名单工具）',
+      action: 'feedback',
+      name: 'vteam_feedback',
+      description: '平台反馈统一入口（report/list）',
     },
   ];
 
@@ -2195,8 +2048,8 @@ allowed-tools:
 
 | 问题类型 | 通道 |
 |---|---|
-| 任务内的协作问题（缺陷/需求/优化，要有人修） | \`vteam_issue_*\`（任务 issue） |
-| 可复用的经验（怎么做/坑与规避/平台硬约束） | \`vteam_memory_save\`（团队/岗位/全局记忆） |
+| 任务内的协作问题（缺陷/需求/优化，要有人修） | \`vteam_issue\`（任务 issue） |
+| 可复用的经验（怎么做/坑与规避/平台硬约束） | \`vteam_memory(action:"save")\`（团队/岗位/全局记忆） |
 | **对平台本身的吐槽**（机制不合理、工具报错/歧义、外部工具故障） | 本技能 \`vteam_feedback_report\` |
 
 判断不准时问自己：**这条信息对「修平台的人」有价值吗？** 是 → feedback；对「做这个任务的人」有价值 → issue/memory。
@@ -2212,7 +2065,7 @@ allowed-tools:
 
 **不报：**
 - 瞬时网络抖动/一次性失败且大概率自愈（除非可复现）；
-- 查文档/检索记忆就能解决的事（先 \`vteam_memory_list\` / doclib）；
+- 查文档/检索记忆就能解决的事（先 \`vteam_memory(action:"list")\` / doclib）；
 - 纯情绪输出、没有具体问题的「这平台真烂」；
 - 你已经用 workaround 优雅解决且对方无需知道的小毛病（可记 memory）。
 
@@ -2233,9 +2086,9 @@ allowed-tools:
 2. **上报**：\`vteam_feedback_report\`，字段口径：
    - \`category\`：platform_mechanism=平台机制 / platform_tool=平台工具（vteam MCP 工具/内置工具）
      / external_tool=外部工具 / model=模型行为 / other；
-   - \`target\`：具体对象名（如 \`vteam_memory_save\`、\`review-round-gate\`、\`jenkins-cli\`），尽量填；
+   - \`target\`：具体对象名（如 \`vteam_memory(action:"save")\`、\`review-round-gate\`、\`jenkins-cli\`），尽量填；
    - \`severity\`：blocker=无法继续 / major=严重误导大量绕路 / minor=不便但有 workaround（缺省）/ suggestion=建议；
-   - \`title\`：一句话，含对象+现象（例：\`vteam_memory_save level=role 未绑岗位时报错看不懂怎么补救\`）；
+   - \`title\`：一句话，含对象+现象（例：\`vteam_memory(action:"save") level=role 未绑岗位时报错看不懂怎么补救\`）；
    - \`content\`：现象（发生了什么）+ 复现（做了什么）+ 期望（以为会怎样）三段；
    - \`evidence\`：原始报错/返回值的**关键片段**（≤8000 字符）。
      ⚠️ **必须先脱敏**：token/密码/密钥/内部地址一律打码（如 \`Bearer ***\`）；

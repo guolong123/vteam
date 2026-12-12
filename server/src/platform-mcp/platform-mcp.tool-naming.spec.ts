@@ -56,12 +56,6 @@ describe('platform-mcp tool naming contract', () => {
         teamId: OPTIONAL,
         taskId: OPTIONAL,
       },
-      // 只列「我」所属的群：身份可选（不传按 worker 最近会话推断），无需任务/团队上下文
-      my_groups: {
-        selfInstanceId: OPTIONAL,
-        teamId: ABSENT,
-        taskId: ABSENT,
-      },
       doclib: { selfInstanceId: OPTIONAL, teamId: ABSENT, taskId: REQUIRED },
       task_context: {
         selfInstanceId: OPTIONAL,
@@ -84,23 +78,7 @@ describe('platform-mcp tool naming contract', () => {
         teamId: ABSENT,
         taskId: REQUIRED,
       },
-      issue_create: {
-        selfInstanceId: OPTIONAL,
-        teamId: ABSENT,
-        taskId: REQUIRED,
-      },
-      issue_list: {
-        selfInstanceId: OPTIONAL,
-        teamId: ABSENT,
-        taskId: REQUIRED,
-      },
-      issue_get: { selfInstanceId: OPTIONAL, teamId: ABSENT, taskId: REQUIRED },
-      issue_update: {
-        selfInstanceId: OPTIONAL,
-        teamId: ABSENT,
-        taskId: REQUIRED,
-      },
-      issue_transition: {
+      issue: {
         selfInstanceId: OPTIONAL,
         teamId: ABSENT,
         taskId: REQUIRED,
@@ -115,27 +93,12 @@ describe('platform-mcp tool naming contract', () => {
         teamId: OPTIONAL,
         taskId: OPTIONAL,
       },
-      memory_save: {
+      memory: {
         selfInstanceId: OPTIONAL,
         teamId: OPTIONAL,
         taskId: OPTIONAL,
       },
-      memory_update: {
-        selfInstanceId: OPTIONAL,
-        teamId: OPTIONAL,
-        taskId: OPTIONAL,
-      },
-      memory_list: {
-        selfInstanceId: OPTIONAL,
-        teamId: OPTIONAL,
-        taskId: OPTIONAL,
-      },
-      memory_archive: {
-        selfInstanceId: OPTIONAL,
-        teamId: OPTIONAL,
-        taskId: OPTIONAL,
-      },
-      memory_merge: {
+      memory_maintain: {
         selfInstanceId: OPTIONAL,
         teamId: OPTIONAL,
         taskId: OPTIONAL,
@@ -171,28 +134,7 @@ describe('platform-mcp tool naming contract', () => {
         teamId: OPTIONAL,
         taskId: OPTIONAL,
       },
-      skill_create: {
-        selfInstanceId: OPTIONAL,
-        teamId: OPTIONAL,
-        taskId: OPTIONAL,
-      },
-      // 技能管理四件套：无双上下文身份字段（能力位 + 技能 id 即可，不冒充任务/团队归属）
-      skill_list: {
-        selfInstanceId: OPTIONAL,
-        teamId: OPTIONAL,
-        taskId: OPTIONAL,
-      },
-      skill_get: {
-        selfInstanceId: OPTIONAL,
-        teamId: OPTIONAL,
-        taskId: OPTIONAL,
-      },
-      skill_update: {
-        selfInstanceId: OPTIONAL,
-        teamId: OPTIONAL,
-        taskId: OPTIONAL,
-      },
-      skill_delete: {
+      skill: {
         selfInstanceId: OPTIONAL,
         teamId: OPTIONAL,
         taskId: OPTIONAL,
@@ -202,12 +144,7 @@ describe('platform-mcp tool naming contract', () => {
         teamId: OPTIONAL,
         taskId: OPTIONAL,
       },
-      hook_register: {
-        selfInstanceId: OPTIONAL,
-        teamId: OPTIONAL,
-        taskId: OPTIONAL,
-      },
-      hook_cancel: {
+      hook: {
         selfInstanceId: OPTIONAL,
         teamId: OPTIONAL,
         taskId: OPTIONAL,
@@ -224,16 +161,11 @@ describe('platform-mcp tool naming contract', () => {
         teamId: ABSENT,
         taskId: ABSENT,
       },
-      // 平台自助（feedback_*）：白名单恒放行，不做归属解析；taskId/teamId 仅溯源
+      // 平台自助（feedback）：白名单恒放行，不做归属解析；taskId/teamId 仅溯源
       // 软上下文（给了才校验存在性），身份 selfInstanceId/selfSessionId best-effort。
-      feedback_report: {
+      feedback: {
         selfInstanceId: OPTIONAL,
         teamId: OPTIONAL,
-        taskId: OPTIONAL,
-      },
-      feedback_list: {
-        selfInstanceId: OPTIONAL,
-        teamId: ABSENT,
         taskId: OPTIONAL,
       },
     };

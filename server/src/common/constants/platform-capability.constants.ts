@@ -156,103 +156,36 @@ export const PLATFORM_CAPABILITIES: readonly PlatformCapability[] = [
     tools: ['vteam_read_file'],
     defaultDeny: false,
   },
-  // 需求缺陷 5 点（2026-09-22 拆分原组能力点 issue.manage，消除组塌缩：岗位只放行组内
-  // 部分工具时不再丢失已放行的点）。
+  // 需求缺陷单点（2026-12 工具合并：create/list/get/update/transition 五个工具
+  // 收敛为一个 vteam_issue(action)；能力点取合并前最严默认（defaultDeny:true））。
   {
-    key: 'issue.create',
-    label: '创建需求/缺陷',
-    tools: ['vteam_issue_create'],
+    key: 'issue.use',
+    label: '需求缺陷（创建/查看/更新/流转）',
+    tools: ['vteam_issue'],
     defaultDeny: true,
   },
+  // 团队记忆（2026-12 工具合并：save/list/update → vteam_memory(action)；
+  // archive/merge → vteam_memory_maintain(action)）。
   {
-    key: 'issue.get',
-    label: '查看需求缺陷',
-    tools: ['vteam_issue_get'],
-    defaultDeny: true,
-  },
-  {
-    key: 'issue.list',
-    label: '需求缺陷列表',
-    tools: ['vteam_issue_list'],
-    defaultDeny: true,
-  },
-  {
-    key: 'issue.update',
-    label: '更新需求缺陷',
-    tools: ['vteam_issue_update'],
-    defaultDeny: true,
-  },
-  {
-    key: 'issue.transition',
-    label: '流转需求缺陷',
-    tools: ['vteam_issue_transition'],
-    defaultDeny: true,
-  },
-  // 团队记忆 3 点（同批拆分原组能力点 memory.manage：librarian 只放行检索，
-  // 拆分后重获 memory.search，写入/更新点仍按各自 toolAllows 判定）。
-  // 2026-10-14：底层 MCP 工具改名 vteam_memory_search → vteam_memory_list（语义由「检索」
-  // 扩展为「列出/检索」）；能力点键 memory.search 保持不变（岗位矩阵/迁移不随工具名漂移）。
-  {
-    key: 'memory.save',
-    label: '写入团队记忆',
-    tools: ['vteam_memory_save'],
+    key: 'memory.use',
+    label: '团队记忆（写入/检索/更新）',
+    tools: ['vteam_memory'],
     defaultDeny: false,
   },
+  // 记忆整理：服务端硬闸（scope 限本团队 team 级）在 handler 内，能力点只表达
+  // 「谁被授予整理权」——出厂默认放行，实际生效面由岗位矩阵（仅主 Agent 岗 true）收窄。
   {
-    key: 'memory.search',
-    label: '列出/检索团队记忆',
-    tools: ['vteam_memory_list'],
+    key: 'memory.maintain',
+    label: '记忆整理（归档/合并）',
+    tools: ['vteam_memory_maintain'],
     defaultDeny: false,
   },
+  // 技能管理单点（2026-12 工具合并：create/list/get/update/delete → vteam_skill(action)；
+  // 能力点取合并前最严默认（defaultDeny:true））。
   {
-    key: 'memory.update',
-    label: '更新团队记忆',
-    tools: ['vteam_memory_update'],
-    defaultDeny: false,
-  },
-  // 记忆整理 2 点（memory-enhancement Todo 8a）：服务端硬闸（scope 限本团队 team 级）
-  // 在 handler 内，能力点只表达「谁被授予整理权」——出厂默认放行，实际生效面由岗位矩阵
-  // （仅主 Agent 岗 true）收窄。
-  {
-    key: 'memory.archive',
-    label: '归档记忆',
-    tools: ['vteam_memory_archive'],
-    defaultDeny: false,
-  },
-  {
-    key: 'memory.merge',
-    label: '合并记忆',
-    tools: ['vteam_memory_merge'],
-    defaultDeny: false,
-  },
-  {
-    key: 'skill.create',
-    label: '沉淀技能',
-    tools: ['vteam_skill_create'],
-    defaultDeny: true,
-  },
-  {
-    key: 'skill.list',
-    label: '列出技能',
-    tools: ['vteam_skill_list'],
-    defaultDeny: false,
-  },
-  {
-    key: 'skill.get',
-    label: '查看技能',
-    tools: ['vteam_skill_get'],
-    defaultDeny: false,
-  },
-  {
-    key: 'skill.update',
-    label: '修改技能',
-    tools: ['vteam_skill_update'],
-    defaultDeny: true,
-  },
-  {
-    key: 'skill.delete',
-    label: '删除技能',
-    tools: ['vteam_skill_delete'],
+    key: 'skill.use',
+    label: '技能管理（沉淀/查看/修改/删除）',
+    tools: ['vteam_skill'],
     defaultDeny: true,
   },
   {
@@ -262,15 +195,9 @@ export const PLATFORM_CAPABILITIES: readonly PlatformCapability[] = [
     defaultDeny: true,
   },
   {
-    key: 'my_profile',
-    label: '查询自身',
-    tools: ['vteam_my_profile'],
-    defaultDeny: false,
-  },
-  {
     key: 'hook.manage',
     label: '注册/取消唤醒',
-    tools: ['vteam_hook_register', 'vteam_hook_cancel'],
+    tools: ['vteam_hook'],
     defaultDeny: true,
   },
   {

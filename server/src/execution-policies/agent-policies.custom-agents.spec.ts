@@ -26,7 +26,7 @@ describe('agent-policies custom agents (Todo 2)', () => {
     'vteam_question_confirm',
     'vteam_task_create',
     'vteam_team_add_member',
-    'vteam_skill_create',
+    'vteam_skill',
   ] as const;
 
   const BUILTIN_ORDER = [
