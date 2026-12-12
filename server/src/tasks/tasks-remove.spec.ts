@@ -95,16 +95,19 @@ describe('TasksService.remove（DELETE /api/v1/tasks/:id）', () => {
     expect(calls).toEqual([]);
   });
 
-  it.each(['in_progress', 'pending_review'])(
-    '%s → 409 TASK_DELETE_BLOCKED，且不进入事务',
-    async (status) => {
-      taskRow = { id, teamId: 'tm_0000000001', status };
-      await expect(service.remove(id)).rejects.toBeInstanceOf(
-        ConflictException,
-      );
-      expect(calls).toEqual([]);
-    },
-  );
+  it('in_progress → 409 TASK_DELETE_BLOCKED，且不进入事务', async () => {
+    taskRow = { id, teamId: 'tm_0000000001', status: 'in_progress' };
+    await expect(service.remove(id)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(calls).toEqual([]);
+  });
+
+  it('pending_review（待验收）→ 可删：执行已结束，仅等验收', async () => {
+    taskRow = { id, teamId: 'tm_0000000001', status: 'pending_review' };
+    await expect(service.remove(id)).resolves.toEqual({ deleted: true, id });
+    expect(calls).toContain('task.delete');
+  });
 
   it('长期值班任务：in_progress 豁免删除拦截（其常态就是 in_progress）', async () => {
     taskRow = {

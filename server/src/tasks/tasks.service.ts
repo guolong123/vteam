@@ -1350,15 +1350,15 @@ export class TasksService implements OnModuleInit {
         message: '任务不存在',
       });
     }
-    // 长期值班任务例外：其常态就是 in_progress（等人提问）。写成条件收窄而非
-    // `if (longRunning) return { deleted: true }`——后者会谎报删除成功却什么都没删，
-    // 调用方以为已清理、实际级联全未执行。
-    const deleting =
-      task.status === 'in_progress' || task.status === 'pending_review';
+    // 仅拦截执行中（worker 可能仍在写）；待验收 = 执行已结束、只等验收，
+    // 用户确认后可删。长期值班任务例外：其常态就是 in_progress（等人提问）。
+    // 写成条件收窄而非 `if (longRunning) return { deleted: true }`——后者会谎报
+    // 删除成功却什么都没删，调用方以为已清理、实际级联全未执行。
+    const deleting = task.status === 'in_progress';
     if (deleting && !task.longRunning) {
       throw new ConflictException({
         code: TASK_ERRORS.TASK_DELETE_BLOCKED,
-        message: '任务执行中或待验收，不可删除',
+        message: '任务执行中，不可删除',
         details: { taskId: id, status: task.status },
       });
     }

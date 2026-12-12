@@ -183,6 +183,33 @@ export function TeamTaskListCard({
     },
   });
 
+  /** 删除确认目标（null = 弹窗关闭）。 */
+  const [deleteTarget, setDeleteTarget] = useState<TeamTaskListItem | null>(
+    null,
+  );
+
+  /**
+   * 硬删任务：服务端在同一事务内级联清理产出物、消息、Issue、记忆、会话等
+   * 任务级数据（并解绑私聊频道、清空团队当前任务指针），不可恢复。
+   */
+  const deleteMutation = useMutation({
+    mutationFn: (taskId: string) =>
+      api.delete<{ deleted: true; id: string }>(`/tasks/${taskId}`),
+    onSuccess: () => {
+      setActionError(null);
+      setDeleteTarget(null);
+    },
+    onError: (err) => {
+      setDeleteTarget(null);
+      setActionError(isApiError(err) ? err.message : "删除失败，请稍后重试");
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["tasks"] });
+      queryClient.invalidateQueries({ queryKey: ["team-tasks", teamId] });
+      queryClient.invalidateQueries({ queryKey: ["team", teamId] });
+    },
+  });
+
   const rows = (() => {
     const items = tasksQuery.data?.items ?? [];
     const archived = items.filter((t) => t.status === "archived");
@@ -196,6 +223,7 @@ export function TeamTaskListCard({
     <div
       data-testid="team-task-list-card"
       style={{
+        position: "relative",
         padding: `${space.md}px ${space.lg}px`,
         borderRadius: radius.md,
         backgroundColor: neutral[50],
@@ -534,12 +562,50 @@ export function TeamTaskListCard({
                       </button>
                     </span>
                   )}
+                  <button
+                    type="button"
+                    data-testid="team-task-delete"
+                    disabled={deleteMutation.isPending}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setActionError(null);
+                      setDeleteTarget(row);
+                    }}
+                    style={{
+                      padding: "2px 8px",
+                      borderRadius: radius.pill,
+                      border: "1px solid rgba(239,68,68,0.28)",
+                      backgroundColor: "rgba(239,68,68,0.08)",
+                      color: "var(--color-danger-text)",
+                      fontSize: 10,
+                      fontWeight: 600,
+                      cursor: deleteMutation.isPending
+                        ? "default"
+                        : "pointer",
+                      fontFamily: fontFamily.body,
+                      flexShrink: 0,
+                    }}
+                  >
+                    删除
+                  </button>
                 </div>
               </div>
             );
           })}
         </div>
       )}
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        testid="confirm-task-delete"
+        title="删除任务？"
+        description={`「${deleteTarget?.title ?? ""}」删除后，任务关联的产出物、消息、Issue、记忆、会话等数据会一并删除，且不可恢复。`}
+        confirmLabel="确认删除"
+        submitting={deleteMutation.isPending}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() =>
+          deleteTarget && deleteMutation.mutate(deleteTarget.id)
+        }
+      />
       {actionError && (
         <div
           data-testid="team-task-action-error"
