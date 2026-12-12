@@ -8,10 +8,13 @@ import {
 import {
   BUILTIN_AGENT_ROLES,
   BUILTIN_ROLE_CAPABILITY_MAPS,
-  EXTERNAL_AGENT_ROLE_CAPABILITIES,
-  EXTERNAL_AGENT_ROLE_KEYS,
   FALLBACK_AGENT_ROLE,
 } from '../common/constants/agent-role.constants';
+import {
+  EXTERNAL_AGENT_ROLE_CAPABILITIES,
+  EXTERNAL_AGENT_ROLE_KEYS,
+} from './external-roles.history.fixture';
+
 import {
   buildFactoryCapabilityMatrix,
   capabilityMatrixToToolStates,

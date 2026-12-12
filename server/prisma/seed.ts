@@ -642,122 +642,6 @@ const BUILTIN_AGENT_ROLES: readonly {
   },
 ];
 
-/**
- * 外部引擎岗位（历史名岗位）的最小权限策略。
- * 与 `src/common/constants/agent-role.constants.ts` 的 EXTERNAL_AGENT_ROLE_* 逐字节一致
- * （自包含镜像，理由见文件头）。这三个岗位**不得**创建任务/加成员/流转任务/创建技能/
- * 确认提问/驱动外发通道，只放行协作、取证与产出所需 8 个 `vteam_*` 工具（其余 deny）。
- */
-/**
- * 外部引擎岗位行（与 `src/common/constants/agent-role.constants.ts` 的
- * EXTERNAL_AGENT_ROLES 逐字节一致，自包含镜像，理由见文件头）。2026-09-22 起 seed
- * 预置到全新库（此前 fresh 不存在外部岗）：type=custom、sortOrder 紧随内置 1..7。
- *
- * 2026-10-21（opencode v2 适配）：三个岗位的默认 Agent 改为「**平台 Agent**」
- * （`defaultAgentId` = `agents` 表的 `a_developer`，与内置岗位同形）。
- * 旧值绑定的是 OmO 的「外部引擎名」（`Sisyphus - ultraworker` / `Prometheus - Plan Builder` /
- * `Atlas - Plan Executor`）；该槽位已于 2026-11-21 随「外部 agent」功能整体下线移除。
- *
- * 原因：opencode v2 移除了 v1 插件 API ⇒ 镜像内置的 OmO（v1 形态）在 v2 上**不加载**
- * ⇒ 那三个 agent 名在 v2 上**不存在**（实测 v2.0.32：把会话的 agent 设成不存在的名字
- * 返回 **204 静默接受**，下一轮执行才抛 `Agent not found` ⇒ 无回复、无回退）
- * ⇒ 派发到这三个岗位的成员**每一轮都失败**。
- * 而平台自己的 `vteam-*` agent 由控制面注入进项目 `opencode.json` 的 agents 节
- * ⇒ 在 v2 上**存在** ⇒ 三个岗位改绑平台 Agent（内部槽位）后重新可派发。
- *
- * 槽位缺省为空 ⇒ 400 `ROLE_DEFAULT_AGENT_MISSING`（岗位不可派发），故本表必须填。
- * 语义映射：全部外部岗 → `a_developer`。
- */
-const EXTERNAL_AGENT_ROLES: readonly {
-  id: string;
-  key: string;
-  name: string;
-  defaultAgentId: string;
-  sortOrder: number;
-  rolePrompt: string;
-}[] = [
-  {
-    id: 'ar_sisyphus',
-    key: 'sisyphus',
-    name: 'Sisyphus',
-    defaultAgentId: 'a_developer',
-    sortOrder: 8,
-    rolePrompt:
-      '# 角色：Sisyphus——平台执行者（开发者 Agent）：受团队分工执行具体任务，只协作、取证与提交产出，不创建任务、不治理团队。',
-  },
-  {
-    id: 'ar_prometheus',
-    key: 'prometheus',
-    name: 'Prometheus',
-    defaultAgentId: 'a_developer',
-    sortOrder: 9,
-    rolePrompt:
-      '# 角色：Prometheus——平台规划者（开发者 Agent）：受派拆解与规划工作，不治理团队。',
-  },
-  {
-    id: 'ar_atlas',
-    key: 'atlas',
-    name: 'Atlas',
-    defaultAgentId: 'a_developer',
-    sortOrder: 10,
-    rolePrompt:
-      '# 角色：Atlas——平台计划执行者（开发者 Agent）：受派按计划执行任务并回执进展，不制定计划、不治理团队。',
-  },
-];
-const EXTERNAL_AGENT_ROLE_KEYS: readonly string[] = EXTERNAL_AGENT_ROLES.map(
-  (r) => r.key,
-);
-const EXTERNAL_AGENT_ROLE_TOOL_ALLOWLIST: readonly string[] = [
-  'vteam_group_post',
-  'vteam_chat_history',
-  'vteam_doclib',
-  'vteam_submit_artifact',
-  'vteam_notify_agent',
-  'vteam_task_context',
-  'vteam_team_view',
-  'vteam_secret_command',
-];
-
-/**
- * 外部岗位**不纳入**管控的能力点。镜像
- * `src/common/constants/agent-role.constants.ts` 的同名常量。
- *
- * 2026-09-30：原为 git.repo.read / git.repo.write / web.browse 三键，因对应能力点
- * 退役而清空（那组工具走 worker 侧 opencode 原生权限链路，不经本矩阵）。
- */
-const EXTERNAL_AGENT_UNMANAGED_CAPABILITY_KEYS: readonly string[] = [];
-
-/**
- * 外部岗位最小能力矩阵（default-allow 下必须显式拒绝未覆盖能力点），
- * 但 `EXTERNAL_AGENT_UNMANAGED_CAPABILITY_KEYS` 三键**不发射**。
- */
-const EXTERNAL_AGENT_ROLE_CAPABILITIES: Record<string, boolean> =
-  Object.fromEntries(
-    Object.entries(
-      capabilityMatrixFromTools(
-        Object.fromEntries(
-          EXTERNAL_AGENT_ROLE_TOOL_ALLOWLIST.map((tool) => [tool, 'allow']),
-        ),
-      ),
-    ).filter(
-      ([key]) => !EXTERNAL_AGENT_UNMANAGED_CAPABILITY_KEYS.includes(key),
-    ),
-  );
-
-/**
- * 外部绑定岗位成员的平台占位 Agent（与 `src/common/constants/agent-role.constants.ts` 的
- * EXTERNAL_SYSTEM_AGENT_* 逐字节一致，自包含镜像见文件头）。`team_members.agent_id` NOT NULL，
- * 外部绑定岗位成员不再要求用户另选执行 Agent → 服务端落到本占位行；`agent_key`/`policy_id`
- * 均 NULL，不参与 `buildAgentPolicies` 与权限解析。
- *
- * 2026-10-21：seed 预置的三个外部岗位已改绑**平台 Agent**（内部槽位）⇒ 它们**不再**落到
- * 本占位行；占位行仍为「运营者在 UI 上自建的外部绑定岗位」保留（那条路径仍走外部槽位）。
- */
-const EXTERNAL_SYSTEM_AGENT_ID = 'a_external';
-const EXTERNAL_SYSTEM_AGENT_NAME = '外部执行';
-const EXTERNAL_SYSTEM_AGENT_PROMPT =
-  '平台占位执行身份：外部绑定岗位成员的成员行落点（无实际执行语义，执行由该岗位绑定的外部引擎 Agent 承担）。';
-
 /** key → 内置角色行（成员绑定 roleId 用）。 */
 const BUILTIN_AGENT_ROLE_ID_BY_KEY: Record<string, string> = Object.fromEntries(
   BUILTIN_AGENT_ROLES.map((r) => [r.key, r.id]),
@@ -1114,26 +998,7 @@ async function main() {
     });
   }
 
-  // 外部绑定岗位成员的平台占位 Agent（2026-09-21）：create-if-absent，不覆盖用户编辑。
-  // 存量库已由 migration 20260921000004 建行（本 upsert 对之为 no-op）；全新库 migrate 先于
-  // seed、users 尚空 → migration 跳过，由本行以 admin 为 created_by 落库。
-  await prisma.agent.upsert({
-    where: { id: EXTERNAL_SYSTEM_AGENT_ID },
-    update: {},
-    create: {
-      id: EXTERNAL_SYSTEM_AGENT_ID,
-      workspaceId: SEED_WORKSPACE.SYSTEM,
-      name: EXTERNAL_SYSTEM_AGENT_NAME,
-      type: 'system',
-      agentKey: null,
-      prompt: EXTERNAL_SYSTEM_AGENT_PROMPT,
-      baseAgentId: null,
-      defaultModelId: null,
-      persona: null,
-      policyId: null,
-      createdBy: adminUser.id,
-    },
-  });
+
 
   // 内置 AgentRole 行（agent-role-entity todo 1）：create-if-absent，不覆盖用户编辑；
   // 另对 default_agent_id 为空的存量内置行补齐绑定（全新库路径：migrate deploy 先于 seed，
@@ -1176,47 +1041,6 @@ async function main() {
       data: { capabilities, capabilitiesConfiguredAt: new Date() },
     });
   }
-
-  // 外部引擎岗位（sisyphus/prometheus/atlas）预置：fresh install 落行（2026-09-22 决策
-  // 「内置为 seed」——此前全新库不存在外部岗）。幂等策略 = 按唯一键 key 的
-  // create-if-absent upsert（update 空对象 ≙ INSERT ... ON DUPLICATE KEY UPDATE no-op）：
-  // 重跑不产生重复行，也绝不覆盖运营者对既有行的后续编辑（名称/排序/Agent 槽位/rolePrompt/
-  // 矩阵一概不动）；仅 capabilities 仍为 NULL 的存量行由随后的 updateMany 补 9 工具矩阵。
-  for (const role of EXTERNAL_AGENT_ROLES) {
-    await prisma.agentRole.upsert({
-      where: seedUniqueWhere({ key: role.key }, SEED_WORKSPACE.SYSTEM),
-      update: {},
-      create: {
-        id: role.id,
-        workspaceId: SEED_WORKSPACE.SYSTEM,
-        key: role.key,
-        name: role.name,
-        type: 'custom',
-        // 2026-10-21（opencode v2）：默认 Agent 槽位 = **平台 Agent**（内部槽位）。
-        // 旧值是 OmO 的外部引擎名（`Sisyphus - ultraworker` 等），而 v2 不加载 OmO
-        // ⇒ 那三个名字在 v2 上不存在 ⇒ 派发必失败（`Agent not found`，无回复、无回退）。
-        // 只填 `defaultAgentId`：外部引擎名槽位已随「外部 agent」功能下线移除，
-        // 缺省为空 ⇒ 400 ROLE_DEFAULT_AGENT_MISSING ⇒ 岗位不可派发。
-        defaultAgentId: role.defaultAgentId,
-        capabilities: EXTERNAL_AGENT_ROLE_CAPABILITIES,
-        capabilitiesConfiguredAt: new Date(),
-        rolePrompt: role.rolePrompt,
-        sortOrder: role.sortOrder,
-      },
-    });
-  }
-
-  // 存量外部岗位补最小能力矩阵（仅 key 命中且 capabilities 仍 NULL 的行）。
-  await prisma.agentRole.updateMany({
-    where: {
-      key: { in: [...EXTERNAL_AGENT_ROLE_KEYS] },
-      capabilities: { equals: Prisma.DbNull },
-    },
-    data: {
-      capabilities: EXTERNAL_AGENT_ROLE_CAPABILITIES,
-      capabilitiesConfiguredAt: new Date(),
-    },
-  });
 
   // 其余未写矩阵的角色（如 ar_general 及任意历史自定义行）落出厂矩阵，保证无 NULL。
   await prisma.agentRole.updateMany({

@@ -23,10 +23,7 @@ import {
   isCapabilityGranted,
   PLATFORM_CAPABILITY_KEYS,
 } from '../common/constants/platform-capability.constants';
-import {
-  BUILTIN_ROLE_CAPABILITY_MAPS,
-  EXTERNAL_AGENT_ROLE_CAPABILITIES,
-} from '../common/constants/agent-role.constants';
+import { BUILTIN_ROLE_CAPABILITY_MAPS } from '../common/constants/agent-role.constants';
 import { PLATFORM_MCP_ERRORS } from './platform-mcp.constants';
 import { PlatformMcpService } from './platform-mcp.service';
 import { PlatformToolPermissionService } from './platform-tool-permission.service';
@@ -350,24 +347,27 @@ describe('role×tool authority matrix (server-gate-removal-tool-authority todo 9
         (await decideCell(deniedGate.gate, 'vteam-developer', 'vteam_doclib'))
           .action,
       ).toBe('deny');
-      // 外部 3 岗：真实门读岗位 capabilities 列（EXTERNAL_AGENT_ROLE_CAPABILITIES）。
-      const externalGate = new PlatformToolPermissionService({
+      // 自定义岗位：真实门读岗位 capabilities 列。
+      const customGate = new PlatformToolPermissionService({
         teamMember: {
           findUnique: jest.fn(async () => ({
             role: {
-              id: 'ar_sisyphus',
-              key: 'sisyphus',
-              capabilities: { ...EXTERNAL_AGENT_ROLE_CAPABILITIES },
+              id: 'ar_custom',
+              key: 'custom-x',
+              capabilities: { 'doc.read': true, 'task.create': false },
             },
           })),
         },
       } as never);
       await expect(
-        externalGate.assertToolAllowed('tmm_external', 'tool_schema'),
+        customGate.assertToolAllowed('tmm_custom', 'tool_schema'),
       ).resolves.toBeUndefined();
-      // 负对照：同一外部矩阵对门控工具仍 deny ⇒ 上面不是「门全开」的假绿。
       await expect(
-        externalGate.assertToolAllowed('tmm_external', 'task_create'),
+        customGate.assertToolAllowed('tmm_custom', 'doclib'),
+      ).resolves.toBeUndefined();
+      // 负对照：同一矩阵对门控工具仍 deny ⇒ 上面不是「门全开」的假绿。
+      await expect(
+        customGate.assertToolAllowed('tmm_custom', 'task_create'),
       ).rejects.toMatchObject({
         response: expect.objectContaining({
           code: PLATFORM_MCP_ERRORS.TOOL_NOT_PERMITTED,

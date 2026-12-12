@@ -3,9 +3,12 @@ import * as path from 'path';
 import {
   BUILTIN_AGENT_ROLES,
   BUILTIN_ROLE_CAPABILITY_MAPS,
+} from '../common/constants/agent-role.constants';
+import {
   EXTERNAL_AGENT_ROLE_CAPABILITIES,
   EXTERNAL_AGENT_UNMANAGED_CAPABILITY_KEYS,
-} from '../common/constants/agent-role.constants';
+} from './external-roles.history.fixture';
+
 import { isPlatformCapabilityKey } from '../common/constants/platform-capability.constants';
 
 /**

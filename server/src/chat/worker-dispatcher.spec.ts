@@ -2418,7 +2418,9 @@ describe('WorkerDispatcher', () => {
         '详见本次分派注入的产出物指引段',
       );
       expect(GLOBAL_SYSTEM_INSTRUCTIONS).not.toContain('【产出物声明】');
-      expect(ARTIFACT_SUBMISSION_INSTRUCTION).toContain('doc/file 提交工作目录下的 fileRef');
+      expect(ARTIFACT_SUBMISSION_INSTRUCTION).toContain(
+        'doc/file 提交工作目录下的 fileRef',
+      );
       expect(ARTIFACT_SUBMISSION_INSTRUCTION).toContain('平台自动拉取并归档');
     });
 
@@ -2964,9 +2966,6 @@ describe('WorkerDispatcher', () => {
       }
     });
 
-
-
-
     // ------------------------------------------------------------------
     // 成员级性格/专属提示词（Member.persona / Member.prompt / Member.promptMode）：
     // 成员是平台级实例 → 性格与专属提示词主来源在成员，Agent 维度保留为存量回退。
@@ -2997,7 +2996,6 @@ describe('WorkerDispatcher', () => {
       // override 只覆盖 Agent 提示词段，岗位职责段仍独立注入
       expect(s).toContain('【岗位职责】岗位框架：产品经理职责。');
     });
-
 
     it('agent.prompt 为空 + append：只注入【成员专属要求】，不造空【职责】段', () => {
       const s = buildSystemInstructions(
@@ -3139,7 +3137,6 @@ describe('WorkerDispatcher', () => {
       expect(section).toContain('vteam_notify_agent');
       expect(section).not.toMatch(/(?<!vteam_)notify_agent/);
     });
-
 
     it('段落分隔：协议段/身份/职责之间均为空行分隔，且全文无三换行及以上', () => {
       const s = buildSystemInstructions(agent);

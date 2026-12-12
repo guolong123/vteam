@@ -94,13 +94,15 @@ import {
 import {
   BUILTIN_ROLE_CAPABILITY_MAPS,
   BUILTIN_AGENT_ROLES,
+} from '../common/constants/agent-role.constants';
+import {
   EXTERNAL_AGENT_ROLES,
   EXTERNAL_AGENT_ROLE_CAPABILITIES,
   EXTERNAL_AGENT_ROLE_KEYS,
   EXTERNAL_AGENT_ROLE_TOOL_ALLOWLIST,
   EXTERNAL_AGENT_UNMANAGED_CAPABILITY_KEYS,
-  EXTERNAL_SYSTEM_AGENT_ID,
-} from '../common/constants/agent-role.constants';
+} from './external-roles.history.fixture';
+
 import {
   buildFactoryCapabilityMatrix,
   isCapabilityGranted,
@@ -281,20 +283,6 @@ describe('seed（模板 Agent 预置 + 角色策略）', () => {
       expect(call[0].create.type).toBe('template');
       expect(call[0].create.ackMessage).toBeUndefined();
     }
-  });
-
-  it('平台占位系统 Agent upsert：type=system、agentKey/policyId 为 null（外部绑定岗位成员落点）', async () => {
-    await main();
-
-    const call = mockPrisma.agent.upsert.mock.calls.find(
-      (c) => c[0].where.id === EXTERNAL_SYSTEM_AGENT_ID,
-    );
-    expect(call).toBeTruthy();
-    expect(call![0].create).toMatchObject({
-      type: 'system',
-      agentKey: null,
-      policyId: null,
-    });
   });
 
   it('回归：示例团队群聊频道按 teamGroupKey 查重（不得用固定 id upsert 撞唯一约束）', async () => {
