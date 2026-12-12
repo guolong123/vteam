@@ -20,7 +20,6 @@ import { NotificationDispatcherService } from '../notifications/notification-dis
 import { ExecutionPolicyService } from '../execution-policies/execution-policy.service';
 import { SkillsService } from '../skills/skills.service';
 import { GitReposService } from '../git-repos/git-repos.service';
-import { PlanLifecycleService } from '../tasks/plan-lifecycle.service';
 import { MessageReceiptsService } from '../chat/message-receipts.service';
 
 describe('PlatformMcpService reply-join fan-out JOIN', () => {
@@ -50,7 +49,6 @@ describe('PlatformMcpService reply-join fan-out JOIN', () => {
   };
   let receipts: MessageReceiptsService;
   let timers: { schedule: jest.Mock };
-  let planLifecycle: { getStatus: jest.Mock; autoEnsureRow: jest.Mock };
   let loggerWarnSpy: jest.SpyInstance;
 
   const taskId = 't_0000000001';
@@ -95,7 +93,6 @@ describe('PlatformMcpService reply-join fan-out JOIN', () => {
       isSessionPending: jest.fn().mockReturnValue(false),
     };
     timers = { schedule: jest.fn(async () => ({ id: 'tmr_1' })) };
-    planLifecycle = { getStatus: jest.fn(), autoEnsureRow: jest.fn() };
 
     const receiptsSvc = {
       ackPendingFor: jest.fn().mockResolvedValue(1),
@@ -122,7 +119,6 @@ describe('PlatformMcpService reply-join fan-out JOIN', () => {
         { provide: ExecutionPolicyService, useValue: {} },
         { provide: SkillsService, useValue: {} },
         { provide: GitReposService, useValue: { findAll: jest.fn() } },
-        { provide: PlanLifecycleService, useValue: planLifecycle },
         { provide: TriggerService, useValue: timers },
         {
           provide: MessageReceiptsService,
@@ -201,9 +197,6 @@ describe('PlatformMcpService reply-join fan-out JOIN', () => {
     prisma.messageReceipt.findFirst.mockResolvedValue(null);
     prisma.messageReceipt.findMany.mockResolvedValue([]);
     prisma.messageReceipt.count.mockResolvedValue(0);
-    prisma.messageReceipt.groupBy.mockResolvedValue([]);
-    prisma.session.findMany.mockResolvedValue([]);
-    planLifecycle.getStatus.mockResolvedValue('executing');
     prisma.messageReceipt.create.mockImplementation(
       ({ data }: { data: Record<string, unknown> }) =>
         Promise.resolve({ ...data }),

@@ -3,6 +3,7 @@ import {
   buildPlatformMcpTools,
   describeToolEnums,
   enumValuesOf,
+  flattenedShapeOf,
   withEnumCatalogue,
   zodObjectToJsonSchema,
 } from './platform-mcp.tools';
@@ -24,7 +25,7 @@ describe('platform MCP 工具枚举可见性（缺陷 4）', () => {
     const tools = buildPlatformMcpTools(service);
     let checked = 0;
     for (const tool of tools) {
-      const shape = (tool.inputSchema as z.ZodObject<z.ZodRawShape>).shape;
+      const shape = flattenedShapeOf(tool.inputSchema) ?? {};
       const enumParams = Object.entries(shape).filter(([, field]) =>
         enumValuesOf(field as z.ZodTypeAny),
       );

@@ -2,12 +2,10 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
-  Inject,
   Injectable,
   Logger,
   NotFoundException,
   OnModuleInit,
-  Optional,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
@@ -39,8 +37,6 @@ import { RejectTaskDto } from './dto/reject-task.dto';
 import { UpdateTaskDto } from './dto/update-task.dto';
 import { UpdateTaskTeamDto } from './dto/update-team.dto';
 import { TaskProgressionScheduler } from './task-progression.scheduler';
-import { PlanArchiveService } from './plan-archive.service';
-import { PlanLifecycleService } from './plan-lifecycle.service';
 import { sanitizeWorkDirName } from './work-dir.util';
 
 /** 任务域主键前缀（15 篇 §2.2：<prefix>_<零填充序号>）。teamQueue=tq 仅为历史前缀记录保留。 */
@@ -156,12 +152,6 @@ export class TasksService implements OnModuleInit {
     private readonly realtime: RealtimeService,
     private readonly sessionLifecycle: SessionLifecycleService,
     private readonly progression: TaskProgressionScheduler,
-    private readonly planLifecycle: PlanLifecycleService,
-    // 计划目录自动归档（Phase 3）：@Optional 缺省可空——单测/旧装配未提供时跳过扫描；
-    // 生产装配经本模块 providers 提供，无新增模块边。
-    @Optional()
-    @Inject(PlanArchiveService)
-    private readonly planArchive?: PlanArchiveService | null,
   ) {}
 
   /**
@@ -484,14 +474,6 @@ export class TasksService implements OnModuleInit {
         const fresh = await this.prisma.task.findUnique({
           where: { id: taskId },
         });
-        // plans 兜底建行（todo2）：行缺失→建 draft，失败只 warn 永不阻断任务创建。
-        try {
-          await this.planLifecycle.autoEnsureRow(taskId);
-        } catch (err: unknown) {
-          this.logger.warn(
-            `plans 兜底建行失败 taskId=${taskId}（不阻断创建）: ${err instanceof Error ? err.message : String(err)}`,
-          );
-        }
         return this.toTaskDto(fresh ?? createdTask);
       } catch (e: any) {
         const code = (e?.getResponse?.() as any)?.code;
@@ -1211,20 +1193,12 @@ export class TasksService implements OnModuleInit {
 
   /** 标记待验收（in_progress → pending_review，13 篇 §4.3）：写 pendingReviewAt。 */
   async markPendingReview(id: string, userId: string) {
-    const result = await this.transition(
+    return this.transition(
       id,
       'mark-pending-review',
       userId,
       this.transitionOpts(id, 'mark-pending-review'),
     );
-    void this.planArchive
-      ?.scanAndArchivePlanDocs(id)
-      .catch((err: unknown) =>
-        this.logger.warn(
-          `计划自动归档触发失败 task=${id}（状态已落库，不影响）: ${err instanceof Error ? err.message : String(err)}`,
-        ),
-      );
-    return result;
   }
 
   /**
@@ -1232,7 +1206,7 @@ export class TasksService implements OnModuleInit {
    * 12 篇 §7 验收联动：同事务锁定该任务全部产出物当前版本基线（accepted_flag=true）。
    */
   async accept(id: string, userId: string, opts?: CompletionForceOptions) {
-    const result = await this.transition(
+    return this.transition(
       id,
       'accept',
       userId,
@@ -1243,14 +1217,6 @@ export class TasksService implements OnModuleInit {
         opts ? { ...opts, forcedBy: userId } : undefined,
       ),
     );
-    void this.planArchive
-      ?.scanAndArchivePlanDocs(id)
-      .catch((err: unknown) =>
-        this.logger.warn(
-          `计划自动归档触发失败 task=${id}（状态已落库，不影响）: ${err instanceof Error ? err.message : String(err)}`,
-        ),
-      );
-    return result;
   }
 
   /** 验收驳回（pending_review → in_progress，13 篇 §4.4）：reason 写 metadata，重置 pendingReviewAt。 */
@@ -1384,15 +1350,15 @@ export class TasksService implements OnModuleInit {
         message: '任务不存在',
       });
     }
-    // 长期值班任务例外：其常态就是 in_progress（等人提问）。写成条件收窄而非
-    // `if (longRunning) return { deleted: true }`——后者会谎报删除成功却什么都没删，
-    // 调用方以为已清理、实际级联全未执行。
-    const deleting =
-      task.status === 'in_progress' || task.status === 'pending_review';
+    // 仅拦截执行中（worker 可能仍在写）；待验收 = 执行已结束、只等验收，
+    // 用户确认后可删。长期值班任务例外：其常态就是 in_progress（等人提问）。
+    // 写成条件收窄而非 `if (longRunning) return { deleted: true }`——后者会谎报
+    // 删除成功却什么都没删，调用方以为已清理、实际级联全未执行。
+    const deleting = task.status === 'in_progress';
     if (deleting && !task.longRunning) {
       throw new ConflictException({
         code: TASK_ERRORS.TASK_DELETE_BLOCKED,
-        message: '任务执行中或待验收，不可删除',
+        message: '任务执行中，不可删除',
         details: { taskId: id, status: task.status },
       });
     }
@@ -1401,14 +1367,6 @@ export class TasksService implements OnModuleInit {
       await tx.taskMessageChannel.deleteMany({ where: { taskId: id } });
       await tx.taskNotificationChannel.deleteMany({ where: { taskId: id } });
       await tx.taskEvent.deleteMany({ where: { taskId: id } });
-
-      const planIds = (
-        await tx.plan.findMany({ where: { taskId: id }, select: { id: true } })
-      ).map((p) => p.id);
-      if (planIds.length > 0) {
-        await tx.planTask.deleteMany({ where: { planId: { in: planIds } } });
-      }
-      await tx.plan.deleteMany({ where: { taskId: id } });
 
       const issueIds = (
         await tx.issue.findMany({ where: { taskId: id }, select: { id: true } })
@@ -1500,30 +1458,10 @@ export class TasksService implements OnModuleInit {
   private async checkCompletionPreflight(taskId: string): Promise<{
     blockers: string[];
     details: {
-      planStatus: string | null;
       openIssues: { id: string; title: string | null; status: string }[];
     };
   }> {
     const blockers: string[] = [];
-    let planStatus: string | null = null;
-    try {
-      // plans 表唯一读出口：经 PlanLifecycleService.getStatus（choke 点），
-      // 本文件禁止直读 plans 表（plan-removal 守卫强制）。
-      // 有行→status；无行→null（非 blocker）；DB 抛错→warn-and-continue。
-      // 取舍说明：warn-and-continue（fail-open）与 getStatus 契约及仓库 sidecar
-      // 惯例一致；代价是 DB 抖动瞬间可能放行一次未经计划校验的完工，
-      // 但完工仍需人类显式 accept/archive（agent 禁止）且 force 全程审计，
-      // 故保持 fail-open 而不改为 fail-closed。
-      const raw = await this.planLifecycle.getStatus(taskId);
-      planStatus = typeof raw === 'string' ? raw : null;
-    } catch (err) {
-      this.logger.warn(
-        `完工预检读取计划状态失败 taskId=${taskId}：${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-    if (planStatus !== null && planStatus !== 'completed') {
-      blockers.push(`计划未完成（当前状态：${planStatus}，需为 completed）`);
-    }
     let openIssues: { id: string; title: string | null; status: string }[] = [];
     try {
       const issueModel = (this.prisma as any).issue;
@@ -1550,7 +1488,7 @@ export class TasksService implements OnModuleInit {
         .join('、');
       blockers.push(`仍有 ${openIssues.length} 个未完结 issue：${list}`);
     }
-    return { blockers, details: { planStatus, openIssues } };
+    return { blockers, details: { openIssues } };
   }
 
   /**

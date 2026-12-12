@@ -131,12 +131,12 @@ describe('policy canonical emission + per-field db resolution (Todo 2)', () => {
           vteam_group_post: 'allow',
           bogus_tool: 'whatever',
           another_bad: 42,
-          vteam_memory_list: 'ask',
+          vteam_memory: 'ask',
         },
       });
       expect(resolved.tools).toEqual({
         vteam_group_post: 'allow',
-        vteam_memory_list: 'ask',
+        vteam_memory: 'ask',
       });
       expect(resolved.tools).not.toHaveProperty('bogus_tool');
       expect(resolved.tools).not.toHaveProperty('another_bad');
@@ -202,8 +202,8 @@ describe('policy canonical emission + per-field db resolution (Todo 2)', () => {
     });
 
     it('bashDeny 非数组 → 回退常量清单', () => {
-      const factory = factorySeedConfig('vteam-plan');
-      const resolved = resolveBuiltinPolicy('vteam-plan', {
+      const factory = factorySeedConfig('vteam-developer');
+      const resolved = resolveBuiltinPolicy('vteam-developer', {
         permission: factory.permission,
         correction: factory.correction,
         bashDeny: 'rm -rf',
@@ -212,11 +212,11 @@ describe('policy canonical emission + per-field db resolution (Todo 2)', () => {
     });
 
     it('permission 缺失 → 回退常量派生 permission', () => {
-      const resolved = resolveBuiltinPolicy('vteam-plan', {
-        correction: factorySeedConfig('vteam-plan').correction,
+      const resolved = resolveBuiltinPolicy('vteam-developer', {
+        correction: factorySeedConfig('vteam-developer').correction,
       });
       expect(resolved.permission).toEqual(
-        constantDerived('vteam-plan').permission,
+        constantDerived('vteam-developer').permission,
       );
     });
 
@@ -248,26 +248,24 @@ describe('policy canonical emission + per-field db resolution (Todo 2)', () => {
       ).toBe(ROLE_BOUNDARIES['vteam-developer'].scopeSummary);
     });
 
-    it('mode 不在 config 内：仅 vteam-plan 为 all，其余 primary', () => {
+    it('mode 不在 config 内：vteam 内置角色一律 primary', () => {
       for (const name of BUILTIN_ORDER) {
         const factory = factorySeedConfig(name);
         const resolved = resolveBuiltinPolicy(name, {
           ...factory,
           mode: 'all',
         });
-        expect(resolved.mode).toBe(name === 'vteam-plan' ? 'all' : 'primary');
+        expect(resolved.mode).toBe('primary');
       }
     });
   });
 
   describe('permission.task 门', () => {
     it.each(BUILTIN_ORDER)(
-      '%s：出厂 config 下 task 值与常量派生一致（仅 plan allow）',
+      '%s：出厂 config 下 task 值与常量派生一致（deny）',
       (name) => {
         const resolved = resolveBuiltinPolicy(name, factorySeedConfig(name));
-        expect(resolved.permission.task).toBe(
-          name === 'vteam-plan' ? 'allow' : 'deny',
-        );
+        expect(resolved.permission.task).toBe('deny');
       },
     );
   });
@@ -293,9 +291,8 @@ describe('policy canonical emission + per-field db resolution (Todo 2)', () => {
         'vteam_task_transition',
         'vteam_question_confirm',
         'vteam_task_create',
-        'vteam_plan_complete',
         'vteam_team_add_member',
-        'vteam_skill_create',
+        'vteam_skill',
       ] as const;
       let assertions = 0;
       for (const name of BUILTIN_ORDER) {

@@ -10,11 +10,14 @@ import {
 import {
   BUILTIN_AGENT_ROLES,
   BUILTIN_ROLE_CAPABILITY_MAPS,
+} from '../common/constants/agent-role.constants';
+import {
   EXTERNAL_AGENT_ROLE_CAPABILITIES,
   EXTERNAL_AGENT_ROLE_KEYS,
   EXTERNAL_AGENT_ROLE_TOOL_ALLOWLIST,
   EXTERNAL_AGENT_UNMANAGED_CAPABILITY_KEYS,
-} from '../common/constants/agent-role.constants';
+} from './external-roles.history.fixture';
+
 import {
   buildCapabilityMatrixFromTools,
   buildFactoryCapabilityMatrix,
@@ -187,7 +190,7 @@ describe('agent_roles.capabilities current-schema contract (historical 202609210
     expect(factory['secret.command']).toBe(true);
     expect(
       Object.values(factory).filter((value) => value === false),
-    ).toHaveLength(16); // T11 三键 + 4 个技能管理新键（+git.repo.write/+web.browse）2026-09-30 退役
+    ).toHaveLength(9); // T11/git/browse 退役、计划模式下线、2026-12 工具合并后的出厂拒绝项
   });
 
   it('execution policy remains the owner of Agent.policyId and its JSON config column', () => {
@@ -206,9 +209,9 @@ describe('agent_roles.capabilities current-schema contract (historical 202609210
     expect(agentModel).toMatch(/policyId\s+String\?\s+@map\("policy_id"\)/);
   });
 
-  it('the vteam catalog still covers all 38 tools after the capability split', () => {
-    expect(VTEAM_MCP_TOOL_NAMES).toHaveLength(38);
-    expect(new Set(VTEAM_MCP_TOOL_NAMES).size).toBe(38);
+  it('the vteam catalog still covers all 21 tools after the capability split', () => {
+    expect(VTEAM_MCP_TOOL_NAMES).toHaveLength(21);
+    expect(new Set(VTEAM_MCP_TOOL_NAMES).size).toBe(21);
   });
 
   // ------------------------------------------------------------------

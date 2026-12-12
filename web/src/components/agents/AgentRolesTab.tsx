@@ -6,7 +6,8 @@
  * 唯一来源：docs/agent-platform/prototypes/agent-role/index.tsx（布局/文案/data-testid 对齐）。
  * - 左栏：岗位列表（7 内置 + 自定义），显示岗位名 / 内置-自定义徽章 / 默认 Agent /
  *   平台能力点摘要 / 职责摘要。
- * - 右栏：岗位详情编辑表单（name / description / 默认 Agent / 平台能力点 / rolePrompt）。
+ * - 右栏：岗位详情编辑表单（name / description / 默认 Agent / rolePrompt / 纪律固定提示
+ *   / 平台能力点）。
  * - 平台 `vteam_* MCP` 工具的调用授权归**岗位的业务能力点**（`capabilities`：
  *   `{ 能力点 key: boolean }`；false=拒绝、缺失=允许、null=未保存按出厂默认展示），
  *   由 RoleCapabilityEditor 直接编辑（分组 / 中文名 / 覆盖工具 / 二进制允许-拒绝）。
@@ -26,7 +27,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { isApiError } from "@/lib/errors";
 import { ConfirmDialog } from "@/src/components/ui";
-import { agentRolesApi, type AgentRoleDto } from "@/src/api/agent-roles";
+import { agentRolesApi, type AgentRoleDto, type DisciplineRule } from "@/src/api/agent-roles";
 import {
   factoryCapabilityMap,
   normalizeCapabilities,
@@ -51,7 +52,6 @@ const roleTheme: Record<string, { color: string; bg: string; border: string }> =
   architect: { color: "var(--color-role-architect-color)", bg: "var(--color-role-architect-bg)", border: "var(--color-role-architect-border)" },
   developer: { color: "var(--color-role-developer-color)", bg: "var(--color-role-developer-bg)", border: "var(--color-role-developer-border)" },
   tester: { color: "var(--color-role-tester-color)", bg: "var(--color-role-tester-bg)", border: "var(--color-role-tester-border)" },
-  plan: { color: "var(--color-role-plan-color)", bg: "var(--color-role-plan-bg)", border: "var(--color-role-plan-border)" },
   librarian: { color: "var(--color-role-librarian-color)", bg: "var(--color-role-librarian-bg)", border: "var(--color-role-librarian-border)" },
   general: { color: "var(--color-role-general-color)", bg: "var(--color-role-general-bg)", border: "var(--color-role-general-border)" },
 };
@@ -78,10 +78,8 @@ interface RoleDraft {
   /** true = 服务端 `capabilities === null`（从未保存）→ 当前 map 为出厂默认。 */
   capabilitiesFromFactory: boolean;
   rolePrompt: string;
-  /** 纪律固定提示：前置到 user 消息周期性重复注入的正文；空串 = 关闭。 */
-  disciplinePrompt: string;
-  /** 注入频率：0=关闭；1=每条；N≥2=每 N 条用户消息一次。 */
-  disciplineEvery: number;
+  /** 纪律固定提示（可多条，每条独立频率）；空数组 = 关闭。 */
+  disciplineRules: DisciplineRule[];
 }
 
 const EMPTY_DRAFT: RoleDraft = {
@@ -92,8 +90,7 @@ const EMPTY_DRAFT: RoleDraft = {
   capabilities: factoryCapabilityMap(),
   capabilitiesFromFactory: true,
   rolePrompt: "",
-  disciplinePrompt: "",
-  disciplineEvery: 3,
+  disciplineRules: [],
 };
 
 function draftOf(role: AgentRoleDto): RoleDraft {
@@ -106,8 +103,7 @@ function draftOf(role: AgentRoleDto): RoleDraft {
     capabilities: caps.map,
     capabilitiesFromFactory: caps.fromFactory,
     rolePrompt: role.rolePrompt ?? "",
-    disciplinePrompt: role.disciplinePrompt ?? "",
-    disciplineEvery: role.disciplineEvery ?? 3,
+    disciplineRules: role.disciplineRules ?? [],
   };
 }
 
@@ -193,6 +189,10 @@ export function AgentRolesTab({
   const saveMutation = useMutation({
     mutationFn: async () => {
       const internal = draft.defaultAgentId || null;
+      // 空正文条目不发（服务端同样清洗）；每条保留自己的频率。
+      const disciplineRules = draft.disciplineRules
+        .map((rule) => ({ prompt: rule.prompt.trim(), every: rule.every }))
+        .filter((rule) => rule.prompt.length > 0);
       // 能力点整份提交（目录键恒在 + 目录外键保留）：存储值自描述，前端不依赖「缺失=允许」推断。
       const capabilities = draft.capabilities;
       if (creating) {
@@ -204,8 +204,7 @@ export function AgentRolesTab({
           defaultAgentId: internal,
           capabilities,
           rolePrompt: draft.rolePrompt,
-          disciplinePrompt: draft.disciplinePrompt.trim() || null,
-          disciplineEvery: draft.disciplineEvery,
+          disciplineRules,
         });
         return created.id;
       }
@@ -214,8 +213,7 @@ export function AgentRolesTab({
         // （服务端 PATCH 已放宽 rolePrompt / discipline*，仅 key 禁止改）。
         await agentRolesApi.update(selected!.id, {
           capabilities,
-          disciplinePrompt: draft.disciplinePrompt.trim() || null,
-          disciplineEvery: draft.disciplineEvery,
+          disciplineRules,
         });
         return selected!.id;
       }
@@ -225,8 +223,7 @@ export function AgentRolesTab({
         defaultAgentId: internal,
         capabilities,
         rolePrompt: draft.rolePrompt,
-        disciplinePrompt: draft.disciplinePrompt.trim() || null,
-        disciplineEvery: draft.disciplineEvery,
+        disciplineRules,
       });
       return selected!.id;
     },
@@ -640,6 +637,142 @@ export function AgentRolesTab({
             </div>
 
             <div style={{ display: "flex", flexDirection: "column" }}>
+              <label htmlFor="role-prompt" style={labelStyle}>岗位职责提示词</label>
+              <textarea
+                id="role-prompt"
+                data-testid="role-prompt"
+                rows={10}
+                value={draft.rolePrompt}
+                readOnly={readOnly}
+                disabled={readOnly || saveMutation.isPending}
+                onChange={(e) => setDraft((d) => ({ ...d, rolePrompt: e.target.value }))}
+                placeholder="这个岗位是什么（职责与边界）；「怎么工作 / 能做什么」属于 Agent，不在此处"
+                style={{ ...inputStyle, resize: "vertical", lineHeight: 1.6 }}
+              />
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: space.sm }}>
+                <span style={labelStyle}>纪律固定提示（周期性强调，对抗遗忘）</span>
+                <button
+                  type="button"
+                  data-testid="role-discipline-add"
+                  onClick={() =>
+                    setDraft((d) => ({ ...d, disciplineRules: [...d.disciplineRules, { prompt: "", every: 3 }] }))
+                  }
+                  disabled={saveMutation.isPending || !(creating || canSaveCapabilities)}
+                  style={{
+                    padding: `2px ${space.sm}px`,
+                    borderRadius: radius.pill,
+                    border: `1px solid ${neutral[200]}`,
+                    backgroundColor: neutral[50],
+                    color: neutral[500],
+                    fontSize: fontSize.xs,
+                    cursor: "pointer",
+                  }}
+                >
+                  + 添加一条
+                </button>
+              </div>
+              {draft.disciplineRules.length === 0 && (
+                <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                  未配置。每条可单独设置注入频率。
+                </span>
+              )}
+              {draft.disciplineRules.map((rule, index) => (
+                <div
+                  key={index}
+                  data-testid="role-discipline-rule"
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: space.xs,
+                    padding: space.sm,
+                    border: `1px solid ${neutral[200]}`,
+                    borderRadius: radius.md,
+                    backgroundColor: neutral[50],
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
+                    <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>第 {index + 1} 条</span>
+                    <button
+                      type="button"
+                      data-testid={`role-discipline-remove-${index}`}
+                      onClick={() =>
+                        setDraft((d) => ({
+                          ...d,
+                          disciplineRules: d.disciplineRules.filter((_, i) => i !== index),
+                        }))
+                      }
+                      disabled={saveMutation.isPending || !(creating || canSaveCapabilities)}
+                      style={{
+                        marginLeft: "auto",
+                        padding: `2px ${space.sm}px`,
+                        borderRadius: radius.pill,
+                        border: `1px solid ${neutral[200]}`,
+                        backgroundColor: "var(--color-surface)",
+                        color: "var(--color-danger-text)",
+                        fontSize: fontSize.xs,
+                        cursor: "pointer",
+                      }}
+                    >
+                      删除
+                    </button>
+                  </div>
+                  <textarea
+                    data-testid={`role-discipline-prompt-${index}`}
+                    rows={3}
+                    value={rule.prompt}
+                    disabled={saveMutation.isPending || !(creating || canSaveCapabilities)}
+                    onChange={(e) =>
+                      setDraft((d) => ({
+                        ...d,
+                        disciplineRules: d.disciplineRules.map((r, i) =>
+                          i === index ? { ...r, prompt: e.target.value } : r,
+                        ),
+                      }))
+                    }
+                    placeholder={"例：任何请求先判定产出归属；归其他岗位就立刻派发，不自己下场产出内容。"}
+                    style={{ ...inputStyle, resize: "vertical", lineHeight: 1.6 }}
+                  />
+                  <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
+                    <label htmlFor={`role-discipline-every-${index}`} style={{ fontSize: fontSize.xs, color: neutral[500] }}>
+                      注入频率
+                    </label>
+                    <select
+                      id={`role-discipline-every-${index}`}
+                      data-testid={`role-discipline-every-${index}`}
+                      value={rule.every}
+                      disabled={saveMutation.isPending || !(creating || canSaveCapabilities)}
+                      onChange={(e) =>
+                        setDraft((d) => ({
+                          ...d,
+                          disciplineRules: d.disciplineRules.map((r, i) =>
+                            i === index ? { ...r, every: Number(e.target.value) } : r,
+                          ),
+                        }))
+                      }
+                      style={{ ...inputStyle, width: "auto", padding: `${space.xs}px ${space.sm}px` }}
+                    >
+                      <option value={0}>关闭</option>
+                      <option value={1}>每条用户消息</option>
+                      <option value={2}>每 2 条</option>
+                      <option value={3}>每 3 条</option>
+                      <option value={5}>每 5 条</option>
+                      <option value={10}>每 10 条</option>
+                    </select>
+                    <span style={{ fontSize: fontSize.xs, color: neutral[400], lineHeight: 1.5 }}>
+                      每条独立计数。
+                    </span>
+                  </div>
+                </div>
+              ))}
+              <span style={{ fontSize: fontSize.xs, color: neutral[400], lineHeight: 1.5 }}>
+                只算真实用户消息，Agent 互派不计数；提示只前置到模型看到的消息，群里不可见。
+              </span>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column" }}>
               <span style={labelStyle}>平台能力点</span>
               <RoleCapabilityEditor
                 value={draft.capabilities}
@@ -655,56 +788,6 @@ export function AgentRolesTab({
                   }))
                 }
               />
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column" }}>
-              <label htmlFor="role-prompt" style={labelStyle}>岗位职责提示词</label>
-              <textarea
-                id="role-prompt"
-                data-testid="role-prompt"
-                rows={10}
-                value={draft.rolePrompt}
-                readOnly={readOnly}
-                disabled={readOnly || saveMutation.isPending}
-                onChange={(e) => setDraft((d) => ({ ...d, rolePrompt: e.target.value }))}
-                placeholder="这个岗位是什么（职责与边界）；「怎么工作 / 能做什么」属于 Agent，不在此处"
-                style={{ ...inputStyle, resize: "vertical", lineHeight: 1.6 }}
-              />
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column" }}>
-              <label htmlFor="role-discipline-prompt" style={labelStyle}>纪律固定提示（周期性强调，对抗遗忘）</label>
-              <textarea
-                id="role-discipline-prompt"
-                data-testid="role-discipline-prompt"
-                rows={4}
-                value={draft.disciplinePrompt}
-                disabled={saveMutation.isPending || !(creating || canSaveCapabilities)}
-                onChange={(e) => setDraft((d) => ({ ...d, disciplinePrompt: e.target.value }))}
-                placeholder={"例：任何请求先判定产出归属；归其他岗位就立刻派发，不自己下场产出内容。"}
-                style={{ ...inputStyle, resize: "vertical", lineHeight: 1.6 }}
-              />
-              <div style={{ display: "flex", alignItems: "center", gap: space.sm, marginTop: space.xs }}>
-                <label htmlFor="role-discipline-every" style={{ fontSize: fontSize.xs, color: neutral[500] }}>注入频率</label>
-                <select
-                  id="role-discipline-every"
-                  data-testid="role-discipline-every"
-                  value={draft.disciplineEvery}
-                  disabled={saveMutation.isPending || !(creating || canSaveCapabilities)}
-                  onChange={(e) => setDraft((d) => ({ ...d, disciplineEvery: Number(e.target.value) }))}
-                  style={{ ...inputStyle, width: "auto", padding: `${space.xs}px ${space.sm}px` }}
-                >
-                  <option value={0}>关闭</option>
-                  <option value={1}>每条用户消息</option>
-                  <option value={2}>每 2 条</option>
-                  <option value={3}>每 3 条</option>
-                  <option value={5}>每 5 条</option>
-                  <option value={10}>每 10 条</option>
-                </select>
-                <span style={{ fontSize: fontSize.xs, color: neutral[400], lineHeight: 1.5 }}>
-                  只算真实用户消息，Agent 互派不计数；提示只前置到模型看到的消息，群里不可见。
-                </span>
-              </div>
             </div>
 
             <div style={{ display: "flex", alignItems: "center", gap: space.md }}>

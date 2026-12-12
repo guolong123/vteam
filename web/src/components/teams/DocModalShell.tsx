@@ -3,7 +3,7 @@
 /**
  * DocModalShell：右侧面板文档弹窗的共用外壳（标题栏 + 可滚动正文 + Esc/遮罩关闭）。
  *
- * 目前有两个消费方：PlanDocModal（任务目录本地计划文件）与 ArtifactDocModal（计划类产出物）。
+ * 消费方：TeamMemoryDetailModal、TriggerDetailModal 等右侧面板弹窗。
  * 两者正文渲染完全不同，但弹窗外壳一致——抽出来避免两处各写一份导致行为漂移
  * （关闭方式、层级、尺寸、头部布局）。
  *

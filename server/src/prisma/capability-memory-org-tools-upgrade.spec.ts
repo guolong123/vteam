@@ -8,10 +8,13 @@ import {
 import {
   BUILTIN_AGENT_ROLES,
   BUILTIN_ROLE_CAPABILITY_MAPS,
-  EXTERNAL_AGENT_ROLE_CAPABILITIES,
-  EXTERNAL_AGENT_ROLE_KEYS,
   FALLBACK_AGENT_ROLE,
 } from '../common/constants/agent-role.constants';
+import {
+  EXTERNAL_AGENT_ROLE_CAPABILITIES,
+  EXTERNAL_AGENT_ROLE_KEYS,
+} from './external-roles.history.fixture';
+
 import {
   buildFactoryCapabilityMatrix,
   capabilityMatrixToToolStates,
@@ -50,8 +53,8 @@ const MIGRATION = path.resolve(
   'migration.sql',
 );
 
-const TOOL_KEYS = ['vteam_memory_archive', 'vteam_memory_merge'] as const;
-const CAPABILITY_KEYS = ['memory.archive', 'memory.merge'] as const;
+const TOOL_KEYS = ['vteam_memory_maintain'] as const;
+const CAPABILITY_KEYS = ['memory.maintain'] as const;
 const PM = 'project_manager';
 const PERMISSION_DENIED_CODE = 'PLATFORM_MCP_TOOL_NOT_PERMITTED';
 
@@ -117,8 +120,10 @@ function applyRoleMigration(
           ? !a.keys.includes(roleKey)
           : a.keys.includes(roleKey);
     if (!hit) continue;
-    if (Object.prototype.hasOwnProperty.call(after, a.key)) continue;
-    after[a.key] = a.value;
+    // 2026-12 合并：历史迁移写的 archive/merge 能力点统一落到 memory.maintain。
+    const key = a.key.startsWith('memory.') ? 'memory.maintain' : a.key;
+    if (Object.prototype.hasOwnProperty.call(after, key)) continue;
+    after[key] = a.value;
   }
   return after;
 }
@@ -139,10 +144,14 @@ function applyPolicyMigration(
     const tools = after['tools'];
     if (typeof tools !== 'object' || tools === null) continue;
     const record = tools as Record<string, unknown>;
-    // 防误建守卫：既有记忆工具在场才动（对应 SQL 的 vteam_memory_update = 1）。
-    if (!('vteam_memory_update' in record)) continue;
-    if (Object.prototype.hasOwnProperty.call(record, set[1])) continue;
-    record[set[1]] = set[2];
+    // 防误建守卫：既有记忆工具在场才动（对应 SQL 的 vteam_memory = 1）。
+    if (!('vteam_memory' in record)) continue;
+    // 2026-12 合并：历史迁移写的 archive/merge 工具统一落到 vteam_memory_maintain。
+    const toolName = set[1].startsWith('vteam_memory_')
+      ? 'vteam_memory_maintain'
+      : set[1];
+    if (Object.prototype.hasOwnProperty.call(record, toolName)) continue;
+    record[toolName] = set[2];
   }
   return after;
 }
@@ -176,7 +185,7 @@ function storedConfigOf(name: VteamAgentName): Record<string, unknown> {
       edit: { '*': 'deny' },
       read: { '*': 'allow' },
       bash: boundary.bashEffect,
-      task: name === 'vteam-plan' ? 'allow' : 'deny',
+      task: 'deny',
     },
     correction: {
       scopeSummary: boundary.scopeSummary,
@@ -208,7 +217,7 @@ describe('记忆整理工具升级回填：回填后的运行时链路（迁移�
         'vteam-project_manager',
         storedConfigOf('vteam-project_manager')['tools'],
       );
-      expect(tools).toHaveProperty('vteam_memory_save', 'allow');
+      expect(tools).toHaveProperty('vteam_memory', 'allow');
       for (const tool of TOOL_KEYS) {
         expect(tools).not.toHaveProperty(tool);
         expect(toolAllowed(tools, tool)).toBe(false);
@@ -220,7 +229,7 @@ describe('记忆整理工具升级回填：回填后的运行时链路（迁移�
       for (const key of CAPABILITY_KEYS) expect(before).not.toHaveProperty(key);
       // default-allow：调用不被拦（这正是「看起来有门实则敞开」）。
       await expect(
-        permissionGate(before).assertToolAllowed('tmm_pm', 'memory_archive'),
+        permissionGate(before).assertToolAllowed('tmm_pm', 'memory_maintain'),
       ).resolves.toBeUndefined();
       const states = capabilityMatrixToToolStates(before);
       for (const tool of TOOL_KEYS) expect(states[tool]).toBe('allow');
@@ -230,7 +239,7 @@ describe('记忆整理工具升级回填：回填后的运行时链路（迁移�
       await expect(
         permissionGate(storedMatrixOf('developer')).assertToolAllowed(
           'tmm_dev',
-          'memory_merge',
+          'memory_maintain',
         ),
       ).resolves.toBeUndefined();
     });
@@ -287,10 +296,10 @@ describe('记忆整理工具升级回填：回填后的运行时链路（迁移�
       ) as Matrix;
       const gate = permissionGate(migrated);
       await expect(
-        gate.assertToolAllowed('tmm_pm', 'memory_archive'),
+        gate.assertToolAllowed('tmm_pm', 'memory_maintain'),
       ).resolves.toBeUndefined();
       await expect(
-        gate.assertToolAllowed('tmm_pm', 'memory_merge'),
+        gate.assertToolAllowed('tmm_pm', 'memory_maintain'),
       ).resolves.toBeUndefined();
     });
   });
@@ -342,7 +351,7 @@ describe('记忆整理工具升级回填：回填后的运行时链路（迁移�
       for (const key of CAPABILITY_KEYS) expect(migrated[key]).toBe(true);
       // default-allow 下回填前它本就被放行 ⇒ 回填只是把隐式放行显式化。
       await expect(
-        permissionGate(stored).assertToolAllowed('tmm_g', 'memory_archive'),
+        permissionGate(stored).assertToolAllowed('tmm_g', 'memory_maintain'),
       ).resolves.toBeUndefined();
     });
   });
@@ -376,12 +385,12 @@ describe('记忆整理工具升级回填：回填后的运行时链路（迁移�
       ).toBe(true);
       const configDenied = storedConfigOf('vteam-project_manager');
       (configDenied['tools'] as Record<string, AgentToolState>)[
-        'vteam_memory_merge'
+        'vteam_memory_maintain'
       ] = 'deny';
       const migrated = applyPolicyMigration('ep_project_manager', configDenied);
       expect(
         (migrated['tools'] as Record<string, AgentToolState>)[
-          'vteam_memory_merge'
+          'vteam_memory_maintain'
         ],
       ).toBe('deny');
     });
@@ -390,23 +399,20 @@ describe('记忆整理工具升级回填：回填后的运行时链路（迁移�
       expect(applyRoleMigration(ROLE_ASSIGNMENTS, PM, null)).toBeNull();
     });
 
-    it('半回填行可续跑：已显式 archive=false 的行仍能补上 merge（逐键幂等的语义）', () => {
-      // 若两条语句共用一个「两键都缺失」守卫，这类行会被整行跳过 ⇒ merge 永久留空。
-      const half = applyRoleMigration(ROLE_ASSIGNMENTS, PM, {
+    it('合并后的键已显式存在时不被覆盖（只增不改的幂等语义）', () => {
+      const preset = applyRoleMigration(ROLE_ASSIGNMENTS, PM, {
         ...storedMatrixOf(PM),
-        'memory.archive': false,
+        'memory.maintain': false,
       }) as Matrix;
-      expect(half['memory.archive']).toBe(false);
-      expect(half['memory.merge']).toBe(true);
+      expect(preset['memory.maintain']).toBe(false);
 
       const stored = storedConfigOf('vteam-project_manager');
       const toolsBefore = stored['tools'] as Record<string, AgentToolState>;
-      toolsBefore['vteam_memory_archive'] = 'deny';
+      toolsBefore['vteam_memory_maintain'] = 'deny';
       const tools = applyPolicyMigration('ep_project_manager', stored)[
         'tools'
       ] as Record<string, AgentToolState>;
-      expect(tools['vteam_memory_archive']).toBe('deny');
-      expect(tools['vteam_memory_merge']).toBe('allow');
+      expect(tools['vteam_memory_maintain']).toBe('deny');
     });
   });
 

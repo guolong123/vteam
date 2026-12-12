@@ -50,11 +50,10 @@ export interface RoleCapability {
 }
 
 /**
- * 31 个能力点 —— 逐字对照 `server/src/common/constants/platform-capability.constants.ts`
+ * 17 个能力点 —— 逐字对照 `server/src/common/constants/platform-capability.constants.ts`
  * `PLATFORM_CAPABILITIES`（键集合逐项相等；仅新增 UI 分组 `group` 字段，顺序不强制）。
- * 出厂拒绝 14 项：task.create / task.transition / task.complete / team.add_member /
- * chat.channel_send / wecom.reply / question.confirm / issue.create / issue.get /
- * issue.list / issue.update / issue.transition / skill.create / hook.manage。
+ * 出厂拒绝 9 项：task.create / task.transition / team.add_member /
+ * chat.channel_send / wecom.reply / question.confirm / issue.use / skill.use / hook.manage。
  */
 export const ROLE_CAPABILITIES: readonly RoleCapability[] = [
   {
@@ -70,20 +69,6 @@ export const ROLE_CAPABILITIES: readonly RoleCapability[] = [
     group: "task",
     tools: ["vteam_task_transition"],
     factoryDefault: false,
-  },
-  {
-    key: "task.complete",
-    label: "完成/确认计划",
-    group: "task",
-    tools: ["vteam_plan_complete", "vteam_plan_finalize", "vteam_plan_confirm"],
-    factoryDefault: false,
-  },
-  {
-    key: "plan.steps",
-    label: "计划执行步骤",
-    group: "task",
-    tools: ["vteam_todo"],
-    factoryDefault: true,
   },
   {
     key: "task.context",
@@ -170,122 +155,38 @@ export const ROLE_CAPABILITIES: readonly RoleCapability[] = [
     factoryDefault: true,
   },
   {
-    key: "issue.create",
-    label: "创建需求/缺陷",
+    key: "issue.use",
+    label: "需求缺陷（创建/查看/更新/流转）",
     group: "issue",
-    tools: ["vteam_issue_create"],
+    tools: ["vteam_issue"],
     factoryDefault: false,
   },
   {
-    key: "issue.get",
-    label: "查看需求缺陷",
-    group: "issue",
-    tools: ["vteam_issue_get"],
-    factoryDefault: false,
-  },
-  {
-    key: "issue.list",
-    label: "需求缺陷列表",
-    group: "issue",
-    tools: ["vteam_issue_list"],
-    factoryDefault: false,
-  },
-  {
-    key: "issue.update",
-    label: "更新需求缺陷",
-    group: "issue",
-    tools: ["vteam_issue_update"],
-    factoryDefault: false,
-  },
-  {
-    key: "issue.transition",
-    label: "流转需求缺陷",
-    group: "issue",
-    tools: ["vteam_issue_transition"],
-    factoryDefault: false,
-  },
-  {
-    key: "memory.save",
-    label: "写入团队记忆",
+    key: "memory.use",
+    label: "团队记忆（写入/检索/更新）",
     group: "memory",
-    tools: ["vteam_memory_save"],
+    tools: ["vteam_memory"],
     factoryDefault: true,
   },
   {
-    key: "memory.search",
-    label: "列出/检索团队记忆",
+    key: "memory.maintain",
+    label: "记忆整理（归档/合并）",
     group: "memory",
-    tools: ["vteam_memory_list"],
+    tools: ["vteam_memory_maintain"],
     factoryDefault: true,
   },
   {
-    key: "memory.update",
-    label: "更新团队记忆",
-    group: "memory",
-    tools: ["vteam_memory_update"],
-    factoryDefault: true,
-  },
-  {
-    key: "memory.archive",
-    label: "归档记忆",
-    group: "memory",
-    tools: ["vteam_memory_archive"],
-    factoryDefault: true,
-  },
-  {
-    key: "memory.merge",
-    label: "合并记忆",
-    group: "memory",
-    tools: ["vteam_memory_merge"],
-    factoryDefault: true,
-  },
-  {
-    key: "skill.create",
-    label: "沉淀技能",
+    key: "skill.use",
+    label: "技能管理（沉淀/查看/修改/删除）",
     group: "capability",
-    tools: ["vteam_skill_create"],
+    tools: ["vteam_skill"],
     factoryDefault: false,
-  },
-  {
-    key: "skill.list",
-    label: "列出技能",
-    group: "capability",
-    tools: ["vteam_skill_list"],
-    factoryDefault: true,
-  },
-  {
-    key: "skill.get",
-    label: "查看技能",
-    group: "capability",
-    tools: ["vteam_skill_get"],
-    factoryDefault: true,
-  },
-  {
-    key: "skill.update",
-    label: "修改技能",
-    group: "capability",
-    tools: ["vteam_skill_update"],
-    factoryDefault: false,
-  },
-  {
-    key: "skill.delete",
-    label: "删除技能",
-    group: "capability",
-    tools: ["vteam_skill_delete"],
-    factoryDefault: false,
-  },
-  {
-    key: "my_profile",
-    label: "查询自身",
-    group: "capability",
-    tools: ["vteam_my_profile"],
-    factoryDefault: true,
   },
   {
     key: "hook.manage",
     label: "注册/取消唤醒",
     group: "automation",
-    tools: ["vteam_hook_register", "vteam_hook_cancel"],
+    tools: ["vteam_hook"],
     factoryDefault: false,
   },
   {

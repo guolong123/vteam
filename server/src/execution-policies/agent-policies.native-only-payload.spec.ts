@@ -54,9 +54,9 @@ describe('agents[].permission native-only payload (todo 4)', () => {
     return found as { name: string; permission: Record<string, unknown> };
   }
 
-  it('零 vteam_ 键：7 内置 agents[].permission 无任何 vteam_ 前缀键，且键集 ⊆ 原生键（默认不下发 external_directory）', async () => {
+  it('零 vteam_ 键：6 内置 agents[].permission 无任何 vteam_ 前缀键，且键集 ⊆ 原生键（默认不下发 external_directory）', async () => {
     const policies = await serviceWith().buildAgentPolicies();
-    expect(policies.agents).toHaveLength(7);
+    expect(policies.agents).toHaveLength(6);
 
     let scanned = 0;
     for (const agent of policies.agents) {
@@ -76,7 +76,7 @@ describe('agents[].permission native-only payload (todo 4)', () => {
       expect(guardKeys).not.toEqual(keys);
       scanned += keys.length;
     }
-    expect(scanned).toBe(7 * 4);
+    expect(scanned).toBe(6 * 4);
   });
 
   it.each(BUILTIN_ORDER)(
@@ -207,7 +207,7 @@ describe('agents[].permission native-only payload (todo 4)', () => {
           bash: 'allow',
           task: 'deny',
           vteam_group_post: 'deny',
-          vteam_memory_list: 'ask',
+          vteam_memory: 'ask',
         },
         correction: { scopeSummary: 'demo' },
         tools: { vteam_group_post: 'allow' },
@@ -244,7 +244,7 @@ describe('agents[].permission native-only payload (todo 4)', () => {
       task: 'deny',
     });
     expect(role.permission).toHaveProperty('vteam_group_post', 'deny');
-    expect(role.permission).toHaveProperty('vteam_memory_list', 'ask');
+    expect(role.permission).toHaveProperty('vteam_memory', 'ask');
     expect(Object.keys(role)).toEqual(['permission']);
   });
 
@@ -262,7 +262,7 @@ describe('agents[].permission native-only payload (todo 4)', () => {
     expect(projected).not.toHaveProperty('vteam_group_post');
   });
 
-  it('新基线 artifact：内容与 7 内置发射逐字节一致，且 sha256 自洽可复算', async () => {
+  it('新基线 artifact：内容与内置发射逐字节一致，且 sha256 自洽可复算', async () => {
     const policies = await serviceWith().buildAgentPolicies();
     expect(policies).toEqual(baseline);
     expect(JSON.stringify(policies)).toBe(JSON.stringify(baseline));

@@ -26,7 +26,6 @@ describe('agent-policies 零发射：外部/引擎 agent 名绝不进入策略�
     'vteam-architect',
     'vteam-developer',
     'vteam-librarian',
-    'vteam-plan',
     'vteam-product',
     'vteam-project_manager',
     'vteam-tester',

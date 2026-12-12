@@ -12,11 +12,6 @@ import { TaskProgressionScheduler } from './task-progression.scheduler';
 import { TasksController } from './tasks.controller';
 import { TaskChannelBindingsController } from './task-channel-bindings.controller';
 import { TasksService } from './tasks.service';
-import { PlanArchiveService } from './plan-archive.service';
-import { PlanLifecycleService } from './plan-lifecycle.service';
-import { PlanStepsService } from './plan-steps.service';
-import { PlanDocsService } from './plan-docs.service';
-import { PlanReviewWiring } from './plan-review-wiring';
 
 /**
  * 任务模块（09 篇 §3.4 Tasks；13 篇 §4.1 创建）。
@@ -31,8 +26,6 @@ import { PlanReviewWiring } from './plan-review-wiring';
  *   权限点，成员过滤之上再按矩阵判定（admin all:true 全放行 / member all:false 写拒）。
  * - ChatModule（功能 1）：TaskProgressionScheduler 注入 WorkerDispatcher（dispatchAgentMention
  *   定向主 Agent 巡检/托管确认）；ChatModule imports Workers/Realtime/Artifacts，不反向依赖本模块，无环。
- * - IssuesModule（todo 2 哈希钩）：PlanDocsService 注入 ReviewRoundService 做
- *   writePlanDoc→applyRoundUpdate 回填；IssuesModule 仅依赖 RealtimeModule，不反向依赖本模块，无环。
  * - TaskProgressionScheduler（本模块 provider）：主 Agent 定期巡检调度 + 托管确认路由。
  */
 @Module({
@@ -48,15 +41,10 @@ import { PlanReviewWiring } from './plan-review-wiring';
   controllers: [TasksController, TaskChannelBindingsController],
   providers: [
     TasksService,
-    PlanArchiveService,
-    PlanLifecycleService,
-    PlanStepsService,
-    PlanDocsService,
-    PlanReviewWiring,
     TaskProgressionScheduler,
     TeamMembershipGuard,
     PermissionGuard,
   ],
-  exports: [TasksService, PlanLifecycleService, PlanStepsService],
+  exports: [TasksService],
 })
 export class TasksModule {}

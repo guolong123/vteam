@@ -10,7 +10,7 @@ import * as path from 'path';
  * deployment artifact, so those one-off UPDATE statements are no longer an
  * executable file.  The equivalent current contract is the baseline column
  * shape plus the seed-owned prompt matrix: a fresh install and an upgraded
- * install must expose the same seven complete template prompts.
+ * install must expose the same complete template prompts.
  */
 
 const BASELINE = path.resolve(
@@ -30,7 +30,6 @@ const ORDER = [
   'a_architect',
   'a_developer',
   'a_tester',
-  'a_plan',
   'a_librarian',
 ] as const;
 
@@ -62,7 +61,7 @@ function executableSql(sql: string): string {
     );
 }
 
-/** Extract the seven template-agent prompt literals from seed.ts. */
+/** Extract the template-agent prompt literals from seed.ts. */
 function seedAgentPrompts(): Map<string, string> {
   const src = fs.readFileSync(SEED, 'utf8');
   const marker = 'const templateAgents = [';
@@ -110,9 +109,9 @@ describe('agents.prompt current-schema contract (historical 20260919000009)', ()
     expect(agentsTable).not.toMatch(/`role`\s+VARCHAR/);
   });
 
-  it('seed owns exactly the seven template-agent ids covered by the historical backfill', () => {
+  it('seed owns exactly the template-agent ids covered by the historical backfill', () => {
     expect([...seedPrompts.keys()].sort()).toEqual([...ORDER].sort());
-    expect(seedPrompts.size).toBe(7);
+    expect(seedPrompts.size).toBe(6);
   });
 
   it('fresh-install prompts are complete, post-split values rather than historical fragments', () => {
@@ -127,7 +126,7 @@ describe('agents.prompt current-schema contract (historical 20260919000009)', ()
     }
   });
 
-  it('all seven seed prompts are independent, deterministic source values', () => {
+  it('all seed prompts are independent, deterministic source values', () => {
     const prompts = ORDER.map((id) => seedPrompts.get(id));
     expect(new Set(prompts).size).toBe(ORDER.length);
     expect(prompts.every((prompt) => typeof prompt === 'string')).toBe(true);

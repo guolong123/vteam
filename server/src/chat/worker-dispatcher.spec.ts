@@ -623,8 +623,9 @@ describe('WorkerDispatcher', () => {
             key: 'project_manager',
             capabilities: null,
             rolePrompt: '# 角色：项目经理',
-            disciplinePrompt: '只协调不执行，先派发给对应岗位。',
-            disciplineEvery: 3,
+            disciplineRules: [
+              { prompt: '只协调不执行，先派发给对应岗位。', every: 3 },
+            ],
           },
         }),
       ]);
@@ -672,8 +673,7 @@ describe('WorkerDispatcher', () => {
             key: 'project_manager',
             capabilities: null,
             rolePrompt: '# 角色：项目经理',
-            disciplinePrompt: '只协调不执行。',
-            disciplineEvery: 1,
+            disciplineRules: [{ prompt: '只协调不执行。', every: 1 }],
           },
         }),
       ]);
@@ -697,8 +697,7 @@ describe('WorkerDispatcher', () => {
             key: 'project_manager',
             capabilities: null,
             rolePrompt: '# 角色：项目经理',
-            disciplinePrompt: '只协调不执行。',
-            disciplineEvery: 0,
+            disciplineRules: [{ prompt: '只协调不执行。', every: 0 }],
           },
         }),
       ]);
@@ -707,6 +706,51 @@ describe('WorkerDispatcher', () => {
       expect(
         workerClient.execute.mock.calls[0][1].prompt[0].text as string,
       ).not.toContain('【纪律提醒】');
+    });
+
+    it('纪律固定提示：多条各自独立计数、按各自频率注入（同一条消息可命中多条）', async () => {
+      (prisma as any).teamMember.findMany = jest.fn().mockResolvedValue([
+        memberRow({
+          role: {
+            id: 'ar_project_manager',
+            key: 'project_manager',
+            capabilities: null,
+            rolePrompt: '# 角色：项目经理',
+            disciplineRules: [
+              { prompt: '纪律甲', every: 2 },
+              { prompt: '纪律乙', every: 3 },
+            ],
+          },
+        }),
+      ]);
+      const userDispatch = {
+        ...request,
+        isUserMessage: true,
+        targets: [
+          {
+            agentId: 'a_product',
+            instanceId: 'tmm_0000000001',
+            sessionId: 's_0000000001',
+          },
+        ],
+      };
+      const d = createDispatcher();
+      const texts: string[] = [];
+      for (let i = 1; i <= 6; i++) {
+        await d.dispatch({ ...userDispatch, messageId: `m_multi_${i}` });
+        texts.push(
+          workerClient.execute.mock.calls[i - 1][1].prompt[0].text as string,
+        );
+      }
+      // 第 1 条都不到频率；甲=2 的倍数，乙=3 的倍数，各自独立。
+      expect(texts[0]).not.toContain('【纪律提醒】');
+      expect(texts[1]).toContain('【纪律提醒】纪律甲');
+      expect(texts[1]).not.toContain('纪律乙');
+      expect(texts[2]).toContain('【纪律提醒】纪律乙');
+      expect(texts[2]).not.toContain('纪律甲');
+      expect(texts[3]).toContain('【纪律提醒】纪律甲');
+      expect(texts[3]).not.toContain('纪律乙');
+      expect(texts[5]).toContain('【纪律提醒】纪律甲\n\n【纪律提醒】纪律乙');
     });
 
     it('群聊触发（team_group）：单触发器走任务段 + 任务版群聊指令，任务经 taskContext 进 execute', async () => {
@@ -877,7 +921,7 @@ describe('WorkerDispatcher', () => {
         system: string;
       };
       expect(execArgs.system).toContain(GLOBAL_SYSTEM_INSTRUCTIONS);
-      expect(execArgs.system).toContain('vteam_issue_create');
+      expect(execArgs.system).toContain('vteam_issue');
       // 单入口：目标实例即团队成员 → 身份段实例 id 为 tmm_（会话 teamMemberId）
       expect(execArgs.system).toContain(
         '你是本任务的 产品经理助手（实例 id: tmm_0000000001，角色: product）',
@@ -940,8 +984,7 @@ describe('WorkerDispatcher', () => {
                 key: true,
                 capabilities: true,
                 rolePrompt: true,
-                disciplinePrompt: true,
-                disciplineEvery: true,
+                disciplineRules: true,
               },
             },
           }),
@@ -949,7 +992,7 @@ describe('WorkerDispatcher', () => {
       );
     });
 
-    it('成员级性格/专属提示词接线：席位→Member 带回 persona/prompt/promptMode，system 注入【成员专属要求】且成员性格优先', async () => {
+    it('成员级专属提示词接线：席位→Member 带回 prompt/promptMode，system 注入【成员专属要求】', async () => {
       prisma.agent.findUnique.mockResolvedValue({
         id: 'a_product',
         name: '产品经理',
@@ -1002,9 +1045,6 @@ describe('WorkerDispatcher', () => {
         system.indexOf('【成员专属要求】你只负责登录模块'),
       );
       // 成员性格（strict）优先于 Agent 存量性格（steady）
-      expect(system).toContain('【性格】');
-      expect(system).toContain('以高标准验收');
-      expect(system).not.toContain('先复核信息再下结论');
     });
 
     it('todo 5：成员行未绑角色（role=null）→ 无【岗位职责】，agent 段照常，不抛错', async () => {
@@ -1058,13 +1098,13 @@ describe('WorkerDispatcher', () => {
       expect(execArgs.system).toContain('selfInstanceId');
     });
 
-    it('plan 目标：dispatch 按 agentKey 推导策略/职责 → system 无【记忆管理】段（guard 不拒）', async () => {
+    it('librarian 目标：dispatch 按 agentKey 推导策略/职责 → system 注入【记忆管理】段（合并后拥有 memory 工具）', async () => {
       prisma.agent.findUnique.mockResolvedValue({
-        id: 'a_plan',
-        name: '计划员',
-        role: 'plan',
-        agentKey: 'plan',
-        prompt: '负责计划编制。',
+        id: 'a_librarian',
+        name: '知识管理员',
+        role: 'librarian',
+        agentKey: 'librarian',
+        prompt: '负责私域知识问答。',
         defaultModelId: 'opencode-go/deepseek-v4-flash',
       });
       const d = createDispatcher();
@@ -1072,7 +1112,7 @@ describe('WorkerDispatcher', () => {
         ...request,
         targets: [
           {
-            agentId: 'a_plan',
+            agentId: 'a_librarian',
             instanceId: 'tmm_0000000001',
             sessionId: 's_0000000001',
           },
@@ -1082,18 +1122,15 @@ describe('WorkerDispatcher', () => {
       const execArgs = workerClient.execute.mock.calls[0][1] as {
         system: string;
       };
-      expect(execArgs.system).not.toContain('【记忆管理】');
-      expect(execArgs.system).not.toContain('vteam_memory_list');
-      expect(execArgs.system).not.toContain('vteam_memory_save');
+      expect(execArgs.system).toContain('【记忆管理】');
+      expect(execArgs.system).toContain('vteam_memory');
       // 非记忆段不受影响
       expect(execArgs.system).toContain('【持久化目录】');
-      // 产出物段与记忆段同判据（工具驱动）：plan 已放开 submit_artifact（2026-09-23 决策）→ 注入
-      expect(execArgs.system).toContain('【公开与归档】');
-      expect(execArgs.system).toContain(ARTIFACT_SUBMISSION_INSTRUCTION);
-      expect(execArgs.system).toContain('vteam_submit_artifact');
+      // 产出物段与记忆段同判据（工具驱动）：librarian 无 submit_artifact → 不注入
+      expect(execArgs.system).not.toContain(ARTIFACT_SUBMISSION_INSTRUCTION);
     });
 
-    it('Todo 4：角色已知的目标 Agent → system 注入【职责边界】+ 角色 scopeSummary', async () => {
+    it('Todo 4：角色已知的目标 Agent → 不再逐轮注入【职责边界】（越界由 guard 报错返回）', async () => {
       prisma.agent.findUnique.mockResolvedValue({
         id: 'a_product',
         name: '产品经理助手',
@@ -1108,11 +1145,7 @@ describe('WorkerDispatcher', () => {
       const execArgs = workerClient.execute.mock.calls[0][1] as {
         system: string;
       };
-      expect(execArgs.system).toContain('【职责边界】');
-      expect(execArgs.system).toContain(
-        ROLE_BOUNDARIES['vteam-product'].scopeSummary,
-      );
-      expect(execArgs.system).toContain('越界处理：');
+      expect(execArgs.system).not.toContain('【职责边界】');
     });
 
     it('Todo 4：角色未知（未绑定）目标 → 不注入【职责边界】，与基线构造逐字节一致', async () => {
@@ -1262,10 +1295,10 @@ describe('WorkerDispatcher', () => {
         .system as string;
       expect(customSystem).toContain('【Issue协作】');
       expect(customSystem).not.toContain(ISSUE_FULL_INSTRUCTION);
-      expect(customSystem).not.toContain('vteam_issue_create');
+      expect(customSystem).not.toContain('vteam_issue(action:"create")');
     });
 
-    it('slice 3：岗位策略 correction → system 注入【职责边界】（解析键为 role.key，非 agentKey）', async () => {
+    it('slice 3：岗位策略解析键为 role.key，且不再注入【职责边界】', async () => {
       prisma.agent.findUnique.mockResolvedValue({
         id: 'a_demo',
         name: '示例助手',
@@ -1321,10 +1354,7 @@ describe('WorkerDispatcher', () => {
         roleKey: 'demo-role',
       });
       expect(policyService.resolveByAgent).not.toHaveBeenCalled();
-      expect(execArgs.system).toContain(
-        '【职责边界】示例自定义职责：只做只读核对。',
-      );
-      expect(execArgs.system).toContain('review→vteam-tester');
+      expect(execArgs.system).not.toContain('【职责边界】');
     });
 
     it('todo 2：dispatch 用岗位策略 tools 驱动记忆/产出物段（缺工具 → 屏蔽）', async () => {
@@ -1342,8 +1372,8 @@ describe('WorkerDispatcher', () => {
           role: {
             id: 'ar_demo',
             key: 'demo-role',
-            // 显式拒绝 memory.save/doc.submit → 两段都屏蔽（与 role='plan' 无关，纯能力点判定）
-            capabilities: { 'memory.save': false, 'doc.submit': false },
+            // 显式拒绝 memory.use/doc.submit → 两段都屏蔽（与 role 名无关，纯能力点判定）
+            capabilities: { 'memory.use': false, 'doc.submit': false },
             rolePrompt: null,
           },
         }),
@@ -1399,8 +1429,8 @@ describe('WorkerDispatcher', () => {
           role: {
             id: 'ar_demo',
             key: 'demo-role',
-            // 显式允许 memory.save/doc.submit → 两段照常注入（即使 agent 的 role='plan'）。
-            capabilities: { 'memory.save': true, 'doc.submit': true },
+            // 显式允许 memory.use/doc.submit → 两段照常注入。
+            capabilities: { 'memory.use': true, 'doc.submit': true },
             rolePrompt: null,
           },
         }),
@@ -1412,7 +1442,7 @@ describe('WorkerDispatcher', () => {
           agentName: 'vteam-demo-agent',
           permission: {},
           tools: {
-            vteam_memory_save: 'allow',
+            vteam_memory: 'allow',
             vteam_submit_artifact: 'allow',
           },
           bashDeny: [],
@@ -1518,7 +1548,7 @@ describe('WorkerDispatcher', () => {
           role: {
             id: 'ar_demo',
             key: 'demo-role',
-            capabilities: { 'memory.save': true, 'doc.submit': true },
+            capabilities: { 'memory.use': true, 'doc.submit': true },
             rolePrompt: null,
           },
         }),
@@ -1530,7 +1560,7 @@ describe('WorkerDispatcher', () => {
           agentName: 'vteam-demo-agent',
           permission: {},
           tools: {
-            vteam_memory_save: 'allow',
+            vteam_memory: 'allow',
             vteam_submit_artifact: 'allow',
           },
           bashDeny: [],
@@ -1565,7 +1595,7 @@ describe('WorkerDispatcher', () => {
         roleKey: 'demo-role',
       });
       expect(policyService.resolveByAgent).not.toHaveBeenCalled();
-      expect(system).toContain('【职责边界】岗位边界：听岗位的。');
+      expect(system).not.toContain('【职责边界】');
       expect(system).not.toContain('执行者边界');
       // 工具屏蔽同样取岗位能力矩阵：allow ⇒ 记忆/产出物两段照常注入（Agent 空 tools 会屏蔽）
       expect(system).toContain('【记忆管理】');
@@ -1602,7 +1632,7 @@ describe('WorkerDispatcher', () => {
 
       const system = workerClient.execute.mock.calls[0][1].system as string;
       expect(policyService.resolveByRole).toHaveBeenCalledTimes(1);
-      expect(system).toContain(ROLE_BOUNDARIES['vteam-product'].scopeSummary);
+      expect(system).not.toContain('【职责边界】');
     });
 
     it('slice 3：成员未绑角色 → 不读 Agent 策略，回退 agentKey 常量（存量路径）', async () => {
@@ -1628,7 +1658,7 @@ describe('WorkerDispatcher', () => {
       const system = workerClient.execute.mock.calls[0][1].system as string;
       expect(policyService.resolveByRole).not.toHaveBeenCalled();
       expect(policyService.resolveByAgent).not.toHaveBeenCalled();
-      expect(system).toContain(ROLE_BOUNDARIES['vteam-product'].scopeSummary);
+      expect(system).not.toContain('【职责边界】');
     });
 
     it('主成员目标：system 注入主 Agent 职责段 + 团队成员段（mainAgentMemberId 判定，TeamMember 组装）', async () => {
@@ -2378,10 +2408,10 @@ describe('WorkerDispatcher', () => {
       const s = buildSystemInstructions(agent, { isMainAgent: true });
       expect(s).toContain(MAIN_AGENT_INSTRUCTION);
       expect(s).toContain('【主 Agent 职责】');
-      expect(s).toContain('牵头拆解工作并分派');
-      expect(s).toContain('群聊提示进度');
+      expect(s).toContain('牵头拆解并分派给团队成员');
+      expect(s).toContain('在群聊同步进度');
       expect(s).toContain('vteam_notify_agent');
-      expect(s).toContain('汇总各角色产出与验收材料');
+      expect(s).toContain('收尾汇总产出与验收材料供成员判定');
     });
 
     it('带团队：注入【团队成员】段（实例别名/实例 id/角色 + 主实例标注按 instanceId），非主实例无标注', () => {
@@ -2431,17 +2461,18 @@ describe('WorkerDispatcher', () => {
         '详见本次分派注入的产出物指引段',
       );
       expect(GLOBAL_SYSTEM_INSTRUCTIONS).not.toContain('【产出物声明】');
-      expect(ARTIFACT_SUBMISSION_INSTRUCTION).toContain('text/doc/file 三类');
-      expect(ARTIFACT_SUBMISSION_INSTRUCTION).toContain('自动拉取归档');
+      expect(ARTIFACT_SUBMISSION_INSTRUCTION).toContain(
+        'doc/file 提交工作目录下的 fileRef',
+      );
+      expect(ARTIFACT_SUBMISSION_INSTRUCTION).toContain('平台自动拉取并归档');
     });
 
     it('GLOBAL 工具名统一为真实暴露名（与 VTEAM_MCP_TOOL_NAMES 一致，无短名混用）', () => {
       for (const name of [
         'vteam_group_post',
         'vteam_notify_agent',
-        'vteam_issue_*',
-        'vteam_memory_list',
-        'vteam_memory_save',
+        'vteam_issue',
+        'vteam_memory',
       ]) {
         expect(GLOBAL_SYSTEM_INSTRUCTIONS).toContain(name);
       }
@@ -2453,14 +2484,11 @@ describe('WorkerDispatcher', () => {
       // P1：issue 完整版下沉为 ISSUE_FULL_INSTRUCTION（仅 product/tester/developer 注入），GLOBAL 只留一句版
       expect(GLOBAL_SYSTEM_INSTRUCTIONS).toContain('【Issue协作】');
       expect(GLOBAL_SYSTEM_INSTRUCTIONS).not.toContain('【Issue 管理】');
+      expect(GLOBAL_SYSTEM_INSTRUCTIONS).toContain('vteam_issue');
       for (const name of [
-        'vteam_issue_create',
-        'vteam_issue_list',
-        'vteam_issue_get',
-        'vteam_issue_update',
-        'vteam_issue_transition',
+        'vteam_issue(action:create',
+        'transition: start/resolve/close/reopen/reject',
       ]) {
-        expect(GLOBAL_SYSTEM_INSTRUCTIONS).not.toContain(name);
         expect(ISSUE_FULL_INSTRUCTION).toContain(name);
       }
       // P0：条件段已下沉为独立常量，不再出现在 GLOBAL
@@ -2478,35 +2506,36 @@ describe('WorkerDispatcher', () => {
       // 提到它 ⇒ agent 只能靠「最小调用 + 校验报错」反推参数（记忆 me_0000000231）。
       expect(GLOBAL_SYSTEM_INSTRUCTIONS).toContain('【工具自省】');
       expect(GLOBAL_SYSTEM_INSTRUCTIONS).toContain('vteam_tool_schema');
-      // 计划员岗位屏蔽【记忆管理】段时走 GLOBAL_BASE_LINES ⇒ 同一提示仍在场
-      const plan: AgentIdentityInfo = {
-        id: 'a_plan',
-        name: '计划员',
-        role: 'plan',
+      // 知识管理员岗位屏蔽【记忆管理】段时走 GLOBAL_BASE_LINES ⇒ 同一提示仍在场
+      const librarian: AgentIdentityInfo = {
+        id: 'a_librarian',
+        name: '知识管理员',
+        role: 'librarian',
         prompt: null,
         persona: null,
         agentKey: null,
       };
-      const planTools = resolveConstantPolicySource('vteam-plan')!.config.tools;
-      const planS = buildSystemInstructions(plan, { resolvedTools: planTools });
-      expect(planS).not.toContain('【记忆管理】');
-      expect(planS).toContain('vteam_tool_schema');
+      const librarianTools =
+        resolveConstantPolicySource('vteam-librarian')!.config.tools;
+      const librarianS = buildSystemInstructions(librarian, {
+        resolvedTools: librarianTools,
+      });
+      expect(librarianS).toContain('vteam_tool_schema');
     });
 
     it('GLOBAL 常量含【记忆管理】段：引导经 memory_list/memory_save 按需存取记忆（21 篇按需注入哲学）', () => {
       // 三个 sentinel 全部在 join 后的 GLOBAL prompt 中（机器可断言，非"模型会调用工具"行为）
       expect(GLOBAL_SYSTEM_INSTRUCTIONS).toContain('【记忆管理】');
-      expect(GLOBAL_SYSTEM_INSTRUCTIONS).toContain('vteam_memory_list');
-      expect(GLOBAL_SYSTEM_INSTRUCTIONS).toContain('vteam_memory_save');
+      expect(GLOBAL_SYSTEM_INSTRUCTIONS).toContain('vteam_memory');
       // P1：压缩为 2 行（只存可复用经验 howto/pitfall/constraint + 存取调用一句，limit≤5）
       expect(GLOBAL_SYSTEM_INSTRUCTIONS).toContain('只存可复用经验');
       expect(GLOBAL_SYSTEM_INSTRUCTIONS).toContain('howto');
       expect(GLOBAL_SYSTEM_INSTRUCTIONS).toContain('pitfall');
       expect(GLOBAL_SYSTEM_INSTRUCTIONS).toContain('constraint');
       expect(GLOBAL_SYSTEM_INSTRUCTIONS).toContain(
-        '调 vteam_memory_list 检索，沉淀时调 vteam_memory_save 保存',
+        '用 vteam_memory(action:"list") 检索、(action:"save") 沉淀、(action:"update") 修订',
       );
-      expect(GLOBAL_SYSTEM_INSTRUCTIONS).toContain('参数细节查工具 schema');
+      expect(GLOBAL_SYSTEM_INSTRUCTIONS).toContain('参数细节查 tool_schema');
       expect(GLOBAL_SYSTEM_INSTRUCTIONS).not.toContain('{taskId, query?');
       expect(GLOBAL_SYSTEM_INSTRUCTIONS).not.toContain(
         '{taskId, selfInstanceId',
@@ -2516,7 +2545,7 @@ describe('WorkerDispatcher', () => {
       expect(GLOBAL_SYSTEM_INSTRUCTIONS).not.toContain('翻页');
       expect(GLOBAL_SYSTEM_INSTRUCTIONS).not.toContain('精搜');
       expect(GLOBAL_SYSTEM_INSTRUCTIONS).toContain('task_context');
-      expect(GLOBAL_SYSTEM_INSTRUCTIONS).toContain('doclib');
+      expect(GLOBAL_SYSTEM_INSTRUCTIONS).toContain('tool_schema');
       // 既有段不被改动（顺序保留：记忆管理段追加在【持久化目录】之后；
       // P0：【托管模式】已下沉为 HOSTED_CONFIRM_INSTRUCTION，仅主 Agent 条件注入）
       expect(
@@ -2545,30 +2574,23 @@ describe('WorkerDispatcher', () => {
       }
       expect(GLOBAL_SYSTEM_INSTRUCTIONS).toContain('vteam_notify_agent');
       expect(TASK_TRANSITION_INSTRUCTION).toContain('vteam_task_transition');
-      expect(TASK_TRANSITION_INSTRUCTION).toContain('403');
-      expect(TASK_TRANSITION_INSTRUCTION).toContain('仅人类用户');
-      expect(TASK_TRANSITION_INSTRUCTION).toContain('等待人工验收');
+      expect(TASK_TRANSITION_INSTRUCTION).toContain('仅人类可在管理界面操作');
+      expect(TASK_TRANSITION_INSTRUCTION).toContain('仅人类');
+      expect(TASK_TRANSITION_INSTRUCTION).toContain('仅人类');
       expect(HOSTED_CONFIRM_INSTRUCTION).toContain('vteam_question_confirm');
       expect(HOSTED_CONFIRM_INSTRUCTION).toContain('仅主实例可调用');
-      expect(WECOM_SYSTEM_INSTRUCTION).toContain('同步到团队群聊');
+      expect(WECOM_SYSTEM_INSTRUCTION).toContain('同步团队群聊');
       expect(WECOM_SYSTEM_INSTRUCTION).not.toContain('同步到任务群聊');
-      // task-4：外部用户身份「按需查询」工具指引（team_view），不注入身份数据
-      expect(WECOM_SYSTEM_INSTRUCTION).toContain('vteam_team_view');
-      expect(WECOM_SYSTEM_INSTRUCTION).toContain('externalUsers');
-      expect(WECOM_SYSTEM_INSTRUCTION).not.toContain('身份资料会自动注入');
+      // task-4：外部用户身份「按需查询」工具指引（team_view）随触发指令注入，不注入身份数据
       expect(WECOM_TRIGGER_INSTRUCTION).toContain('vteam_team_view');
       expect(WECOM_TRIGGER_INSTRUCTION).toContain('externalUsers');
       // team_view 已支持团队直聊（teamId），不再列为「需要任务上下文不可用」
       expect(TEAM_GROUP_TRIGGER_INSTRUCTION).toContain('vteam_team_view');
-      expect(TEAM_GROUP_TRIGGER_INSTRUCTION).toContain('externalUsers');
+      expect(TEAM_GROUP_TRIGGER_INSTRUCTION).toContain('外部用户档案');
       expect(TEAM_GROUP_TRIGGER_INSTRUCTION).not.toContain(
         'vteam_team_view、vteam_doclib',
       );
-      expect(TEAM_SYSTEM_RECEPTION_INSTRUCTION).toContain('vteam_team_view');
-      expect(TEAM_SYSTEM_RECEPTION_INSTRUCTION).not.toContain(
-        'vteam_team_view 与 delivery',
-      );
-      expect(WECOM_TRIGGER_INSTRUCTION).toContain('同步到团队群聊');
+      expect(WECOM_TRIGGER_INSTRUCTION).toContain('vteam_wecom_reply');
       expect(TEAM_GROUP_TRIGGER_INSTRUCTION).toContain('vteam_wecom_reply');
       expect(TEAM_GROUP_TRIGGER_INSTRUCTION).toContain('传 teamId');
       expect(TEAM_GROUP_TRIGGER_INSTRUCTION).not.toContain(
@@ -2625,36 +2647,33 @@ describe('WorkerDispatcher', () => {
       expect(empty).toBe(buildSystemInstructions(agent));
     });
 
-    it('记忆段屏蔽由已解析策略 tools 驱动：缺 vteam_memory_save → 不注入【记忆管理】2行', () => {
-      const plan: AgentIdentityInfo = {
-        id: 'a_plan',
-        name: '计划员',
-        role: 'plan',
+    it('记忆段屏蔽由已解析策略 tools 驱动：缺 vteam_memory → 不注入【记忆管理】2行', () => {
+      const developer: AgentIdentityInfo = {
+        id: 'a_developer',
+        name: '开发者',
+        role: 'developer',
         prompt: null,
         persona: null,
         agentKey: null,
       };
-      // 出厂 plan 策略 tools 无 memory_save（仍成立）→ 记忆段屏蔽。
-      const planTools = resolveConstantPolicySource('vteam-plan')!.config.tools;
-      const s = buildSystemInstructions(plan, { resolvedTools: planTools });
+      // 显式 resolvedTools 缺 vteam_memory → 记忆段屏蔽（判据是工具，不是角色名）。
+      const s = buildSystemInstructions(developer, {
+        resolvedTools: { vteam_submit_artifact: 'allow' },
+      });
       expect(s).not.toContain(MEMORY_INSTRUCTION);
       expect(s).not.toContain('【记忆管理】');
-      expect(s).not.toContain('vteam_memory_list');
-      expect(s).not.toContain('vteam_memory_save');
+      expect(s).not.toContain('vteam_memory');
       // 非记忆段不受影响
       expect(s).toContain('【持久化目录】');
-      // 产出物段同判据（工具驱动）：plan 已放开 submit_artifact（2026-09-23）→ 该段照常注入
-      expect(s).toContain('【公开与归档】');
-      expect(s).toContain(ARTIFACT_SUBMISSION_INSTRUCTION);
       // resolvedTools 缺省 → 不屏蔽（存量/未知调用者行为逐字节不变）
-      expect(buildSystemInstructions(plan)).toContain('【记忆管理】');
+      expect(buildSystemInstructions(developer)).toContain('【记忆管理】');
     });
 
     describe('指令屏蔽由 resolved tools 驱动（todo 2：与 plan-mode 推导解耦）', () => {
       const identity: AgentIdentityInfo = {
-        id: 'a_plan',
-        name: '计划员',
-        role: 'plan',
+        id: 'a_developer',
+        name: '开发者',
+        role: 'developer',
         prompt: null,
         persona: null,
         agentKey: null,
@@ -2662,9 +2681,9 @@ describe('WorkerDispatcher', () => {
       const withTools = (tools: Record<string, 'allow' | 'ask' | 'deny'>) =>
         buildSystemInstructions(identity, { resolvedTools: tools });
 
-      it('(a) 计划员持有 vteam_memory_save → 仍注入【记忆管理】（判据是工具，不是 duty/角色名）', () => {
+      it('(a) 持有 vteam_memory → 仍注入【记忆管理】（判据是工具，不是 duty/角色名）', () => {
         const s = withTools({
-          vteam_memory_save: 'allow',
+          vteam_memory: 'allow',
           vteam_submit_artifact: 'allow',
         });
         expect(s).toContain(MEMORY_INSTRUCTION);
@@ -2672,7 +2691,7 @@ describe('WorkerDispatcher', () => {
         expect(s).toContain(ARTIFACT_SUBMISSION_INSTRUCTION);
       });
 
-      it('(b) 缺 vteam_memory_save 的非计划员 → 屏蔽【记忆管理】', () => {
+      it('(b) 缺 vteam_memory → 屏蔽【记忆管理】', () => {
         const s = buildSystemInstructions(
           { ...identity, role: 'developer' },
           { resolvedTools: { vteam_submit_artifact: 'allow' } },
@@ -2684,16 +2703,16 @@ describe('WorkerDispatcher', () => {
       it('(e) 产出物段：allow → 注入；缺项/deny → 屏蔽（双向）', () => {
         expect(
           withTools({
-            vteam_memory_save: 'allow',
+            vteam_memory: 'allow',
             vteam_submit_artifact: 'allow',
           }),
         ).toContain(ARTIFACT_SUBMISSION_INSTRUCTION);
-        expect(withTools({ vteam_memory_save: 'allow' })).not.toContain(
+        expect(withTools({ vteam_memory: 'allow' })).not.toContain(
           ARTIFACT_SUBMISSION_INSTRUCTION,
         );
         expect(
           withTools({
-            vteam_memory_save: 'allow',
+            vteam_memory: 'allow',
             vteam_submit_artifact: 'deny',
           }),
         ).not.toContain(ARTIFACT_SUBMISSION_INSTRUCTION);
@@ -2701,7 +2720,7 @@ describe('WorkerDispatcher', () => {
 
       it('ask 视为放行（与 worker guard isToolAllowed 同口径）', () => {
         const s = withTools({
-          vteam_memory_save: 'ask',
+          vteam_memory: 'ask',
           vteam_submit_artifact: 'ask',
         });
         expect(s).toContain('【记忆管理】');
@@ -2810,7 +2829,7 @@ describe('WorkerDispatcher', () => {
       expect(agentKeyToVteamAgentName('')).toBeNull();
       expect(agentKeyToVteamAgentName(null)).toBeNull();
       expect(isVteamAgentName('vteam-developer')).toBe(true);
-      expect(isVteamAgentName('vteam-plan')).toBe(true);
+      expect(isVteamAgentName('vteam-librarian')).toBe(true);
       expect(isVteamAgentName('developer')).toBe(false);
       expect(isVteamAgentName(null)).toBe(false);
     });
@@ -2862,7 +2881,6 @@ describe('WorkerDispatcher', () => {
         'architect',
         'developer',
         'tester',
-        'plan',
         'librarian',
       ]) {
         expect(roleLabelOfAgentKey(key)).toBe(key);
@@ -2903,7 +2921,6 @@ describe('WorkerDispatcher', () => {
         'architect',
         'developer',
         'tester',
-        'plan',
         'librarian',
       ]) {
         expect(
@@ -2992,24 +3009,6 @@ describe('WorkerDispatcher', () => {
       }
     });
 
-    it('persona 拼接：agent.persona=strict 时注入【性格】段（含安全阀文案），不改写 prompt', () => {
-      const s = buildSystemInstructions({ ...agent, persona: 'strict' });
-      expect(s).toContain('【性格】');
-      expect(s).toContain('附改进建议');
-      expect(s).toContain('【职责】负责需求拆解与文档化。'); // prompt 原样保留，未被性格污染
-    });
-
-    it('persona 为 null：不注入【性格】段（缺省/存量 agent 无性格，向后兼容）', () => {
-      const s = buildSystemInstructions(agent);
-      expect(s).not.toContain('【性格】');
-    });
-
-    it('persona 未知 key：renderPersonaSection 返回空串 → 不注入【性格】段且不抛错', () => {
-      const s = buildSystemInstructions({ ...agent, persona: 'unknown-key' });
-      expect(s).not.toContain('【性格】');
-      expect(s).toContain('【职责】负责需求拆解与文档化。');
-    });
-
     // ------------------------------------------------------------------
     // 成员级性格/专属提示词（Member.persona / Member.prompt / Member.promptMode）：
     // 成员是平台级实例 → 性格与专属提示词主来源在成员，Agent 维度保留为存量回退。
@@ -3019,16 +3018,12 @@ describe('WorkerDispatcher', () => {
     it('成员专属提示词 append（mode 缺省）：保留 Agent【职责】原文并追加【成员专属要求】，后置且早于【性格】', () => {
       const s = buildSystemInstructions(agent, {
         memberPrompt: '你只负责登录模块',
-        memberPersona: 'steady',
       });
       expect(s).toContain('【职责】负责需求拆解与文档化。');
       expect(s).toContain('【成员专属要求】你只负责登录模块');
-      // 位置：职责之后、性格之前
+      // 位置：职责之后
       expect(s.indexOf('【职责】负责需求拆解与文档化。')).toBeLessThan(
         s.indexOf('【成员专属要求】你只负责登录模块'),
-      );
-      expect(s.indexOf('【成员专属要求】你只负责登录模块')).toBeLessThan(
-        s.indexOf('【性格】'),
       );
     });
 
@@ -3045,21 +3040,6 @@ describe('WorkerDispatcher', () => {
       expect(s).toContain('【岗位职责】岗位框架：产品经理职责。');
     });
 
-    it('成员性格优先于 Agent 性格：memberPersona 非空覆盖 agent.persona，成员空/缺省回退 agent.persona', () => {
-      const base: AgentIdentityInfo = { ...agent, persona: 'steady' };
-      // 成员有性格 → 成员胜出，Agent 存量性格不生效
-      const s = buildSystemInstructions(base, { memberPersona: 'strict' });
-      expect(s).toContain('【性格】');
-      expect(s).toContain('以高标准验收');
-      expect(s).not.toContain('先复核信息再下结论');
-      // 成员无性格（null / 空白串视为未配置）→ 回退 agent.persona
-      for (const memberPersona of [null, '', '   '] as const) {
-        const fallback = buildSystemInstructions(base, { memberPersona });
-        expect(fallback).toContain('先复核信息再下结论');
-        expect(fallback).not.toContain('以高标准验收');
-      }
-    });
-
     it('agent.prompt 为空 + append：只注入【成员专属要求】，不造空【职责】段', () => {
       const s = buildSystemInstructions(
         { ...agent, prompt: null },
@@ -3073,7 +3053,6 @@ describe('WorkerDispatcher', () => {
       const baseline = buildSystemInstructions(agent);
       expect(
         buildSystemInstructions(agent, {
-          memberPersona: null,
           memberPrompt: null,
           memberPromptMode: null,
         }),
@@ -3106,8 +3085,8 @@ describe('WorkerDispatcher', () => {
       const s = buildSystemInstructions(agent);
       expect(s).toContain(ARTIFACT_SUBMISSION_INSTRUCTION);
       expect(s).toContain('vteam_submit_artifact');
-      expect(s).toContain('text/doc/file 三类');
-      expect(s).toContain('自动拉取归档');
+      expect(s).toContain('doc/file 提交工作目录下的 fileRef');
+      expect(s).toContain('平台自动拉取并归档');
       expect(s).toContain('vteam_group_post');
       // 自造计划域已下线：不再注入 plan_submit / plan_review 等提示词
       expect(s).not.toContain('plan_submit');
@@ -3130,7 +3109,7 @@ describe('WorkerDispatcher', () => {
 
     it('短工具名批量改真实名：面向模型的自然语言指引无裸短名（协议/注释除外）', () => {
       const noBareShort =
-        /(?<!vteam_)(group_post|notify_agent|chat_history|wecom_reply|submit_artifact|task_context|task_transition|question_confirm|task_create|memory_list|memory_save|team_view|my_profile|doclib|issue_create|issue_list|issue_get|issue_update|issue_transition)/;
+        /(?<!vteam_)(group_post|notify_agent|chat_history|wecom_reply|submit_artifact|task_context|task_transition|question_confirm|task_create|memory|team_view|doclib|issue)/;
       for (const text of [
         GROUP_TRIGGER_INSTRUCTION,
         TEAM_GROUP_TRIGGER_INSTRUCTION,
@@ -3202,21 +3181,14 @@ describe('WorkerDispatcher', () => {
       expect(section).not.toMatch(/(?<!vteam_)notify_agent/);
     });
 
-    it('性格段前空行：plan 外角色性格段前有空行分隔', () => {
-      const s = buildSystemInstructions({ ...agent, persona: 'steady' });
-      expect(s).toContain('\n\n【性格】\n');
-    });
-
-    it('段落分隔：协议段/身份/职责/性格之间均为空行分隔，且全文无三换行及以上', () => {
-      const s = buildSystemInstructions({ ...agent, persona: 'steady' });
+    it('段落分隔：协议段/身份/职责之间均为空行分隔，且全文无三换行及以上', () => {
+      const s = buildSystemInstructions(agent);
       // GLOBAL 内【群聊通知】与【@定向机制】之间空行分隔
-      expect(s).toContain('第二条完工消息。\n\n【@ 定向机制】');
+      expect(s).toContain('第二条 notify_agent）。\n\n【@ 定向】');
       // GLOBAL 内【@定向机制】与【@用户】之间空行分隔
-      expect(s).toContain('定向回复特定成员。\n\n【@用户】');
+      expect(s).toContain('（命中后对该用户高亮）。\n\n【Issue协作】');
       // 【你的身份】与【职责】之间空行分隔
       expect(s).toContain('必须填写你的实例 id（a_product）。\n\n【职责】');
-      // 性格段前为空行分隔
-      expect(s).toContain('\n\n【性格】\n');
       // 全文无三换行及以上（join 与段首前导换行不得叠出多余空行）
       expect(s).not.toMatch(/\n{3,}/);
     });
@@ -3283,10 +3255,10 @@ describe('WorkerDispatcher', () => {
       expect(roleNeedsIssueDetail(product.role)).toBe(true);
       const s = buildSystemInstructions(product, { issueDetail: true });
       expect(s).toContain(ISSUE_FULL_INSTRUCTION);
-      expect(s).toContain('vteam_issue_create');
-      expect(s).toContain('vteam_issue_transition');
-      expect(s).toContain('action: start/resolve/close/reopen/reject');
-      expect(s).toContain('assigneeInstanceId');
+      expect(s).toContain('vteam_issue');
+      expect(s).toContain('vteam_issue');
+      expect(s).toContain('transition: start/resolve/close/reopen/reject');
+      expect(s).toContain('transition: start/resolve/close/reopen/reject');
       // 一句版仍在（GLOBAL 恒带）
       expect(s).toContain('【Issue协作】');
     });
@@ -3305,8 +3277,9 @@ describe('WorkerDispatcher', () => {
         const s = buildSystemInstructions(architect, opts);
         expect(s).toContain('【Issue协作】');
         expect(s).not.toContain(ISSUE_FULL_INSTRUCTION);
-        expect(s).not.toContain('vteam_issue_create');
-        expect(s).not.toContain('action: start/resolve/close/reopen/reject');
+        expect(s).not.toContain(
+          'transition: start/resolve/close/reopen/reject',
+        );
       }
     });
 
@@ -11155,7 +11128,7 @@ describe('WorkerDispatcher', () => {
         .text as string;
       expect(prompt).toContain(TEAM_GROUP_TRIGGER_INSTRUCTION);
       expect(prompt).toContain('vteam_wecom_reply');
-      expect(prompt).toContain('其他团队工具不要传 taskId');
+      expect(prompt).toContain('团队直聊下不要调用');
       expect(prompt).not.toContain('禁止传递 taskId 参数');
       expect(prompt).not.toContain(GROUP_TRIGGER_INSTRUCTION);
       expect(prompt).not.toContain(
@@ -11363,9 +11336,7 @@ describe('WorkerDispatcher', () => {
       await d.dispatch(teamRequest() as any);
       const system = workerClient.execute.mock.calls[0][1].system as string;
       expect(system).toContain(TEAM_SYSTEM_RECEPTION_INSTRUCTION);
-      expect(system).toContain('vteam_wecom_reply');
-      expect(system).toContain('绝不传 taskId');
-      expect(system).toContain('tmm_ 前缀');
+      expect(system).toContain('开工三步');
     });
 
     it('Todo9 internal=true 经 dispatchAgentMention → execute.system 不含接待人格', async () => {

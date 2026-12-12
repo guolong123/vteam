@@ -178,7 +178,7 @@ describe('防回归：IdGeneratorService 前缀须有启动期 resync', () => {
     }
   });
 
-  it('已知关键前缀均已 resync（tmr/mr/pl 三例事故的固化）', () => {
+  it('已知关键前缀均已 resync（tmr/mr 两例事故的固化）', () => {
     const resynced = new Set<string>();
     for (const file of collectSourceFiles(SRC_ROOT)) {
       const text = fs.readFileSync(file, 'utf8');
@@ -189,7 +189,7 @@ describe('防回归：IdGeneratorService 前缀须有启动期 resync', () => {
         if (prefix !== null) resynced.add(prefix);
       }
     }
-    for (const p of ['tmr', 'mr', 'pl']) {
+    for (const p of ['tmr', 'mr']) {
       expect(resynced.has(p)).toBe(true);
     }
   });

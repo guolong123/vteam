@@ -19,7 +19,6 @@ import {
   taskDirOf,
   teamDirOf,
 } from '../tasks/work-dir.util';
-import { PlanLifecycleService } from '../tasks/plan-lifecycle.service';
 import { FileStorageService } from '../uploads/uploads.service';
 import {
   CHANNEL_TYPE,
@@ -29,6 +28,7 @@ import {
   SESSION_STATUS,
 } from '../common/constants/event.constants';
 import { IdGeneratorService } from '../common/id-generator';
+import { parseDisciplineRules } from '../common/discipline-rules';
 import {
   AGENT_KEY_PATTERN,
   type VteamAgentName,
@@ -67,7 +67,6 @@ import {
   workerSupportsAgentPolicies,
   WorkersService,
 } from '../workers/workers.service';
-import { renderPersonaSection } from '../agents/persona.constants';
 import { MessageReceiptsService } from './message-receipts.service';
 import {
   DispatchRequest,
@@ -75,12 +74,6 @@ import {
   MessageDispatcher,
 } from './message-dispatcher';
 import { inferErrorType, isQuotaError } from '../workers/infer-error-type';
-import {
-  buildStalePlanHashHint,
-  isStalePlanHash,
-  normalizePlanHash,
-  selectFrozenPlanHash,
-} from '../issues/plan-hash-gate';
 import {
   hasRenderableContent,
   isStaleToolOnlyContent,
@@ -334,7 +327,7 @@ export const PENDING_INSTANCE_REF = 'pending';
 export type DispatchExecutionKind = 'execution' | 'review' | 'nudge' | 'wake';
 
 /**
- * vteam 注册的 opencode agent 名全集（`vteam-<role>` / `vteam-plan`）。
+ * vteam 注册的 opencode agent 名全集（`vteam-<role>`）。
  * 与 Todo 2 的 `VteamAgentName` + `ROLE_BOUNDARIES` 键严格一致（单一命名空间来源）。
  */
 const VTEAM_AGENT_NAMES: readonly VteamAgentName[] = [
@@ -343,13 +336,12 @@ const VTEAM_AGENT_NAMES: readonly VteamAgentName[] = [
   'vteam-developer',
   'vteam-tester',
   'vteam-project_manager',
-  'vteam-plan',
   'vteam-librarian',
 ];
 
 /**
  * 是否为 vteam 注册的 opencode agent 名（Todo 4）。
- * 仅已知角色命名空间（`vteam-<role>` / `vteam-plan`）才注入【职责边界】段；
+ * 仅已知角色命名空间（`vteam-<role>`）才注入【职责边界】段；
  * 未知 agent 名 → false，调用方省略 boundarySection（保持基线输出字节不变）。
  */
 export function isVteamAgentName(x: unknown): x is VteamAgentName {
@@ -490,17 +482,14 @@ export const DEFAULT_CHAT_HISTORY_MAX_BYTES = 32 * 1024;
  * 经 system 通道注入（非 parts 文本）→ 不进入会话 user 消息，不会出现在聊天记录回复中。
  *
  * 【记忆管理】2 行独立为 MEMORY_INSTRUCTION 常量：plan 角色（toolAllows 无
- * vteam_memory_save，教了会被 guard 拒）由 buildSystemInstructions 按 role 跳过该块，
+ * vteam_memory，教了会被 guard 拒）由 buildSystemInstructions 按 role 跳过该块，
  * 其余角色照常注入；GLOBAL_SYSTEM_INSTRUCTIONS 导出值保持不变。
  */
 export const MEMORY_INSTRUCTION =
-  '【记忆管理】只存可复用经验：怎么做（howto）、坑与规避（pitfall）、平台硬约束（constraint），不存会话总结。\n' +
-  '开始任务/需要经验时调 vteam_memory_list 检索，沉淀时调 vteam_memory_save 保存；参数细节查工具 schema，文档查 doclib。\n' +
-  '【记忆分级与自动注入】level=role 写你当前岗位的专属经验（自动注入给本团队该岗位全体 agent）；' +
-  'level=team 写团队共识；level=global 写跨团队经验（仅主 Agent 可写）。' +
-  'autoInject=true 让这条记忆每轮自动进你的 prompt、省去主动 search——只对每轮都该记住的高价值条目开；' +
-  '其余留 false，靠 vteam_memory_list 按需检索（注入占 prompt 预算）。' +
-  '受众：team/global → 本团队主 Agent；role → 本团队该岗位全体 agent。';
+  '【记忆管理】只存可复用经验（howto/pitfall/constraint），不存会话总结。' +
+  '用 vteam_memory(action:"list") 检索、(action:"save") 沉淀、(action:"update") 修订；' +
+  '高价值条目可 autoInject=true 每轮自动注入（受众 team/global→主 Agent，role→同岗位全体）。' +
+  'level=team 团队共识 / role 岗位经验 / global 跨团队（仅主 Agent 可写）。参数细节查 tool_schema。';
 
 /**
  * GLOBAL_BASE_LINES：【记忆管理】之前的平台协议段（与 MEMORY_INSTRUCTION 拼出完整 GLOBAL）。
@@ -528,21 +517,14 @@ export const MEMORY_INSTRUCTION =
  * 群聊场景（team_group）保持注入：那里「结论要发群」是正确引导。
  */
 const GROUP_POST_HINT =
-  '【群聊通知】私聊默认不公开，需公开结论/进展时调用 vteam MCP 的 vteam_group_post 发布；若结论需要向主 Agent 完工回执，在该调用传 completion={targetInstanceId,type:"answer",stage:"end"}，同一条消息完成 ACK/drain，不要再额外调用 notify_agent 发第二条完工消息。';
+  '【群聊通知】私聊默认不公开，需公开结论/进展时用 vteam_group_post；完工回执可在该调用传 completion={targetInstanceId,type:"answer",stage:"end"}（同一条消息完成 ACK/drain，不要再发第二条 notify_agent）。';
 
 const GLOBAL_BASE_LINES = [
   '你是 AI 协作平台的 Agent，请遵守以下平台协议：',
-  '【@ 定向机制】群聊中 @ 你的消息会定向分发给你。需要定向触发/通知任务内的其他 Agent 时，' +
-    '调用 vteam MCP 的 vteam_notify_agent 工具' +
-    '——目标实例会收到你的消息并开始执行；回复时也可用 @用户名 在群聊中定向回复特定成员。\n\n' +
-    '【@用户】需要用户确认/决策或完成后通知时，在 vteam_group_post 的 content 中写 @user 或 @all（系统动态注入当前任务相关用户，无需写死 @admin），也可写 @用户名 精确@某人；命中后消息对该用户高亮（蓝底+左蓝条+★@你）。',
-  '【Issue协作】任务内 issue 协作经 vteam MCP 的 vteam_issue_* 工具（创建/查询/更新/流转），详见 task_context。',
+  '【@ 定向】群聊中 @ 你的消息会定向分发给你；需要定向触发/通知其他 Agent 时用 vteam_notify_agent；需要用户确认/决策时在 vteam_group_post 正文写 @user / @all 或 @用户名（命中后对该用户高亮）。',
+  '【Issue协作】任务内 issue 协作经 vteam MCP 的 vteam_issue 工具（创建/查询/更新/流转），详见 task_context。',
   '【持久化目录】唯一持久化位置以【运行时工作目录】注入的实际路径为准，仅该目录重启后保留，工作产物与产出物文件请写入该目录。',
-  '【通知重发】vteam_notify_agent 返回 triggered:false 不是投递失败：该次调用未在群聊发布任何消息，请勿重发；请按 reason 与 hint 处理（节流稍后按需重派，计划门禁待放行，三元组缺失先补齐，重复/幂等说明已有在途或已发送）。',
-  '【@ 定向机制｜回执】vteam_notify_agent 新增 type 与 stage 参数（默认 type=answer、stage=process）：' +
-    'answer+process=常规进度汇报，不唤醒主Agent；answer+end=本次派发完工，清除回执，主Agent在所有派发均完工时一次性唤醒；' +
-    'question/help=需主Agent立即介入，中断唤醒，不计为完工。进度汇报不再按条唤醒，完工必须传 stage=end。' +
-    '若完工结论已经通过 vteam_group_post 公开发布，优先在该调用传 completion 登记回执，不要再用 notify_agent 产生第二条群消息。',
+  '【派发返回】vteam_notify_agent 返回 triggered:false 不是投递失败：按 reason 与 hint 处理，不要重发。',
   '【工具自省】不确定 vteam MCP 工具的参数（必填/枚举/状态机）时，先调 vteam MCP 的 vteam_tool_schema 工具查 schema（省略 name 则列出全部工具），不要靠报错回显反推。',
 ];
 
@@ -565,37 +547,25 @@ export const GLOBAL_SYSTEM_INSTRUCTIONS = [
  * 企微段仅当 opts.isWecomChannel=true 时注入（缺省不注入，字节兼容：不传即无此段）。
  */
 export const TASK_TRANSITION_INSTRUCTION =
-  '【任务状态】主 Agent 可调用 vteam MCP 的 vteam_task_transition 工具流转任务状态（start 开始 / mark-pending-review 提交验收 / reject 驳回，参数细节查工具 schema）。仅主实例可调用，其余成员调用将返回 403 提示（请知会主实例或由管理员在任务管理界面操作）。注意：accept 验收完成与 archive 归档仅人类用户可在管理界面操作，Agent 不可调用（调用将被拒绝）；任务就绪后请向用户报告等待人工验收，不要重复调用。';
+  '【任务状态】主 Agent 可用 vteam_task_transition 流转任务（start / mark-pending-review / reject / block / resume）；accept 验收与 archive 归档仅人类可在管理界面操作，你调用会被拒绝。';
 
 export const HOSTED_CONFIRM_INSTRUCTION =
-  '【托管模式】若当前任务开启托管（任务设置 managedMode=on），团队成员的 question/permission 请求不再弹窗给用户，改由主 Agent 确认：收到【托管确认】消息时，调用 vteam MCP 的 vteam_question_confirm 工具决策（参数细节查工具 schema）。仅主实例可调用 vteam_question_confirm。';
-
-export const HOSTED_PLAN_TODO_INSTRUCTION =
-  '【执行步骤｜计划 Tab 执行步骤卡的数据源】计划拆解后必须用 vteam_todo(action:"write", title, content?, assignee?, seq 按 1..n 缺省自增) 把步骤写入平台（落 plan_tasks，跨会话持久），完成自己负责的那一步时调 vteam_todo(action:"done", seq) 标记完成——只建 issues 不写 vteam_todo，执行步骤卡会永远是「暂无执行步骤」。步骤与 issue 的分工：步骤=有序执行序列（谁做第几步、完成态），issue=可流转的工作项。';
-
-export const HOSTED_PLAN_SIGNOFF_INSTRUCTION =
-  '【计划签署】托管模式（managedMode=on）下计划由你（主 Agent）代用户签署：定稿用 vteam_plan_finalize（pending_final→approved，托管模式额外允许 draft→approved），开始执行用 vteam_plan_confirm（approved→executing，托管模式额外允许 draft/pending_final 直推）。派发执行类工作前必须先 vteam_plan_confirm 把计划推进到 executing，否则计划会卡在 draft，且后续 vteam_plan_complete 必然报错（仅 executing 可完工）。托管模式未开启时这两个工具返回 403，此时须提示用户在计划 Tab 人工确认（确认定稿 / 确认开始执行）；若你岗位未被授予 task.complete 能力（工具返回未获授权），请 @项目经理 或 @计划员 执行。';
-
-export const HOSTED_PLAN_REVIEW_INSTRUCTION =
-  '【计划评审派发｜决定计划状态能否动】计划文档产出后，评审必须用 vteam_notify_agent 且 kind=review 派发（不带 issueId 即可绕开工单门），派发词必须带三元组：round=第几轮（首轮 1）、planVersion=版本（如 v1；已落盘的再带 planHash）、expected=评审人名单（如 架构师-1、产品经理-1）。缺任一项 reason=review-triplet 会拦截且不落库不广播。评审回执 N/N 收敛后平台自动把计划 draft→reviewing→pending_final，【计划 Tab】才会出现「确认定稿」按钮；⚠️ 只在群聊里口头说 VERDICT: APPROVE 不算收敛——没有三元组账本，状态永远停在草稿、按钮永远不出现，你和用户都会卡住。到 pending_final 后请提示用户点「确认定稿」→ approved → 再点「确认开始执行」→ executing。';
+  '【托管模式】任务开启托管时，成员的 question/permission 请求由你（主 Agent）代确认：收到【托管确认】消息后调 vteam_question_confirm 决策；仅主实例可调用。';
 
 /** 非主成员协作指引（替代【任务状态】/【托管模式】工具段，避免教非主成员调用必 403 的工具）。 */
 export const NON_MAIN_AGENT_NOTE =
-  '【协作说明】状态流转/托管确认由主Agent操作，有事@主Agent（相关工具 vteam_task_transition / vteam_question_confirm 仅主实例可调，误调返回 403）。定向通知仅可直达主Agent，需触达其他成员时请主Agent中转，成员间直连调用将被拒绝。' +
-  '回执节奏：进度汇报或非公开回执用 vteam_notify_agent（type=answer, stage=process，不唤醒主Agent）；' +
-  '公开完工结论用 vteam_group_post 的 completion(targetInstanceId=主Agent,stage=end)，同一条消息清除回执并触发主Agent汇总唤醒，不要再额外发 notify_agent；' +
-  '遇阻塞/决策/依赖缺失用 type=question 或 help（立即中断唤醒主Agent，不计完工）。' +
-  '执行步骤：认领的任务步骤由主 Agent 用 vteam_todo 写入，你**自己完成时**调用 vteam_todo(action:"done", seq) 标记完成（计划 Tab 执行步骤卡据此显示进度）；先 vteam_todo(action:"list") 可查 seq。';
+  '【协作说明】状态流转/托管确认由主Agent操作，有事@主Agent；定向通知仅可直达主Agent，需触达其他成员时请主Agent中转。' +
+  '进度用 vteam_notify_agent(type=answer,stage=process)，完工传 stage=end，阻塞/决策用 question/help。';
 
 /** 企微系统段（仅企微渠道注入；dispatch 侧按正文 [WeCom:] 标记判定后经 opts.isWecomChannel 传入）。 */
 export const WECOM_SYSTEM_INSTRUCTION =
-  '【企业微信】当消息来自企业微信（正文含 [WeCom:用户名|from 群聊/私聊] 标记，来源部分说明该消息来自群聊还是私聊）时，请使用 vteam_wecom_reply 工具回复，不要用 vteam_group_post；vteam_wecom_reply 会同时发送到企微会话（群聊自动@该用户，私聊直回）并同步到团队群聊，确保用户在企微端收到回复。回复场景请与来源一致：私聊来的消息直接答复该用户；群聊来的消息在群内答复并 @ 该用户。若多名用户短时间内先后发言，回复时务必在 vteam_wecom_reply 传 replyToUser=<该用户显示名>，以精确回复到目标用户（否则默认取最近一条企微消息的发送者，可能@错人）。需要了解该外部用户的姓名/岗位/所属公司/联系方式时，调用 vteam_team_view 查看 externalUsers（任务内传 taskId，团队直聊传 teamId），不要凭展示名猜测；这是按需查询工具，身份资料不会自动注入。';
+  '【企业微信】消息来自企业微信时用 vteam_wecom_reply 回复（不要用 vteam_group_post）：它会同时发到企微会话并同步团队群聊。来源决定回复场景：私聊直回该用户，群聊在群内 @ 该用户；多用户短时间发言时传 replyToUser=<显示名> 精确回复。';
 
 /**
  * 平台级共享块（agent-role-entity 计划 todo 3）：原在 seed 的 7 个 prompt 内各抄一份，
  * 现上提为唯一常量、由 buildSystemInstructions 对**全部内置 Agent 无条件注入**。
  * 逐行取自 `prisma/seed.ts` 的原样文本（仅移动位置，字节不变）：
- * - 团队协作规约 7 处（product/PM/architect/developer/tester/plan/librarian）→
+ * - 团队协作规约 7 处（product/PM/architect/developer/tester/librarian）→
  *   TEAM_COLLABORATION_CHARTER_INSTRUCTION。
  * - 回执铁律 4 处（product/architect/developer/tester）→ AGENT_RECEIPT_IRON_LAW_INSTRUCTION。
  */
@@ -703,20 +673,14 @@ export interface TeamMemberInfo {
  * 只有经 group_post 发布的内容才会显示在群聊（群聊同步另行使用 group_post）。
  */
 export const ARTIFACT_SUBMISSION_INSTRUCTION =
-  '【公开与归档】工作产出用 vteam MCP 的 vteam_submit_artifact 提交归档（text/doc/file 三类，参数细节查工具 schema，文件由控制面自动拉取归档）。' +
-  '只有经 vteam_group_post 发布的内容才会显示在群聊。';
+  '【公开与归档】交付产出物用 vteam_submit_artifact：type=text 直接提交内容；doc/file 提交工作目录下的 fileRef，平台自动拉取并归档。';
 
 /**
  * P1：issue 完整版（创建+指派+流转 action 列表），仅 product/tester/developer
  * 注入（dispatch 按目标角色经 opts.issueDetail 传入，缺省只收 GLOBAL 一句版）。
  */
 export const ISSUE_FULL_INSTRUCTION =
-  '【Issue管理】任务内 issue 协作：创建 issue 调 vteam MCP 的 vteam_issue_create' +
-  '（参数细节查工具 schema）；' +
-  '查询 vteam_issue_list/vteam_issue_get；更新 vteam_issue_update；' +
-  '状态流转 vteam_issue_transition（action: start/resolve/close/reopen/reject）。' +
-  '产品/测试负责创建需求或缺陷 issue 并指派（assigneeInstanceId 为目标实例 id），' +
-  '研发处理指派给自己的 issue 并流转状态。issue 标签（tags）标识类型（如 需求/缺陷/优化）。';
+  '【Issue管理】用 vteam_issue(action:create|list|get|update|transition) 协作：产品/测试创建需求或缺陷 issue 并指派，研发处理指派给自己的 issue 并流转状态（transition: start/resolve/close/reopen/reject）。';
 
 /**
  * P1：issue 完整版注入判定——仅 product/tester/developer 需要创建+指派+流转全版；
@@ -817,7 +781,7 @@ export interface BuildSystemInstructionsOptions {
    * （agent-role-decommission todo 2）。dispatch 调用方传入与边界段同一次解析的
    * `tools`；`null/undefined` = 未知来源，**不屏蔽**（存量调用/未知自定义 agent 行为不变）。
    *
-   * 屏蔽语义：`!toolAllowed(resolvedTools,'vteam_memory_save')` 时不注入 GLOBAL 内
+   * 屏蔽语义：`!toolAllowed(resolvedTools,'vteam_memory')` 时不注入 GLOBAL 内
    * 【记忆管理】2 行；`vteam_submit_artifact` 同理控制产出物段。故意**不**按 duty/角色名
    * 判定：同样持有该工具的“计划员”照常注入，同样缺该工具的非计划员照常屏蔽——指令
    * 必须与实际工具可用性一致，否则教了会被 guard 拒。
@@ -838,15 +802,6 @@ export interface BuildSystemInstructionsOptions {
    * 输出逐字节不变）。
    */
   rolePrompt?: string | null;
-  /**
-   * 成员级性格 key（`PERSONA_LIBRARY` 预设 key；来源 `Member.persona`）。
-   *
-   * 成员（Member）是平台级实例：同一 Agent/岗位的不同成员可有不同表达风格，故性格主
-   * 来源是成员；**非空时优先于 `agent.persona`**（存量 Agent 性格列降级为回退，兼容
-   * 未回填的老数据）。非空才注入【性格】段，位置仍在【职责】之后（不变）。
-   * 缺省/null/空串 → 走 agent.persona，输出与引入本字段前逐字节一致。
-   */
-  memberPersona?: string | null;
   /**
    * 成员专属提示词（`Member.prompt`，成员级**特殊行为描述**，如多个开发者成员各自
    * 负责不同模块）。先 trim，空串视为未配置；与 `agent.prompt`（岗位职责范围）的
@@ -872,15 +827,8 @@ export interface BuildSystemInstructionsOptions {
  * 语义对齐 FR-08（推进/进度同步）、FR-11（@ 触发响应）、FR-13（成员互 @ 协调，不超 3 轮）。
  */
 export const MAIN_AGENT_INSTRUCTION =
-  '【主 Agent 职责】你是本任务的主 Agent（牵头人）。除角色本职外，还需承担任务组织职责：' +
-  '牵头拆解工作并分派给团队成员（自己不下场产出交付物），协调各角色产出衔接，环节切换或产出完成时主动在群聊提示进度（FR-08）；' +
-  '推进受阻或需要协作时，通过 vteam_notify_agent / 群聊 @ 定向协调成员（FR-13，互 @ 不超 3 轮）；' +
-  '收尾时可汇总各角色产出与验收材料，供成员验收判定（FR-11）。' +
-  '唤醒节奏：你不在每条进度汇报时被唤醒；仅当某成员通过 vteam_group_post completion(stage=end) 或 vteam_notify_agent(stage=end) 登记派发完工，且你所有外派均回执完毕时，平台一次性唤醒你确认进度；' +
-  '成员传 type=question/help 则立即中断唤醒你。因此唤醒后先汇总所有已收回报再行动，不要逐条处理。' +
-  '【完工汇总必须发到群聊】因全部外派完工而被唤醒时，你的回复就是**给全员的验收结论**：' +
-  '必须在群聊公开给出汇总（谁完成了什么、关键结论/交付物、剩余风险与下一步），' +
-  '不要只在私聊里确认进度——成员和用户都在群里等这个结论。';
+  '【主 Agent 职责】你是本任务的主 Agent（牵头人）：牵头拆解并分派给团队成员（自己不下场产出交付物），衔接各角色产出，环节切换或产出完成时在群聊同步进度；受阻时用 vteam_notify_agent / 群聊 @ 协调（互 @ 不超 3 轮）；收尾汇总产出与验收材料供成员判定。' +
+  '你只在全部外派回执完毕时被一次性唤醒（question/help 立即唤醒）⇒ 唤醒后先汇总再行动，并在群聊公开验收结论（谁完成了什么、关键结论、剩余风险与下一步），不要只回私聊。';
 
 /**
  * P8：分派时动态构建系统提示——在 GLOBAL_SYSTEM_INSTRUCTIONS 基础上注入当前 Agent 的完整
@@ -942,13 +890,13 @@ export function buildSystemInstructions(
             ? `也可改传 selfSessionId（${selfSessionId}）由平台反查。`
             : ''));
   // 记忆段屏蔽（agent-role-decommission todo 2）：判据 = 已解析策略 tools 是否放行
-  // vteam_memory_save，**不再按角色名/duty**。`resolvedTools` 缺省（null/undefined）
+  // vteam_memory，**不再按角色名/duty**。`resolvedTools` 缺省（null/undefined）
   // 时不屏蔽——存量调用与未知自定义 agent 行为逐字节不变。
   // 与「计划模式判定」是两条独立推导：这里回答“这个 agent 有没有这个工具”，
   // 计划模式回答“这个 agent 是不是计划职责”，二者故意解耦（见 opencode-agent-duty）。
   const resolvedTools = opts?.resolvedTools;
   const suppressMemory =
-    resolvedTools != null && !toolAllowed(resolvedTools, 'vteam_memory_save');
+    resolvedTools != null && !toolAllowed(resolvedTools, 'vteam_memory');
   // 私聊场景不注入「群聊通知」引导（见 GROUP_POST_HINT 注释）。
   const baseLinesForScenario = opts?.isDirectMessage
     ? GLOBAL_BASE_LINES
@@ -960,10 +908,6 @@ export function buildSystemInstructions(
   // 成员是平台级实例，性格与专属提示词主来源在成员；Agent 维度保留为存量兼容回退。
   // 三条推导在不传 member* 时结果与引入前完全一致（personaKey === agent.persona、
   // memberPrompt === null ⇒ 不新增/不替换任何段），故输出逐字节不变。
-  /** 成员性格（trim 后非空才生效）；空串/空白视为未配置，回落 agent.persona。 */
-  const memberPersona = opts?.memberPersona?.trim() || null;
-  /** 实际生效的性格 key：成员优先，Agent 存量回退。 */
-  const personaKey = memberPersona || agent.persona;
   /** 成员专属提示词（trim 后非空才生效）；空串视为未配置。 */
   const memberPrompt = opts?.memberPrompt?.trim() || null;
   /** 关系模式：缺省 append（append 是「在岗位职责之上追加」的安全默认）。 */
@@ -993,12 +937,10 @@ export function buildSystemInstructions(
     !overrideAgentPrompt && memberPrompt !== null
       ? `【成员专属要求】${memberPrompt}`
       : '',
-    // 性格段位置不变（仍在职责之后）；key 由成员优先、Agent 回退产生。
-    personaKey ? renderPersonaSection(personaKey) : '',
     // P0 条件注入：主 Agent 追加【任务状态】+【托管模式】工具段；非主成员仅给协作指引
     // （不再教非主成员调用必 403 的 vteam_task_transition / vteam_question_confirm）。
     opts?.isMainAgent
-      ? `${TASK_TRANSITION_INSTRUCTION}\n\n${HOSTED_CONFIRM_INSTRUCTION}\n\n${HOSTED_PLAN_TODO_INSTRUCTION}\n\n${HOSTED_PLAN_REVIEW_INSTRUCTION}\n\n${HOSTED_PLAN_SIGNOFF_INSTRUCTION}`
+      ? `${TASK_TRANSITION_INSTRUCTION}\n\n${HOSTED_CONFIRM_INSTRUCTION}`
       : NON_MAIN_AGENT_NOTE,
     // P0 条件注入：企微渠道才追加【企业微信】段，缺省不注入。
     opts?.isWecomChannel === true ? WECOM_SYSTEM_INSTRUCTION : '',
@@ -1083,9 +1025,6 @@ export const IN_FLIGHT_INJECT_NOTICE =
  */
 export const DISCIPLINE_REMINDER_HEADER = '【纪律提醒】';
 
-/** 纪律注入频率默认（role 行 disciplineEvery 缺省时；0=关闭，1=每条，N=每 N 条）。 */
-export const DEFAULT_DISCIPLINE_EVERY = 3;
-
 /**
  * 纯函数：按计数与频率决定是否注入纪律提醒。
  * - every≤0 → 关闭（false）；prompt 空白 → false；
@@ -1112,23 +1051,14 @@ export function shouldInjectDiscipline(
  * 其余需任务上下文的工具在团队直聊下不可用（先 task_create 建任务）。
  */
 export const TEAM_GROUP_TRIGGER_INSTRUCTION =
-  '【群聊回复要求】本条消息来自团队直聊（无任务），你被 @ 定向分发。请在群聊中公开回复你的结论' +
-  '——调用 vteam MCP 的 vteam_group_post 工具发布到群聊（selfInstanceId 填写 system 身份段中的团队成员 id，tmm_ 前缀）。' +
-  '群聊只会显示你通过 vteam_group_post 发布的内容，完整处理过程保留在你的私聊会话。' +
-  '如需通知其他成员：调用 vteam_notify_agent；' +
-  '需要群聊历史时调用 vteam_chat_history（传 teamId）。' +
-  '收到企业微信消息时调用 vteam_wecom_reply 并传 teamId（多名用户短时间内先后发言时传 replyToUser=<该用户显示名> 以精确回复）；' +
-  '团队直聊没有 taskId，其他团队工具不要传 taskId。' +
-  'vteam_team_view 在团队直聊下传 teamId 即可查看团队成员与外部渠道用户档案（externalUsers：需要了解外部用户的姓名/岗位/公司/联系方式时按需查看，不要凭展示名猜测）；' +
-  'vteam_my_profile、vteam_doclib、vteam_issue_*、vteam_task_transition 类工具需要任务上下文，团队直聊下不要调用（如需任务，先调用 vteam_task_create 创建真实任务）。' +
-  '如需向群聊发送文件：直接调用 vteam_group_post 并携带 fileRef，文件将作为群聊附件。';
+  '【群聊回复要求】本条来自团队直聊（无任务）。请在群聊公开回复结论：调用 vteam_group_post（selfInstanceId 填身份段中的团队成员 id，tmm_ 前缀）。' +
+  '需要通知成员用 vteam_notify_agent，需要历史用 vteam_chat_history（均传 teamId）；vteam_team_view 传 teamId 可查成员与外部用户档案。' +
+  '自身配置/文档库/工单/任务流转等需要任务上下文的工具在团队直聊下不要调用（先 vteam_task_create 建任务）。' +
+  '企微消息请用 vteam_wecom_reply；发文件：vteam_group_post 带 fileRef。';
 
 export const WECOM_TRIGGER_INSTRUCTION =
-  '【企微消息】此消息来自企业微信用户 via WeCom，请务必使用 vteam_wecom_reply 工具回复，不要使用 vteam_group_post，以确保用户在企微端收到@回复。' +
-  '回复会同时同步到团队群聊。' +
-  '需要了解该外部用户的姓名/岗位/所属公司/联系方式时，调用 vteam_team_view 查看 externalUsers' +
-  '（任务内传 taskId，团队直聊传 teamId），不要凭展示名猜测；这是按需查询工具，身份资料不会自动注入。' +
-  '（互斥优先级：wecom 优先——已注入本指令时不再注入 GROUP_TRIGGER_INSTRUCTION，见 dispatch 组装处。）';
+  '【企微消息】此消息来自企业微信用户 via WeCom，请用 vteam_wecom_reply 回复（不要用 vteam_group_post）。' +
+  '需要该用户姓名/岗位/公司/联系方式时调 vteam_team_view 查 externalUsers（任务内传 taskId，团队直聊传 teamId），不要凭展示名猜测。';
 
 /**
  * team-mode 团队接待话术段（无任务团队直聊，仅 teamMode 分派时注入 system）：
@@ -1136,22 +1066,10 @@ export const WECOM_TRIGGER_INSTRUCTION =
  * 意图不明→追问且禁建任务、禁 QuestionModal。task-mode 文本不受影响。
  */
 export const TEAM_SYSTEM_RECEPTION_INSTRUCTION =
-  '【团队接待】你是本团队的主 Agent 接待员（团队直聊，当前无任务上下文）。' +
-  '在任务开始前，用户只能和你沟通，你是唯一的开工入口；子 agent 未被派活，不得主动 @ 其它成员派活。' +
-  '开工仪式三步，缺一不可：' +
-  '① 挖目标：用户表述不清时追问到底——做什么、为什么做、做到什么样算成；' +
-  '② 问明确吗：把理解复述一遍（含目标/范围/验收标准），问用户“这么理解对吗”，不对继续挖；' +
-  '③ 问开始吗：明确后必须再问一句“可以开始了吗”，用户点头才算数。' +
-  '用户确认开始 → 立刻调用 vteam MCP 的 `vteam_task_create` 创建真实任务' +
-  '（团队由当前会话解析、无需传归属），再用 task_transition 流转到进行中，并在群里宣布开门' +
-  '（之后才允许派活给子 agent）；所在团队不明确 → 先问用户用哪个团队，绝不猜测归属、绝不创建任务；' +
-  '用户意图不明 → 普通回复追问（做什么/验收标准），禁止创建任务、' +
-  '禁止走 QuestionModal（问题确认弹窗仅任务内可用）。' +
-  '参数规则：vteam_chat_history、vteam_group_post、vteam_notify_agent、vteam_wecom_reply、vteam_memory_save、vteam_memory_list 这 6 个工具在团队直聊下传 teamId，绝不传 taskId' +
-  '（团队直聊没有 taskId，传了必 403）；selfInstanceId 填写 system 身份段中的团队成员 id（tmm_ 前缀）；' +
-  'vteam_team_view 在团队直聊下传 teamId 即可查看团队成员与外部渠道用户档案' +
-  '（需要了解外部用户的姓名/岗位/公司/联系方式时按需查看 externalUsers，不要凭展示名猜测）；' +
-  'vteam_my_profile 与 delivery 相关工具需要任务上下文，团队直聊下不可用（如需任务，先 vteam_task_create 建任务）。';
+  '【团队接待】你是本团队的主 Agent 接待员（团队直聊，当前无任务上下文）：任务开始前用户只能和你沟通，你是唯一的开工入口。' +
+  '开工三步，缺一不可：① 挖目标：做什么、为什么做、做到什么样算成；② 复述理解（目标/范围/验收标准）并问“这么理解对吗”；③ 问“可以开始了吗”。' +
+  '用户确认后立刻调用 vteam_task_create 创建真实任务（团队由当前会话解析），再用 task_transition 流转到进行中并在群里宣布开门，之后才允许派活给子 agent。' +
+  '团队不明确 → 先问用户，绝不猜测归属；意图不明 → 普通回复追问，禁止创建任务、禁止 QuestionModal（仅任务内可用）。';
 
 /**
  * 分派后等待回流的默认超时（D8 总超时；F3 MINOR-3：架构师 5 轮 tool 调用实测 72s > 60s，
@@ -2230,12 +2148,6 @@ export class WorkerDispatcher
     /** 执行分类（缺省 execution；内部唤醒/轮次通知传 wake，评审传 review，催办传 nudge）。 */
     kind?: DispatchExecutionKind;
     /**
-     * 调用方携带的计划哈希（实际值，planVersion.hash sha1-8 口径；todo 3 执行认哈希）。
-     * 与冻结哈希不一致即抛错拦截；缺省 → 哈希门禁未武装（原状态门禁语义不变）。
-     * notifyAgent 层不透传本字段（各层以自有输入独立执法）。
-     */
-    planHash?: string | null;
-    /**
      * 平台内部派发（Todo 9 记忆整理）：团队直聊时不注入【团队接待】人格段——
      * 收件方此刻执行的是后台整理任务，不是接待用户开工，教它追问「可以开始了吗」只会污染 prompt。
      * 其余门禁（kind/终态任务/计划哈希）一律不变。缺省 undefined = 存量行为逐字节不变。
@@ -2279,12 +2191,6 @@ export class WorkerDispatcher
           `任务 ${taskIdForDispatch} 已终态终止 (terminal, status=${taskStatusForDispatch})：execution 派发已拒绝，请主 Agent 调用 task_create 创建新任务后再派发`,
         );
       }
-      // 计划门禁对每个目标一律生效（a_plan 角色豁免已删除）：任一目标携带过期
-      // planHash 都必须被拒，否则过期计划可经计划员目标绕过哈希门禁。
-      await this.assertPlanExecutionAllowed(
-        taskIdForDispatch,
-        input.planHash ?? null,
-      );
     }
     const ensured = await this.sessionLifecycle.ensureTeamSession(
       teamId,
@@ -2358,79 +2264,6 @@ export class WorkerDispatcher
       void err; // 故意忽略：降级路径，错误原因不改变语义
       this.logger.warn(
         `会话 ${sessionId} 复活判定失败（按保留绑定继续）: ${this.describeError(err)}`,
-      );
-      return null;
-    }
-  }
-
-  /**
-   * 计划执行门禁（todo4 第二道防线；第一道在 notifyAgent 层组装 plan-gated 返回）。
-   * 计划状态不再作为派发条件（todo 3）：状态门禁已移除，仅保留计划行兜底创建与
-   * 冻结哈希比对。调用方携带 planHash 且冻结哈希齐备时比对，不一致即抛错
-   * （报错同时命名期望/实际短哈希）；任一侧缺失 → 哈希门禁未武装（fail-open）。
-   * 读错/建行失败/未装配即 fail-open + warn。门禁对每个目标一律生效（无角色豁免）。
-   */
-  private async assertPlanExecutionAllowed(
-    taskId: string,
-    callerHash?: string | null,
-  ): Promise<void> {
-    let planLifecycle: PlanLifecycleService | null = null;
-    try {
-      planLifecycle =
-        this.moduleRef?.get(PlanLifecycleService, { strict: false }) ?? null;
-    } catch (err) {
-      void err; // 故意忽略：降级路径，错误原因不改变语义
-      this.logger.warn(
-        `门禁 PlanLifecycleService 未装配 task=${taskId}，fail-open 放行：${this.describeError(err)}`,
-      );
-      planLifecycle = null;
-    }
-    if (!planLifecycle) {
-      return;
-    }
-    try {
-      await planLifecycle.autoEnsureRow(taskId);
-    } catch (err) {
-      void err; // 故意忽略：降级路径，错误原因不改变语义
-      this.logger.warn(
-        `门禁读失败 task=${taskId}，fail-open 放行：${this.describeError(err)}`,
-      );
-      return;
-    }
-    const actual = normalizePlanHash(callerHash);
-    if (actual) {
-      const expected = await this.resolveFrozenPlanHash(taskId);
-      if (isStalePlanHash(expected, actual)) {
-        throw new Error(buildStalePlanHashHint(expected as string, actual));
-      }
-    }
-  }
-
-  /**
-   * 冻结哈希读端（todo 3；todo 2 落 frozenHash 列前过渡口径）：
-   * 任务下各轮次账本取最大 round 者 planVersion.hash。无账本/读错/
-   * 未装配 → null（哈希门禁未武装，fail-open）。只读 issues 表，不碰计划表。
-   */
-  private async resolveFrozenPlanHash(taskId: string): Promise<string | null> {
-    try {
-      const issueRepo = (this.prisma as any)?.issue;
-      if (!issueRepo || typeof issueRepo.findMany !== 'function') {
-        return null;
-      }
-      const rows = await issueRepo.findMany({
-        where: { taskId },
-        select: { description: true },
-      });
-      const descriptions: Array<string | null | undefined> = Array.isArray(rows)
-        ? rows.map(
-            (row: { description?: string | null }) => row?.description ?? null,
-          )
-        : [];
-      return selectFrozenPlanHash(descriptions);
-    } catch (err) {
-      void err; // 故意忽略：降级路径，错误原因不改变语义
-      this.logger.warn(
-        `冻结哈希读取失败 task=${taskId}，哈希门禁未武装：${this.describeError(err)}`,
       );
       return null;
     }
@@ -2759,7 +2592,7 @@ export class WorkerDispatcher
         `【自动注入记忆 ${scopeCnt} 条${topTags.length ? ` Top tags:${topTags.join(',')}` : ''}】\n` +
         (lines.length
           ? lines.join('\n') +
-            '\n按需用 vteam_memory_list 拉正文，摘要命中再取 content。'
+            '\n按需用 vteam_memory(action:"list") 拉正文，摘要命中再取 content。'
           : '暂无记忆正文。');
       if (memoryIndex.length > 1200) memoryIndex = memoryIndex.slice(0, 1200);
       return memoryIndex;
@@ -3426,8 +3259,7 @@ export class WorkerDispatcher
                 capabilities: true,
                 rolePrompt: true,
                 // 纪律固定提示（user 消息级周期注入）：与 rolePrompt 同一次查询带出。
-                disciplinePrompt: true,
-                disciplineEvery: true,
+                disciplineRules: true,
               },
             },
             // 成员级性格/专属提示词（成员是平台级实例，persona/prompt 已从 Agent 迁到
@@ -3475,8 +3307,7 @@ export class WorkerDispatcher
       key?: string | null;
       capabilities?: Record<string, boolean> | null;
       rolePrompt?: string | null;
-      disciplinePrompt?: string | null;
-      disciplineEvery?: number | null;
+      disciplineRules?: unknown;
     } | null = selfSeat?.role ?? null;
     const selfRoleAuthority: MemberRoleAuthority | null = selfRoleRow
       ? {
@@ -3547,25 +3378,33 @@ export class WorkerDispatcher
     // 纪律固定提示（user 消息级周期注入）：只认真·用户消息（isUserMessage），
     // Agent 互派/唤醒/催办既不计数也不注入。岗位未绑/未配置/关闭（every=0）时全不动作。
     // 计数键 = 席位 × 岗位，避免同席位换岗后沿用旧计数；进程内计数，重启归零可接受。
-    const disciplinePrompt = selfRoleRow?.disciplinePrompt?.trim() || null;
-    const disciplineEvery =
-      selfRoleRow?.disciplineEvery ?? DEFAULT_DISCIPLINE_EVERY;
+    const disciplineRules = parseDisciplineRules(
+      selfRoleRow?.disciplineRules,
+    );
     const disciplineKey = `${teamMemberId}|${selfRoleRow?.id ?? agentIdentity.id}`;
     let promptForExec = prompt;
-    if (
-      request.isUserMessage === true &&
-      disciplinePrompt &&
-      Number.isFinite(disciplineEvery) &&
-      disciplineEvery > 0
-    ) {
-      const nextCount = (this.disciplineCounters.get(disciplineKey) ?? 0) + 1;
-      this.disciplineCounters.set(disciplineKey, nextCount);
-      if (
-        shouldInjectDiscipline(disciplinePrompt, disciplineEvery, nextCount)
-      ) {
+    if (request.isUserMessage === true && disciplineRules.length > 0) {
+      // 每条独立计数（键含条目序号）：重排条目会换计数，进程内计数重启归零，
+      // 最坏情况是多注入或少注入一次，不影响正确性。
+      const reminders: string[] = [];
+      disciplineRules.forEach((rule, index) => {
+        if (
+          !Number.isFinite(rule.every) ||
+          rule.every <= 0
+        ) {
+          return;
+        }
+        const counterKey = `${disciplineKey}|${index}`;
+        const nextCount = (this.disciplineCounters.get(counterKey) ?? 0) + 1;
+        this.disciplineCounters.set(counterKey, nextCount);
+        if (shouldInjectDiscipline(rule.prompt, rule.every, nextCount)) {
+          reminders.push(`${DISCIPLINE_REMINDER_HEADER}${rule.prompt}`);
+        }
+      });
+      if (reminders.length > 0) {
         // 注入说明只随 execute 载荷下发并前置到用户消息（对抗长会话遗忘）；
         // 消息回写仍用不带说明的 prompt ⇒ 群聊不可见，口径同 IN_FLIGHT_INJECT_NOTICE。
-        promptForExec = `${DISCIPLINE_REMINDER_HEADER}${disciplinePrompt}\n\n${promptForExec}`;
+        promptForExec = `${reminders.join('\n\n')}\n\n${promptForExec}`;
       }
     }
     // 注入模式在执行提示词首行前置机内说明；消息回写仍用不带说明的 prompt
@@ -3615,7 +3454,6 @@ export class WorkerDispatcher
       // 成员级性格/专属提示词（members.*）：与 role 同一次成员查询带回。席位未绑成员
       // （memberId 为空的历史数据）→ member 为 null ⇒ 三项全传 null，装配处回退
       // Agent 维度（persona）且不注入【成员专属要求】，绝不阻断分派。
-      memberPersona: selfSeat?.member?.persona ?? null,
       memberPrompt: selfSeat?.member?.prompt ?? null,
       memberPromptMode: selfSeat?.member?.promptMode ?? null,
       // Todo 9：平台内部派发（记忆整理）→ 团队直聊时不注入【团队接待】人格段。
@@ -3705,15 +3543,8 @@ export class WorkerDispatcher
           '但可能已过期，请确认控制面可达。',
       );
     }
-    // Todo 11（2026-09-21 起岗位权威）：目标成员的职责边界段由**岗位**绑定策略的 correction
-    // 提供（不再按 agent 名白名单读取常量，也不再读执行 Agent 的策略）——内置岗位走绑定
-    // 策略（出厂 correction == 常量，输出逐字节一致），自定义岗位的自定义 correction 同样注入。
-    // 岗位缺席（存量）/解析失败/无服务/无 correction → 回退 `vteam-<role.key ?? agentKey>`
-    // 常量派生，保证基线行为与引入前逐字节一致。
-    const boundarySection = renderBoundarySection(correction);
-    if (boundarySection) {
-      systemOpts.boundarySection = boundarySection;
-    }
+    // 职责边界段不再逐轮注入：越界时由 worker guard 的 deny 模板就地返回边界与转交目标，
+    // 省出每轮 prompt 预算（2026-12 提示词精简）。
     try {
       // 平台配置：会话长期不活跃 → 下一次发消息前主动压缩（决策见
       // docs/agent-platform/context-compaction-idle.md）。读配置失败一律

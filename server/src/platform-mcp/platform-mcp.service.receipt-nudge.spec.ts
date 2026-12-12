@@ -19,9 +19,7 @@ import { NotificationDispatcherService } from '../notifications/notification-dis
 import { ExecutionPolicyService } from '../execution-policies/execution-policy.service';
 import { SkillsService } from '../skills/skills.service';
 import { GitReposService } from '../git-repos/git-repos.service';
-import { PlanLifecycleService } from '../tasks/plan-lifecycle.service';
 import { RECEIPT_NUDGE_KIND } from '../chat/receipt-nudge.handler';
-import { createLedger, embedLedger } from '../issues/review-round-ledger';
 
 describe('PlatformMcpService notifyAgent 回执自动催办排期（receipt-nudge-consumer）', () => {
   let service: PlatformMcpService;
@@ -41,7 +39,6 @@ describe('PlatformMcpService notifyAgent 回执自动催办排期（receipt-nudg
     isAgentExecuting: jest.Mock;
   };
   let timers: { schedule: jest.Mock };
-  let planLifecycle: { getStatus: jest.Mock; autoEnsureRow: jest.Mock };
   let loggerWarnSpy: jest.SpyInstance;
 
   const taskId = 't_0000000001';
@@ -73,7 +70,6 @@ describe('PlatformMcpService notifyAgent 回执自动催办排期（receipt-nudg
       isAgentExecuting: jest.fn().mockReturnValue(null),
     };
     timers = { schedule: jest.fn(async () => ({ id: 'tmr_1' })) };
-    planLifecycle = { getStatus: jest.fn(), autoEnsureRow: jest.fn() };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -94,7 +90,6 @@ describe('PlatformMcpService notifyAgent 回执自动催办排期（receipt-nudg
         { provide: ExecutionPolicyService, useValue: {} },
         { provide: SkillsService, useValue: {} },
         { provide: GitReposService, useValue: { findAll: jest.fn() } },
-        { provide: PlanLifecycleService, useValue: planLifecycle },
         { provide: TriggerService, useValue: timers },
       ],
     }).compile();
@@ -142,7 +137,6 @@ describe('PlatformMcpService notifyAgent 回执自动催办排期（receipt-nudg
     prisma.message.findMany.mockResolvedValue([]);
     prisma.issue.findUnique.mockResolvedValue(null);
     prisma.messageReceipt.findFirst.mockResolvedValue(null);
-    planLifecycle.getStatus.mockResolvedValue('executing');
     prisma.messageReceipt.create.mockImplementation(
       ({ data }: { data: Record<string, unknown> }) =>
         Promise.resolve({ ...data }),
@@ -358,38 +352,6 @@ describe('PlatformMcpService notifyAgent 回执自动催办排期（receipt-nudg
     expect(dedupKey).toBe('receipt_nudge:tm_1:mr_exist');
     expect(payload).toMatchObject({ receiptId: 'mr_exist' });
   });
-
-  it('哈希门禁拦截（plan-gated）→ 不落库不记账不排期（只在真实分派后排）', async () => {
-    prisma.issue = {
-      findUnique: jest.fn().mockResolvedValue(null),
-      findMany: jest.fn().mockResolvedValue([
-        {
-          description: embedLedger(
-            '派发评审',
-            createLedger({
-              round: 1,
-              planVersion: { version: 'v0.1', lines: 10, hash: 'expected1' },
-              expected: ['tmm_tester'],
-              status: 'complete',
-              timeoutAt: '2026-09-16T00:40:00Z',
-            }),
-          ),
-        },
-      ]),
-    } as never;
-
-    const result = await service.notifyAgent(ctx, {
-      ...baseArgs,
-      planHash: 'stalexyz',
-    });
-
-    expect(result.triggered).toBe(false);
-    expect(result.reason).toBe('plan-gated');
-    expect(result.messageId).toBeNull();
-    expect(prisma.message.create).not.toHaveBeenCalled();
-    expect(prisma.messageReceipt.create).not.toHaveBeenCalled();
-    expect(timers.schedule).not.toHaveBeenCalled();
-  });
 });
 
 /**
@@ -447,7 +409,6 @@ describe('PlatformMcpService wakeMainAgent 投递频道分流', () => {
         { provide: ExecutionPolicyService, useValue: {} },
         { provide: SkillsService, useValue: {} },
         { provide: GitReposService, useValue: {} },
-        { provide: PlanLifecycleService, useValue: {} },
       ],
     }).compile();
     service = module.get(PlatformMcpService);

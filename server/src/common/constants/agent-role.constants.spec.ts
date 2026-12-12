@@ -10,10 +10,6 @@ import {
   BUILTIN_AGENT_ROLES,
   BUILTIN_AGENT_ROLE_BY_KEY,
   BUILTIN_ROLE_CAPABILITY_MAPS,
-  EXTERNAL_AGENT_ROLES,
-  EXTERNAL_AGENT_ROLE_CAPABILITIES,
-  EXTERNAL_AGENT_ROLE_KEYS,
-  EXTERNAL_AGENT_ROLE_TOOL_ALLOWLIST,
   FALLBACK_AGENT_ROLE,
   deriveCustomAgentRoleId,
   deriveCustomAgentRoleKey,
@@ -25,12 +21,12 @@ describe('agent-role.constants（agent_roles 单一事实来源）', () => {
     expect(AGENT_ROLE_TYPES).toEqual({ builtin: 'builtin', custom: 'custom' });
   });
 
-  it('恰有 7 个内置角色，key/name/id/defaultAgentId/sortOrder 齐全且互异', () => {
-    expect(BUILTIN_AGENT_ROLES).toHaveLength(7);
-    expect(new Set(BUILTIN_AGENT_ROLES.map((r) => r.key)).size).toBe(7);
-    expect(new Set(BUILTIN_AGENT_ROLES.map((r) => r.id)).size).toBe(7);
+  it('恰有 6 个内置角色，key/name/id/defaultAgentId/sortOrder 齐全且互异', () => {
+    expect(BUILTIN_AGENT_ROLES).toHaveLength(6);
+    expect(new Set(BUILTIN_AGENT_ROLES.map((r) => r.key)).size).toBe(6);
+    expect(new Set(BUILTIN_AGENT_ROLES.map((r) => r.id)).size).toBe(6);
     expect(BUILTIN_AGENT_ROLES.map((r) => r.sortOrder)).toEqual([
-      1, 2, 3, 4, 5, 6, 7,
+      1, 2, 3, 4, 5, 7,
     ]);
     for (const role of BUILTIN_AGENT_ROLES) {
       expect(role.defaultAgentId).toBeTruthy();
@@ -82,7 +78,7 @@ describe('agent-role.constants（agent_roles 单一事实来源）', () => {
     );
   });
 
-  it('BUILTIN_ROLE_CAPABILITY_MAPS 恰覆盖 7 内置岗 × 31 目录键（键序 = 目录序）', () => {
+  it('BUILTIN_ROLE_CAPABILITY_MAPS 恰覆盖 6 内置岗 × 29 目录键（键序 = 目录序）', () => {
     expect(Object.keys(BUILTIN_ROLE_CAPABILITY_MAPS).sort()).toEqual(
       BUILTIN_AGENT_ROLES.map((r) => r.key).sort(),
     );
@@ -93,15 +89,15 @@ describe('agent-role.constants（agent_roles 单一事实来源）', () => {
     }
   });
 
-  it('契约：project_manager = 全 31 点 true（显式覆盖，不按 ROLE_BOUNDARIES 派生）', () => {
+  it('契约：project_manager = 全 21 点 true（显式覆盖，不按 ROLE_BOUNDARIES 派生）', () => {
     const pm = BUILTIN_ROLE_CAPABILITY_MAPS.project_manager;
-    expect(Object.keys(pm)).toHaveLength(35);
+    expect(Object.keys(pm)).toHaveLength(21);
     for (const key of PLATFORM_CAPABILITY_KEYS) {
       expect(`${key}=${pm[key]}`).toBe(`${key}=true`);
     }
   });
 
-  it('契约：其余 6 内置岗矩阵 ⊆ ROLE_BOUNDARIES 全组放行派生集（只收窄，绝不超授权）', () => {
+  it('契约：其余内置岗矩阵 ⊆ ROLE_BOUNDARIES 全组放行派生集（只收窄，绝不超授权）', () => {
     for (const role of BUILTIN_AGENT_ROLES) {
       if (role.key === 'project_manager') continue;
       const map = BUILTIN_ROLE_CAPABILITY_MAPS[role.key];
@@ -119,50 +115,12 @@ describe('agent-role.constants（agent_roles 单一事实来源）', () => {
     }
   });
 
-  it('secret.command 全角色开放：外部 allowlist 9 项、外部/出厂矩阵显式 true', () => {
-    expect([...EXTERNAL_AGENT_ROLE_TOOL_ALLOWLIST]).toContain(
-      'vteam_secret_command',
-    );
-    expect(EXTERNAL_AGENT_ROLE_TOOL_ALLOWLIST).toHaveLength(9);
-    expect(EXTERNAL_AGENT_ROLE_CAPABILITIES['secret.command']).toBe(true);
+  it('secret.command 全角色开放且出厂矩阵显式 true', () => {
     for (const role of BUILTIN_AGENT_ROLES) {
       expect(BUILTIN_ROLE_CAPABILITY_MAPS[role.key]['secret.command']).toBe(
         true,
       );
     }
     expect(buildFactoryCapabilityMatrix()['secret.command']).toBe(true);
-  });
-
-  it('外部 3 岗定义：key 清单/平台 Agent 槽位/sortOrder 紧随内置 1..7/一行式 rolePrompt', () => {
-    expect(EXTERNAL_AGENT_ROLES.map((r) => r.key)).toEqual([
-      'sisyphus',
-      'prometheus',
-      'atlas',
-    ]);
-    expect([...EXTERNAL_AGENT_ROLE_KEYS]).toEqual([
-      'sisyphus',
-      'prometheus',
-      'atlas',
-    ]);
-    expect(EXTERNAL_AGENT_ROLES.map((r) => r.sortOrder)).toEqual([8, 9, 10]);
-    expect(new Set(EXTERNAL_AGENT_ROLES.map((r) => r.id)).size).toBe(3);
-    for (const role of EXTERNAL_AGENT_ROLES) {
-      expect(role.id).toBe(`ar_${role.key}`);
-      expect(role.name.length).toBeGreaterThan(0);
-      // 2026-10-21（opencode v2）：外部槽位改用**平台 Agent**（`agents` 表 id）——
-      // v2 不加载 OmO ⇒ `Sisyphus - ultraworker` / `Prometheus - Plan Builder` /
-      // `Atlas - Plan Executor` 在 v2 上不存在 ⇒ 岗位不得再指向它们。
-      expect(role.defaultAgentId).toMatch(/^a_[a-z_]+$/);
-      expect(role.defaultAgentId).not.toMatch(
-        /ultraworker|Plan Builder|Plan Executor/i,
-      );
-      expect(role.rolePrompt).not.toMatch(
-        /ultraworker|Plan Builder|Plan Executor/i,
-      );
-      expect(role.sortOrder).toBeGreaterThan(7);
-      expect(role.sortOrder).toBeLessThan(FALLBACK_AGENT_ROLE.sortOrder);
-      expect(role.rolePrompt.startsWith('# 角色：')).toBe(true);
-      expect(role.rolePrompt).not.toContain('\n');
-    }
   });
 });

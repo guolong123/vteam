@@ -421,16 +421,15 @@ describe('PlatformMcpService hook_register/hook_cancel', () => {
 
   describe('zod schema 层（skill-schema 透出 + 畸形输入 -32602）', () => {
     const tools = buildPlatformMcpTools(service);
-    const hookRegister = tools.find((t) => t.name === 'hook_register')!;
-    const hookCancel = tools.find((t) => t.name === 'hook_cancel')!;
+    const hook = tools.find((t) => t.name === 'hook')!;
 
-    it('hook_register/hook_cancel 在工具清单内', () => {
-      expect(hookRegister).toBeDefined();
-      expect(hookCancel).toBeDefined();
+    it('hook 在工具清单内', () => {
+      expect(hook).toBeDefined();
     });
 
     it("kind:'event' schema 层直接拒绝（未知 kind 不进 service）", () => {
-      const parsed = hookRegister.inputSchema.safeParse({
+      const parsed = hook.inputSchema.safeParse({
+        action: 'register',
         taskId,
         selfInstanceId: owner,
         kind: 'event',
@@ -442,7 +441,8 @@ describe('PlatformMcpService hook_register/hook_cancel', () => {
 
     it('双空上下文 parse 通过（服务端会话回填）/ hookId+dedupKey 双空 schema 层直接拒绝', () => {
       expect(
-        hookRegister.inputSchema.safeParse({
+        hook.inputSchema.safeParse({
+          action: 'register',
           selfInstanceId: owner,
           kind: 'time',
           wakeText: 'x',
@@ -450,7 +450,8 @@ describe('PlatformMcpService hook_register/hook_cancel', () => {
         }).success,
       ).toBe(true);
       expect(
-        hookCancel.inputSchema.safeParse({
+        hook.inputSchema.safeParse({
+          action: 'cancel',
           taskId,
           selfInstanceId: owner,
         }).success,
@@ -459,7 +460,8 @@ describe('PlatformMcpService hook_register/hook_cancel', () => {
 
     it('time 缺 dueAt/delayMs、同传 dueAt+delayMs、all_idle 带 dueAt 均拒绝', () => {
       expect(
-        hookRegister.inputSchema.safeParse({
+        hook.inputSchema.safeParse({
+          action: 'register',
           taskId,
           selfInstanceId: owner,
           kind: 'time',
@@ -467,7 +469,8 @@ describe('PlatformMcpService hook_register/hook_cancel', () => {
         }).success,
       ).toBe(false);
       expect(
-        hookRegister.inputSchema.safeParse({
+        hook.inputSchema.safeParse({
+          action: 'register',
           taskId,
           selfInstanceId: owner,
           kind: 'time',
@@ -477,7 +480,8 @@ describe('PlatformMcpService hook_register/hook_cancel', () => {
         }).success,
       ).toBe(false);
       expect(
-        hookRegister.inputSchema.safeParse({
+        hook.inputSchema.safeParse({
+          action: 'register',
           taskId,
           selfInstanceId: owner,
           kind: 'all_idle',

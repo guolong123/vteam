@@ -111,15 +111,14 @@ describe('agent_roles current-schema contract (historical 20260919000007)', () =
   });
 
   describe('current seed data contract', () => {
-    it('the seven builtin role definitions retain stable ids, keys, names, order, and agents', () => {
-      expect(BUILTIN_AGENT_ROLES).toHaveLength(7);
+    it('the builtin role definitions retain stable ids, keys, names, order, and agents', () => {
+      expect(BUILTIN_AGENT_ROLES).toHaveLength(6);
       expect(BUILTIN_AGENT_ROLES.map((role) => role.id)).toEqual([
         'ar_product',
         'ar_project_manager',
         'ar_architect',
         'ar_developer',
         'ar_tester',
-        'ar_plan',
         'ar_librarian',
       ]);
       for (const role of BUILTIN_AGENT_ROLES) {
@@ -207,7 +206,7 @@ describe('role_prompt current-schema contract (historical 20260919000008)', () =
   });
 
   it('seed prompts are complete for every builtin and are not empty placeholders', () => {
-    expect(Object.keys(BUILTIN_ROLE_PROMPTS)).toHaveLength(7);
+    expect(Object.keys(BUILTIN_ROLE_PROMPTS)).toHaveLength(6);
     for (const key of BUILTIN_KEYS) {
       expect(BUILTIN_ROLE_PROMPTS[key].trim().length).toBeGreaterThan(0);
       expect(BUILTIN_ROLE_PROMPTS[key]).toContain('## 职责');

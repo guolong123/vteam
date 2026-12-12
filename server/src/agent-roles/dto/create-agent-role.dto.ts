@@ -1,5 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
+  IsArray,
   IsIn,
   IsInt,
   IsNotEmpty,
@@ -10,8 +12,10 @@ import {
   MaxLength,
   Min,
   ValidateIf,
+  ValidateNested,
 } from 'class-validator';
 import { AGENT_KEY_PATTERN } from '../../common/constants/agent.constants';
+import { DisciplineRuleDto } from './discipline-rule.dto';
 
 /**
  * POST /agent-roles 请求体（agent-role-entity todo 6；2026-09-21 capability model）。
@@ -77,22 +81,15 @@ export class CreateAgentRoleDto {
 
   @ApiPropertyOptional({
     description:
-      '纪律固定提示：前置到 user 消息周期性重复注入的提示词（如「只协调不执行」）。空/不传 = 不启用',
+      '纪律固定提示（可多条，每条独立注入频率）：前置到 user 消息周期性重复注入的提示词' +
+      '（如「只协调不执行」）。空数组/不传 = 不启用',
+    type: [DisciplineRuleDto],
   })
   @IsOptional()
-  @IsString()
-  disciplinePrompt?: string | null;
-
-  @ApiPropertyOptional({
-    description:
-      '纪律提示注入频率：0=关闭；1=每条用户消息；N≥2=每 N 条一次。默认 3',
-    default: 3,
-    minimum: 0,
-  })
-  @IsOptional()
-  @IsInt()
-  @Min(0)
-  disciplineEvery?: number;
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => DisciplineRuleDto)
+  disciplineRules?: DisciplineRuleDto[] | null;
 
   @ApiPropertyOptional({
     description: '展示排序（越小越前）',

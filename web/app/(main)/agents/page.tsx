@@ -401,13 +401,8 @@ const TYPE_LABEL: Record<string, string> = {
  * 新建 Agent 的岗位选择项（弹窗下拉）。**提交 `agentRoleId`，绝不提交 `role` 字符串**
  * （agent-role-decommission todo 4：`Agent.role` 写路径已移除，且全局
  * `whitelist:true` 校验管道会静默剥离未知字段，投旧 `role` 会让新 Agent 静默落骨架）。
- * 键集沿用 `ROLE_KEYS` 去掉 plan：`ep_plan` 的 `task:'allow'` 在 worker guard 里只对
- * 执行体名恰为 `vteam-plan` 的 agent 生效（worker/src/role-guard/policy.ts:174），
- * 自定义 agent 执行体名是 `vteam-<agentKey>` 永远拿不到该豁免 → 提供 plan 会名不符实。
  */
-const CREATE_ROLE_KEYS: readonly RoleKey[] = ROLE_KEYS.filter(
-  (k) => k !== "plan",
-);
+const CREATE_ROLE_KEYS: readonly RoleKey[] = ROLE_KEYS;
 
 /** 真实 role → AgentAvatar 可用 RoleKey（未知/自定义 → developer 兜底，对齐原型 custom 头像）。 */
 function toAvatarRole(role: string | null): RoleKey {
@@ -533,30 +528,6 @@ function AgentListItem({
           </span>
         </div>
       </div>
-      {/* 启用状态开关示意（原型静态示意） */}
-      <span
-        aria-hidden
-        style={{
-          flexShrink: 0,
-          width: 34,
-          height: 19,
-          borderRadius: radius.pill,
-          backgroundColor: "#10B981",
-          position: "relative",
-        }}
-      >
-        <span
-          style={{
-            position: "absolute",
-            top: 2,
-            right: 2,
-            width: 15,
-            height: 15,
-            borderRadius: "50%",
-            backgroundColor: "var(--color-surface)",
-          }}
-        />
-      </span>
     </button>
   );
 }
@@ -577,7 +548,6 @@ const ROLE_COLORS: Record<RoleKey, string> = {
   architect: "#8B5CF6",
   developer: "#10B981",
   tester: "#F59E0B",
-  plan: "#475569",
 };
 const ROLE_BGS: Record<RoleKey, string> = {
   product: "rgba(13,148,136,0.10)",
@@ -585,7 +555,6 @@ const ROLE_BGS: Record<RoleKey, string> = {
   architect: "rgba(124,58,237,0.10)",
   developer: "rgba(16,185,129,0.10)",
   tester: "rgba(245,158,11,0.10)",
-  plan: "rgba(71,85,105,0.10)",
 };
 const ROLE_BORDERS: Record<RoleKey, string> = {
   product: "rgba(13,148,136,0.22)",
@@ -593,7 +562,6 @@ const ROLE_BORDERS: Record<RoleKey, string> = {
   architect: "rgba(124,58,237,0.22)",
   developer: "rgba(16,185,129,0.28)",
   tester: "rgba(245,158,11,0.28)",
-  plan: "rgba(71,85,105,0.22)",
 };
 
 /* ================================ 生效权限（执行策略唯一事实来源；层②工具行可编辑） ================================ */

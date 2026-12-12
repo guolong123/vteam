@@ -626,13 +626,13 @@ test.describe("18 页 testid 断言（seed-admin 登录态）", () => {
     await expect(page.getByTestId("task-subtab-scroll")).toHaveCount(0);
     await panel.getByRole("button", { name: "任务", exact: true }).click();
     await expect(page.getByTestId("task-subtab-scroll")).toBeVisible();
-    // 子页状态保留：切到计划 → 切团队 → 切回任务后仍在计划
-    await panel.getByRole("button", { name: "计划" }).click();
-    await expect(page.getByTestId("plan-status-block")).toBeVisible();
+    // 子页状态保留：切到触发 → 切团队 → 切回任务后仍在触发
+    await panel.getByRole("button", { name: "触发" }).click();
+    await expect(page.getByTestId("task-picker-triggers")).toBeVisible();
     await panel.getByRole("button", { name: "团队", exact: true }).click();
     await expect(page.getByTestId("team-subtab-scroll")).toBeVisible();
     await panel.getByRole("button", { name: "任务", exact: true }).click();
-    await expect(page.getByTestId("plan-status-block")).toBeVisible();
+    await expect(page.getByTestId("task-picker-triggers")).toBeVisible();
     await expect(page.getByTestId("team-subtab-scroll")).toHaveCount(0);
   });
 
@@ -788,107 +788,8 @@ test.describe("18 页 testid 断言（seed-admin 登录态）", () => {
     await expect(detail).toHaveCount(0);
   });
 
-  test("T24 计划区两类来源 + 执行步骤行 + 文档弹窗渲染 Markdown（全 mock）", async ({ page }) => {
-    const now = new Date().toISOString();
-    await page.route("**/api/v1/tasks/*/plan-docs", (r) =>
-      r.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          files: [
-            {
-              name: "e2e-plan-a.md",
-              updatedAt: now,
-              content: "# e2e plan\n\n- 项一\n- 项二\n\n| A | B |\n| - | - |\n| 1 | 2 |\n",
-              truncated: false,
-            },
-          ],
-          workerId: "w1",
-          directory: "/tmp",
-          degraded: false,
-        }),
-      }),
-    );
-    await page.route("**/api/v1/tasks/*/artifacts*", (r) => {
-      const url = r.request().url();
-      const items = url.includes("category")
-        ? [{ id: "a_plan_1", title: "e2e计划产出", type: "text", currentVersion: 3, acceptedFlag: false, updatedAt: now }]
-        : [];
-      return r.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ items, total: items.length, page: 1, pageSize: 50 }),
-      });
-    });
-    await page.route("**/api/v1/artifacts/*/versions/*", (r) =>
-      r.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ contentRef: "# artifact md\n\n- ax\n" }),
-      }),
-    );
-    await page.route("**/api/v1/tasks/*/plan-steps", (r) =>
-      r.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          steps: [
-            { content: "e2e步骤一", status: "in_progress" },
-            { content: "e2e步骤二", status: "pending" },
-          ],
-          workerId: "w1",
-          degraded: false,
-        }),
-      }),
-    );
-    const panel = page.getByTestId("task-panel");
-    await page.goto(`/chat?c=${encodeURIComponent(`group:${PAGES_TEAM_ID}`)}`);
-    await panel.getByRole("button", { name: "任务", exact: true }).click();
-    await expect(page.getByTestId("task-subtab-scroll")).toBeVisible();
-    await panel.getByRole("button", { name: "计划" }).click();
-    await expect(page.getByTestId("plan-status-block")).toBeVisible();
-    // 本地文件来源行 + 来源徽标
-    await expect(page.getByTestId("plan-doc-row-e2e-plan-a.md")).toBeVisible();
-    await expect(page.getByTestId("plan-doc-row-e2e-plan-a.md")).toContainText("本地文件");
-    // 计划类产出物来源行 + 来源徽标（含版本）
-    await expect(page.getByTestId("plan-artifact-row-a_plan_1")).toBeVisible();
-    await expect(page.getByTestId("plan-artifact-row-a_plan_1")).toContainText("产出物 · v3");
-    // 执行步骤行两态
-    await expect(page.locator('[data-testid="plan-step-in_progress"]')).toContainText("e2e步骤一");
-    await expect(page.locator('[data-testid="plan-step-pending"]')).toContainText("e2e步骤二");
-    // 点击计划文档 → 弹窗弹出，正文按 Markdown 渲染（标题/列表/表格 成元素，而非原样 # 文本）
-    await page.getByTestId("plan-doc-row-e2e-plan-a.md").click();
-    const modal = page.getByTestId("plan-doc-modal");
-    await expect(modal).toBeVisible();
-    await expect(modal.locator("h1")).toHaveText("e2e plan");
-    await expect(modal.locator("li")).toHaveCount(2);
-    await expect(modal.locator("table")).toBeVisible();
-    await expect(modal.getByTestId("plan-doc-modal-markdown")).not.toContainText("# e2e plan");
-    await expect(modal.getByTestId("plan-doc-modal-markdown")).not.toContainText("| A | B |");
-    await modal.getByTestId("plan-doc-modal-close").click();
-    await expect(modal).toHaveCount(0);
-    // 点击「产出物 · vN」行 → 内联弹窗预览（不再跳文档站）；text 产出物按 Markdown 渲染
-    await page.getByTestId("plan-artifact-row-a_plan_1").click();
-    const artModal = page.getByTestId("artifact-doc-modal");
-    await expect(artModal).toBeVisible();
-    await expect(artModal).toContainText("e2e计划产出");
-    await expect(artModal.getByTestId("artifact-doc-modal-version")).toHaveText("v3");
-    await expect(artModal.locator("h1")).toHaveText("artifact md");
-    // 「打开产出物弹窗不跳走路由」：新路由是 /chat，且 c 参数仍指向同一团队
-    expect(new URL(page.url()).pathname).toBe("/chat");
-    expect(decodeURIComponent(page.url())).toContain(`c=group:${PAGES_TEAM_ID}`);
-    await artModal.getByTestId("artifact-doc-modal-close").click();
-    await expect(artModal).toHaveCount(0);
-  });
 
-  test("T24 错误态分支（plan-docs-error + artifacts-error）", async ({ page }) => {
-    await page.route("**/api/v1/tasks/*/plan-docs", (r) =>
-      r.fulfill({
-        status: 500,
-        contentType: "application/json",
-        body: JSON.stringify({ code: "INTERNAL", message: "e2e计划文档失败" }),
-      }),
-    );
+  test("T24 错误态分支（artifacts-error）", async ({ page }) => {
     await page.route("**/api/v1/tasks/*/artifacts*", (r) =>
       r.fulfill({
         status: 500,
@@ -900,8 +801,6 @@ test.describe("18 页 testid 断言（seed-admin 登录态）", () => {
     await page.goto(`/chat?c=${encodeURIComponent(`group:${PAGES_TEAM_ID}`)}`);
     await panel.getByRole("button", { name: "任务", exact: true }).click();
     await expect(page.getByTestId("task-subtab-scroll")).toBeVisible();
-    await panel.getByRole("button", { name: "计划" }).click();
-    await expect(page.getByTestId("plan-docs-error")).toBeVisible({ timeout: 20000 });
     await panel.getByRole("button", { name: "产出" }).click();
     await expect(page.getByTestId("artifacts-error")).toBeVisible({ timeout: 20000 });
   });

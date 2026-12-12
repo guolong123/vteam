@@ -114,7 +114,7 @@ test.describe("Todo 7 · 角色 Tab 与成员⇄角色", () => {
     const roleItems = page.getByTestId("role-item");
     await expect(roleItems.first()).toBeVisible({ timeout: 15_000 });
     const builtins = page.locator('[data-testid="role-item"][data-role-type="builtin"]');
-    await expect(builtins).toHaveCount(7);
+    await expect(builtins).toHaveCount(6);
     const builtinKeys = await builtins.evaluateAll((els) =>
       els.map((e) => (e as HTMLElement).dataset.roleKey),
     );
@@ -124,7 +124,6 @@ test.describe("Todo 7 · 角色 Tab 与成员⇄角色", () => {
       "architect",
       "developer",
       "tester",
-      "plan",
       "librarian",
     ]);
 

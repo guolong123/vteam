@@ -117,19 +117,19 @@ describe('platform tool permission gate (capability model)', () => {
       }
     });
 
-    it('拆分后的单工具点互不影响（issue.create=false 只拒创建，list/get 不受牵连）', async () => {
+    it('合并后的单工具点：issue.use=false 即拒绝 vteam_issue', async () => {
       const { service } = build({
-        member: memberRow({ capabilities: { 'issue.create': false } }),
+        member: memberRow({ capabilities: { 'issue.use': false } }),
       });
       await expectDenied(
-        service.assertToolAllowed('tmm_dev', 'issue_create'),
-        'vteam_issue_create',
+        service.assertToolAllowed('tmm_dev', 'issue'),
+        'vteam_issue',
       );
+      const { service: svc2 } = build({
+        member: memberRow({ capabilities: { 'issue.use': true } }),
+      });
       await expect(
-        service.assertToolAllowed('tmm_dev', 'issue_list'),
-      ).resolves.toBeUndefined();
-      await expect(
-        service.assertToolAllowed('tmm_dev', 'issue_get'),
+        svc2.assertToolAllowed('tmm_dev', 'issue'),
       ).resolves.toBeUndefined();
     });
 
@@ -172,24 +172,24 @@ describe('platform tool permission gate (capability model)', () => {
         memberRow({ capabilities: { 'doc.read': false } }),
       );
       await expect(
-        service.assertToolAllowed('tmm_dev', 'plan_complete'),
+        service.assertToolAllowed('tmm_dev', 'task_transition'),
       ).resolves.toBeUndefined();
     });
 
     /**
-     * 只读自省白名单（2026-11-16）：my_groups 列「我」所属的群聊，无副作用、不跨成员，
+     * 只读自省白名单（2026-11-16）：my_profile 查自身配置与所属群聊，无副作用、不跨成员，
      * 与 tool_schema 同属只读自省 —— 恒放行，不查能力目录/岗位矩阵。
      *
      * 为什么走白名单而不是能力目录：`VTEAM_MCP_TOOL_NAMES` + 能力目录是**历史冻结基线**
      * （有 sha256 闸门与逐字节比对），加新工具会永久改变 `permission` 输出；只读工具走
      * 白名单既满足「可用」又不破坏历史身份。
      */
-    it('my_groups 属只读自省白名单 → 任意岗位恒放行（含 capabilities 显式拒绝其他能力点）', async () => {
+    it('my_profile 属只读自省白名单 → 任意岗位恒放行（含 capabilities 显式拒绝其他能力点）', async () => {
       const { service } = build({
         member: memberRow({ capabilities: { 'team.view': false } }),
       });
       await expect(
-        service.assertToolAllowed('tmm_dev', 'my_groups'),
+        service.assertToolAllowed('tmm_dev', 'my_profile'),
       ).resolves.toBeUndefined();
     });
 
@@ -551,12 +551,12 @@ describe('platform tool permission gate (capability model)', () => {
       expect(service.groupPost).not.toHaveBeenCalled();
     });
 
-    it('tools/list 全量不受权限影响（42 个工具，调用时才拦截）', async () => {
+    it('tools/list 全量不受权限影响（24 个工具，调用时才拦截）', async () => {
       const res = await mcpPost()
         .send({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })
         .expect(200);
 
-      expect((res.body.result.tools as unknown[]).length).toBe(42);
+      expect((res.body.result.tools as unknown[]).length).toBe(24);
       expect(
         (res.body.result.tools as Array<{ name: string }>).map((t) => t.name),
       ).toContain('task_transition');

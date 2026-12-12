@@ -89,11 +89,7 @@ export function buildPresetDefinition(agent: VteamAgentSpec): DshPresetDefinitio
       id: 'persona',
       name: '@deepseek-ai/dsh-persona',
       config: {
-        // personality 性格提示拼在岗位提示词之后（vteam 的 buildSystemInstructions 同序）
-        prefix:
-          agent.persona !== undefined && agent.persona.trim() !== ''
-            ? `${agent.prompt}\n\n【性格倾向】${agent.persona}`
-            : agent.prompt,
+        prefix: agent.prompt,
       },
     },
     // ② 时间上下文（vteam 提示词要求 agent 感知当前时间）
@@ -211,7 +207,6 @@ export const VTEAM_BUILTIN_ROLES: readonly { agentKey: string; name: string }[] 
   { agentKey: 'vteam-architect', name: '架构师' },
   { agentKey: 'vteam-developer', name: '开发者' },
   { agentKey: 'vteam-tester', name: '测试' },
-  { agentKey: 'vteam-plan', name: '计划员' },
   { agentKey: 'vteam-librarian', name: '知识管理员' },
 ];
 

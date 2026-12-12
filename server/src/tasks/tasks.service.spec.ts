@@ -13,7 +13,6 @@ import { RealtimeService } from '../realtime/realtime.service';
 import { TEAM_MEMBERSHIP_ERRORS } from '../common/guards/team-membership.guard';
 import { SessionLifecycleService } from '../workers/session-lifecycle.service';
 import { TaskProgressionScheduler } from './task-progression.scheduler';
-import { PlanLifecycleService } from './plan-lifecycle.service';
 import { TasksService } from './tasks.service';
 import { TeamsService } from '../teams/teams.service';
 import { sanitizeWorkDirName } from './work-dir.util';
@@ -58,7 +57,6 @@ describe('TasksService', () => {
   };
   let idGen: { nextId: jest.Mock; seed: jest.Mock };
   let realtime: { broadcast: jest.Mock };
-  let planLifecycle: { autoEnsureRow: jest.Mock; getStatus: jest.Mock };
   let progression: {
     register: jest.Mock;
     unregister: jest.Mock;
@@ -252,13 +250,6 @@ describe('TasksService', () => {
     };
     idGen = { nextId: jest.fn(), seed: jest.fn() };
     realtime = { broadcast: jest.fn().mockResolvedValue({ id: 'ev_1' }) };
-    planLifecycle = {
-      autoEnsureRow: jest
-        .fn()
-        .mockResolvedValue({ id: 'pl_0000000001', status: 'draft' }),
-      // 完工预检经 getStatus 读计划状态（choke 点）；默认无计划行→非 blocker。
-      getStatus: jest.fn().mockResolvedValue(null),
-    };
     // 团队化默认基线：归属团队存在 + 主成员已定 + 2 成员（start 预检/主门/DTO 组装默认放行；
     // 404/空团队/未设主成员用例各自覆写）。
     prisma.team.findUnique.mockResolvedValue({
@@ -286,7 +277,6 @@ describe('TasksService', () => {
         { provide: IdGeneratorService, useValue: idGen },
         { provide: RealtimeService, useValue: realtime },
         { provide: SessionLifecycleService, useValue: sessionLifecycle },
-        { provide: PlanLifecycleService, useValue: planLifecycle },
         { provide: TaskProgressionScheduler, useValue: progression },
       ],
     }).compile();
@@ -898,93 +888,6 @@ describe('TasksService', () => {
       await expect(
         service.create(userId, { title: ' ', teamId } as any),
       ).rejects.toThrow(BadRequestException);
-    });
-  });
-
-  describe('plans 兜底建行（todo2 autoEnsureRow 接入创建成功路径）', () => {
-    const teamId = 'tm_0000000001';
-    const setupIdleCreate = (taskId: string) => {
-      prisma.teamUserMember.findUnique.mockResolvedValue({
-        id: 'tum_1',
-      } as any);
-      idGen.nextId.mockImplementation(
-        async (prefix: string) => `${prefix}_0000000001`,
-      );
-      const tx: any = {
-        team: {
-          findUnique: jest.fn().mockResolvedValue({
-            id: teamId,
-            version: 0,
-            currentTaskId: null,
-            reuseSession: true,
-          }),
-          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-        },
-        teamMember: {
-          findMany: jest.fn().mockResolvedValue([
-            {
-              id: 'tmm_0000000001',
-              agentId: 'a_product',
-              alias: '产品经理-1',
-              seq: 1,
-              agent: { id: 'a_product', name: '产品经理', role: 'product' },
-            },
-          ]),
-        },
-        task: {
-          create: jest
-            .fn()
-            .mockImplementation(({ data }: any) => Promise.resolve(data)),
-        },
-        chatChannel: {
-          findFirst: jest.fn().mockResolvedValue(null),
-          create: jest.fn().mockResolvedValue({ id: 'c_0000000001' }),
-        },
-        taskEvent: {
-          create: jest.fn().mockResolvedValue({ id: 'te_0000000001' }),
-        },
-        $queryRawUnsafe: jest
-          .fn()
-          .mockRejectedValue(new Error('mock raw fallback')),
-      };
-      prisma.$transaction.mockImplementation(async (fn: any) => fn(tx));
-      prisma.task.findUnique.mockResolvedValue(
-        row({ id: taskId, teamId, status: 'pending', title: '新任务' }) as any,
-      );
-      prisma.teamMember.findMany.mockResolvedValue([
-        {
-          id: 'tmm_0000000001',
-          agentId: 'a_product',
-          alias: '产品经理-1',
-          seq: 1,
-          agent: { id: 'a_product', name: '产品经理', role: 'product' },
-        },
-      ] as any);
-    };
-
-    it('创建成功后调用 autoEnsureRow(taskId) 一次', async () => {
-      setupIdleCreate('t_0000000001');
-
-      const result = await service.create(userId, {
-        title: '新任务',
-        teamId,
-      } as any);
-
-      expect(result.id).toBe('t_0000000001');
-      expect(planLifecycle.autoEnsureRow).toHaveBeenCalledTimes(1);
-      expect(planLifecycle.autoEnsureRow).toHaveBeenCalledWith('t_0000000001');
-    });
-
-    it('autoEnsureRow 抛错→创建仍成功（只 warn，不阻断）', async () => {
-      setupIdleCreate('t_0000000001');
-      planLifecycle.autoEnsureRow.mockRejectedValueOnce(new Error('db down'));
-
-      const result = await service.create(userId, {
-        title: '新任务',
-        teamId,
-      } as any);
-
-      expect(result.id).toBe('t_0000000001');
     });
   });
 
@@ -3536,45 +3439,6 @@ describe('TasksService', () => {
       );
     });
 
-    it('用户 accept：计划 executing → 409 预检失败并给出计划状态', async () => {
-      prisma.task.findUnique.mockResolvedValue(
-        row({ status: 'pending_review', version: 4 }),
-      );
-      planLifecycle.getStatus.mockResolvedValue('executing');
-      mockIssueModel([]);
-
-      await expectPreflightRejected(
-        () => service.accept('t_0000000001', userId),
-        ['executing', '计划未完成'],
-      );
-    });
-
-    it('用户 accept：计划 draft → 409 预检失败（非 completed 皆 blocker）', async () => {
-      prisma.task.findUnique.mockResolvedValue(
-        row({ status: 'pending_review', version: 4 }),
-      );
-      planLifecycle.getStatus.mockResolvedValue('draft');
-      mockIssueModel([]);
-
-      await expectPreflightRejected(
-        () => service.accept('t_0000000001', userId),
-        ['draft', '计划未完成'],
-      );
-    });
-
-    it('用户 accept：计划 pending_final → 409 预检失败', async () => {
-      prisma.task.findUnique.mockResolvedValue(
-        row({ status: 'pending_review', version: 4 }),
-      );
-      planLifecycle.getStatus.mockResolvedValue('pending_final');
-      mockIssueModel([]);
-
-      await expectPreflightRejected(
-        () => service.accept('t_0000000001', userId),
-        ['pending_final', '计划未完成'],
-      );
-    });
-
     it('用户 accept：计划读取失败 → warn-and-continue（计划不构成 blocker）', async () => {
       prisma.task.findUnique
         .mockResolvedValueOnce(row({ status: 'pending_review', version: 4 }))
@@ -3585,7 +3449,6 @@ describe('TasksService', () => {
       idGen.nextId
         .mockResolvedValueOnce('te_0000000001')
         .mockResolvedValueOnce('m_0000000001');
-      planLifecycle.getStatus.mockRejectedValueOnce(new Error('db down'));
       mockIssueModel([]);
       const txModels = mockTransitionTx();
 
@@ -3610,7 +3473,6 @@ describe('TasksService', () => {
       idGen.nextId
         .mockResolvedValueOnce('te_0000000001')
         .mockResolvedValueOnce('m_0000000001');
-      planLifecycle.getStatus.mockResolvedValue('completed');
       mockIssueModel([]);
       const txModels = mockTransitionTx();
 
@@ -3637,7 +3499,6 @@ describe('TasksService', () => {
       idGen.nextId
         .mockResolvedValueOnce('te_0000000001')
         .mockResolvedValueOnce('m_0000000001');
-      planLifecycle.getStatus.mockResolvedValue('executing');
       mockIssueModel([
         { id: 'is_0000000001', title: '崩溃 bug', status: 'open' },
       ]);
@@ -4445,7 +4306,6 @@ describe('TasksService', () => {
           } as any),
         );
       prisma.chatChannel.findFirst.mockResolvedValue({ id: 'c_0000000001' });
-      planLifecycle.getStatus.mockResolvedValue(null);
       idGen.nextId
         .mockResolvedValueOnce('te_0000000001')
         .mockResolvedValueOnce('m_0000000001');
@@ -4521,7 +4381,6 @@ describe('TasksService', () => {
           } as any),
         );
       prisma.chatChannel.findFirst.mockResolvedValue({ id: 'c_0000000001' });
-      planLifecycle.getStatus.mockResolvedValue(null);
       idGen.nextId
         .mockResolvedValueOnce('te_0000000001')
         .mockResolvedValueOnce('m_0000000001');
@@ -4725,7 +4584,6 @@ describe('TasksService', () => {
           } as any),
         );
       prisma.chatChannel.findFirst.mockResolvedValue({ id: 'c_0000000001' });
-      planLifecycle.getStatus.mockResolvedValue(null);
       idGen.nextId.mockResolvedValue('te_0000000001');
       const tx: any = {
         task: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
@@ -4791,7 +4649,6 @@ describe('TasksService', () => {
           } as any),
         );
       prisma.chatChannel.findFirst.mockResolvedValue({ id: 'c_0000000001' });
-      planLifecycle.getStatus.mockResolvedValue(null);
       idGen.nextId
         .mockResolvedValueOnce('te_0000000001')
         .mockResolvedValueOnce('m_0000000001')
@@ -4867,7 +4724,6 @@ describe('TasksService', () => {
           } as any),
         );
       prisma.chatChannel.findFirst.mockResolvedValue({ id: 'c_0000000001' });
-      planLifecycle.getStatus.mockResolvedValue(null);
       idGen.nextId
         .mockResolvedValueOnce('te_0000000001')
         .mockResolvedValueOnce('m_0000000001')
@@ -4924,7 +4780,6 @@ describe('TasksService', () => {
           }),
         );
       prisma.chatChannel.findFirst.mockResolvedValue({ id: 'c_0000000001' });
-      planLifecycle.getStatus.mockResolvedValue(null);
       idGen.nextId.mockResolvedValue('te_0000000001');
       const lookupFailure = new Error('team lookup unavailable');
       const tx: any = {
@@ -4988,7 +4843,6 @@ describe('TasksService', () => {
           } as any),
         );
       prisma.chatChannel.findFirst.mockResolvedValue({ id: 'c_0000000001' });
-      planLifecycle.getStatus.mockResolvedValue(null);
       idGen.nextId
         .mockResolvedValueOnce('te_0000000001')
         .mockResolvedValueOnce('m_0000000001');

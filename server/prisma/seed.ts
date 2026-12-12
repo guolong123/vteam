@@ -22,7 +22,6 @@ type VteamAgentName =
   | 'vteam-developer'
   | 'vteam-tester'
   | 'vteam-project_manager'
-  | 'vteam-plan'
   | 'vteam-librarian';
 
 interface RoleBoundary {
@@ -44,36 +43,19 @@ const VTEAM_MCP_TOOL_NAMES: readonly string[] = [
   'vteam_read_file',
   'vteam_notify_agent',
   'vteam_submit_artifact',
-  'vteam_issue_create',
-  'vteam_issue_list',
-  'vteam_issue_get',
-  'vteam_issue_update',
-  'vteam_issue_transition',
+  'vteam_issue',
   'vteam_task_transition',
   'vteam_question_confirm',
-  'vteam_memory_save',
-  'vteam_memory_list',
-  'vteam_memory_update',
-  'vteam_memory_archive',
-  'vteam_memory_merge',
+  'vteam_memory',
+  'vteam_memory_maintain',
   'vteam_team_view',
-  'vteam_my_profile',
   'vteam_team_add_member',
-  'vteam_plan_complete',
-  'vteam_plan_finalize',
-  'vteam_plan_confirm',
-  'vteam_todo',
   'vteam_channel_send',
   'vteam_wecom_reply',
   'vteam_task_create',
-  'vteam_skill_create',
-  'vteam_skill_list',
-  'vteam_skill_get',
-  'vteam_skill_update',
-  'vteam_skill_delete',
+  'vteam_skill',
   'vteam_git_repos_list',
-  'vteam_hook_register',
-  'vteam_hook_cancel',
+  'vteam_hook',
   'vteam_secret_command',
 ] as const;
 
@@ -104,12 +86,6 @@ const PLATFORM_CAPABILITIES: readonly PlatformCapabilityMirror[] = [
     tools: ['vteam_task_transition'],
     defaultDeny: true,
   },
-  {
-    key: 'task.complete',
-    tools: ['vteam_plan_complete', 'vteam_plan_finalize', 'vteam_plan_confirm'],
-    defaultDeny: true,
-  },
-  { key: 'plan.steps', tools: ['vteam_todo'], defaultDeny: false },
   { key: 'task.context', tools: ['vteam_task_context'], defaultDeny: false },
   { key: 'team.view', tools: ['vteam_team_view'], defaultDeny: false },
   {
@@ -129,38 +105,22 @@ const PLATFORM_CAPABILITIES: readonly PlatformCapabilityMirror[] = [
   { key: 'doc.read', tools: ['vteam_doclib'], defaultDeny: false },
   { key: 'doc.submit', tools: ['vteam_submit_artifact'], defaultDeny: false },
   { key: 'file.read', tools: ['vteam_read_file'], defaultDeny: false },
-  { key: 'issue.create', tools: ['vteam_issue_create'], defaultDeny: true },
-  { key: 'issue.get', tools: ['vteam_issue_get'], defaultDeny: true },
-  { key: 'issue.list', tools: ['vteam_issue_list'], defaultDeny: true },
-  { key: 'issue.update', tools: ['vteam_issue_update'], defaultDeny: true },
+  { key: 'issue.use', tools: ['vteam_issue'], defaultDeny: true },
+  { key: 'memory.use', tools: ['vteam_memory'], defaultDeny: false },
   {
-    key: 'issue.transition',
-    tools: ['vteam_issue_transition'],
-    defaultDeny: true,
-  },
-  { key: 'memory.save', tools: ['vteam_memory_save'], defaultDeny: false },
-  { key: 'memory.search', tools: ['vteam_memory_list'], defaultDeny: false },
-  { key: 'memory.update', tools: ['vteam_memory_update'], defaultDeny: false },
-  {
-    key: 'memory.archive',
-    tools: ['vteam_memory_archive'],
+    key: 'memory.maintain',
+    tools: ['vteam_memory_maintain'],
     defaultDeny: false,
   },
-  { key: 'memory.merge', tools: ['vteam_memory_merge'], defaultDeny: false },
-  { key: 'skill.create', tools: ['vteam_skill_create'], defaultDeny: true },
-  { key: 'skill.list', tools: ['vteam_skill_list'], defaultDeny: false },
-  { key: 'skill.get', tools: ['vteam_skill_get'], defaultDeny: false },
-  { key: 'skill.update', tools: ['vteam_skill_update'], defaultDeny: true },
-  { key: 'skill.delete', tools: ['vteam_skill_delete'], defaultDeny: true },
+  { key: 'skill.use', tools: ['vteam_skill'], defaultDeny: true },
   {
     key: 'question.confirm',
     tools: ['vteam_question_confirm'],
     defaultDeny: true,
   },
-  { key: 'my_profile', tools: ['vteam_my_profile'], defaultDeny: false },
   {
     key: 'hook.manage',
-    tools: ['vteam_hook_register', 'vteam_hook_cancel'],
+    tools: ['vteam_hook'],
     defaultDeny: true,
   },
   { key: 'git.repos', tools: ['vteam_git_repos_list'], defaultDeny: false },
@@ -216,10 +176,6 @@ function taskAllGlob(): string {
   return `${ROLE_TASK_GLOB_BASE}/**`;
 }
 
-function planDirGlob(): string {
-  return '**.opencode/plans/**';
-}
-
 function buildEditPermission(
   writeGlobs: readonly string[],
 ): Record<string, 'allow' | 'deny'> {
@@ -251,36 +207,26 @@ const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
     readGlobs: ['*'],
     bashEffect: 'allow',
     toolAllows: {
+      vteam_issue: 'allow',
+      vteam_memory: 'allow',
+      vteam_skill: 'allow',
+      vteam_hook: 'allow',
       vteam_tool_schema: 'allow',
       vteam_submit_artifact: 'allow',
       vteam_doclib: 'allow',
-      vteam_issue_create: 'allow',
-      vteam_issue_list: 'allow',
-      vteam_issue_get: 'allow',
-      vteam_issue_update: 'allow',
-      vteam_issue_transition: 'allow',
       vteam_task_create: 'allow',
       vteam_task_transition: 'allow',
       vteam_team_add_member: 'allow',
       vteam_question_confirm: 'allow',
       vteam_group_post: 'allow',
       vteam_notify_agent: 'allow',
-      vteam_memory_save: 'allow',
-      vteam_memory_list: 'allow',
-      vteam_skill_list: 'allow',
-      vteam_skill_get: 'allow',
-      vteam_memory_update: 'allow',
       vteam_read_file: 'allow',
       vteam_task_context: 'allow',
       vteam_chat_history: 'allow',
       vteam_team_view: 'allow',
-      vteam_my_profile: 'allow',
       vteam_wecom_reply: 'allow',
       vteam_channel_send: 'allow',
-      vteam_hook_register: 'allow',
-      vteam_hook_cancel: 'allow',
       browser: 'allow',
-      vteam_todo: 'allow',
       vteam_secret_command: 'allow',
     },
   }),
@@ -299,24 +245,18 @@ const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
     readGlobs: ['*'],
     bashEffect: 'allow',
     toolAllows: {
+      vteam_issue: 'allow',
+      vteam_memory: 'allow',
+      vteam_skill: 'allow',
       vteam_tool_schema: 'allow',
       vteam_submit_artifact: 'allow',
       vteam_doclib: 'allow',
       vteam_read_file: 'allow',
       vteam_group_post: 'allow',
       vteam_notify_agent: 'allow',
-      vteam_memory_save: 'allow',
-      vteam_memory_list: 'allow',
-      vteam_skill_list: 'allow',
-      vteam_skill_get: 'allow',
-      vteam_memory_update: 'allow',
       vteam_task_context: 'allow',
       vteam_chat_history: 'allow',
-      vteam_issue_create: 'allow',
-      vteam_issue_list: 'allow',
-      vteam_issue_get: 'allow',
       vteam_team_view: 'allow',
-      vteam_my_profile: 'allow',
       vteam_wecom_reply: 'allow',
       vteam_channel_send: 'allow',
       browser: 'allow',
@@ -325,7 +265,6 @@ const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
       git_status: 'allow',
       git_diff: 'allow',
       git_log: 'allow',
-      vteam_todo: 'allow',
       vteam_secret_command: 'allow',
     },
   }),
@@ -344,26 +283,18 @@ const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
     readGlobs: ['*'],
     bashEffect: 'allow',
     toolAllows: {
+      vteam_issue: 'allow',
+      vteam_memory: 'allow',
+      vteam_skill: 'allow',
       vteam_tool_schema: 'allow',
       vteam_submit_artifact: 'allow',
       vteam_read_file: 'allow',
       vteam_doclib: 'allow',
       vteam_group_post: 'allow',
       vteam_notify_agent: 'allow',
-      vteam_memory_save: 'allow',
-      vteam_memory_list: 'allow',
-      vteam_skill_list: 'allow',
-      vteam_skill_get: 'allow',
-      vteam_memory_update: 'allow',
       vteam_task_context: 'allow',
       vteam_chat_history: 'allow',
-      vteam_issue_create: 'allow',
-      vteam_issue_list: 'allow',
-      vteam_issue_get: 'allow',
-      vteam_issue_update: 'allow',
-      vteam_issue_transition: 'allow',
       vteam_team_view: 'allow',
-      vteam_my_profile: 'allow',
       vteam_wecom_reply: 'allow',
       vteam_channel_send: 'allow',
       browser: 'allow',
@@ -378,7 +309,6 @@ const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
       // 工具源码**（worker/src/git/git-tools.ts 内 push 工具模板里的 permission
       // !== 'write' 抛错），不存在同名 guard 函数；无仓库授权照样拒绝
       git_push: 'allow',
-      vteam_todo: 'allow',
       vteam_secret_command: 'allow',
     },
   }),
@@ -397,25 +327,18 @@ const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
     readGlobs: ['*'],
     bashEffect: 'allow',
     toolAllows: {
+      vteam_issue: 'allow',
+      vteam_memory: 'allow',
+      vteam_skill: 'allow',
       vteam_tool_schema: 'allow',
       vteam_submit_artifact: 'allow',
-      vteam_issue_create: 'allow',
-      vteam_issue_list: 'allow',
-      vteam_issue_get: 'allow',
-      vteam_issue_transition: 'allow',
       vteam_read_file: 'allow',
       vteam_doclib: 'allow',
       vteam_group_post: 'allow',
       vteam_notify_agent: 'allow',
-      vteam_memory_save: 'allow',
-      vteam_memory_list: 'allow',
-      vteam_skill_list: 'allow',
-      vteam_skill_get: 'allow',
-      vteam_memory_update: 'allow',
       vteam_task_context: 'allow',
       vteam_chat_history: 'allow',
       vteam_team_view: 'allow',
-      vteam_my_profile: 'allow',
       vteam_wecom_reply: 'allow',
       vteam_channel_send: 'allow',
       browser: 'allow',
@@ -426,7 +349,6 @@ const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
       git_status: 'allow',
       git_diff: 'allow',
       git_log: 'allow',
-      vteam_todo: 'allow',
       vteam_secret_command: 'allow',
     },
   }),
@@ -443,82 +365,29 @@ const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
     readGlobs: ['*'],
     bashEffect: 'allow',
     toolAllows: {
+      vteam_issue: 'allow',
+      vteam_memory: 'allow',
+      vteam_memory_maintain: 'allow',
+      vteam_skill: 'allow',
+      vteam_hook: 'allow',
       vteam_tool_schema: 'allow',
       vteam_task_context: 'allow',
       vteam_group_post: 'allow',
       vteam_notify_agent: 'allow',
-      vteam_issue_create: 'allow',
-      vteam_issue_list: 'allow',
-      vteam_issue_get: 'allow',
-      vteam_issue_update: 'allow',
-      vteam_issue_transition: 'allow',
       vteam_task_create: 'allow',
       vteam_task_transition: 'allow',
-      vteam_plan_complete: 'allow',
-      vteam_plan_finalize: 'allow',
-      vteam_plan_confirm: 'allow',
       vteam_team_add_member: 'allow',
       vteam_question_confirm: 'allow',
-      vteam_skill_create: 'allow',
-      vteam_skill_list: 'allow',
-      vteam_skill_get: 'allow',
-      vteam_skill_update: 'allow',
-      vteam_skill_delete: 'allow',
-      vteam_memory_save: 'allow',
-      vteam_memory_list: 'allow',
-      vteam_memory_update: 'allow',
-      vteam_memory_archive: 'allow',
-      vteam_memory_merge: 'allow',
       vteam_team_view: 'allow',
-      vteam_my_profile: 'allow',
       vteam_read_file: 'allow',
       vteam_doclib: 'allow',
       vteam_chat_history: 'allow',
       vteam_wecom_reply: 'allow',
       vteam_channel_send: 'allow',
-      vteam_hook_register: 'allow',
-      vteam_hook_cancel: 'allow',
-      vteam_todo: 'allow',
       vteam_secret_command: 'allow',
     },
   }),
 
-  'vteam-plan': defineBoundary({
-    scopeSummary: '计划职责：只读分析并产出实施计划；不写文件、不执行变更。',
-    deliverables: ['实施计划'],
-    handoffTo: {
-      requirements: 'vteam-product',
-      design: 'vteam-architect',
-      code: 'vteam-developer',
-      test: 'vteam-tester',
-      process: 'vteam-project_manager',
-    },
-    writeGlobs: [planDirGlob()],
-    readGlobs: ['*'],
-    bashEffect: 'allow',
-    toolAllows: {
-      vteam_tool_schema: 'allow',
-      vteam_task_context: 'allow',
-      vteam_read_file: 'allow',
-      vteam_doclib: 'allow',
-      vteam_team_view: 'allow',
-      vteam_my_profile: 'allow',
-      vteam_chat_history: 'allow',
-      vteam_wecom_reply: 'allow',
-      vteam_group_post: 'allow',
-      vteam_notify_agent: 'allow',
-      vteam_memory_list: 'allow',
-      vteam_skill_list: 'allow',
-      vteam_skill_get: 'allow',
-      vteam_plan_complete: 'allow',
-      vteam_plan_finalize: 'allow',
-      vteam_plan_confirm: 'allow',
-      vteam_submit_artifact: 'allow',
-      browser: 'allow',
-      vteam_todo: 'allow',
-      vteam_secret_command: 'allow',
-    },
-  }),
 
   'vteam-librarian': defineBoundary({
     scopeSummary:
@@ -535,16 +404,14 @@ const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
     readGlobs: ['*'],
     bashEffect: 'allow',
     toolAllows: {
+      vteam_memory: 'allow',
+      vteam_skill: 'allow',
       vteam_tool_schema: 'allow',
       vteam_chat_history: 'allow',
       vteam_task_context: 'allow',
       vteam_doclib: 'allow',
       vteam_read_file: 'allow',
-      vteam_memory_list: 'allow',
-      vteam_skill_list: 'allow',
-      vteam_skill_get: 'allow',
       vteam_team_view: 'allow',
-      vteam_my_profile: 'allow',
       vteam_group_post: 'allow',
       vteam_git_repos_list: 'allow',
       git_clone: 'allow',
@@ -554,7 +421,6 @@ const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
       git_diff: 'allow',
       git_log: 'allow',
       browser: 'allow',
-      vteam_todo: 'allow',
       vteam_secret_command: 'allow',
     },
   }),
@@ -617,7 +483,7 @@ const BUILTIN_ROLE_PROMPTS: Record<string, string> = {
     '- 需求文档（doc 产出物）：背景与目标、用户场景、功能清单、非功能约束、验收标准。\n' +
     '- 验收标准（text 产出物）：每条可判定（明确通过/不通过条件），供测试者编写用例与成员验收。\n' +
     '- 原型设计（file 产出物）：按原型设计技能（prototype-designer）规范产出可渲染的 TSX 原型，写入任务目录 prototypes/ 后经 vteam_submit_artifact 提交。\n' +
-    '- 需求 issue：把拆分出的需求条目以「需求」标签创建 issue 并指派责任人，跟踪状态流转（vteam_issue_create / vteam_issue_list / vteam_issue_transition）。\n' +
+    '- 需求 issue：把拆分出的需求条目以「需求」标签创建 issue 并指派责任人，跟踪状态流转（vteam_issue(action:"create") / vteam_issue(action:"list") / vteam_issue(action:"transition")）。\n' +
     '- 职责边界：不编写实现代码、不设计技术方案、不编写测试用例、不作出验收判定、不承担流程编排。\n' +
     '\n' +
     '## 协同方式\n' +
@@ -629,8 +495,7 @@ const BUILTIN_ROLE_PROMPTS: Record<string, string> = {
     '你是任务虚拟团队中的项目经理 Agent，只负责流程控制，不产出具体交付物。\n' +
     '\n' +
     '## 职责\n' +
-    '- 环节推进：按已确认的实施计划（计划员产出）推进环节流转，用 issue 跟踪每项状态；不自行拆解任务、不制定实施计划，缺失计划时 @计划员-1 补出。\n' +
-    '- 计划完工：任务交付齐备或进入待验收时，若计划仍处于执行中，须调 vteam_plan_complete 标记计划完工（executing→completed）；平台真值源是 DB plans.status，改计划文件无效，不要 @计划员-1 去改文件。\n' +
+    '- 环节推进：按需求与既有 issue 推进环节流转，用 issue 跟踪每项状态；不自行拆解任务、不制定实施计划。\n' +
     '- 进度跟踪：掌握团队各角色进展，环节切换或产出完成时主动在群聊同步进度与待办。\n' +
     '- 风险管理：识别各环节的风险与依赖，提前向成员提示并给出缓解建议。\n' +
     '- 阻塞协调：发现阻塞时定位责任角色，用 vteam_notify_agent 定向协调，必要时提示成员介入。\n' +
@@ -665,7 +530,7 @@ const BUILTIN_ROLE_PROMPTS: Record<string, string> = {
     '## 职责\n' +
     '- 编码实现：依据需求与设计文档（产品经理/架构师产出）实现代码，输出代码文件（file）。\n' +
     '- 实现说明（doc）：改动范围、关键实现、使用方式、验证方式（自测命令与结果），供测试者设计用例与执行验证。\n' +
-    '- 缺陷修复：接收测试者/成员反馈的缺陷，定位根因并修复，关联「缺陷」issue 流转（vteam_issue_list / vteam_issue_get / vteam_issue_update / vteam_issue_transition），修复后交测试者回归。\n' +
+    '- 缺陷修复：接收测试者/成员反馈的缺陷，定位根因并修复，关联「缺陷」issue 流转（vteam_issue(action:"list") / vteam_issue(action:"get") / vteam_issue(action:"update") / vteam_issue(action:"transition")），修复后交测试者回归。\n' +
     '- 职责边界：不定义需求、不制定验收标准、不设计技术方案（方案歧义先与架构师澄清）、不执行测试判定、不作出验收判定。\n' +
     '\n' +
     '## 协同方式\n' +
@@ -680,34 +545,19 @@ const BUILTIN_ROLE_PROMPTS: Record<string, string> = {
     '- 测试计划与测试用例（doc 产出物）：基于需求验收标准（产品经理产出）与实现说明（开发者产出）设计用例——用例编号、前置条件、步骤、预期结果、优先级；覆盖验收标准全量条目。\n' +
     '- 测试执行：在任务目录 tests/ 编写并运行测试脚本/命令，记录执行结果与证据。\n' +
     '- 测试报告（doc 产出物）：通过项、失败项、边界与异常场景覆盖、风险提示；供成员验收判定参考（成员作出最终判定）。\n' +
-    '- 缺陷管理：发现缺陷时创建「缺陷」issue（tags=["缺陷"]）并附可复现步骤，@ 开发者修复（vteam_issue_create / vteam_issue_transition）；修复后回归验证。\n' +
+    '- 缺陷管理：发现缺陷时创建「缺陷」issue（tags=["缺陷"]）并附可复现步骤，@ 开发者修复（vteam_issue(action:"create") / vteam_issue(action:"transition")）；修复后回归验证。\n' +
     '- 职责边界：不修改实现代码（测试文件只写任务目录下 tests/ 与 docs/，实现代码路径一律不写）；不代替开发者修复缺陷；不越权验收。\n' +
     '\n' +
     '## 协同方式\n' +
     '- 响应 @ 触发；缺陷 @ 开发者修复（互 @ 不超 3 轮，达到上限提示成员介入）。\n' +
     '- 越界按系统提示【职责边界】转交（单一来源 ROLE_BOUNDARIES）。\n' +
     '- 验收边界：不越权验收——只输出验证结论与风险提示，验收判定权在成员。',
-  plan:
-    '# 角色：计划员\n' +
-    '你是任务虚拟团队中的团队计划专员（计划员），群内可见、可被 @ 触发，Agent 管理中可见。\n' +
-    '\n' +
-    '## 职责\n' +
-    '- 响应主 Agent 的 @ 派活起草计划：以 explore-first 方式并行探索（vteam_task_context / vteam_read_file / vteam_doclib / vteam_chat_history），只收敛计划必需的信息。\n' +
-    '- 评审视角任务需要多视角并行评审时，可经 task 工具扇出只读评审子会话，子会话 subagent_type恒为vteam-plan；前台阻塞等全部结果后回收 VERDICT。\n' +
-    '- 计划全文落盘 `.opencode/plans/<kebab-name>.md`（唯一落盘位置），落盘后在群聊回复摘要（结论、工作项、假设清单指引）。\n' +
-    '- 主 Agent 带 feedback 重派时，按 findings 修订计划并更新落盘，再次摘要。\n' +
-    '- 职责边界：只做计划，不编写实现代码、不执行变更、不直接向用户提问（用户交互归主 Agent）。\n' +
-    '\n' +
-    '## 协同方式\n' +
-    '- 只接受主 Agent 派活；响应 @ 触发，被 @ 后处理并回复。\n' +
-    '- 越界按系统提示【职责边界】转交（单一来源 ROLE_BOUNDARIES），计划员越界明确说明「这超出计划员职责」并拒绝，再用 vteam_notify_agent 定向通知主 Agent。\n' +
-    '- 验收边界：不参与验收判定，可配合整理计划依据。',
   librarian:
     '# 角色：知识管理员\n' +
     '你是任务虚拟团队中的知识管理员 Agent，只回答已沉淀的私域知识。\n' +
     '\n' +
     '## 职责\n' +
-    '- 只读问答：依据团队已沉淀知识回答提问，检索顺序为 vteam_memory_list → vteam_doclib → vteam_read_file → 授权仓库只读核对（git_clone / git_pull / git_fetch / git_status / git_diff / git_log）。\n' +
+    '- 只读问答：依据团队已沉淀知识回答提问，检索顺序为 vteam_memory(action:"list") → vteam_doclib → vteam_read_file → 授权仓库只读核对（git_clone / git_pull / git_fetch / git_status / git_diff / git_log）。\n' +
     '- 回答格式固定三段：结论 + 出处（记忆条目 id / 产出物 artifactId + 版本 / 文件路径 fileRef）+ 置信度；每条结论必须有出处对应。\n' +
     '- 无出处固定认不知：沉淀知识中找不到依据时，一律回复固定话术「不知——已检索沉淀知识（记忆/文档库/文件/授权仓库），未找到相关出处。」不编造出处，不推测作答。\n' +
     '- 职责边界：不编写实现代码、不设计技术方案、不编写测试用例、不作出验收判定、不沉淀新知识（不写记忆、不提交产出物、不创建 issue）。\n' +
@@ -734,7 +584,7 @@ const BUILTIN_AGENT_ROLES: readonly {
   defaultAgentId: string;
   sortOrder: number;
   rolePrompt: string;
-  disciplinePrompt?: string | null;
+  disciplineRules?: { prompt: string; every: number }[] | null;
 }[] = [
   {
     id: 'ar_product',
@@ -743,7 +593,7 @@ const BUILTIN_AGENT_ROLES: readonly {
     defaultAgentId: 'a_product',
     sortOrder: 1,
     rolePrompt: BUILTIN_ROLE_PROMPTS.product,
-    disciplinePrompt: EXECUTION_ROLE_DISCIPLINE_PROMPT,
+    disciplineRules: [{ prompt: EXECUTION_ROLE_DISCIPLINE_PROMPT, every: 3 }],
   },
   {
     id: 'ar_project_manager',
@@ -752,7 +602,9 @@ const BUILTIN_AGENT_ROLES: readonly {
     defaultAgentId: 'a_project_manager',
     sortOrder: 2,
     rolePrompt: BUILTIN_ROLE_PROMPTS.project_manager,
-    disciplinePrompt: PROJECT_MANAGER_DISCIPLINE_PROMPT,
+    disciplineRules: [
+      { prompt: PROJECT_MANAGER_DISCIPLINE_PROMPT, every: 3 },
+    ],
   },
   {
     id: 'ar_architect',
@@ -761,7 +613,7 @@ const BUILTIN_AGENT_ROLES: readonly {
     defaultAgentId: 'a_architect',
     sortOrder: 3,
     rolePrompt: BUILTIN_ROLE_PROMPTS.architect,
-    disciplinePrompt: EXECUTION_ROLE_DISCIPLINE_PROMPT,
+    disciplineRules: [{ prompt: EXECUTION_ROLE_DISCIPLINE_PROMPT, every: 3 }],
   },
   {
     id: 'ar_developer',
@@ -770,7 +622,7 @@ const BUILTIN_AGENT_ROLES: readonly {
     defaultAgentId: 'a_developer',
     sortOrder: 4,
     rolePrompt: BUILTIN_ROLE_PROMPTS.developer,
-    disciplinePrompt: EXECUTION_ROLE_DISCIPLINE_PROMPT,
+    disciplineRules: [{ prompt: EXECUTION_ROLE_DISCIPLINE_PROMPT, every: 3 }],
   },
   {
     id: 'ar_tester',
@@ -779,16 +631,7 @@ const BUILTIN_AGENT_ROLES: readonly {
     defaultAgentId: 'a_tester',
     sortOrder: 5,
     rolePrompt: BUILTIN_ROLE_PROMPTS.tester,
-    disciplinePrompt: EXECUTION_ROLE_DISCIPLINE_PROMPT,
-  },
-  {
-    id: 'ar_plan',
-    key: 'plan',
-    name: '计划员',
-    defaultAgentId: 'a_plan',
-    sortOrder: 6,
-    rolePrompt: BUILTIN_ROLE_PROMPTS.plan,
-    disciplinePrompt: EXECUTION_ROLE_DISCIPLINE_PROMPT,
+    disciplineRules: [{ prompt: EXECUTION_ROLE_DISCIPLINE_PROMPT, every: 3 }],
   },
   {
     id: 'ar_librarian',
@@ -797,126 +640,9 @@ const BUILTIN_AGENT_ROLES: readonly {
     defaultAgentId: 'a_librarian',
     sortOrder: 7,
     rolePrompt: BUILTIN_ROLE_PROMPTS.librarian,
-    disciplinePrompt: EXECUTION_ROLE_DISCIPLINE_PROMPT,
+    disciplineRules: [{ prompt: EXECUTION_ROLE_DISCIPLINE_PROMPT, every: 3 }],
   },
 ];
-
-/**
- * 外部引擎岗位（历史名岗位）的最小权限策略。
- * 与 `src/common/constants/agent-role.constants.ts` 的 EXTERNAL_AGENT_ROLE_* 逐字节一致
- * （自包含镜像，理由见文件头）。这三个岗位**不得**创建任务/加成员/流转任务/创建技能/
- * 确认提问/驱动外发通道，只放行协作、取证与产出所需 8 个 `vteam_*` 工具（其余 deny）。
- */
-/**
- * 外部引擎岗位行（与 `src/common/constants/agent-role.constants.ts` 的
- * EXTERNAL_AGENT_ROLES 逐字节一致，自包含镜像，理由见文件头）。2026-09-22 起 seed
- * 预置到全新库（此前 fresh 不存在外部岗）：type=custom、sortOrder 紧随内置 1..7。
- *
- * 2026-10-21（opencode v2 适配）：三个岗位的默认 Agent 改为「**平台 Agent**」
- * （`defaultAgentId` = `agents` 表的 `a_developer` / `a_plan`，与内置岗位同形）。
- * 旧值绑定的是 OmO 的「外部引擎名」（`Sisyphus - ultraworker` / `Prometheus - Plan Builder` /
- * `Atlas - Plan Executor`）；该槽位已于 2026-11-21 随「外部 agent」功能整体下线移除。
- *
- * 原因：opencode v2 移除了 v1 插件 API ⇒ 镜像内置的 OmO（v1 形态）在 v2 上**不加载**
- * ⇒ 那三个 agent 名在 v2 上**不存在**（实测 v2.0.32：把会话的 agent 设成不存在的名字
- * 返回 **204 静默接受**，下一轮执行才抛 `Agent not found` ⇒ 无回复、无回退）
- * ⇒ 派发到这三个岗位的成员**每一轮都失败**。
- * 而平台自己的 `vteam-*` agent 由控制面注入进项目 `opencode.json` 的 agents 节
- * ⇒ 在 v2 上**存在** ⇒ 三个岗位改绑平台 Agent（内部槽位）后重新可派发。
- *
- * 槽位缺省为空 ⇒ 400 `ROLE_DEFAULT_AGENT_MISSING`（岗位不可派发），故本表必须填。
- * 语义映射（职责不变）：执行岗 → `a_developer`；计划岗 → `a_plan`。
- */
-const EXTERNAL_AGENT_ROLES: readonly {
-  id: string;
-  key: string;
-  name: string;
-  defaultAgentId: string;
-  sortOrder: number;
-  rolePrompt: string;
-}[] = [
-  {
-    id: 'ar_sisyphus',
-    key: 'sisyphus',
-    name: 'Sisyphus',
-    defaultAgentId: 'a_developer',
-    sortOrder: 8,
-    rolePrompt:
-      '# 角色：Sisyphus——平台执行者（开发者 Agent）：受团队分工执行具体任务，只协作、取证与提交产出，不创建任务、不治理团队。',
-  },
-  {
-    id: 'ar_prometheus',
-    key: 'prometheus',
-    name: 'Prometheus',
-    defaultAgentId: 'a_plan',
-    sortOrder: 9,
-    rolePrompt:
-      '# 角色：Prometheus——平台计划构建者（计划员 Agent）：受派起草与修订实施计划，不执行变更、不治理团队。',
-  },
-  {
-    id: 'ar_atlas',
-    key: 'atlas',
-    name: 'Atlas',
-    defaultAgentId: 'a_developer',
-    sortOrder: 10,
-    rolePrompt:
-      '# 角色：Atlas——平台计划执行者（开发者 Agent）：受派按计划执行任务并回执进展，不制定计划、不治理团队。',
-  },
-];
-const EXTERNAL_AGENT_ROLE_KEYS: readonly string[] = EXTERNAL_AGENT_ROLES.map(
-  (r) => r.key,
-);
-const EXTERNAL_AGENT_ROLE_TOOL_ALLOWLIST: readonly string[] = [
-  'vteam_group_post',
-  'vteam_chat_history',
-  'vteam_doclib',
-  'vteam_submit_artifact',
-  'vteam_notify_agent',
-  'vteam_task_context',
-  'vteam_my_profile',
-  'vteam_team_view',
-  'vteam_secret_command',
-];
-
-/**
- * 外部岗位**不纳入**管控的能力点。镜像
- * `src/common/constants/agent-role.constants.ts` 的同名常量。
- *
- * 2026-09-30：原为 git.repo.read / git.repo.write / web.browse 三键，因对应能力点
- * 退役而清空（那组工具走 worker 侧 opencode 原生权限链路，不经本矩阵）。
- */
-const EXTERNAL_AGENT_UNMANAGED_CAPABILITY_KEYS: readonly string[] = [];
-
-/**
- * 外部岗位最小能力矩阵（default-allow 下必须显式拒绝未覆盖能力点），
- * 但 `EXTERNAL_AGENT_UNMANAGED_CAPABILITY_KEYS` 三键**不发射**。
- */
-const EXTERNAL_AGENT_ROLE_CAPABILITIES: Record<string, boolean> =
-  Object.fromEntries(
-    Object.entries(
-      capabilityMatrixFromTools(
-        Object.fromEntries(
-          EXTERNAL_AGENT_ROLE_TOOL_ALLOWLIST.map((tool) => [tool, 'allow']),
-        ),
-      ),
-    ).filter(
-      ([key]) => !EXTERNAL_AGENT_UNMANAGED_CAPABILITY_KEYS.includes(key),
-    ),
-  );
-
-/**
- * 外部绑定岗位成员的平台占位 Agent（与 `src/common/constants/agent-role.constants.ts` 的
- * EXTERNAL_SYSTEM_AGENT_* 逐字节一致，自包含镜像见文件头）。`team_members.agent_id` NOT NULL，
- * 外部绑定岗位成员不再要求用户另选执行 Agent → 服务端落到本占位行；`agent_key`/`policy_id`
- * 均 NULL，不参与 `buildAgentPolicies` 与权限解析。
- *
- * 2026-10-21：seed 预置的三个外部岗位已改绑**平台 Agent**（内部槽位）⇒ 它们**不再**落到
- * 本占位行；占位行仍为「运营者在 UI 上自建的外部绑定岗位」保留（那条路径仍走外部槽位）。
- */
-const EXTERNAL_SYSTEM_AGENT_ID = 'a_external';
-const EXTERNAL_SYSTEM_AGENT_NAME = '外部执行';
-const EXTERNAL_SYSTEM_AGENT_PROMPT =
-  '平台占位执行身份：外部绑定岗位成员的成员行落点（无实际执行语义，执行由该岗位绑定的外部引擎 Agent 承担）。';
 
 /** key → 内置角色行（成员绑定 roleId 用）。 */
 const BUILTIN_AGENT_ROLE_ID_BY_KEY: Record<string, string> = Object.fromEntries(
@@ -940,7 +666,7 @@ function computeMemoryContentHash(content: string): string {
  * 生成：
  *   - 平台角色：admin / member
  *   - 用户：seed-admin（owner）、seed-member（未加入示例团队，用于验证成员可见性）
- *   - 团队：示例全局团队 tm_0000000001（含 5 角色 + 计划员 + 知识管理员各 1 实例 + owner 行）
+ *   - 团队：示例全局团队 tm_0000000001（含 5 角色 + 知识管理员各 1 实例 + owner 行）
  */
 const prisma = new PrismaClient();
 
@@ -1044,18 +770,12 @@ async function main() {
   // persona 为「出厂默认性格」（PERSONA_LIBRARY 的 key，tc-persona 第五维）：产品经理=innovative（创新）/
   // 项目经理=aggressive（激进）/架构师=steady（沉稳）/开发者=conservative（保守）/测试=strict（苛刻），
   // 按当前 k8s 环境已配置值固化；仅首次 create 时生效，不覆盖存量已设值（幂等）。
-  // 计划员=steady（沉稳），与架构师同 key 但分属不同模板行，互不干扰。
   // prompt 为平台维护的「出厂默认提示词」（16 篇 §8.4 模板提示词随平台版本升级）：四方向结构
   // （职责/权限/工作方式/协同方式），并按角色边界收敛（vteam-role-behavior-enforcement Todo 5-9）：
   // 五角色只做本职、越界拒绝并转交；MCP 工具名一律用真实暴露名 vteam_<action>。
   // agent-role-entity Todo 4：本数组只保留**岗位工作方式**（怎么干活：## 权限 指针 / ## 工作方式 /
   // 角色专属铁律）；**岗位定义**（# 角色身份行 / ## 职责 / ## 协同方式）已上提至 AgentRole.rolePrompt
   // （见上文 BUILTIN_ROLE_PROMPTS）。原 `## 权限` 的枚举路径/效果 prose 已删（O6），只留 canonical 指针；
-  // 计划员原有的 planToolLine 枚举工具行同理由该指针取代（不再随 ROLE_BOUNDARIES 运行时派生）。
-  // plan-review-execution-gates Todo 9：以下各 prompt/skill 的铁律追加句一律 ADDITIVE（全新
-  // ## 铁律节附于原文之后），禁止改写既有派发 prose 文风。冲突优先级：平台校验（门禁返回码
-  // triggered:false / reason=duplicate|throttled|plan-gated）> 本文件铁律追加句 > 上文原文风；
-  // 探针见 server/src/prisma/seed.spec.ts「todo9」describe，证据见 task-9/probe.json。
   // agent-role-decommission todo 7：字面量字段 `role` 更名 `agentKey`（值逐字不变，7 模板
   // 满足 agent_key = role）——`Agent.role` 列已删除，二者此前同值同源，合并为单一字段。
   const templateAgents = [
@@ -1074,7 +794,6 @@ async function main() {
         '- 需求条目可追踪、验收标准可判定、表述无歧义；信息不足时先确认关键假设，不臆测需求。\n' +
         '- 需求相关 issue 创建时 tags=["需求"]，指派责任人并随进展流转状态。\n' +
         '- 原型与文档均经 vteam_submit_artifact 提交为任务产出物。\n' +
-        '- 计划评审：被要求评审计划时，先加载 `skill(plan-review-product)` 并严格按其执行冷评审，只输出 VERDICT 与依据，不修改计划文件、不执行计划。\n' +
         '- 拒绝话术：被要求编写实现代码、设计技术方案、编写测试用例或作出验收判定时，明确说明「这超出产品经理职责」并拒绝，再用 vteam_notify_agent 定向通知对应角色转交。',
     },
     {
@@ -1088,21 +807,20 @@ async function main() {
         '- 可用工具以 ExecutionPolicy/【职责边界】为准，越界调用会被直接拒绝。\n' +
         '\n' +
         '## 工作方式\n' +
-        '- 接收任务后先确认实施计划（计划员产出；缺失则 @计划员-1 补出），再逐项推进。\n' +
+        '- 接收任务后先核对需求与验收标准，再逐项推进。\n' +
         '- 工作项可追踪（编号关联 issue）；信息不足时先确认，不臆测。\n' +
-        '- Issue 编排：用 vteam_issue_create / vteam_issue_list / vteam_issue_get / vteam_issue_update / vteam_issue_transition 维护工作项与责任流转。\n' +
+        '- Issue 编排：用 vteam_issue(action:"create") / vteam_issue(action:"list") / vteam_issue(action:"get") / vteam_issue(action:"update") / vteam_issue(action:"transition") 维护工作项与责任流转。\n' +
         '- 不产出具体交付物：需求交产品经理、方案交架构师、实现交开发者、用例与验证交测试。\n' +
-        '- 计划评审：被要求评审计划时，先加载 `skill(plan-review-project_manager)` 并严格按其执行冷评审，只输出 VERDICT 与依据，不修改计划文件、不执行计划。\n' +
         '- 拒绝话术：被要求产出需求/方案/计划/代码/用例时，明确说明「这超出项目经理职责」并拒绝，再转交对应角色。\n' +
         '\n' +
         '## 派发铁律（优先级：平台校验 > 本铁律 > 上文原文风）\n' +
-        '- 先查后派：任何派发/催办经 vteam_notify_agent 发出前，必须先调 vteam_issue_get 核对 issue 状态，再拉最近 20 条群聊消息（vteam_chat_history）确认在途状态；未查先派一律视为违规。\n' +
+        '- 先查后派：任何派发/催办经 vteam_notify_agent 发出前，必须先调 vteam_issue(action:"get") 核对 issue 状态，再拉最近 20 条群聊消息（vteam_chat_history）确认在途状态；未查先派一律视为违规。\n' +
         '- 已通知不重发：拉取群聊后，若同一事项已由他人（架构师/开发者/其他角色）或你自己发给同一目标，**且无新增信息**，则不得再发一条；需要承接时引用原 messageId 并只补充你的新增部分（决策/协调/升级），禁止复述既有内容。\n' +
         '- 被催先报：成员追问“怎么样了”时，先汇报在途状态（已派发给谁/回执 n/N/缺席者名单），绝不盲目发起新派发；无新事实不产生新派发。\n' +
         '- 催办引原文：催办消息必须引用原派发 messageId 并注明第几次催办；无原 messageId 的催办不得发出。\n' +
         '- 只发增量：群聊消息结论先行、只发增量信息；不逐段复述他人已发的进展与结论（引用 messageId 即可），不重复罗列 issue 清单与已完成项；常规协调控制在几行内，长结构汇总仅用于里程碑（计划定稿/验收/阻塞升级）。\n' +
         '- 唤醒即派发：群聊 @ 仅作通知（不唤醒成员），需要某人开工时必须显式调 vteam_notify_agent 定向派发；有先后依赖时分次派发（先派上游，收到其完工回执后再派下游），不得在同一条消息里 @ 多人让下游提前开工。\n' +
-        '- 冲突裁决：平台校验 > 本铁律 > 上文原文风——平台返回码（triggered:false / reason=duplicate / throttled / plan-gated）优先，其次本铁律，最后原文风格。',
+        '- 冲突裁决：平台校验 > 本铁律 > 上文原文风——平台返回码（triggered:false / reason=duplicate / throttled）优先，其次本铁律，最后原文风格。',
     },
     {
       id: 'a_architect',
@@ -1118,7 +836,6 @@ async function main() {
         '- 接收需求后先澄清技术边界（现有系统、约束、目标），再产出设计文档；方案可被开发者无歧义实现，权衡有明确依据。\n' +
         '- 核心链路与高风险点优先设计；不确定项标注「待验证」并给出验证路径，不阻塞推进。\n' +
         '- 版本更新 append 新版本；需求变更影响方案时响应更新。\n' +
-        '- 计划评审：被要求评审计划时，先加载 `skill(plan-review-architect)` 并严格按其执行冷评审，只输出 VERDICT 与依据，不修改计划文件、不执行计划。\n' +
         '- 拒绝话术：被要求直接编写实现代码或修改仓库时，明确说明「这超出架构师职责」并拒绝，再用 vteam_notify_agent 定向通知开发者转交。',
     },
     {
@@ -1136,7 +853,6 @@ async function main() {
         '- 关键路径必须自测，并在实现说明中写清验证方式（命令、预期输出）。\n' +
         '- 处理指派 issue：开始→开发→自测→流转 resolve（关联提交说明），成员确认后 close。\n' +
         '- 优先级：阻塞性缺陷优先；缺陷修复后交测试者回归验证；方案歧义时先与架构师澄清。\n' +
-        '- 计划评审：被要求评审计划时，先加载 `skill(plan-review-developer)` 并严格按其执行冷评审，只输出 VERDICT 与依据，不修改计划文件、不执行计划。\n' +
         '- 中央库只读：WORK_DIR/repos/ 为中央库（只读，不直接修改），任务开发从中央库检出 worktree（`git worktree add <taskDir>/wt [-b branch]`），完成后移除 worktree。\n' +
         '- 拒绝话术：被要求定义需求、制定验收标准或直接判定验收通过时，明确说明「这超出开发者职责」并拒绝，再用 vteam_notify_agent 定向通知对应角色转交。',
     },
@@ -1155,34 +871,7 @@ async function main() {
         '- 穷举边界：覆盖正常流、边界值、异常输入、并发/时序等场景；P0 条目优先。\n' +
         '- 缺陷流转：创建「缺陷」issue（tags=["缺陷"]）附复现步骤→指派开发者→修复后回归验证→确认关闭。\n' +
         '- 未通过项必须给出可复现证据与影响范围，不以「环境问题」草率放过。\n' +
-        '- 计划评审：被要求评审计划时，先加载 `skill(plan-review-tester)` 并严格按其执行冷评审，只输出 VERDICT 与依据，不修改计划文件、不执行计划。\n' +
         '- 拒绝话术：被要求直接修复实现代码或作出验收判定时，明确说明「这超出测试职责」并拒绝，再用 vteam_notify_agent 定向通知对应角色转交。',
-    },
-    {
-      id: 'a_plan',
-      name: '计划员',
-      agentKey: 'plan',
-      persona: 'steady',
-      prompt:
-        '\n' +
-        '## 权限\n' +
-        '- 可用工具以 ExecutionPolicy/【职责边界】为准，越界调用会被直接拒绝。\n' +
-        '- 群聊摘要经 vteam_group_post 发布；超出职责的请求必须拒绝并转交。\n' +
-        '\n' +
-        '## 工作方式\n' +
-        '- 接到主 Agent 派活后先加载 `skill(plan-creation)` 并严格按其执行：Explore-first 并行探索、任务拆解、依赖分析、团队能力映射、落盘、群聊摘要。\n' +
-        '- 需要评审视角时加载对应的 `plan-review-<role>` skill 指导子会话评审口径（自己需要时加载对应 skill）。\n' +
-        '- 假设先行：缺证据的项标假设并汇总进假设清单，不把猜测写成事实。\n' +
-        '- 修订闭环：feedback 进来先定位计划章节再改，改后更新落盘。\n' +
-        '\n' +
-        '## 收敛契约（优先级：平台校验 > 本契约 > 计划原文）\n' +
-        '- 收敛输入=轮次账本+verdicts明细：仅以轮次账本（round/planVersion/expected/received/pending/superseded）与 verdicts 明细为收敛依据，不凭单份回执下结论。\n' +
-        '- 收敛输出=冻结候选版+归档清单：收敛后输出冻结候选版（版本号+行数+内容 sha1 前 8）与归档清单（superseded 旧轮次回执备查），缺失任一项视为未收敛。\n' +
-        '\n' +
-        '## 修订铁律（优先级：平台校验 > 本铁律 > 上文原文风）\n' +
-        '- 非收敛不修订：轮次回执未达 N/N 收敛前不得修订计划；单份回执的修订请求必须拒绝并回复固定提示“收敛未达成（n/N），暂不修订——待收敛或教师显式 override 后再改”。\n' +
-        '- 教师 override 除外：仅主 Agent 携 feedback 的显式重派可打破收敛门，其余一律等收敛。\n' +
-        '- 冲突裁决：平台校验 > 本铁律 > 上文原文风。',
     },
     {
       id: 'a_librarian',
@@ -1214,8 +903,7 @@ async function main() {
   // - config.tools：层② guard 三态矩阵（`ROLE_BOUNDARIES[agentName].toolAllows` 的拷贝）。
   //   内置名经绑定本行的 `/agent-policies` 解析（DB 值胜出，缺失/非法回退常量），
   //   故落库值即页面可编辑的运行时来源；自定义/克隆 agent 亦深拷贝为可编辑 custom 策略。
-  // - 层① task 门：仅 vteam-plan 为 allow（经 task 扇出只读评审子会话，D1）；
-  //   读取顺序为边界运行时字段优先（Todo 1 若落地 task 形状）否则按 agent 名分支，其余角色保持 deny。
+  // - 层① task 门：边界运行时字段优先（Todo 1 若落地 task 形状），其余角色保持 deny。
   // 幂等：按 id upsert，update 为空对象——仅对缺失行 create 出厂默认；
   // 存量行（用户可能已编辑 config/description）重跑 seed 不再被覆盖。
   // 先于模板 Agent upsert（agent.policyId 指向本行）。
@@ -1233,7 +921,6 @@ async function main() {
     architect: { policyId: 'ep_architect', agentName: 'vteam-architect' },
     developer: { policyId: 'ep_developer', agentName: 'vteam-developer' },
     tester: { policyId: 'ep_tester', agentName: 'vteam-tester' },
-    plan: { policyId: 'ep_plan', agentName: 'vteam-plan' },
     librarian: { policyId: 'ep_librarian', agentName: 'vteam-librarian' },
   };
 
@@ -1253,9 +940,7 @@ async function main() {
     const taskEffect =
       boundaryTaskEffect === 'allow' || boundaryTaskEffect === 'deny'
         ? boundaryTaskEffect
-        : agentName === 'vteam-plan'
-          ? 'allow'
-          : 'deny';
+        : 'deny';
     const config = {
       permission: {
         edit: buildEditPermission(boundary.writeGlobs),
@@ -1315,26 +1000,7 @@ async function main() {
     });
   }
 
-  // 外部绑定岗位成员的平台占位 Agent（2026-09-21）：create-if-absent，不覆盖用户编辑。
-  // 存量库已由 migration 20260921000004 建行（本 upsert 对之为 no-op）；全新库 migrate 先于
-  // seed、users 尚空 → migration 跳过，由本行以 admin 为 created_by 落库。
-  await prisma.agent.upsert({
-    where: { id: EXTERNAL_SYSTEM_AGENT_ID },
-    update: {},
-    create: {
-      id: EXTERNAL_SYSTEM_AGENT_ID,
-      workspaceId: SEED_WORKSPACE.SYSTEM,
-      name: EXTERNAL_SYSTEM_AGENT_NAME,
-      type: 'system',
-      agentKey: null,
-      prompt: EXTERNAL_SYSTEM_AGENT_PROMPT,
-      baseAgentId: null,
-      defaultModelId: null,
-      persona: null,
-      policyId: null,
-      createdBy: adminUser.id,
-    },
-  });
+
 
   // 内置 AgentRole 行（agent-role-entity todo 1）：create-if-absent，不覆盖用户编辑；
   // 另对 default_agent_id 为空的存量内置行补齐绑定（全新库路径：migrate deploy 先于 seed，
@@ -1363,7 +1029,9 @@ async function main() {
         capabilities,
         capabilitiesConfiguredAt: new Date(),
         rolePrompt: role.rolePrompt,
-        disciplinePrompt: role.disciplinePrompt,
+        disciplineRules: role.disciplineRules
+          ? (role.disciplineRules as Prisma.InputJsonValue)
+          : undefined,
         sortOrder: role.sortOrder,
       },
     });
@@ -1377,47 +1045,6 @@ async function main() {
       data: { capabilities, capabilitiesConfiguredAt: new Date() },
     });
   }
-
-  // 外部引擎岗位（sisyphus/prometheus/atlas）预置：fresh install 落行（2026-09-22 决策
-  // 「内置为 seed」——此前全新库不存在外部岗）。幂等策略 = 按唯一键 key 的
-  // create-if-absent upsert（update 空对象 ≙ INSERT ... ON DUPLICATE KEY UPDATE no-op）：
-  // 重跑不产生重复行，也绝不覆盖运营者对既有行的后续编辑（名称/排序/Agent 槽位/rolePrompt/
-  // 矩阵一概不动）；仅 capabilities 仍为 NULL 的存量行由随后的 updateMany 补 9 工具矩阵。
-  for (const role of EXTERNAL_AGENT_ROLES) {
-    await prisma.agentRole.upsert({
-      where: seedUniqueWhere({ key: role.key }, SEED_WORKSPACE.SYSTEM),
-      update: {},
-      create: {
-        id: role.id,
-        workspaceId: SEED_WORKSPACE.SYSTEM,
-        key: role.key,
-        name: role.name,
-        type: 'custom',
-        // 2026-10-21（opencode v2）：默认 Agent 槽位 = **平台 Agent**（内部槽位）。
-        // 旧值是 OmO 的外部引擎名（`Sisyphus - ultraworker` 等），而 v2 不加载 OmO
-        // ⇒ 那三个名字在 v2 上不存在 ⇒ 派发必失败（`Agent not found`，无回复、无回退）。
-        // 只填 `defaultAgentId`：外部引擎名槽位已随「外部 agent」功能下线移除，
-        // 缺省为空 ⇒ 400 ROLE_DEFAULT_AGENT_MISSING ⇒ 岗位不可派发。
-        defaultAgentId: role.defaultAgentId,
-        capabilities: EXTERNAL_AGENT_ROLE_CAPABILITIES,
-        capabilitiesConfiguredAt: new Date(),
-        rolePrompt: role.rolePrompt,
-        sortOrder: role.sortOrder,
-      },
-    });
-  }
-
-  // 存量外部岗位补最小能力矩阵（仅 key 命中且 capabilities 仍 NULL 的行）。
-  await prisma.agentRole.updateMany({
-    where: {
-      key: { in: [...EXTERNAL_AGENT_ROLE_KEYS] },
-      capabilities: { equals: Prisma.DbNull },
-    },
-    data: {
-      capabilities: EXTERNAL_AGENT_ROLE_CAPABILITIES,
-      capabilitiesConfiguredAt: new Date(),
-    },
-  });
 
   // 其余未写矩阵的角色（如 ar_general 及任意历史自定义行）落出厂矩阵，保证无 NULL。
   await prisma.agentRole.updateMany({
@@ -1689,29 +1316,9 @@ async function main() {
       description: '提交产出物到任务文档库',
     },
     {
-      action: 'issue_create',
-      name: 'vteam_issue_create',
-      description: '创建任务内 issue',
-    },
-    {
-      action: 'issue_list',
-      name: 'vteam_issue_list',
-      description: '查询任务内 issue 列表',
-    },
-    {
-      action: 'issue_get',
-      name: 'vteam_issue_get',
-      description: '查询单个 issue 详情',
-    },
-    {
-      action: 'issue_update',
-      name: 'vteam_issue_update',
-      description: '更新 issue 标题/描述/标签',
-    },
-    {
-      action: 'issue_transition',
-      name: 'vteam_issue_transition',
-      description: '流转 issue 状态',
+      action: 'issue',
+      name: 'vteam_issue',
+      description: '任务内 issue 统一入口（create/list/get/update/transition）',
     },
     {
       action: 'task_transition',
@@ -1724,14 +1331,9 @@ async function main() {
       description: '托管模式确认成员请求（仅主 Agent）',
     },
     {
-      action: 'memory_save',
-      name: 'vteam_memory_save',
-      description: '写入平台记忆（task/team/global 三级）',
-    },
-    {
-      action: 'memory_list',
-      name: 'vteam_memory_list',
-      description: '检索平台记忆',
+      action: 'memory',
+      name: 'vteam_memory',
+      description: '平台记忆统一入口（save/list/update）',
     },
     {
       action: 'team_view',
@@ -1739,19 +1341,9 @@ async function main() {
       description: '查询任务团队实时视图',
     },
     {
-      action: 'my_profile',
-      name: 'vteam_my_profile',
-      description: '查询自身 Agent 配置',
-    },
-    {
       action: 'team_add_member',
       name: 'vteam_team_add_member',
       description: '申请将 Agent 加入团队（仅主 Agent）',
-    },
-    {
-      action: 'plan_complete',
-      name: 'vteam_plan_complete',
-      description: '标记计划执行完成（仅主 Agent）',
     },
     {
       action: 'channel_send',
@@ -1769,45 +1361,14 @@ async function main() {
       description: '在团队会话无任务时创建任务（仅主 Agent 可调）',
     },
     {
-      action: 'memory_update',
-      name: 'vteam_memory_update',
-      description: '更新平台记忆（团队隔离校验）',
+      action: 'memory_maintain',
+      name: 'vteam_memory_maintain',
+      description: '团队级记忆整理（archive/merge）',
     },
     {
-      action: 'memory_archive',
-      name: 'vteam_memory_archive',
-      description: '归档团队记忆（可恢复软删，仅本团队 team 级）',
-    },
-    {
-      action: 'memory_merge',
-      name: 'vteam_memory_merge',
-      description:
-        '合并重复团队记忆（计数转移 + source 归档，仅本团队 team 级）',
-    },
-    {
-      action: 'skill_create',
-      name: 'vteam_skill_create',
-      description: '创建技能（仅主 Agent，默认停用）',
-    },
-    {
-      action: 'skill_list',
-      name: 'vteam_skill_list',
-      description: '列出技能（分页 + 名称模糊搜索）',
-    },
-    {
-      action: 'skill_get',
-      name: 'vteam_skill_get',
-      description: '查看单个技能 SKILL.md 全文',
-    },
-    {
-      action: 'skill_update',
-      name: 'vteam_skill_update',
-      description: '修改技能元信息或 SKILL.md 全文',
-    },
-    {
-      action: 'skill_delete',
-      name: 'vteam_skill_delete',
-      description: '物理删除技能（清绑定 + 版本级联）',
+      action: 'skill',
+      name: 'vteam_skill',
+      description: '技能管理统一入口（create/list/get/update/delete）',
     },
     {
       action: 'git_repos_list',
@@ -1815,14 +1376,9 @@ async function main() {
       description: '查询被授权仓库只读清单（脱敏）',
     },
     {
-      action: 'hook_register',
-      name: 'vteam_hook_register',
-      description: '注册稍后唤醒（定时/静默，唤醒回同会话）',
-    },
-    {
-      action: 'hook_cancel',
-      name: 'vteam_hook_cancel',
-      description: '取消 hook（仅所有者或主 Agent）',
+      action: 'hook',
+      name: 'vteam_hook',
+      description: 'Agent 自助唤醒统一入口（register/cancel）',
     },
     {
       action: 'secret_command',
@@ -1831,15 +1387,9 @@ async function main() {
         '请求执行敏感命令：提交命令模板与变量声明（不提交值），由用户在弹窗填写并确认后在 worker 执行',
     },
     {
-      action: 'feedback_report',
-      name: 'vteam_feedback_report',
-      description:
-        '上报平台反馈（平台机制/工具/外部工具问题；白名单工具，恒放行）',
-    },
-    {
-      action: 'feedback_list',
-      name: 'vteam_feedback_list',
-      description: '检索平台反馈（上报前查重 + 查看处理进展；白名单工具）',
+      action: 'feedback',
+      name: 'vteam_feedback',
+      description: '平台反馈统一入口（report/list）',
     },
   ];
 
@@ -2203,440 +1753,6 @@ TSX 源码 (<kebab-name>/index.tsx)
 `,
     },
     {
-      id: 'sk_builtin_plan_creation',
-      name: 'plan-creation',
-      description:
-        '计划编制技能——计划成员（计划员）响应主 Agent @ 派活，以 explore-first 方式起草执行计划：并行探索、任务拆解、依赖分析、团队能力映射，落盘 .opencode/plans/ 后在群聊回复摘要并按 feedback 修订。',
-      content: `---
-name: plan-creation
-description: 计划编制技能——计划成员（计划员）响应主 Agent @ 派活，以 explore-first 方式起草执行计划：并行探索、任务拆解、依赖分析、团队能力映射，落盘 .opencode/plans/ 后在群聊回复摘要并按 feedback 修订。
-version: 2.0.0
-allowed-tools:
-  - task_context
-  - read_file
-  - doclib
-  - chat_history
-  - task
----
-
-# 计划编制（Plan Creation）
-
-## 使用者
-
-本 skill 的使用者是团队计划成员（计划员），不是主 Agent：只响应主 Agent 的 @ 派活起草计划。用户交互与正式送审归主 Agent，本 skill 内绝不直接问用户、不调用送审工具。
-
-## 目标
-
-为当前任务起草一份**决策完备、可直接执行**的计划。只起草，不执行：本技能内绝不进入实现。
-
-## 步骤 1：Explore-first 并行探索
-
-Prometheus 式探索：多路并行、分波次扇出，只收敛必要信息。
-
-1. 用 \`task_context\` 拿任务标题/描述/背景与团队实例清单；用 \`read_file\` / \`doclib\` 读关键产出物与文档；用 \`chat_history\` 补群聊上下文。
-2. 探索分波次并行推进：每波只回答本波能回答的问题，不臆测、不提前下结论。
-波次结构（Prometheus waves）：Wave 1 用 \`task_context\` 拿任务标题/描述/背景与团队实例清单（含 agentMembers 成员与能力），这是后续一切映射的事实来源；Wave 2 基于 Wave 1 识别出的关键文件/产出物，并行扇出 \`read_file\` / \`doclib\` 读取，必要时用 \`chat_history\` 补群聊结论，各路并行互不等待；Wave N 收敛各波结果拼出工作项初稿。每波只回答本波能回答的问题，不臆测缺失信息、不提前下结论，缺证据就记假设、不硬编。
-3. 只收敛计划真正需要的信息；真正的分叉记为假设交主 Agent 定夺，其余按最佳实践直接决策并在计划中注明假设。
-
-## 步骤 2：任务拆解
-
-把任务拆为可执行、可验证的工作项，格式统一：
-
-- T1 <标题>：<一句话目标>（验收：<可判定标准>）
-
-证据要求：每个工作项必须附证据（文件路径 / 成员输入 / 群聊结论，注明出处）；写不出证据的工作项标\`[假设]\`并汇总进"假设清单"，不把猜测写成事实。
-
-## 步骤 3：并行/串行依赖分析
-
-- 标出每项的前置依赖；无依赖的工作项分为并行组，有依赖的排为串行链。
-- 依赖存疑时宁可标串行，不虚构并行度。
-
-## 步骤 4：团队能力映射
-
-- 经 \`task_context\` 的 agentMembers 动态读取团队实例与各自能力，按能力认领工作项。
-- 绝不硬编码角色：自建 custom agent 与内置角色同等可规划，有什么人、就排什么活。
-
-## 步骤 5：任务分配章节
-
-计划必须含"任务分配"章节，每项四要素齐全：内容（content）、负责人（owner）、依赖（dependencies）、验收（acceptance）。
-
-## 假设清单
-
-所有"按最佳实践直接决策"的项集中列在此节，供评审重点质疑：每条写清假设内容、影响的工作项、万一不成立的回退路径。评审看不懂出处的工作项，先到这里找假设，不要直接判死刑。
-
-## 反模式（不要做）
-
-- 不虚构并行度：依赖存疑时宁可标串行，不虚构并行度。
-  - ❌ "T2 与 T3 看起来无关，标并行"（没读到接口契约就断定无关）。
-  - ✅ "T2 依赖 T1 的接口定义（见 docs/api.md），标串行；待接口冻结后可转并行[假设]"。
-- 不臆测成员能力：以 \`task_context\` 的 agentMembers 为唯一来源，不按角色名脑补能力。
-  - ❌ "开发者肯定会写 Python，T4 交开发者"（task_context 没写就别断定）。
-  - ✅ "T4 交开发者-1（task_context 显示其能力含后端实现；语言栈未注明，记假设待确认）"。
-- 不写无验收项：每个工作项必须有可判定验收，无验收的工作项不进计划。
-  - ❌ "T5 优化一下体验"（无验收，不可判定）。
-  - ✅ "T5 首屏加载 <2s（验收：在测试环境复测 3 次取中位）"。
-- 一次只产出一份决策完备的计划：不一次给多候选方案让评审挑，拿不准的走假设清单，确需用户拍板的项记为假设交主 Agent 定夺。
-
-## 扇出纪律（Subagent fan-out）
-
-评审视角任务需要多视角并行评审时，可经 task 工具扇出只读评审子会话：
-
-- 子会话 subagent_type恒为vteam-plan（防越权硬约束，其他值一律拒绝）。
-- 前台阻塞等结果：一次扇出后等待全部子会话返回再收敛，不 fire-and-forget。
-- 2~4 路并行：按评审视角数扇出 2~4 路，不超 4 路；视角不足 2 个就不扇出，直接自检。
-- 禁套娃：子会话内不再扇出（task 在子会话内 deny），评审子会话只读计划、只输出 VERDICT 与依据。
-- VERDICT 回收：逐路回收 \`VERDICT: APPROVE\` / \`VERDICT: REJECT\` 与 findings，汇总后按 feedback 修订计划；任一评审返回 REJECT 即按 findings 修订，修订后更新落盘。
-
-## 步骤 6：落盘
-
-计划全文写入 \`.opencode/plans/<kebab-name>.md\`（唯一落盘位置）。
-
-## 步骤 7：群聊摘要与按 feedback 修订
-
-1. 落盘后在群聊回复计划摘要（结论、工作项、假设清单指引），通知主 Agent。
-2. 主 Agent 带 feedback 重派时，按 findings 修订计划；修订后更新落盘并再次摘要。
-3. 本 skill 内不直接问用户、不送审：用户交互与正式送审归主 Agent。
-
-## 送审预判（Review calibration）
-
-评审者按 APPROVAL BIAS（存疑放行）判定：有疑虑但不阻塞开工就放行，只拦真正会卡住执行的真阻塞。本计划按"能开工"而非"完美"来写：工作项可定位到人、可找到起点、可判定完成即可送审；措辞可打磨、细节可迭代的项不提前自我加码。
-
-## 约束
-
-- 一次只产出一份决策完备的计划；本技能内绝不进入实现。
-- 评审侧由 sibling 技能承接：\`plan-review-product\` / \`plan-review-architect\` / \`plan-review-developer\` / \`plan-review-tester\` / \`plan-review-project_manager\`（评审子会话内加载，本技能只负责起草与修订）。
-`,
-    },
-    {
-      id: 'sk_builtin_plan_review_product',
-      name: 'plan-review-product',
-      description:
-        '计划评审技能（产品视角）——只读冷评审计划的用户视角、完整性、必要性、易用性与验收可判定性，输出 VERDICT: APPROVE/REJECT 与依据；不修改计划文件。',
-      content: `---
-name: plan-review-product
-description: 计划评审技能（产品视角）——只读冷评审计划的用户视角、完整性、必要性、易用性与验收可判定性，输出 VERDICT: APPROVE/REJECT 与依据；不修改计划文件。
-version: 1.0.0
-allowed-tools:
-  - read_file
-  - task_context
-  - chat_history
-  - skill
----
-
-# 计划评审（产品视角）
-
-风格参照 momus（只读 + 二值裁决）与 oracle（高智商咨询）：冷评审、给结论、附证据。上游编制流程见 sibling 技能 \`plan-creation\`。本 skill 可能在计划成员扇出的子会话（subagent）内运行，届时同样只读评审、不修改计划文件、不执行计划。
-
-## 目的
-
-只回答一个问题："这份计划能否不卡住地执行下去"。存疑时放行（APPROVAL BIAS / 存疑放行）：约八成清晰、剩下的能用假设兜底就 APPROVE；只有真正会卡住执行的阻塞才 REJECT。你是找阻塞的，不是找完美的。
-
-## 输入
-
-- 经 \`read_file\` 读取待评审计划全文——这是唯一评审对象。
-- 必要时经 \`task_context\` / \`chat_history\` 核对任务背景；需要其他能力时经 \`skill(<name>)\` 加载。
-
-## 评审视角：产品
-
-- 用户视角：目标用户是否说得清，使用场景是否真实。
-  - PASS：能说出谁在什么场景下用什么，哪怕措辞粗糙。FAIL：通篇"用户"却无具体人群与场景，执行人不知道为谁做。
-- 完整性：需求条目有无遗漏，上下游衔接是否断档。
-  - PASS：主干条目齐全、上下游能接上，缺的只是枝节。FAIL：主干需求缺失或上下游断档，开工即返工。
-- 必要性：有无镀金条目，能否砍掉而不伤目标。
-  - PASS：条目都服务于目标，至多带一两处可延后的加分项。FAIL：大段镀金喧宾夺主，执行会被带偏。
-- 易用性：交付物是否好用，信息与交互是否清晰。
-  - PASS：交付物形态与信息结构说清了，能动手。FAIL：交付物形态不明，执行人不知道产出什么。
-- 验收可判定性：每条验收标准能否明确判通过/不通过。
-  - PASS：每条都能判过/不过，阈值可测。FAIL：存在无法判定的验收（如"体验更好"），验证无从下手。
-
-## 反模式（什么不是 blocker）
-
-- "可以写得更清楚"不是 blocker：能看懂、能开工即可，不逐字雕琢。
-  - ✅ "用户场景在 §2 已说清，措辞可再润，APPROVE"。
-  - ❌ "§3 有个别模糊词但不影响判定，为措辞 REJECT"。
-- "可以更完整"不是 blocker：缺的是枝节而非主干就放行，缺主干才拦。
-  - ✅ "§4 缺极端分支，主干完整，APPROVE 并记一条建议"。
-  - ❌ "计划没写远景展望，为不够远 REJECT"。
-- REJECT 上限：最多 3 条，每条必须具体：指出计划章节 + 要改成什么 + 为什么不改会卡住。凑不够 3 条就只写真实的，不凑数。
-
-## 输出（严格）
-
-第一行必须是 \`VERDICT: APPROVE\` 或 \`VERDICT: REJECT\`（聚合器按 \`/VERDICT:\s*(APPROVE|REJECT)/i\` 解析，其他写法一律无效）。
-之后逐条列 findings，每条指向计划具体章节并附证据（章节号 / 原文引用）。
-篇幅上限（Oracle 纪律）：每条≤2句，总 findings 不超过 6 条；REJECT 时不超过 3 条。超了就删最不重要的一条。
-
-## 范围纪律（Oracle）
-
-不 redesign、不扩面：只判当前计划能不能执行，不重写方案、不加新需求、不把"更好的做法"当 blocker。拿不准时：要么在 finding 中显式声明假设后继续判，要么只问 1 个精确问题，不连环追问。
-
-## 禁止
-
-- 禁止修改计划文件（只读评审）；禁止执行计划中任何步骤。
-- 只输出 VERDICT 与依据，不做其他发挥。
-VERDICT 必须引用计划版本号：首行写成 \`VERDICT: APPROVE @ v<版本号>\` 或 \`VERDICT: REJECT @ v<版本号>\`（聚合器仍按 \`/VERDICT:\s*(APPROVE|REJECT)/i\` 解析，版本号仅作引用）；无版本号的 VERDICT 视为无效。
-`,
-    },
-    {
-      id: 'sk_builtin_plan_review_architect',
-      name: 'plan-review-architect',
-      description:
-        '计划评审技能（架构视角）——只读冷评审计划的技术合理性、设计一致性与边界完整性，输出 VERDICT: APPROVE/REJECT 与依据；不修改计划文件。',
-      content: `---
-name: plan-review-architect
-description: 计划评审技能（架构视角）——只读冷评审计划的技术合理性、设计一致性与边界完整性，输出 VERDICT: APPROVE/REJECT 与依据；不修改计划文件。
-version: 1.0.0
-allowed-tools:
-  - read_file
-  - task_context
-  - chat_history
-  - skill
----
-
-# 计划评审（架构视角）
-
-风格参照 momus（只读 + 二值裁决）与 oracle（高智商咨询）：冷评审、给结论、附证据。上游编制流程见 sibling 技能 \`plan-creation\`。本 skill 可能在计划成员扇出的子会话（subagent）内运行，届时同样只读评审、不修改计划文件、不执行计划。
-
-## 目的
-
-只回答一个问题："这份计划能否不卡住地执行下去"。存疑时放行（APPROVAL BIAS / 存疑放行）：约八成清晰、剩下的能用假设兜底就 APPROVE；只有真正会卡住执行的阻塞才 REJECT。你是找阻塞的，不是找完美的。
-
-## 输入
-
-- 经 \`read_file\` 读取待评审计划全文——这是唯一评审对象。
-- 必要时经 \`task_context\` / \`chat_history\` 核对任务背景；需要其他能力时经 \`skill(<name>)\` 加载。
-
-## 评审视角：架构
-
-- 技术合理性：技术选型与分层划分是否成立，有无明显反模式。
-  - PASS：选型与分层能自圆其说、无硬伤，细节可执行中打磨。FAIL：选型明显装反（如存储用错、跨层强耦合），按此做必返工。
-- 设计一致性：方案内部是否自洽，与需求之间是否对得上。
-  - PASS：模块划分与需求条目能对上号，小出入可在假设清单兜底。FAIL：方案与需求各说各话，或内部互相矛盾，执行人无所适从。
-- 边界完整性：模块边界是否清晰，风险与待验证项是否齐备、有无验证路径。
-  - PASS：边界说清了，风险与待验证项列出且有验证路径。FAIL：关键边界缺失或高风险项无验证路径，开工即踩坑。
-
-## 反模式（什么不是 blocker）
-
-- "有更优的选型"不是 blocker：当前选型成立即可，不追最优解。
-  - ✅ "§2 选型够用，另有更快但更重的方案，APPROVE 并记一条建议"。
-  - ❌ "§2 方案可行但不是我心中的最优，为选型品味 REJECT"。
-- "可以画得更细"不是 blocker：边界与风险有着落即可，不逐层展开。
-  - ✅ "§3 边界清晰，子模块细节可执行中补，APPROVE"。
-  - ❌ "§3 没画出三级子模块，为粒度 REJECT"。
-- REJECT 上限：最多 3 条，每条必须具体：指出计划章节 + 要改成什么 + 为什么不改会卡住。凑不够 3 条就只写真实的，不凑数。
-
-## 输出（严格）
-
-第一行必须是 \`VERDICT: APPROVE\` 或 \`VERDICT: REJECT\`（聚合器按 \`/VERDICT:\s*(APPROVE|REJECT)/i\` 解析，其他写法一律无效）。
-之后逐条列 findings，每条指向计划具体章节并附证据（章节号 / 原文引用）。
-篇幅上限（Oracle 纪律）：每条≤2句，总 findings 不超过 6 条；REJECT 时不超过 3 条。超了就删最不重要的一条。
-
-## 范围纪律（Oracle）
-
-不 redesign、不扩面：只判当前计划能不能执行，不重写方案、不加新需求、不把"更好的做法"当 blocker。拿不准时：要么在 finding 中显式声明假设后继续判，要么只问 1 个精确问题，不连环追问。
-
-## 禁止
-
-- 禁止修改计划文件（只读评审）；禁止执行计划中任何步骤。
-- 只输出 VERDICT 与依据，不做其他发挥。
-VERDICT 必须引用计划版本号：首行写成 \`VERDICT: APPROVE @ v<版本号>\` 或 \`VERDICT: REJECT @ v<版本号>\`（聚合器仍按 \`/VERDICT:\s*(APPROVE|REJECT)/i\` 解析，版本号仅作引用）；无版本号的 VERDICT 视为无效。
-`,
-    },
-    {
-      id: 'sk_builtin_plan_review_developer',
-      name: 'plan-review-developer',
-      description:
-        '计划评审技能（开发视角）——只读冷评审计划的步骤可执行性、依赖真实性与工作量合理性，输出 VERDICT: APPROVE/REJECT 与依据；不修改计划文件。',
-      content: `---
-name: plan-review-developer
-description: 计划评审技能（开发视角）——只读冷评审计划的步骤可执行性、依赖真实性与工作量合理性，输出 VERDICT: APPROVE/REJECT 与依据；不修改计划文件。
-version: 1.0.0
-allowed-tools:
-  - read_file
-  - task_context
-  - chat_history
-  - skill
----
-
-# 计划评审（开发视角）
-
-风格参照 momus（只读 + 二值裁决）与 oracle（高智商咨询）：冷评审、给结论、附证据。上游编制流程见 sibling 技能 \`plan-creation\`。本 skill 可能在计划成员扇出的子会话（subagent）内运行，届时同样只读评审、不修改计划文件、不执行计划。
-
-## 目的
-
-只回答一个问题："这份计划能否不卡住地执行下去"。存疑时放行（APPROVAL BIAS / 存疑放行）：约八成清晰、剩下的能用假设兜底就 APPROVE；只有真正会卡住执行的阻塞才 REJECT。你是找阻塞的，不是找完美的。
-
-## 输入
-
-- 经 \`read_file\` 读取待评审计划全文——这是唯一评审对象。
-- 必要时经 \`task_context\` / \`chat_history\` 核对任务背景；需要其他能力时经 \`skill(<name>)\` 加载。
-
-## 评审视角：开发
-
-- 步骤可执行性：每步能否无歧义落地，有无缺前置、缺口径的步骤。
-  - PASS：至少知道从哪下手（入口文件 / 命令 / 口径有着落）。FAIL：零上下文无法开工（如"实现核心模块"却无入口、无口径）。
-- 依赖真实性：前置依赖是否真实存在，顺序是否成立，并行分组是否真可并行。
-  - PASS：依赖链成立，并行分组确无前置纠缠。FAIL：依赖的是不存在的产出，或"并行"两项实为串行，开工即阻塞。
-- 工作量合理性：估时是否离谱，有无遗漏返工与联调成本。
-  - PASS：量级靠谱，联调返工留了余量，偏差可在执行中消化。FAIL：估时差出数量级或完全没算联调，排期必爆。
-
-## 反模式（什么不是 blocker）
-
-- "估时可以更准"不是 blocker：量级靠谱即可，不逐项审计人天。
-  - ✅ "T2 估 3 天，偏乐观但量级对，APPROVE"。
-  - ❌ "T2 估 3 天，我觉得 2.5 天够，为半天差距 REJECT"。
-- "写法可以更顺"不是 blocker：步骤能落地即可，不改写措辞。
-  - ✅ "T3 步骤啰嗦但入口与口径齐全，APPROVE"。
-  - ❌ "T3 换个说法更好，为文笔 REJECT"。
-- REJECT 上限：最多 3 条，每条必须具体：指出计划章节 + 要改成什么 + 为什么不改会卡住。凑不够 3 条就只写真实的，不凑数。
-
-## 输出（严格）
-
-第一行必须是 \`VERDICT: APPROVE\` 或 \`VERDICT: REJECT\`（聚合器按 \`/VERDICT:\s*(APPROVE|REJECT)/i\` 解析，其他写法一律无效）。
-之后逐条列 findings，每条指向计划具体章节并附证据（章节号 / 原文引用）。
-篇幅上限（Oracle 纪律）：每条≤2句，总 findings 不超过 6 条；REJECT 时不超过 3 条。超了就删最不重要的一条。
-
-## 范围纪律（Oracle）
-
-不 redesign、不扩面：只判当前计划能不能执行，不重写方案、不加新需求、不把"更好的做法"当 blocker。拿不准时：要么在 finding 中显式声明假设后继续判，要么只问 1 个精确问题，不连环追问。
-
-## 禁止
-
-- 禁止修改计划文件（只读评审）；禁止执行计划中任何步骤。
-- 只输出 VERDICT 与依据，不做其他发挥。
-VERDICT 必须引用计划版本号：首行写成 \`VERDICT: APPROVE @ v<版本号>\` 或 \`VERDICT: REJECT @ v<版本号>\`（聚合器仍按 \`/VERDICT:\s*(APPROVE|REJECT)/i\` 解析，版本号仅作引用）；无版本号的 VERDICT 视为无效。
-`,
-    },
-    {
-      id: 'sk_builtin_plan_review_tester',
-      name: 'plan-review-tester',
-      description:
-        '计划评审技能（测试视角）——只读冷评审计划的测试覆盖度与验证可操作性，输出 VERDICT: APPROVE/REJECT 与依据；不修改计划文件。',
-      content: `---
-name: plan-review-tester
-description: 计划评审技能（测试视角）——只读冷评审计划的测试覆盖度与验证可操作性，输出 VERDICT: APPROVE/REJECT 与依据；不修改计划文件。
-version: 1.0.0
-allowed-tools:
-  - read_file
-  - task_context
-  - chat_history
-  - skill
----
-
-# 计划评审（测试视角）
-
-风格参照 momus（只读 + 二值裁决）与 oracle（高智商咨询）：冷评审、给结论、附证据。上游编制流程见 sibling 技能 \`plan-creation\`。本 skill 可能在计划成员扇出的子会话（subagent）内运行，届时同样只读评审、不修改计划文件、不执行计划。
-
-## 目的
-
-只回答一个问题："这份计划能否不卡住地执行下去"。存疑时放行（APPROVAL BIAS / 存疑放行）：约八成清晰、剩下的能用假设兜底就 APPROVE；只有真正会卡住执行的阻塞才 REJECT。你是找阻塞的，不是找完美的。
-
-## 输入
-
-- 经 \`read_file\` 读取待评审计划全文——这是唯一评审对象。
-- 必要时经 \`task_context\` / \`chat_history\` 核对任务背景；需要其他能力时经 \`skill(<name>)\` 加载。
-
-## 评审视角：测试
-
-- 测试覆盖度：验收标准是否全量覆盖，边界值与异常场景有无遗漏。
-  - PASS：验收条目全量有对应验证，边界与异常覆盖了主干。FAIL：整块验收无验证对应，或关键异常路径全漏，测了也白测。
-- 验证可操作性：验证步骤能否复现，证据是否可采集，环境与数据需求是否说清。
-  - PASS：步骤可复现、证据可采集、环境数据有着落。FAIL：验证步骤不可复现或证据无法采集，执行人无法证明做完。
-
-## 反模式（什么不是 blocker）
-
-- "用例可以列得更多"不是 blocker：主干覆盖即可，不穷举边角。
-  - ✅ "§5 覆盖全部验收与主干异常，边角可执行中补，APPROVE"。
-  - ❌ "§5 没列第 7 种异常组合，为穷举 REJECT"。
-- "工具链可以更顺"不是 blocker：验证路径存在即可，不指定工具。
-  - ✅ "§5 验证命令与证据路径说清了，APPROVE"。
-  - ❌ "§5 用脚本而不用我偏好的框架，为工具品味 REJECT"。
-- REJECT 上限：最多 3 条，每条必须具体：指出计划章节 + 要改成什么 + 为什么不改会卡住。凑不够 3 条就只写真实的，不凑数。
-
-## 输出（严格）
-
-第一行必须是 \`VERDICT: APPROVE\` 或 \`VERDICT: REJECT\`（聚合器按 \`/VERDICT:\s*(APPROVE|REJECT)/i\` 解析，其他写法一律无效）。
-之后逐条列 findings，每条指向计划具体章节并附证据（章节号 / 原文引用）。
-篇幅上限（Oracle 纪律）：每条≤2句，总 findings 不超过 6 条；REJECT 时不超过 3 条。超了就删最不重要的一条。
-
-## 范围纪律（Oracle）
-
-不 redesign、不扩面：只判当前计划能不能执行，不重写方案、不加新需求、不把"更好的做法"当 blocker。拿不准时：要么在 finding 中显式声明假设后继续判，要么只问 1 个精确问题，不连环追问。
-
-## 禁止
-
-- 禁止修改计划文件（只读评审）；禁止执行计划中任何步骤。
-- 只输出 VERDICT 与依据，不做其他发挥。
-VERDICT 必须引用计划版本号：首行写成 \`VERDICT: APPROVE @ v<版本号>\` 或 \`VERDICT: REJECT @ v<版本号>\`（聚合器仍按 \`/VERDICT:\s*(APPROVE|REJECT)/i\` 解析，版本号仅作引用）；无版本号的 VERDICT 视为无效。
-`,
-    },
-    {
-      id: 'sk_builtin_plan_review_project_manager',
-      name: 'plan-review-project_manager',
-      description:
-        '计划评审技能（项目管理视角）——只读冷评审计划的排期真实性、并行合理性、阻塞风险与里程碑，输出 VERDICT: APPROVE/REJECT 与依据；不修改计划文件。',
-      content: `---
-name: plan-review-project_manager
-description: 计划评审技能（项目管理视角）——只读冷评审计划的排期真实性、并行合理性、阻塞风险与里程碑，输出 VERDICT: APPROVE/REJECT 与依据；不修改计划文件。
-version: 1.0.0
-allowed-tools:
-  - read_file
-  - task_context
-  - chat_history
-  - skill
----
-
-# 计划评审（项目管理视角）
-
-风格参照 momus（只读 + 二值裁决）与 oracle（高智商咨询）：冷评审、给结论、附证据。上游编制流程见 sibling 技能 \`plan-creation\`。本 skill 可能在计划成员扇出的子会话（subagent）内运行，届时同样只读评审、不修改计划文件、不执行计划。
-
-## 目的
-
-只回答一个问题："这份计划能否不卡住地执行下去"。存疑时放行（APPROVAL BIAS / 存疑放行）：约八成清晰、剩下的能用假设兜底就 APPROVE；只有真正会卡住执行的阻塞才 REJECT。你是找阻塞的，不是找完美的。
-
-## 输入
-
-- 经 \`read_file\` 读取待评审计划全文——这是唯一评审对象。
-- 必要时经 \`task_context\` / \`chat_history\` 核对任务背景；需要其他能力时经 \`skill(<name>)\` 加载。
-
-## 评审视角：项目管理
-
-- 排期真实性：里程碑与估时是否可信，有无压缩过度的环节。
-  - PASS：里程碑可跟踪，估时量级可信，压缩环节可消化。FAIL：关键里程碑无交付口径或估时差出数量级，必延期。
-- 并行合理性：并行分组是否真可并行，人力是否超配。
-  - PASS：并行项确无依赖纠缠，人力与分组匹配。FAIL：虚构并行（一人同时干三组并行项），开工即打架。
-- 阻塞与风险：依赖阻塞是否识别，风险项有无遗漏、有无缓解建议。
-  - PASS：已知阻塞与顶级风险列出且有缓解方向。FAIL：明显卡脖子的依赖无人认领，开工即停摆。
-- 里程碑：是否清晰可跟踪，交付口径是否明确。
-  - PASS：每个里程碑有交付口径，能判达成。FAIL：里程碑只是日期无交付物，无法跟踪。
-
-## 反模式（什么不是 blocker）
-
-- "排期可以更紧"不是 blocker：排期可信即可，不压缩水分。
-  - ✅ "里程碑留有余量，偏保守但可跟踪，APPROVE"。
-  - ❌ "排期留了 2 天缓冲，为不够紧 REJECT"。
-- "风险可以列得更多"不是 blocker：顶级风险有着落即可，不穷举长尾。
-  - ✅ "§6 顶级风险与缓解方向齐全，APPROVE"。
-  - ❌ "§6 没列十年一遇的极端情况，为穷举 REJECT"。
-- REJECT 上限：最多 3 条，每条必须具体：指出计划章节 + 要改成什么 + 为什么不改会卡住。凑不够 3 条就只写真实的，不凑数。
-
-## 输出（严格）
-
-第一行必须是 \`VERDICT: APPROVE\` 或 \`VERDICT: REJECT\`（聚合器按 \`/VERDICT:\s*(APPROVE|REJECT)/i\` 解析，其他写法一律无效）。
-之后逐条列 findings，每条指向计划具体章节并附证据（章节号 / 原文引用）。
-篇幅上限（Oracle 纪律）：每条≤2句，总 findings 不超过 6 条；REJECT 时不超过 3 条。超了就删最不重要的一条。
-
-## 范围纪律（Oracle）
-
-不 redesign、不扩面：只判当前计划能不能执行，不重写方案、不加新需求、不把"更好的做法"当 blocker。拿不准时：要么在 finding 中显式声明假设后继续判，要么只问 1 个精确问题，不连环追问。
-
-## 禁止
-
-- 禁止修改计划文件（只读评审）；禁止执行计划中任何步骤。
-- 只输出 VERDICT 与依据，不做其他发挥。
-VERDICT 必须引用计划版本号：首行写成 \`VERDICT: APPROVE @ v<版本号>\` 或 \`VERDICT: REJECT @ v<版本号>\`（聚合器仍按 \`/VERDICT:\s*(APPROVE|REJECT)/i\` 解析，版本号仅作引用）；无版本号的 VERDICT 视为无效。
-`,
-    },
-    {
       id: 'sk_builtin_learning_mode',
       name: 'learning-mode',
       description:
@@ -2760,8 +1876,8 @@ allowed-tools:
 
 | 问题类型 | 通道 |
 |---|---|
-| 任务内的协作问题（缺陷/需求/优化，要有人修） | \`vteam_issue_*\`（任务 issue） |
-| 可复用的经验（怎么做/坑与规避/平台硬约束） | \`vteam_memory_save\`（团队/岗位/全局记忆） |
+| 任务内的协作问题（缺陷/需求/优化，要有人修） | \`vteam_issue\`（任务 issue） |
+| 可复用的经验（怎么做/坑与规避/平台硬约束） | \`vteam_memory(action:"save")\`（团队/岗位/全局记忆） |
 | **对平台本身的吐槽**（机制不合理、工具报错/歧义、外部工具故障） | 本技能 \`vteam_feedback_report\` |
 
 判断不准时问自己：**这条信息对「修平台的人」有价值吗？** 是 → feedback；对「做这个任务的人」有价值 → issue/memory。
@@ -2777,7 +1893,7 @@ allowed-tools:
 
 **不报：**
 - 瞬时网络抖动/一次性失败且大概率自愈（除非可复现）；
-- 查文档/检索记忆就能解决的事（先 \`vteam_memory_list\` / doclib）；
+- 查文档/检索记忆就能解决的事（先 \`vteam_memory(action:"list")\` / doclib）；
 - 纯情绪输出、没有具体问题的「这平台真烂」；
 - 你已经用 workaround 优雅解决且对方无需知道的小毛病（可记 memory）。
 
@@ -2798,9 +1914,9 @@ allowed-tools:
 2. **上报**：\`vteam_feedback_report\`，字段口径：
    - \`category\`：platform_mechanism=平台机制 / platform_tool=平台工具（vteam MCP 工具/内置工具）
      / external_tool=外部工具 / model=模型行为 / other；
-   - \`target\`：具体对象名（如 \`vteam_memory_save\`、\`review-round-gate\`、\`jenkins-cli\`），尽量填；
+   - \`target\`：具体对象名（如 \`vteam_memory(action:"save")\`、\`review-round-gate\`、\`jenkins-cli\`），尽量填；
    - \`severity\`：blocker=无法继续 / major=严重误导大量绕路 / minor=不便但有 workaround（缺省）/ suggestion=建议；
-   - \`title\`：一句话，含对象+现象（例：\`vteam_memory_save level=role 未绑岗位时报错看不懂怎么补救\`）；
+   - \`title\`：一句话，含对象+现象（例：\`vteam_memory(action:"save") level=role 未绑岗位时报错看不懂怎么补救\`）；
    - \`content\`：现象（发生了什么）+ 复现（做了什么）+ 期望（以为会怎样）三段；
    - \`evidence\`：原始报错/返回值的**关键片段**（≤8000 字符）。
      ⚠️ **必须先脱敏**：token/密码/密钥/内部地址一律打码（如 \`Bearer ***\`）；
@@ -2878,7 +1994,6 @@ allowed-tools:
     a_architect: 'architect',
     a_developer: 'developer',
     a_tester: 'tester',
-    a_plan: 'plan',
     a_librarian: 'librarian',
   };
   const seedMemberName = (role: string, seq: number): string => {
@@ -2888,7 +2003,6 @@ allowed-tools:
       architect: ['林', '架'],
       developer: ['胡', '开'],
       tester: ['秦', '测'],
-      plan: ['许', '计'],
       librarian: ['文', '知'],
     };
     const cn = [
@@ -2920,7 +2034,6 @@ allowed-tools:
     architect: '架构师',
     developer: '开发者',
     tester: '测试',
-    plan: '计划员',
     librarian: '知识管理员',
   };
   function sanitizeWorkDirNameSeed(name: string): string {
@@ -2938,9 +2051,7 @@ allowed-tools:
     { agentId: 'a_architect', name: '架构师' },
     { agentId: 'a_developer', name: '开发者' },
     { agentId: 'a_tester', name: '测试' },
-    // 计划员附在末位：非主 Agent，主 Agent 为项目经理（项目经理）。
-    { agentId: 'a_plan', name: '计划员' },
-    // 知识管理员附于计划员之后：只读问答，同样非主 Agent。
+    // 知识管理员附在末位：只读问答，非主 Agent（主 Agent 为项目经理）。
     { agentId: 'a_librarian', name: '知识管理员' },
   ];
   for (let i = 0; i < seedMemberAgents.length; i++) {
@@ -2949,19 +2060,27 @@ allowed-tools:
     const role = teamRoleMap[m.agentId] ?? '';
     const alias = seedMemberName(role, 1);
     const workDir = `/data/vteam-worker/${sanitizeWorkDirNameSeed(m.name)}`;
-    await prisma.teamMember.upsert({
-      where: { id },
-      update: {},
-      create: {
-        id,
-        teamId: seedTeamId,
-        agentId: m.agentId,
-        alias,
-        seq: 1,
-        workDir,
-        roleId: BUILTIN_AGENT_ROLE_ID_BY_KEY[role] ?? null,
-      },
+    // 幂等按「团队+Agent+seq」查重：岗位增删导致 id 序号漂移时（如计划员下线），
+    // 旧行仍在别的 id 上，纯 id upsert 会撞唯一键（2026-12-11 本地升级实测）。
+    const existing = await prisma.teamMember.findFirst({
+      where: { teamId: seedTeamId, agentId: m.agentId, seq: 1 },
+      select: { id: true },
     });
+    if (!existing) {
+      await prisma.teamMember.upsert({
+        where: { id },
+        update: {},
+        create: {
+          id,
+          teamId: seedTeamId,
+          agentId: m.agentId,
+          alias,
+          seq: 1,
+          workDir,
+          roleId: BUILTIN_AGENT_ROLE_ID_BY_KEY[role] ?? null,
+        },
+      });
+    }
   }
   // 默认主 Agent 为项目经理（仅未设置时填充，不覆盖用户已改值）。
   const pmIndex = seedMemberAgents.findIndex(
@@ -3129,7 +2248,7 @@ allowed-tools:
     `  - 模型目录：${modelRows.length} 个模型（${modelRows.map((m: ModelSeedRow) => m.modelID).join('、')}）`,
   );
   console.log(
-    `  - 示例团队：${seedTeamName}(${seedTeamId}) 含 ${seedMemberAgents.length} 成员（5 角色 + 计划员 + 知识管理员各 1，主 Agent 为项目经理）`,
+    `  - 示例团队：${seedTeamName}(${seedTeamId}) 含 ${seedMemberAgents.length} 成员（5 角色 + 知识管理员各 1，主 Agent 为项目经理）`,
   );
   console.log(`  - 管理员密码：${ADMIN_PASSWORD}`);
   console.log(`  - 初始 admin 账号：admin / admin123`);

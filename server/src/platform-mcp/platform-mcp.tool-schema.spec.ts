@@ -34,28 +34,27 @@ describe('vteam_tool_schema introspection', () => {
     for (const tool of tools) {
       expect(lines.some((line) => line.startsWith(`${tool.name} `))).toBe(true);
     }
-    expect(lines.some((line) => line.startsWith('issue_transition '))).toBe(
-      true,
-    );
+    expect(lines.some((line) => line.startsWith('issue '))).toBe(true);
     expect(
       Buffer.byteLength(JSON.stringify(result), 'utf8'),
     ).toBeLessThanOrEqual(TOOL_SCHEMA_MAX_BYTES);
     expect(result.truncated).toBeUndefined();
   });
 
-  it('每个清单行含 required：issue_transition 只列真正必填的参数（selfInstanceId 已可选）', () => {
+  it('每个清单行含 required：issue 只列所有 action 共同必填的参数', () => {
     const lines = asResult().tools as string[];
-    const line = lines.find((l) => l.startsWith('issue_transition ')) as string;
-    expect(line).toContain('issue_transition — ');
-    expect(line).toContain('(required: taskId,issueId,action)');
+    const line = lines.find((l) => l.startsWith('issue ')) as string;
+    expect(line).toContain('issue — ');
+    // 所有 action 共同必填：taskId + action（issueId/title/status 等按 action 可选）。
+    expect(line).toContain('(required: taskId,action)');
   });
 
-  it('name=issue_transition ⇒ required / 枚举全集 / 状态机全表（与 ISSUE_TRANSITIONS 同源）', () => {
-    const result = asResult('issue_transition');
-    expect(result.name).toBe('issue_transition');
-    expect(result.required).toEqual(['taskId', 'issueId', 'action']);
+  it('name=issue ⇒ required / 枚举全集 / 状态机全表（与 ISSUE_TRANSITIONS 同源）', () => {
+    const result = asResult('issue');
+    expect(result.name).toBe('issue');
+    expect(result.required).toEqual(['taskId', 'action']);
     expect(result.enums).toMatchObject({
-      action: ['start', 'resolve', 'close', 'reopen', 'reject'],
+      transition: ['start', 'resolve', 'close', 'reopen', 'reject'],
     });
     expect(result.stateMachine).toEqual([
       'start: [open] → in_progress',
