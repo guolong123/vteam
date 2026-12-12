@@ -12,9 +12,10 @@
  * - `fromFactory`（服务端 `capabilities === null`）→ 展示出厂默认并明示「尚未保存」；
  * - 目录外的存储键（服务端目录更新/历史键）单独成组渲染，保存时原样带回。
  *
- * 受控组件：不持有 state；每次点击经 onChange(key, allowed) 上抛，由父级 draft 落值。
+ * 受控组件：能力值不持有 state；每次点击经 onChange(key, allowed) 上抛，由父级 draft 落值。
+ * 仅「分组展开/收起」这类纯视图状态留在本地（默认全部收起，避免一屏拉不到底）。
  */
-import { type CSSProperties } from "react";
+import { type CSSProperties, useState } from "react";
 import {
   ROLE_CAPABILITIES,
   ROLE_CAPABILITY_GROUPS,
@@ -167,6 +168,15 @@ export function RoleCapabilityEditor({
 }) {
   const disabled = readOnly || pending;
   const extraKeys = Object.keys(value).filter((key) => !capabilityOf(key));
+  /** 展开的分组（默认空集 = 全部收起）。 */
+  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
+  const toggleGroup = (key: string) =>
+    setOpenGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
 
   const sourceNote = creating
     ? "新建岗位默认使用出厂预设（敏感点为拒绝）；保存时写入完整能力点表。"
@@ -190,49 +200,117 @@ export function RoleCapabilityEditor({
         {sourceNote}
       </span>
 
-      {ROLE_CAPABILITY_GROUPS.map((group) => {
-        const capabilities = ROLE_CAPABILITIES.filter((cap) => cap.group === group.key);
-        if (capabilities.length === 0) return null;
+      {(() => {
+        const declared = ROLE_CAPABILITY_GROUPS.map((group) => ({
+          key: group.key,
+          label: group.label,
+          caps: ROLE_CAPABILITIES.filter((cap) => cap.group === group.key),
+        })).filter((g) => g.caps.length > 0);
+        const extraGroup =
+          extraKeys.length > 0
+            ? [
+                {
+                  key: "extra",
+                  label: "其他",
+                  caps: extraKeys.map((key) => ({
+                    key,
+                    label: key,
+                    group: "extra",
+                    tools: [] as string[],
+                    factoryDefault: true,
+                  })),
+                  extraNote: "（当前清单未收录，保存时原样保留）",
+                },
+              ]
+            : [];
+        const groups = [...declared, ...extraGroup];
+        const allOpen = groups.length > 0 && groups.every((g) => openGroups.has(g.key));
         return (
-          <div key={group.key} data-testid="capability-group" data-group={group.key} style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
-            <span style={{ display: "flex", alignItems: "center", gap: space.xs, padding: `0 ${space.xs}px` }}>
-              <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[600] }}>{group.label}</span>
-              <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>{capabilities.length} 项</span>
-            </span>
-            {capabilities.map((capability) => (
-              <CapabilityRow
-                key={capability.key}
-                capability={capability}
-                allowed={value[capability.key] !== false}
-                extra={false}
-                disabled={disabled}
-                pending={pending}
-                onChange={onChange}
-              />
-            ))}
-          </div>
+          <>
+            <button
+              type="button"
+              data-testid="capability-toggle-all"
+              onClick={() =>
+                setOpenGroups(allOpen ? new Set() : new Set(groups.map((g) => g.key)))
+              }
+              style={{
+                alignSelf: "flex-start",
+                padding: `2px ${space.sm}px`,
+                borderRadius: radius.pill,
+                border: `1px solid ${neutral[200]}`,
+                backgroundColor: neutral[50],
+                color: neutral[500],
+                fontSize: fontSize.xs,
+                cursor: "pointer",
+              }}
+            >
+              {allOpen ? "全部收起" : "全部展开"}
+            </button>
+            {groups.map((group) => {
+              const open = openGroups.has(group.key);
+              const allowedCount = group.caps.filter(
+                (cap) => value[cap.key] !== false,
+              ).length;
+              const deniedCount = group.caps.length - allowedCount;
+              return (
+                <div
+                  key={group.key}
+                  data-testid="capability-group"
+                  data-group={group.key}
+                  data-open={open ? "true" : "false"}
+                  style={{ display: "flex", flexDirection: "column", gap: space.xs }}
+                >
+                  <button
+                    type="button"
+                    data-testid="capability-group-toggle"
+                    aria-expanded={open}
+                    onClick={() => toggleGroup(group.key)}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: space.xs,
+                      padding: `${space.xs}px ${space.sm}px`,
+                      borderRadius: radius.md,
+                      border: `1px solid ${neutral[200]}`,
+                      backgroundColor: neutral[50],
+                      cursor: "pointer",
+                      textAlign: "left",
+                    }}
+                  >
+                    <span style={{ width: 12, color: neutral[400] }}>
+                      {open ? "▾" : "▸"}
+                    </span>
+                    <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[600] }}>
+                      {group.label}
+                    </span>
+                    <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                      {group.caps.length} 项
+                      {(group as { extraNote?: string }).extraNote ?? ""}
+                    </span>
+                    <span style={{ marginLeft: "auto", fontSize: fontSize.xs, color: neutral[400] }}>
+                      <span style={{ color: ALLOWED_COLOR }}>允许 {allowedCount}</span>
+                      {" / "}
+                      <span style={{ color: DENIED_COLOR }}>拒绝 {deniedCount}</span>
+                    </span>
+                  </button>
+                  {open &&
+                    group.caps.map((capability) => (
+                      <CapabilityRow
+                        key={capability.key}
+                        capability={capability as RoleCapability}
+                        allowed={value[capability.key] !== false}
+                        extra={group.key === "extra"}
+                        disabled={disabled}
+                        pending={pending}
+                        onChange={onChange}
+                      />
+                    ))}
+                </div>
+              );
+            })}
+          </>
         );
-      })}
-
-      {extraKeys.length > 0 && (
-        <div data-testid="capability-group" data-group="extra" style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
-          <span style={{ display: "flex", alignItems: "center", gap: space.xs, padding: `0 ${space.xs}px` }}>
-            <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[600] }}>其他</span>
-            <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>{extraKeys.length} 项（当前清单未收录，保存时原样保留）</span>
-          </span>
-          {extraKeys.map((key) => (
-            <CapabilityRow
-              key={key}
-              capability={{ key, label: key, group: "extra", tools: [], factoryDefault: true }}
-              allowed={value[key] !== false}
-              extra
-              disabled={disabled}
-              pending={pending}
-              onChange={onChange}
-            />
-          ))}
-        </div>
-      )}
+      })()}
 
       <span style={{ fontSize: fontSize.xs, color: neutral[400], lineHeight: 1.5 }}>
         缺省允许：未保存/未列出的能力点按允许处理；出厂预设拒绝的敏感点以「拒绝」档位显示，放开需手动切换。
