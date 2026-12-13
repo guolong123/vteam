@@ -1700,7 +1700,7 @@ function TeamSubTabs({
 /* ------------------------------------------------------------------ */
 /* 任务子 Tab                                                          */
 /* ------------------------------------------------------------------ */
-type TaskSubTab = "status" | "output" | "triggers";
+type TaskSubTab = "status" | "output" | "issues" | "triggers";
 
 /** 任务优先级中文标签（对齐 tasks/new 与 teams/[id]/tasks 既有映射）。 */
 const TASK_PRIORITY_LABEL: Record<string, string> = {
@@ -2273,6 +2273,13 @@ function TaskSubTabs({
               : null,
           },
           {
+            key: "issues" as const,
+            label: "Issue",
+            badge: issuesQuery.data?.total
+              ? String(issuesQuery.data.total)
+              : null,
+          },
+          {
             key: "triggers" as const,
             label: "触发",
             badge: pendingTriggers > 0 ? String(pendingTriggers) : null,
@@ -2661,6 +2668,12 @@ function TaskSubTabs({
                 </div>
               )}
             </div>
+          </div>
+        )}
+        {subTab === "issues" && (
+          <div
+            style={{ display: "flex", flexDirection: "column", gap: space.lg }}
+          >
             <div>
               <div
                 style={{
