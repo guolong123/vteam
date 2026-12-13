@@ -1535,8 +1535,8 @@ export default function MyDashboard() {
 ### 规范约束
 
 - **必须**：导出 \`meta\`（含 id/name）+ \`export default function\`。
-- **仅允许 import**：\`@proto/shared\` + \`react\`（useState 等）+ 原生元素。
-- **禁止**：import 其他第三方库/Node 模块/平台 API/网络请求/本地存储。
+- **仅允许 import**：\`@proto/shared\` + \`react\`（useState 等）+ 沙箱白名单第三方库（当前：\`three\`、\`three/addons/controls/OrbitControls.js\`）+ 原生元素。
+- **禁止**：import 白名单外的第三方库/Node 模块/平台 API/网络请求/本地存储。
 - **交互**：可用 \`useState\` 实现客户端状态（tab 切换、表单输入等）；无服务端交互。
 - **数据为演示值**：原型是静态展示/演示，数据写示例值（如"1286""进行中"），不要留空。
 - **命名**：目录名 \`id\` 用英文 kebab-case（\`my-dashboard\`）；\`name\` 可用中文。
@@ -1720,15 +1720,15 @@ TSX 源码 (<kebab-name>/index.tsx)
 由 \`web/src/features/docs-site/prototype-sandbox.tsx\` 完成：
 
 1. **拉取**：\`GET /docs-site/:taskId/prototypes/<file>\`（\`Authorization: Bearer <token>\`）+ \`/vendor/react-runtime.js\`。
-2. **编译**：\`esbuild-wasm\`（\`initialize({ wasmURL: "/esbuild/esbuild.wasm" })\`），\`bundle: true, format: "iife", globalName: "__ProtoModule", jsx: "transform", target: "es2017"\`，插件 \`protoCompilePlugin\` 将 \`react\` / \`react-dom\` / \`@proto/shared\` / \`@proto/shared/*\` / \`_shared/*\` / \`@md-docs/*\` 分流到虚拟命名空间（React 来自 \`globalThis\`，\`@proto/shared\` 置空占位，不走网络）。
-3. **装配 srcdoc**：\`buildSrcdoc(runtimeJs, bundleCode, cssText)\` 拼接 \`<!DOCTYPE html>\`：\`cdn.tailwindcss.com\` + \`baseStyle\` + 父页面 \`collectCss()\` + \`runtimeJs\` + \`bundleCode\` + \`renderScript\`（取 \`__ProtoModule.default\` 或 \`Component\`，\`ReactDOMClient.createRoot\` / \`ReactDOM.render\` 兼容分支）。
+2. **编译**：\`esbuild-wasm\`（\`initialize({ wasmURL: "/esbuild/esbuild.wasm" })\`），\`bundle: true, format: "iife", globalName: "__ProtoModule", jsx: "transform", target: "es2017"\`，插件 \`protoCompilePlugin\` 将 \`react\` / \`react-dom\` / \`@proto/shared\` / \`@proto/shared/*\` / \`_shared/*\` / \`@md-docs/*\` 分流到虚拟命名空间（React 来自 \`globalThis\`，\`@proto/shared\` 置空占位，不走网络），白名单第三方库桥接到 \`globalThis.__PROTO_VENDOR__\`（运行时脚本按需注入）。
+3. **装配 srcdoc**：\`buildSrcdoc(runtimeJs, vendorJs, bundleCode, cssText)\` 拼接 \`<!DOCTYPE html>\`：\`cdn.tailwindcss.com\` + \`baseStyle\` + 父页面 \`collectCss()\` + \`runtimeJs\` + \`bundleCode\` + \`renderScript\`（取 \`__ProtoModule.default\` 或 \`Component\`，\`ReactDOMClient.createRoot\` / \`ReactDOM.render\` 兼容分支）。
 4. **挂载**：\`iframe sandbox="allow-scripts" srcDoc={srcdoc}\`；\`isFramed\` 时固定 \`height:100%\`，否则监听 \`postMessage({ type:'proto-height' })\` + \`ResizeObserver\` 自适应高度（120–4096px 钳制）。
 
 ### 样式与布局
 
 - **Tailwind**：iframe 内通过 \`cdn.tailwindcss.com\` 即时编译类名，支持 \`brand-*\` / \`success-*\` / \`warning-*\` / \`danger-*\` / \`info-*\` 等语义色；同时注入父页面已加载样式表（\`collectCss\` 遍历 \`document.styleSheets\`）。
 - **DeviceFrame**（\`device-frame.tsx\`）：\`desktop\` 为浏览器窗体（红黄绿三点 + 地址栏 + \`spec.width × spec.height\`，默认 1280×800）；\`mobile\` 为手机外壳（圆角 + 刘海 + 信号/电量图标 + \`390×844\`），由 \`DEVICE_SPECS\` 定义，\`DeviceSwitcher\` 在原型头与嵌入卡片中切换。
-- **约束**：iframe 仅 \`allow-scripts\`，无网络/存储访问；原型内禁止第三方库与 API 调用，所有数据为静态演示值。
+- **约束**：iframe 仅 \`allow-scripts\`，无同源/存储访问；原型内只能用 \`react\`、\`@proto/shared\` 与沙箱白名单第三方库（当前：\`three\` + \`OrbitControls\`），禁止 API 调用，所有数据为静态演示值。
 
 ### 关联组件
 
@@ -1746,7 +1746,7 @@ TSX 源码 (<kebab-name>/index.tsx)
 |---|---|
 | 缺少 \`meta\` 导出 | 必须 \`export const meta = { id, name }\` |
 | 缺少 \`export default function\` | 必须默认导出 React 组件 |
-| import 非允许模块 | 仅 \`@proto/shared\` + \`react\` + 原生元素 |
+| import 非允许模块 | 仅 \`@proto/shared\` + \`react\` + 白名单库（\`three\` 等）+ 原生元素 |
 | 语法错误（JSX/TS） | 提交前确保 TSX 语法合法 |
 | 数据留空 | 全部写演示值 |
 | 嵌入原型不存在 | 确保 \`id\` 与原型 \`meta.id\` 一致，且原型属于当前任务（同 \`taskId\` 反查）；跨任务引用会渲染为黄底提示 |

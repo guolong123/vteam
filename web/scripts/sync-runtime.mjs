@@ -10,6 +10,9 @@
  *      origin 下规避 CORS）。
  *   2. public/esbuild/esbuild.wasm
  *      esbuild-wasm 的 wasm 二进制，供原型 tab 在浏览器端 initialize 使用。
+ *   3. public/vendor/<lib>-runtime.js
+ *      原型沙箱的第三方库白名单运行时（见 src/features/docs-site/prototype-vendor.ts）：
+ *      每个库打包为 IIFE，注册到 globalThis.__PROTO_VENDOR__[<import 说明符>]。
  *
  * 触发：web/package.json 的 postinstall（自动）+ sync:runtime（手动）。
  */
@@ -67,7 +70,49 @@ if (result.errors.length > 0) {
   process.exit(1);
 }
 
-/* ---------------- 2. esbuild.wasm ---------------- */
+/* ---------------- 2. 第三方库白名单运行时 ---------------- */
+
+// 与 src/features/docs-site/prototype-vendor.ts 的注册表同源：说明符必须逐字一致。
+const PROTO_VENDOR_RUNTIMES = [
+  {
+    name: "three-runtime.js",
+    entry: [
+      "import * as THREE from 'three';",
+      "import { OrbitControls } from 'three/addons/controls/OrbitControls.js';",
+      "const registry = (globalThis.__PROTO_VENDOR__ = globalThis.__PROTO_VENDOR__ || {});",
+      "registry['three'] = THREE;",
+      "registry['three/addons/controls/OrbitControls.js'] = { OrbitControls };",
+    ].join("\n"),
+  },
+];
+
+for (const runtime of PROTO_VENDOR_RUNTIMES) {
+  const outfile = join(vendorDir, runtime.name);
+  const result = await build({
+    stdin: {
+      contents: runtime.entry,
+      loader: "js",
+      resolveDir: webRoot,
+      sourcefile: "proto-vendor-entry.js",
+    },
+    bundle: true,
+    format: "iife",
+    outfile,
+    minify: true,
+    target: "es2017",
+    legalComments: "none",
+    logLevel: "warning",
+  });
+  if (result.errors.length > 0) {
+    for (const e of result.errors) console.error("[sync-runtime] vendor esbuild error:", e);
+    process.exit(1);
+  }
+  console.log(
+    `[sync-runtime] vendor → ${outfile} (${(statSync(outfile).size / 1024).toFixed(0)}KB)`,
+  );
+}
+
+/* ---------------- 3. esbuild.wasm ---------------- */
 
 const wasmOut = join(esbuildDir, "esbuild.wasm");
 copyFileSync(wasmPath, wasmOut);
