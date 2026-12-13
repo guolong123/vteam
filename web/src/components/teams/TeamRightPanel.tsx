@@ -2493,6 +2493,328 @@ function TaskSubTabs({
             />
           </div>
         )}
+        {subTab === "output" && (
+          <div
+            style={{ display: "flex", flexDirection: "column", gap: space.lg }}
+          >
+            <div>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  marginBottom: space.sm,
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: fontSize.sm,
+                    fontWeight: 600,
+                    color: neutral[700],
+                  }}
+                >
+                  产出物
+                </span>
+                <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                  {artifactsQuery.data?.total ?? 0} 个
+                </span>
+              </div>
+              {artifactsQuery.isError ? (
+                <div
+                  data-testid="artifacts-error"
+                  role="alert"
+                  style={{
+                    fontSize: fontSize.xs,
+                    color: "var(--color-danger-text)",
+                    backgroundColor: "rgba(239,68,68,0.08)",
+                    border: "1px solid rgba(239,68,68,0.14)",
+                    borderRadius: radius.md,
+                    padding: `${space.sm}px ${space.md}px`,
+                  }}
+                >
+                  {isApiError(artifactsQuery.error)
+                    ? artifactsQuery.error.message
+                    : "产出物加载失败"}
+                </div>
+              ) : (artifactsQuery.data?.items ?? []).length === 0 ? (
+                <div
+                  style={{
+                    fontSize: fontSize.xs,
+                    color: neutral[400],
+                    padding: `${space.md}px`,
+                    border: `1px dashed ${neutral[200]}`,
+                    borderRadius: radius.md,
+                    textAlign: "center",
+                  }}
+                >
+                  暂无产出物
+                </div>
+              ) : (
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: space.xs,
+                  }}
+                >
+                  {(artifactsQuery.data?.items ?? []).map((a: ArtifactItem) => {
+                    const typeTheme =
+                      ARTIFACT_TYPE_THEME[a.type] ?? ARTIFACT_TYPE_THEME.file;
+                    const row = (
+                      <>
+                        <span
+                          aria-hidden
+                          style={{
+                            width: 7,
+                            height: 7,
+                            borderRadius: "50%",
+                            backgroundColor: typeTheme.color,
+                            flexShrink: 0,
+                          }}
+                        />
+                        <span
+                          style={{
+                            flex: 1,
+                            minWidth: 0,
+                            display: "flex",
+                            flexDirection: "column",
+                          }}
+                        >
+                          <span
+                            style={{
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                              fontWeight: 500,
+                            }}
+                          >
+                            {a.title ?? a.id}
+                          </span>
+                          <span style={{ fontSize: 10, color: neutral[400] }}>
+                            {ARTIFACT_TYPE_LABEL[a.type] ?? a.type} · v
+                            {a.currentVersion}
+                            {a.acceptedFlag ? " · 已验收" : ""}
+                          </span>
+                        </span>
+                        {onOpenArtifactDoc && (
+                          <span
+                            aria-hidden
+                            style={{
+                              color: neutral[300],
+                              fontSize: fontSize.xs,
+                              flexShrink: 0,
+                            }}
+                          >
+                            ›
+                          </span>
+                        )}
+                      </>
+                    );
+                    const rowStyle = {
+                      display: "flex",
+                      alignItems: "center",
+                      gap: space.sm,
+                      width: "100%",
+                      boxSizing: "border-box" as const,
+                      fontSize: fontSize.sm,
+                      color: neutral[700],
+                      padding: `${space.xs}px ${space.sm}px`,
+                      border: `1px solid ${neutral[200]}`,
+                      borderRadius: radius.md,
+                      backgroundColor: "var(--color-surface)",
+                    };
+                    return onOpenArtifactDoc ? (
+                      <button
+                        key={a.id}
+                        type="button"
+                        title="在文档站中查看"
+                        onClick={() => onOpenArtifactDoc(a)}
+                        style={{
+                          ...rowStyle,
+                          cursor: "pointer",
+                          textAlign: "left",
+                          fontFamily: fontFamily.body,
+                        }}
+                      >
+                        {row}
+                      </button>
+                    ) : (
+                      <div key={a.id} style={rowStyle}>
+                        {row}
+                      </div>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={onOpenArtifacts}
+                    style={{
+                      fontSize: fontSize.xs,
+                      color: "#0D9488",
+                      background: "none",
+                      border: "none",
+                      cursor: "pointer",
+                      textAlign: "left",
+                    }}
+                  >
+                    查看全部 →
+                  </button>
+                </div>
+              )}
+            </div>
+            <div>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  marginBottom: space.sm,
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: fontSize.sm,
+                    fontWeight: 600,
+                    color: neutral[700],
+                  }}
+                >
+                  待办 Issue
+                </span>
+                <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                  {issuesQuery.data?.total ?? 0} 个
+                </span>
+              </div>
+              {issuesQuery.isError ? (
+                <div
+                  data-testid="issues-error"
+                  role="alert"
+                  style={{
+                    fontSize: fontSize.xs,
+                    color: "var(--color-danger-text)",
+                    backgroundColor: "rgba(239,68,68,0.08)",
+                    border: "1px solid rgba(239,68,68,0.14)",
+                    borderRadius: radius.md,
+                    padding: `${space.sm}px ${space.md}px`,
+                  }}
+                >
+                  {isApiError(issuesQuery.error)
+                    ? issuesQuery.error.message
+                    : "Issue 列表加载失败"}
+                </div>
+              ) : (issuesQuery.data?.items ?? []).length === 0 ? (
+                <div
+                  style={{
+                    fontSize: fontSize.xs,
+                    color: neutral[400],
+                    padding: `${space.md}px`,
+                    border: `1px dashed ${neutral[200]}`,
+                    borderRadius: radius.md,
+                    textAlign: "center",
+                  }}
+                >
+                  暂无 Issue
+                </div>
+              ) : (
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: space.xs,
+                  }}
+                >
+                  {(issuesQuery.data?.items ?? []).map((it: TaskIssueItem) => {
+                    const badge =
+                      ISSUE_STATUS_BADGE[it.status] ?? ISSUE_STATUS_BADGE.open;
+                    const row = (
+                      <>
+                        <span
+                          style={{
+                            flex: 1,
+                            minWidth: 0,
+                            display: "flex",
+                            flexDirection: "column",
+                          }}
+                        >
+                          <span
+                            style={{
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                              fontWeight: 500,
+                            }}
+                          >
+                            {it.title}
+                          </span>
+                          <span style={{ fontSize: 10, color: badge.color }}>
+                            {badge.label}
+                          </span>
+                        </span>
+                        {onOpenIssueDetail && (
+                          <span
+                            aria-hidden
+                            style={{
+                              color: neutral[300],
+                              fontSize: fontSize.xs,
+                              flexShrink: 0,
+                            }}
+                          >
+                            ›
+                          </span>
+                        )}
+                      </>
+                    );
+                    const rowStyle = {
+                      display: "flex",
+                      alignItems: "center",
+                      gap: space.sm,
+                      width: "100%",
+                      boxSizing: "border-box" as const,
+                      fontSize: fontSize.xs,
+                      color: neutral[700],
+                      padding: `${space.xs}px ${space.sm}px`,
+                      border: `1px solid ${neutral[200]}`,
+                      borderRadius: radius.md,
+                      backgroundColor: "var(--color-surface)",
+                    };
+                    return onOpenIssueDetail ? (
+                      <button
+                        key={it.id}
+                        type="button"
+                        title="查看 Issue 详情"
+                        onClick={() => onOpenIssueDetail(it.id)}
+                        style={{
+                          ...rowStyle,
+                          cursor: "pointer",
+                          textAlign: "left",
+                          fontFamily: fontFamily.body,
+                        }}
+                      >
+                        {row}
+                      </button>
+                    ) : (
+                      <div key={it.id} style={rowStyle}>
+                        {row}
+                      </div>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={onOpenIssues}
+                    style={{
+                      fontSize: fontSize.xs,
+                      color: "#0D9488",
+                      background: "none",
+                      border: "none",
+                      cursor: "pointer",
+                      textAlign: "left",
+                    }}
+                  >
+                    查看全部 →
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
         {subTab === "triggers" && (
           <TaskTriggersBlock taskId={taskId} teamId={teamScopeId} />
         )}
