@@ -8,6 +8,7 @@ import { MCP_SERVER_ERRORS } from '../common/constants/mcp-server.constants';
 import { IdGeneratorService } from '../common/id-generator';
 import { PrismaService } from '../prisma/prisma.service';
 import { WorkersService } from '../workers/workers.service';
+import { McpCredentialsService } from '../mcp-credentials/mcp-credentials.service';
 import { CreateMcpServerDto } from './dto/create-mcp-server.dto';
 import { UpdateMcpServerDto } from './dto/update-mcp-server.dto';
 import { McpServersService } from './mcp-servers.service';
@@ -17,6 +18,9 @@ describe('McpServersService', () => {
   let service: McpServersService;
   let idGen: { nextId: jest.Mock; seed: jest.Mock };
   let workersService: { broadcastCommand: jest.Mock };
+  let credentials: {
+    renderTemplates: jest.Mock;
+  };
   let prisma: {
     mcpServer: {
       count: jest.Mock;
@@ -94,6 +98,15 @@ describe('McpServersService', () => {
       $transaction: jest.fn(),
     };
     workersService = { broadcastCommand: jest.fn().mockResolvedValue(1) };
+    credentials = {
+      renderTemplates: jest.fn().mockImplementation(async (json: unknown) => ({
+        values:
+          json && typeof json === 'object' && !Array.isArray(json)
+            ? (json as Record<string, string>)
+            : {},
+        secrets: [],
+      })),
+    };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -101,6 +114,7 @@ describe('McpServersService', () => {
         { provide: PrismaService, useValue: prisma },
         { provide: IdGeneratorService, useValue: idGen },
         { provide: WorkersService, useValue: workersService },
+        { provide: McpCredentialsService, useValue: credentials },
       ],
     }).compile();
 
@@ -431,6 +445,10 @@ describe('McpServersService', () => {
           headers: undefined,
           oauth: undefined,
           enabled: true,
+          ownerType: 'workspace',
+          ownerId: undefined,
+          proxyEnabled: false,
+          templateVars: undefined,
         },
       });
       expect(result).toMatchObject({ id: 'ms_0000000003' });
@@ -476,6 +494,10 @@ describe('McpServersService', () => {
           headers: { Authorization: 'Bearer xxx' },
           oauth: false,
           enabled: true,
+          ownerType: 'workspace',
+          ownerId: undefined,
+          proxyEnabled: false,
+          templateVars: undefined,
         },
       });
       expect(result).toMatchObject({ type: 'remote' });
@@ -713,6 +735,40 @@ describe('McpServersService', () => {
         response: { code: MCP_SERVER_ERRORS.MCP_SERVER_NOT_FOUND },
       });
       expect(spy).not.toHaveBeenCalled();
+    });
+
+    it('同步前解析 headers 模板（{{ var }} → 真实凭证值）', async () => {
+      prisma.mcpServer.findUnique.mockResolvedValue({
+        ...ketacliRow,
+        headers: { Authorization: 'Bearer {{ token }}' },
+        templateVars: { token: 'mc_0000000001' },
+      });
+      credentials.renderTemplates.mockResolvedValue({
+        values: { Authorization: 'Bearer real-token' },
+        secrets: ['real-token'],
+      });
+      const spy = jest
+        .spyOn(
+          service as unknown as {
+            discoverTools: (r: unknown) => Promise<unknown[]>;
+          },
+          'discoverTools',
+        )
+        .mockResolvedValue([]);
+
+      await service.syncTools('ms_0000000009');
+
+      expect(credentials.renderTemplates).toHaveBeenCalledWith(
+        { Authorization: 'Bearer {{ token }}' },
+        expect.objectContaining({
+          templateVars: { token: 'mc_0000000001' },
+        }),
+      );
+      expect(spy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          headers: { Authorization: 'Bearer real-token' },
+        }),
+      );
     });
 
     it('连接/发现失败 → 400 MCP_SERVER_SYNC_FAILED（携带可读原因）', async () => {

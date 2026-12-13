@@ -740,6 +740,56 @@ describe("ResourceInjector.injectMcp", () => {
     });
   });
 
+  it("proxyEnabled：改写为代理 URL + worker 身份，不带上游 headers/oauth", async () => {
+    const workDir = workDirFor();
+    const fetchImpl = makeFetch({
+      "/api/v1/mcp-servers": () => ({
+        items: [
+          {
+            id: "ms_gitee",
+            name: "gitee",
+            type: "remote",
+            command: null,
+            url: "https://gitee.example.com/mcp",
+            headers: { Authorization: "Bearer upstream-shared" },
+            oauth: { clientId: "x" },
+            proxyEnabled: true,
+            enabled: true,
+          },
+        ],
+        total: 1,
+        page: 1,
+        pageSize: 100,
+      }),
+    });
+
+    const injector = new ResourceInjector({
+      serverUrl: "http://localhost:3000",
+      workerToken: "tok-secret",
+      workerId: "w_1",
+      workDir,
+      fetchImpl,
+    });
+
+    await injector.injectMcp();
+    const config = JSON.parse(
+      fs.readFileSync(path.join(workDir, "opencode.json"), "utf8"),
+    ) as { mcp?: { servers?: Record<string, Record<string, unknown>> } };
+    expect(config.mcp?.servers?.gitee).toMatchObject({
+      type: "remote",
+      url: "http://localhost:3000/api/v1/mcp-proxy/ms_gitee",
+      headers: {
+        "x-worker-token": "tok-secret",
+        "x-worker-id": "w_1",
+      },
+      oauth: false,
+      disabled: false,
+    });
+    expect(config.mcp?.servers?.gitee?.headers).not.toEqual(
+      expect.objectContaining({ Authorization: "Bearer upstream-shared" }),
+    );
+  });
+
   it("local 型透传 cwd/environment/timeout（**timeout 是 v2 三段**；disabled 恒 false 因已过滤启用集）", async () => {
     const workDir = workDirFor();
     const fetchImpl = makeFetch({

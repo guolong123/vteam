@@ -31,7 +31,11 @@ export class CredentialCryptoService {
   private readonly key: Buffer;
 
   constructor(config: ConfigService) {
-    const raw = config.get<string>('MODEL_CREDENTIAL_KEY');
+    // 通用凭据密钥：MCP 凭证等新域优先用 CREDENTIAL_ENCRYPTION_KEY，
+    // 未配置时回退历史 MODEL_CREDENTIAL_KEY（现有部署无需改环境变量）。
+    const raw =
+      config.get<string>('CREDENTIAL_ENCRYPTION_KEY') ??
+      config.get<string>('MODEL_CREDENTIAL_KEY');
     const env = process.env.NODE_ENV ?? 'development';
     if (raw && raw.trim().length > 0) {
       this.key = this.parseKey(raw.trim());
@@ -39,13 +43,13 @@ export class CredentialCryptoService {
     }
     if (env === 'production') {
       throw new Error(
-        'MODEL_CREDENTIAL_KEY 缺失：生产环境必须配置 32 字节 AES-256-GCM 密钥，拒绝使用开发密钥加密凭据',
+        'CREDENTIAL_ENCRYPTION_KEY（或 MODEL_CREDENTIAL_KEY）缺失：生产环境必须配置 32 字节 AES-256-GCM 密钥，拒绝使用开发密钥加密凭据',
       );
     }
     // 开发/测试环境：显式标记的开发密钥（日志警告，可追溯）
     this.key = this.parseKey(CredentialCryptoService.DEV_MODEL_CREDENTIAL_KEY);
     this.logger.warn(
-      'MODEL_CREDENTIAL_KEY 未配置，使用【显式标记的开发密钥】加密模型凭据（仅限开发/测试，生产环境禁止）',
+      'CREDENTIAL_ENCRYPTION_KEY / MODEL_CREDENTIAL_KEY 未配置，使用【显式标记的开发密钥】加密凭据（仅限开发/测试，生产环境禁止）',
     );
   }
 
@@ -63,7 +67,7 @@ export class CredentialCryptoService {
       return utf8;
     }
     throw new Error(
-      'MODEL_CREDENTIAL_KEY 必须为 32 字节密钥（64 位 hex / base64 / 32 字节 utf8）',
+      'CREDENTIAL_ENCRYPTION_KEY（或 MODEL_CREDENTIAL_KEY）必须为 32 字节密钥（64 位 hex / base64 / 32 字节 utf8）',
     );
   }
 

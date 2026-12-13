@@ -85,4 +85,36 @@ export class CreateMcpServerDto {
   @IsOptional()
   @IsBoolean()
   enabled?: boolean;
+
+  @ApiPropertyOptional({
+    description: '所有者类型：user / workspace / platform（platform 仅系统空间）',
+    enum: ['user', 'workspace', 'platform'],
+    default: 'workspace',
+  })
+  @IsOptional()
+  @IsIn(['user', 'workspace', 'platform'])
+  ownerType?: 'user' | 'workspace' | 'platform';
+
+  @ApiPropertyOptional({ description: '所有者 id（user: 用户 id；workspace: 空间 id；platform 留空）' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(191)
+  ownerId?: string | null;
+
+  @ApiPropertyOptional({
+    description: '是否启用 MCP 凭证代理（worker 只拿代理 URL + worker token）',
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  proxyEnabled?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'headers 中 {{ var }} 的凭证来源：{ [var]: "auto"|"personal"|"workspace"|"platform" }',
+    type: Object,
+  })
+  @IsOptional()
+  @IsObject()
+  templateVars?: Record<string, string>;
 }

@@ -4,6 +4,7 @@ import { AdminGuard } from '../users/admin.guard';
 import { WorkspaceAdminGuard } from '../common/guards/workspace-admin.guard';
 import { WorkerOrJwtGuard } from '../workers/worker-or-jwt.guard';
 import { WorkersModule } from '../workers/workers.module';
+import { McpCredentialsModule } from '../mcp-credentials/mcp-credentials.module';
 import { McpServersController } from './mcp-servers.controller';
 import { McpServersService } from './mcp-servers.service';
 
@@ -17,7 +18,7 @@ import { McpServersService } from './mcp-servers.service';
  * WorkersModule 亦 import 本模块（心跳 mcpStatus 处理），双向依赖用 forwardRef 解环。
  */
 @Module({
-  imports: [RealtimeModule, forwardRef(() => WorkersModule)],
+  imports: [RealtimeModule, forwardRef(() => WorkersModule), McpCredentialsModule],
   controllers: [McpServersController],
   providers: [
     McpServersService,

@@ -129,6 +129,8 @@ model Workspace {
   gitRepos                   GitRepo[]
   gitRepoGrants              GitRepoGrant[]
   mcpServers                 McpServer[]
+  mcpCredentialDefinitions   McpCredentialDefinition[]
+  mcpCredentialValues        McpCredentialValue[]
   workers                    Worker[]
   taskGroupInstances         TaskGroupInstance[]
   realtimeEvents             RealtimeEvent[]
@@ -1378,12 +1380,64 @@ model McpServer {
   headers     Json? // remote：{header: value}
   oauth       Json? // remote：{clientId?, clientSecret?, scope?} 或 false（显式禁用）
   enabled     Boolean   @default(true)
+  // 所有者：user（个人创建，本人可改）/ workspace（空间管理员）/ platform（平台管理员，行在 ws_system）。
+  // 注意：owner 只控制管理权限，不等于工具面对 owner 隔离（tools/list 无会话身份，见设计文档）。
+  ownerType        String  @default("workspace") @map("owner_type")
+  ownerId          String? @map("owner_id")
+  // 凭证代理：开启后 worker 只拿到代理 URL + worker token，上游凭证由 server 侧按调用者注入。
+  // headers 里的 {{ var }} 是占位；templateVars 记录每个变量的凭证来源
+  // （auto | personal | workspace | platform）。
+  proxyEnabled     Boolean @default(false) @map("proxy_enabled")
+  templateVars     Json?   @map("template_vars")
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
 
   @@unique([workspaceId, name], map: "uk_mcp_servers_workspace_name")
   @@index([workspaceId], map: "idx_mcp_servers_workspace")
   @@map("mcp_servers")
+}
+
+/// MCP 凭证定义（名称、说明）——本身不含值。
+/// 值按主体存 mcp_credential_values（personal / workspace / platform）。
+model McpCredentialDefinition {
+  workspaceId String    @default("ws_default") @map("workspace_id")
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  id          String    @id
+  name        String
+  description String?
+  createdBy   String?   @map("created_by")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  values McpCredentialValue[]
+
+  @@unique([name], map: "uk_mcp_credential_definitions_name")
+  @@index([workspaceId], map: "idx_mcp_credential_definitions_workspace")
+  @@map("mcp_credential_definitions")
+}
+
+/// MCP 凭证值：一条定义 × 一个主体（个人用户 / 空间 / 平台）的加密值。
+/// ownerId：personal=用户 id，workspace=空间 id，platform=''（唯一键不能靠 NULL）。
+model McpCredentialValue {
+  workspaceId   String    @default("ws_default") @map("workspace_id")
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  id            String    @id
+  definitionId  String    @map("definition_id")
+  scope         String // personal | workspace | platform
+  ownerId       String    @default("") @map("owner_id")
+  credentialRef String    @map("credential_ref") @db.Text
+  fingerprint   String
+  expiresAt     DateTime? @map("expires_at")
+  enabled       Boolean   @default(true)
+  createdBy     String?   @map("created_by")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  definition McpCredentialDefinition @relation(fields: [definitionId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([definitionId, scope, ownerId], map: "uk_mcp_credential_values_subject")
+  @@index([workspaceId, scope], map: "idx_mcp_credential_values_scope")
+  @@map("mcp_credential_values")
 }
 
 // ==================================================================

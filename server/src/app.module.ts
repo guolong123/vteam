@@ -16,6 +16,8 @@ import { ToolsModule } from './tools/tools.module';
 import { PluginsModule } from './plugins/plugins.module';
 import { UploadsModule } from './uploads/uploads.module';
 import { McpServersModule } from './mcp-servers/mcp-servers.module';
+import { McpCredentialsModule } from './mcp-credentials/mcp-credentials.module';
+import { McpProxyModule } from './mcp-proxy/mcp-proxy.module';
 import { ModelsModule } from './models/models.module';
 import { GitReposModule } from './git-repos/git-repos.module';
 import { PlatformMcpModule } from './platform-mcp/platform-mcp.module';
@@ -73,6 +75,8 @@ import { WorkspacesModule } from './workspaces/workspaces.module';
     PluginsModule,
     UploadsModule,
     McpServersModule,
+    McpCredentialsModule,
+    McpProxyModule,
     ModelsModule,
     GitReposModule,
     PlatformMcpModule,

@@ -23,6 +23,14 @@ export interface McpServerRecord {
   headers: Record<string, string> | null;
   oauth: unknown;
   enabled?: boolean;
+  /** 凭证代理开关：开启后 worker 只拿代理 URL + worker token。 */
+  proxyEnabled?: boolean;
+  /** 凭证 header 形态（server 侧注入时使用；worker 仅展示/调试）。 */
+  credentialHeader?: string;
+  credentialScheme?: string;
+  /** 所有者（管理权限语义，不等于工具面隔离）。 */
+  ownerType?: string;
+  ownerId?: string | null;
   /** remote 顶层可选超时（11 §5.1 remote 字段含 timeout?；服务端当前模型未提供，兼容预留）。 */
   timeout?: number;
 }

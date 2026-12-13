@@ -25,6 +25,8 @@ export const TENANT_PLATFORM_MODELS = [
   'ExecutionPolicy',
   'Model',
   'McpServer',
+  'McpCredentialDefinition',
+  'McpCredentialValue',
 ] as const;
 
 /** 用户态资源：严格按空间隔离。 */

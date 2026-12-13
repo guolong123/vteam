@@ -50,6 +50,13 @@ import { isApiError } from "@/lib/errors";
 import { useAuthStore } from "@/lib/stores/authStore";
 import { AgentBadge, ConfirmDialog, Markdown, Pagination, PrimaryButton, RowAction, SectionTitle, SegmentedTabs } from "@/src/components/ui";
 import {
+  McpCredentialManager,
+} from "@/src/components/mcp/McpCredentialManager";
+import {
+  mcpCredentialsApi,
+  type McpCredentialDto,
+} from "@/src/api/mcp-credentials";
+import {
   type RoleKey,
   neutral,
   roleText,
@@ -214,6 +221,13 @@ interface ApiMcpServer {
   status: string | null;
   /** 已同步物化的工具行数（后端聚合；老版本无此字段时按 undefined 容错） */
   toolCount?: number;
+  /** 所有者（管理权限语义，不等于工具面隔离） */
+  ownerType?: "user" | "workspace" | "platform" | string;
+  ownerId?: string | null;
+  /** 凭证代理开关：开启后 worker 只拿代理 URL + worker token */
+  proxyEnabled?: boolean;
+  /** headers 中 {{ var }} 的凭证来源 */
+  templateVars?: Record<string, string> | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -700,12 +714,13 @@ function SkillItemRow({
   );
 }
 
-/** 工具子 Tab 类型：内置（平台预置）/ MCP（MCP server 暴露） */
-type ToolTabKey = "builtin" | "mcp";
+/** 工具子 Tab 类型：内置（平台预置）/ MCP（MCP server 暴露）/ 凭证（MCP 凭证库） */
+type ToolTabKey = "builtin" | "mcp" | "credential";
 
 const TOOL_SUBTABS: { key: ToolTabKey; label: string; icon: string; color: string }[] = [
   { key: "builtin", label: "内置工具", icon: groupTheme.builtin.icon, color: groupTheme.builtin.color },
   { key: "mcp", label: "MCP 工具", icon: groupTheme.mcp.icon, color: groupTheme.mcp.color },
+  { key: "credential", label: "凭证", icon: "◆", color: "#7C3AED" },
 ];
 
 /** 工具子 Tab 导航（次级样式，比主 Tab 小一号）：受控互斥切换 + 各来源计数 */
@@ -716,7 +731,7 @@ function ToolSubTabs({
 }: {
   active: ToolTabKey;
   onChange: (k: ToolTabKey) => void;
-  counts: Record<ToolTabKey, number>;
+  counts: Partial<Record<ToolTabKey, number>>;
 }) {
   return (
     <div
@@ -767,20 +782,22 @@ function ToolSubTabs({
               {t.icon}
             </span>
             {t.label}
-            <span
-              aria-hidden
-              style={{
-                fontSize: fontSize.xs,
-                color: isActive ? t.color : neutral[400],
-                backgroundColor: isActive ? t.color + "14" : neutral[100],
-                padding: "0 6px",
-                borderRadius: radius.pill,
-                lineHeight: "15px",
-                fontFamily: fontFamily.mono,
-              }}
-            >
-              {counts[t.key]}
-            </span>
+            {counts[t.key] !== undefined && (
+              <span
+                aria-hidden
+                style={{
+                  fontSize: fontSize.xs,
+                  color: isActive ? t.color : neutral[400],
+                  backgroundColor: isActive ? t.color + "14" : neutral[100],
+                  padding: "0 6px",
+                  borderRadius: radius.pill,
+                  lineHeight: "15px",
+                  fontFamily: fontFamily.mono,
+                }}
+              >
+                {counts[t.key]}
+              </span>
+            )}
           </button>
         );
       })}
@@ -1607,6 +1624,23 @@ function parseLocalCommand(
   };
 }
 
+/** 从 headers JSON 中提取 {{ var }} 变量名（去重、保持出现顺序；非法 JSON 返回空）。 */
+function extractTemplateVarNames(headersJson: string): string[] {
+  try {
+    const parsed = JSON.parse(headersJson || "{}") as Record<string, unknown>;
+    const names: string[] = [];
+    for (const value of Object.values(parsed)) {
+      if (typeof value !== "string") continue;
+      for (const match of value.matchAll(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g)) {
+        if (!names.includes(match[1])) names.push(match[1]);
+      }
+    }
+    return names;
+  } catch {
+    return [];
+  }
+}
+
 /**
  * MCP server 注册/编辑/查看三合一弹窗。
  * - create：POST /mcp-servers（name/type/command 或 url/headers/enabled 全可填）
@@ -1635,6 +1669,8 @@ function McpServerModal({
     url?: string | null;
     headers?: Record<string, unknown> | null;
     enabled: boolean;
+    proxyEnabled?: boolean;
+    templateVars?: Record<string, string>;
   }) => void;
 }) {
   const isView = mode === "view";
@@ -1646,8 +1682,43 @@ function McpServerModal({
   const [timeoutVal, setTimeoutVal] = useState("");
   const [url, setUrl] = useState("");
   const [headersJson, setHeadersJson] = useState("");
+  const [proxyEnabled, setProxyEnabled] = useState(false);
+  const [templateVars, setTemplateVars] = useState<Record<string, string>>({});
+  const [credentialOptions, setCredentialOptions] = useState<McpCredentialDto[]>([]);
   const [enabled, setEnabled] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
+
+  /* headers 里的 {{ var }}：变化时自动渲染变量来源选择 */
+  const templateVarNames = useMemo(
+    () => extractTemplateVarNames(headersJson),
+    [headersJson],
+  );
+
+  /* 变量来源下拉的候选凭证：进入弹窗时拉一次（只出 fingerprint，不出明文） */
+  useEffect(() => {
+    let alive = true;
+    mcpCredentialsApi
+      .list()
+      .then((rows) => {
+        if (alive) setCredentialOptions(rows);
+      })
+      .catch(() => {
+        if (alive) setCredentialOptions([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  /* 变量来源展示：凭证 id → 名称（旧 scope 值原样显示） */
+  const templateVarLabel = (name: string): string => {
+    const value = templateVars[name] ?? "auto";
+    if (value === "auto") return "auto";
+    if (value === "personal" || value === "workspace" || value === "platform") {
+      return value;
+    }
+    return credentialOptions.find((c) => c.id === value)?.name ?? value;
+  };
 
   /* 打开时按 server 预填（edit/view 有 server，create 空表单） */
   useEffect(() => {
@@ -1664,6 +1735,8 @@ function McpServerModal({
       }
       setUrl(server.url ?? "");
       setHeadersJson(server.headers ? JSON.stringify(server.headers, null, 2) : "");
+      setProxyEnabled(server.proxyEnabled === true);
+      setTemplateVars(server.templateVars ?? {});
       setEnabled(server.enabled);
     } else {
       setName("");
@@ -1674,6 +1747,8 @@ function McpServerModal({
       setTimeoutVal("");
       setUrl("");
       setHeadersJson("");
+      setProxyEnabled(false);
+      setTemplateVars({});
       setEnabled(true);
     }
   }, [server, mode]);
@@ -1751,6 +1826,12 @@ function McpServerModal({
       ...(command !== undefined ? { command } : {}),
       ...(remoteUrl !== undefined ? { url: remoteUrl } : {}),
       ...(headers !== undefined ? { headers } : {}),
+      ...(type === "remote"
+        ? {
+            proxyEnabled,
+            templateVars,
+          }
+        : { proxyEnabled: false }),
       enabled,
     });
   };
@@ -2032,9 +2113,138 @@ function McpServerModal({
                   value={headersJson}
                   onChange={setHeadersJson}
                   rows={4}
-                  placeholder={'{\n  "Authorization": "Bearer {env:API_KEY}"\n}'}
+                  placeholder={'{\n  "x-extra": "static-extra",\n  "Authorization": "Bearer {{ token }}"\n}'}
                   testid="mcp-server-headers-input"
                 />
+              )}
+            </ModalFieldRow>
+            <ModalFieldRow label="凭证代理">
+              {isView ? (
+                <div
+                  data-testid="mcp-server-view-proxy"
+                  style={{ fontSize: fontSize.sm, color: neutral[600] }}
+                >
+                  {proxyEnabled
+                    ? `已开启 · 模板变量：${
+                        templateVarNames
+                          .map((n) => `{{ ${n} }} = ${templateVarLabel(n)}`)
+                          .join("；") || "（headers 中没有 {{ var }}）"
+                      }`
+                    : "未开启（使用上面的共享 headers）"}
+                </div>
+              ) : (
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: space.sm,
+                    padding: space.md,
+                    borderRadius: radius.md,
+                    border: `1px solid ${neutral[200]}`,
+                    backgroundColor: "var(--color-neutral-50)",
+                  }}
+                >
+                  <label
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: space.sm,
+                      cursor: "pointer",
+                      fontSize: fontSize.sm,
+                      fontWeight: 600,
+                      color: neutral[800],
+                    }}
+                  >
+                    <input
+                      data-testid="mcp-proxy-enabled-toggle"
+                      type="checkbox"
+                      checked={proxyEnabled}
+                      onChange={(e) => setProxyEnabled(e.target.checked)}
+                    />
+                    启用凭证代理
+                  </label>
+                  <div
+                    style={{
+                      fontSize: fontSize.xs,
+                      color: neutral[500],
+                      lineHeight: 1.6,
+                    }}
+                  >
+                    worker 只拿到代理地址和自己的 worker token，不接触上游凭证。
+                    headers 里用 <code>{"{{ token }}"}</code> 占位，下面按变量名选择
+                    凭证来源（个人 / 空间共享 / 平台），调用时自动替换。
+                  </div>
+                  {proxyEnabled && (
+                    <div
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: space.sm,
+                      }}
+                    >
+                      {templateVarNames.length === 0 ? (
+                        <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                          还没有模板变量。在 headers 中写
+                          {' "Authorization": "Bearer {{ token }}" '}
+                          即可自动出现变量配置。
+                        </div>
+                      ) : (
+                        templateVarNames.map((name) => (
+                          <label
+                            key={name}
+                            style={{
+                              display: "grid",
+                              gridTemplateColumns: "150px 1fr",
+                              alignItems: "center",
+                              gap: space.sm,
+                              fontSize: fontSize.xs,
+                              color: neutral[500],
+                            }}
+                          >
+                            <code
+                              style={{
+                                fontFamily: fontFamily.mono,
+                                color: neutral[700],
+                              }}
+                            >{`{{ ${name} }}`}</code>
+                            <select
+                              data-testid={`mcp-template-var-${name}`}
+                              style={modalInputStyle}
+                              value={templateVars[name] ?? "auto"}
+                              onChange={(e) =>
+                                setTemplateVars((prev) => ({
+                                  ...prev,
+                                  [name]: e.target.value,
+                                }))
+                              }
+                            >
+                              <option value="auto">
+                                自动（按调用者：个人 → 空间 → 平台）
+                              </option>
+                              {templateVars[name] &&
+                                templateVars[name] !== "auto" &&
+                                !credentialOptions.some(
+                                  (c) => c.id === templateVars[name],
+                                ) && (
+                                  <option value={templateVars[name]}>
+                                    {templateVars[name]}（旧配置）
+                                  </option>
+                                )}
+                              {credentialOptions.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.name}
+                                  {c.valueSummary.hasMine ? " · 已配个人值" : ""}
+                                  {c.valueSummary.workspace > 0 ? " · 有空间值" : ""}
+                                  {c.valueSummary.platform > 0 ? " · 有平台值" : ""}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
               )}
             </ModalFieldRow>
           </>
@@ -3263,7 +3473,7 @@ export default function SkillToolManagePage() {
                     />
                   ))
                 )
-              ) : (
+              ) : toolTab === "mcp" ? (
                 <>
                   {!effectiveSelectedServer ? (
                     <>
@@ -3413,6 +3623,8 @@ export default function SkillToolManagePage() {
                     </>
                   )}
                 </>
+              ) : (
+                <McpCredentialManager inline open onClose={() => {}} />
               )}
             </>
           )}

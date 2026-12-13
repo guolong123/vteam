@@ -1227,6 +1227,8 @@ async function main() {
         'x-worker-id': '{env:WORKER_ID}',
       },
       enabled: true,
+      ownerType: 'platform',
+      ownerId: null,
     },
     create: {
       id: 'ms_vteam',
@@ -1239,6 +1241,8 @@ async function main() {
         'x-worker-id': '{env:WORKER_ID}',
       },
       enabled: true,
+      ownerType: 'platform',
+      ownerId: null,
     },
   });
 
@@ -1260,6 +1264,8 @@ async function main() {
         'x-worker-id': '{env:WORKER_ID}',
       },
       enabled: false,
+      ownerType: 'platform',
+      ownerId: null,
     },
     create: {
       id: 'ms_vteam_api',
@@ -1272,6 +1278,8 @@ async function main() {
         'x-worker-id': '{env:WORKER_ID}',
       },
       enabled: false,
+      ownerType: 'platform',
+      ownerId: null,
     },
   });
 
