@@ -337,10 +337,19 @@ function withExternalDirectoryRule(
   rules: AgentPermissionRule[],
   workDir?: string,
 ): AgentPermissionRule[] {
-  if (rules.some((rule) => rule.action === "external_directory")) {
+  const scoped = workDir ? workDirPermissionRules(workDir) : [];
+  const external = rules.filter(
+    (rule) => rule.action === "external_directory",
+  );
+  // 控制面显式 deny 时以它为准，不再放开自持目录。
+  if (external.some((rule) => rule.effect === "deny")) {
     return rules;
   }
-  const scoped = workDir ? workDirPermissionRules(workDir) : [];
+  // 已有 external_directory（通常是 ask）：保留它，并在后面追加自持目录 allow
+  // （v2 findLast 生效）。否则会像线上一样，一条 "*": ask 把工作目录也一起问住。
+  if (external.length > 0) {
+    return [...rules, ...scoped];
+  }
   return [...rules, { ...EXTERNAL_DIRECTORY_RULE }, ...scoped];
 }
 
