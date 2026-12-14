@@ -162,7 +162,12 @@ export class McpCredentialsService implements OnModuleInit {
     const mineSet = new Set(mine.map((m) => m.definitionId));
 
     return definitions.map((d) => {
-      const summary = { personal: 0, workspace: 0, platform: 0, hasMine: mineSet.has(d.id) };
+      const summary = {
+        personal: 0,
+        workspace: 0,
+        platform: 0,
+        hasMine: mineSet.has(d.id),
+      };
       for (const c of counts) {
         if (c.definitionId !== d.id) continue;
         if (c.scope === 'personal') summary.personal = c._count._all;
@@ -261,9 +266,7 @@ export class McpCredentialsService implements OnModuleInit {
       select: { id: true, name: true, templateVars: true },
     });
     const users = servers
-      .filter((s) =>
-        Object.values(asRecord(s.templateVars)).includes(id),
-      )
+      .filter((s) => Object.values(asRecord(s.templateVars)).includes(id))
       .map((s) => s.name);
     if (users.length > 0) {
       throw new ConflictException({

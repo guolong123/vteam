@@ -1,7 +1,4 @@
-import {
-  readEngineSessionId,
-  stripClientMeta,
-} from './mcp-proxy.constants';
+import { readEngineSessionId, stripClientMeta } from './mcp-proxy.constants';
 
 describe('mcp-proxy constants', () => {
   it('readEngineSessionId：opencode 键优先，其次 dsh 的 session_id', () => {

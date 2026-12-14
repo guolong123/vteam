@@ -97,9 +97,7 @@ describe('TasksService.remove（DELETE /api/v1/tasks/:id）', () => {
 
   it('in_progress → 409 TASK_DELETE_BLOCKED，且不进入事务', async () => {
     taskRow = { id, teamId: 'tm_0000000001', status: 'in_progress' };
-    await expect(service.remove(id)).rejects.toBeInstanceOf(
-      ConflictException,
-    );
+    await expect(service.remove(id)).rejects.toBeInstanceOf(ConflictException);
     expect(calls).toEqual([]);
   });
 

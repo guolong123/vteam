@@ -307,7 +307,8 @@ export class McpServersService implements OnModuleInit {
     const effectiveUrl = dto.url !== undefined ? dto.url : existing.url;
     this.validateConfig(effectiveType, effectiveCommand, effectiveUrl);
     this.validateOwner(
-      dto.ownerType ?? (existing.ownerType as 'user' | 'workspace' | 'platform'),
+      dto.ownerType ??
+        (existing.ownerType as 'user' | 'workspace' | 'platform'),
       dto.ownerId !== undefined ? dto.ownerId : existing.ownerId,
     );
     this.validateProxy(
@@ -605,7 +606,8 @@ export class McpServersService implements OnModuleInit {
   private validateOwner(
     ownerType: 'user' | 'workspace' | 'platform' | undefined,
     ownerId: string | null | undefined,
-  ): void {    if (ownerType === 'user' && !ownerId) {
+  ): void {
+    if (ownerType === 'user' && !ownerId) {
       throw new BadRequestException({
         code: MCP_SERVER_ERRORS.MCP_SERVER_INVALID_CONFIG,
         message: 'ownerType=user 时必须提供 ownerId（用户 id）',

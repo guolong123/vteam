@@ -107,7 +107,12 @@ export class McpProxyService {
         const server = await this.loadServer(ctx);
         return this.result(id, await this.callTool(server, msg.params, ctx));
       }
-      return this.error(id, -32601, `Method not found: ${method}`, 'METHOD_NOT_FOUND');
+      return this.error(
+        id,
+        -32601,
+        `Method not found: ${method}`,
+        'METHOD_NOT_FOUND',
+      );
     } catch (e) {
       if (e instanceof McpProxyError) {
         return this.error(id, e.rpcCode, e.message, e.code);
@@ -126,7 +131,7 @@ export class McpProxyService {
         );
       }
       this.logger.error(
-        `MCP 代理内部错误：${e instanceof Error ? e.stack ?? e.message : String(e)}`,
+        `MCP 代理内部错误：${e instanceof Error ? (e.stack ?? e.message) : String(e)}`,
       );
       return this.error(id, -32603, 'MCP 代理内部错误', 'INTERNAL_ERROR');
     }
@@ -199,7 +204,8 @@ export class McpProxyService {
         'tools/call 缺少会话标识（_meta sessionID），无法选择凭证',
       );
     }
-    const workspaceId = ctx.workerSpaceId ?? (await this.serverWorkspace(server.id));
+    const workspaceId =
+      ctx.workerSpaceId ?? (await this.serverWorkspace(server.id));
     const caller = await this.userResolver.resolve({
       engineSessionId,
       workerId: ctx.workerId,
@@ -248,7 +254,9 @@ export class McpProxyService {
         undefined,
         {
           signal: ctx.signal,
-          timeout: Number.isFinite(timeout) ? timeout : MCP_PROXY_DEFAULT_TIMEOUT_MS,
+          timeout: Number.isFinite(timeout)
+            ? timeout
+            : MCP_PROXY_DEFAULT_TIMEOUT_MS,
         },
       );
       return result;

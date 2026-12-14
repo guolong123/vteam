@@ -87,7 +87,8 @@ export class CreateMcpServerDto {
   enabled?: boolean;
 
   @ApiPropertyOptional({
-    description: '所有者类型：user / workspace / platform（platform 仅系统空间）',
+    description:
+      '所有者类型：user / workspace / platform（platform 仅系统空间）',
     enum: ['user', 'workspace', 'platform'],
     default: 'workspace',
   })
@@ -95,7 +96,10 @@ export class CreateMcpServerDto {
   @IsIn(['user', 'workspace', 'platform'])
   ownerType?: 'user' | 'workspace' | 'platform';
 
-  @ApiPropertyOptional({ description: '所有者 id（user: 用户 id；workspace: 空间 id；platform 留空）' })
+  @ApiPropertyOptional({
+    description:
+      '所有者 id（user: 用户 id；workspace: 空间 id；platform 留空）',
+  })
   @IsOptional()
   @IsString()
   @MaxLength(191)

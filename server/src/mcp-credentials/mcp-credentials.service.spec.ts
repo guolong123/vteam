@@ -68,7 +68,10 @@ describe('McpCredentialsService（定义 + 按主体存值）', () => {
     );
 
     const view = await runWithTenant(requestCtx(), () =>
-      service.create({ name: 'ketadb_token', description: 'KetaDB token' }, 'u_a'),
+      service.create(
+        { name: 'ketadb_token', description: 'KetaDB token' },
+        'u_a',
+      ),
     );
 
     expect(crypto.encrypt).not.toHaveBeenCalled();
@@ -107,11 +110,7 @@ describe('McpCredentialsService（定义 + 按主体存值）', () => {
     );
 
     const view = await runWithTenant(requestCtx(), () =>
-      service.setValue(
-        'mc_1',
-        { scope: 'personal', value: 'secret' },
-        'u_a',
-      ),
+      service.setValue('mc_1', { scope: 'personal', value: 'secret' }, 'u_a'),
     );
 
     expect(crypto.encrypt).toHaveBeenCalledWith('secret');

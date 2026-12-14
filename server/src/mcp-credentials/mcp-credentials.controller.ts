@@ -71,7 +71,9 @@ export class McpCredentialsController {
   }
 
   @Put(':id/values')
-  @ApiOperation({ summary: '设置/轮换某主体的凭证值（personal/workspace/platform）' })
+  @ApiOperation({
+    summary: '设置/轮换某主体的凭证值（personal/workspace/platform）',
+  })
   setValue(
     @Param('id') id: string,
     @Body() dto: SetMcpCredentialValueDto,

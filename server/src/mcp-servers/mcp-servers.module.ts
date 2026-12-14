@@ -18,7 +18,11 @@ import { McpServersService } from './mcp-servers.service';
  * WorkersModule 亦 import 本模块（心跳 mcpStatus 处理），双向依赖用 forwardRef 解环。
  */
 @Module({
-  imports: [RealtimeModule, forwardRef(() => WorkersModule), McpCredentialsModule],
+  imports: [
+    RealtimeModule,
+    forwardRef(() => WorkersModule),
+    McpCredentialsModule,
+  ],
   controllers: [McpServersController],
   providers: [
     McpServersService,

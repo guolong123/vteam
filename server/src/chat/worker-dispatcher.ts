@@ -3378,9 +3378,7 @@ export class WorkerDispatcher
     // 纪律固定提示（user 消息级周期注入）：只认真·用户消息（isUserMessage），
     // Agent 互派/唤醒/催办既不计数也不注入。岗位未绑/未配置/关闭（every=0）时全不动作。
     // 计数键 = 席位 × 岗位，避免同席位换岗后沿用旧计数；进程内计数，重启归零可接受。
-    const disciplineRules = parseDisciplineRules(
-      selfRoleRow?.disciplineRules,
-    );
+    const disciplineRules = parseDisciplineRules(selfRoleRow?.disciplineRules);
     const disciplineKey = `${teamMemberId}|${selfRoleRow?.id ?? agentIdentity.id}`;
     let promptForExec = prompt;
     if (request.isUserMessage === true && disciplineRules.length > 0) {
@@ -3388,10 +3386,7 @@ export class WorkerDispatcher
       // 最坏情况是多注入或少注入一次，不影响正确性。
       const reminders: string[] = [];
       disciplineRules.forEach((rule, index) => {
-        if (
-          !Number.isFinite(rule.every) ||
-          rule.every <= 0
-        ) {
+        if (!Number.isFinite(rule.every) || rule.every <= 0) {
           return;
         }
         const counterKey = `${disciplineKey}|${index}`;
