@@ -159,7 +159,6 @@ describe('PM 岗位定义（rolePrompt）必须携带「只协调不执行」的
     expect(PM_PROMPT).toContain('## 职责');
     expect(PM_PROMPT).toContain('## 协同方式');
     expect(PM_PROMPT).toContain('环节推进：');
-    expect(PM_PROMPT).toContain('计划完工：');
     expect(PM_PROMPT).toContain('进度跟踪：');
     expect(PM_PROMPT).toContain('风险管理：');
     expect(PM_PROMPT).toContain('阻塞协调：');

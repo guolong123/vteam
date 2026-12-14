@@ -6,7 +6,7 @@
  */
 
 /* ---------------------------------- 角色 ---------------------------------- */
-export type RoleKey = "product" | "project_manager" | "architect" | "developer" | "tester" | "plan";
+export type RoleKey = "product" | "project_manager" | "architect" | "developer" | "tester";
 
 export interface RoleTheme {
   label: string;
@@ -16,7 +16,7 @@ export interface RoleTheme {
 }
 
 /**
- * 六类 Agent 角色的语义色（产品=青蓝 / 项目经理=蓝 / 架构=紫 / 开发=绿 / 测试=橙 / 计划员= indigo）
+ * 五类 Agent 角色的语义色（产品=青蓝 / 项目经理=蓝 / 架构=紫 / 开发=绿 / 测试=橙）
  * =============================================
  * 角色色**唯一来源**是 `app/globals.css` 的 `:root` / `.dark` 变量对
  * （`--color-role-<kebab-role>-{color,bg,border}`）；此处只存 `var()` 引用，
@@ -28,7 +28,6 @@ export const roles: Record<RoleKey, RoleTheme> = {
   architect: { label: "架构师", color: "var(--color-role-architect-color)", bg: "var(--color-role-architect-bg)", border: "var(--color-role-architect-border)" },
   developer: { label: "开发者", color: "var(--color-role-developer-color)", bg: "var(--color-role-developer-bg)", border: "var(--color-role-developer-border)" },
   tester: { label: "测试", color: "var(--color-role-tester-color)", bg: "var(--color-role-tester-bg)", border: "var(--color-role-tester-border)" },
-  plan: { label: "计划员", color: "var(--color-role-plan-color)", bg: "var(--color-role-plan-bg)", border: "var(--color-role-plan-border)" },
 };
 
 /** 全部 RoleKey（键序 = `roles` 声明序），由 `roles` 派生以保证与色板永不漂移。 */
@@ -41,7 +40,6 @@ export const roleText: Record<RoleKey, string> = {
   architect: "var(--color-role-architect-color)",
   developer: "var(--color-role-developer-color)",
   tester: "var(--color-role-tester-color)",
-  plan: "var(--color-role-plan-color)",
 };
 
 /* ---------------------------------- 任务状态 ---------------------------------- */

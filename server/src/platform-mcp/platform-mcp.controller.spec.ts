@@ -64,6 +64,12 @@ describe('PlatformMcpController (HTTP)', () => {
     secretCommand: jest.Mock;
     issueTransition: jest.Mock;
     taskTransition: jest.Mock;
+    issue: jest.Mock;
+    memory: jest.Mock;
+    memoryMaintain: jest.Mock;
+    skill: jest.Mock;
+    hook: jest.Mock;
+    feedback: jest.Mock;
   };
 
   /** 手写 JSON-RPC 端点：无需 Accept 头，直接 POST JSON 即可。 */
@@ -209,6 +215,20 @@ describe('PlatformMcpController (HTTP)', () => {
       }),
       secretCommand: jest.fn(),
       issueTransition: jest.fn(),
+      issue: jest.fn(),
+      memory: jest.fn().mockResolvedValue({
+        memoryId: 'me_0000000001',
+        level: 'team',
+        status: 'updated',
+      }),
+      memoryMaintain: jest.fn(),
+      skill: jest.fn().mockResolvedValue({
+        id: 'sk_0000000001',
+        name: 'git-ops',
+        enabled: false,
+      }),
+      hook: jest.fn(),
+      feedback: jest.fn(),
       taskTransition: jest.fn(),
     };
     service.resolveToolCallerId = jest
@@ -359,7 +379,7 @@ describe('PlatformMcpController (HTTP)', () => {
   });
 
   describe('tools/list', () => {
-    it('→ 返回 42 个工具（含 notify_agent/submit_artifact + 5 个 issue_* + task_transition + question_confirm + memory_save/memory_list/memory_update + memory_archive/memory_merge + team_view/my_profile + team_add_member + plan_complete/plan_finalize/plan_confirm + channel_send + wecom_reply + task_create + skill_create/skill_list/skill_get/skill_update/skill_delete + git_repos_list + hook_register + hook_cancel + secret_command + feedback_report/feedback_list + tool_schema；自造 plan 域 5 工具已下线，plan_complete 为完工闭环）且 inputSchema 为 JSON Schema', async () => {
+    it('→ 返回 24 个工具（含 notify_agent/submit_artifact + issue + task_transition + question_confirm + memory/memory_maintain + team_view/my_profile + team_add_member + channel_send + wecom_reply + task_create + skill + git_repos_list + hook + secret_command + feedback + tool_schema）且 inputSchema 为 JSON Schema', async () => {
       const res = await mcpPost()
         .set('x-worker-id', 'w_0001')
         .send({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })
@@ -383,40 +403,22 @@ describe('PlatformMcpController (HTTP)', () => {
         'read_file',
         'notify_agent',
         'submit_artifact',
-        'issue_create',
-        'issue_list',
-        'issue_get',
-        'issue_update',
-        'issue_transition',
+        'issue',
         'task_transition',
         'question_confirm',
-        'memory_save',
-        'memory_update',
-        'memory_list',
-        'memory_archive',
-        'memory_merge',
-        'my_groups',
+        'memory',
+        'memory_maintain',
         'team_view',
         'my_profile',
         'team_add_member',
-        'plan_complete',
-        'plan_finalize',
-        'plan_confirm',
-        'todo',
         'channel_send',
         'wecom_reply',
         'task_create',
-        'skill_create',
-        'skill_list',
-        'skill_get',
-        'skill_update',
-        'skill_delete',
+        'skill',
         'git_repos_list',
-        'hook_register',
-        'hook_cancel',
+        'hook',
         'secret_command',
-        'feedback_report',
-        'feedback_list',
+        'feedback',
         'tool_schema',
       ]);
 
@@ -436,8 +438,8 @@ describe('PlatformMcpController (HTTP)', () => {
           });
           continue;
         }
-        if (tool.name === 'my_groups') {
-          // 只列「我」所属的群：schema 只有可选 selfInstanceId，无 taskId/teamId
+        if (tool.name === 'my_profile') {
+          // 自身配置 + 所属群聊：taskId 必填，selfInstanceId 可选
           expect(tool.inputSchema).toMatchObject({
             type: 'object',
             properties: expect.objectContaining({
@@ -450,25 +452,6 @@ describe('PlatformMcpController (HTTP)', () => {
           expect(tool.inputSchema).toMatchObject({
             type: 'object',
             properties: expect.objectContaining({ name: { type: 'string' } }),
-          });
-          continue;
-        }
-        if (tool.name === 'skill_list') {
-          expect(tool.inputSchema).toMatchObject({
-            type: 'object',
-            properties: expect.objectContaining({ name: { type: 'string' } }),
-          });
-          continue;
-        }
-        if (
-          tool.name === 'skill_get' ||
-          tool.name === 'skill_update' ||
-          tool.name === 'skill_delete'
-        ) {
-          // 技能管理工具按 id 定位业务对象；上下文字段可选但必须存在，供统一权限门解析调用方
-          expect(tool.inputSchema).toMatchObject({
-            type: 'object',
-            properties: expect.objectContaining({ id: { type: 'string' } }),
           });
           continue;
         }
@@ -520,26 +503,18 @@ describe('PlatformMcpController (HTTP)', () => {
         type: 'string',
         enum: ARTIFACT_CATEGORIES,
       });
-      // issue_create：taskId/selfInstanceId/title 必填，description/tags/assigneeInstanceId 可选；tags 数组归为 array
-      const issueCreate = tools.find((t) => t.name === 'issue_create')!;
-      expect(issueCreate.inputSchema.required).toEqual(['taskId', 'title']);
-      expect(issueCreate.inputSchema.properties.tags).toEqual({
-        type: 'array',
-      });
-      expect(issueCreate.inputSchema.properties.description).toEqual({
+      // issue：合并工具展示层 required = 所有 action 共同必填（taskId + action），
+      // 各 action 的字段仍在 properties 中（并附带 transition 枚举全集）。
+      const issue = tools.find((t) => t.name === 'issue')!;
+      expect(issue.inputSchema.required).toEqual(['taskId', 'action']);
+      expect(issue.inputSchema.properties.tags).toEqual({ type: 'array' });
+      expect(issue.inputSchema.properties.description).toEqual({
         type: 'string',
       });
-      expect(issueCreate.inputSchema.properties.assigneeInstanceId).toEqual({
+      expect(issue.inputSchema.properties.assigneeInstanceId).toEqual({
         type: 'string',
       });
-      // issue_transition：taskId/selfInstanceId/issueId/action 全必填；action 为枚举（附带取值全集）
-      const issueTransition = tools.find((t) => t.name === 'issue_transition')!;
-      expect(issueTransition.inputSchema.required).toEqual([
-        'taskId',
-        'issueId',
-        'action',
-      ]);
-      expect(issueTransition.inputSchema.properties.action).toEqual({
+      expect(issue.inputSchema.properties.transition).toEqual({
         type: 'string',
         enum: ['start', 'resolve', 'close', 'reopen', 'reject'],
       });
@@ -556,44 +531,39 @@ describe('PlatformMcpController (HTTP)', () => {
       expect(questionConfirm.inputSchema.properties.taskId).toEqual({
         type: 'string',
       });
-      // memory_save：selfInstanceId/level/content 必填，taskId/teamId 双可选，tags 可选；level 为枚举（附带取值全集）
-      const memorySave = tools.find((t) => t.name === 'memory_save')!;
-      expect(memorySave.inputSchema.required).toEqual(['level', 'content']);
-      expect(memorySave.inputSchema.properties.level).toEqual({
+      // memory：合并工具 required 仅 action；save 的 level/content、list 的过滤字段、
+      // update 的 memoryId 都在 properties 中。身份字段必须真实存在（2026-11-17 回归）。
+      const memory = tools.find((t) => t.name === 'memory')!;
+      expect(memory.inputSchema.required).toEqual(['action']);
+      expect(memory.inputSchema.properties.level).toEqual({
         type: 'string',
         enum: ['team', 'role', 'global'],
       });
-      expect(memorySave.inputSchema.properties.tags).toEqual({ type: 'array' });
-      // 2026-09-30：autoInject 可选布尔（单条记忆的自动注入开关，默认 false）
-      expect(memorySave.inputSchema.properties.autoInject).toEqual({
+      expect(memory.inputSchema.properties.tags).toEqual({ type: 'array' });
+      expect(memory.inputSchema.properties.autoInject).toEqual({
         type: 'boolean',
       });
-      expect(memorySave.inputSchema.required).not.toContain('autoInject');
-      // memory_list：taskId/teamId 双可选，query/level/tags/limit 可选
-      const memoryList = tools.find((t) => t.name === 'memory_list')!;
-      expect(memoryList.inputSchema.required).toEqual([]);
-      expect(memoryList.inputSchema.properties.limit).toEqual({
-        type: 'number',
-      });
-      /**
-       * 回归（2026-11-17 线上实测）：memory_list 原先**没有**身份字段，但多会话 worker
-       * 上归属校验会报「请显式传 selfInstanceId」—— 传了却被 zod strip 掉，形成死循环。
-       * 身份字段必须真实存在于 schema 里，agent 才有解。
-       */
-      expect(memoryList.inputSchema.properties.selfInstanceId).toEqual({
+      expect(memory.inputSchema.properties.limit).toEqual({ type: 'number' });
+      expect(memory.inputSchema.properties.selfInstanceId).toEqual({
         type: 'string',
       });
-      expect(memoryList.inputSchema.properties.selfSessionId).toEqual({
+      expect(memory.inputSchema.properties.selfSessionId).toEqual({
         type: 'string',
       });
-      // memory_update：selfInstanceId/memoryId 必填，taskId/teamId 双可选，content/description/tags 可选（至少一个）
-      const memoryUpdate = tools.find((t) => t.name === 'memory_update')!;
-      expect(memoryUpdate.inputSchema.required).toEqual(['memoryId']);
-      expect(memoryUpdate.inputSchema.properties.memoryId).toEqual({
+      expect(memory.inputSchema.properties.memoryId).toEqual({
         type: 'string',
       });
-      expect(memoryUpdate.inputSchema.properties.tags).toEqual({
-        type: 'array',
+      // memory_maintain：归档/合并两 action。
+      const memoryMaintain = tools.find((t) => t.name === 'memory_maintain')!;
+      expect(memoryMaintain.inputSchema.required).toEqual(['action']);
+      expect(memoryMaintain.inputSchema.properties.memoryId).toEqual({
+        type: 'string',
+      });
+      expect(memoryMaintain.inputSchema.properties.sourceId).toEqual({
+        type: 'string',
+      });
+      expect(memoryMaintain.inputSchema.properties.targetId).toEqual({
+        type: 'string',
       });
       // team_view（task-4）：taskId/teamId 双可选（至少一个，service 校验）+ externalUserName 可选
       const teamView = tools.find((t) => t.name === 'team_view')!;
@@ -611,12 +581,6 @@ describe('PlatformMcpController (HTTP)', () => {
       const myProfile = tools.find((t) => t.name === 'my_profile')!;
       expect(myProfile.inputSchema.required).toEqual(['taskId']);
       expect(myProfile.inputSchema.properties.selfInstanceId).toEqual({
-        type: 'string',
-      });
-      // plan_complete：taskId/selfInstanceId 全必填
-      const planComplete = tools.find((t) => t.name === 'plan_complete')!;
-      expect(planComplete.inputSchema.required).toEqual(['taskId']);
-      expect(planComplete.inputSchema.properties.selfInstanceId).toEqual({
         type: 'string',
       });
       // team_add_member：team-free —— taskId/teamId 双可选，selfInstanceId/agentId 必填，alias/workDir 可选
@@ -667,15 +631,14 @@ describe('PlatformMcpController (HTTP)', () => {
       expect(taskCreate.inputSchema.properties.title).toEqual({
         type: 'string',
       });
-      // skill_create：selfInstanceId/name/content 必填，taskId/teamId 双可选，description 可选
-      const skillCreate = tools.find((t) => t.name === 'skill_create')!;
-      expect(skillCreate.inputSchema.required).toEqual(['name', 'content']);
-      expect(skillCreate.inputSchema.properties.content).toEqual({
+      // skill：合并工具 required 仅 action；create 的 name/content、按 id 操作的 id 都在 properties。
+      const skill = tools.find((t) => t.name === 'skill')!;
+      expect(skill.inputSchema.required).toEqual(['action']);
+      expect(skill.inputSchema.properties.content).toEqual({ type: 'string' });
+      expect(skill.inputSchema.properties.description).toEqual({
         type: 'string',
       });
-      expect(skillCreate.inputSchema.properties.description).toEqual({
-        type: 'string',
-      });
+      expect(skill.inputSchema.properties.id).toEqual({ type: 'string' });
       // git_repos_list：全部参数可选（selfInstanceId 已可选；taskId/teamId 双可选）
       const gitReposList = tools.find((t) => t.name === 'git_repos_list')!;
       expect(gitReposList.inputSchema.required ?? []).toEqual([]);
@@ -686,26 +649,16 @@ describe('PlatformMcpController (HTTP)', () => {
       expect(chatHistory.inputSchema.properties.teamMemberId).toEqual({
         type: 'string',
       });
-      // hook_register：selfInstanceId/kind/wakeText 必填，taskId/teamId 双可选；kind 为枚举（附带取值全集）
-      const hookRegister = tools.find((t) => t.name === 'hook_register')!;
-      expect(hookRegister.inputSchema.required).toEqual(['kind', 'wakeText']);
-      expect(hookRegister.inputSchema.properties.kind).toEqual({
+      // hook：合并工具 required 仅 action；register 的 kind/wakeText、cancel 的 hookId 都在 properties。
+      const hook = tools.find((t) => t.name === 'hook')!;
+      expect(hook.inputSchema.required).toEqual(['action']);
+      expect(hook.inputSchema.properties.kind).toEqual({
         type: 'string',
         enum: ['time', 'all_idle'],
       });
-      expect(hookRegister.inputSchema.properties.delayMs).toEqual({
-        type: 'number',
-      });
-      expect(hookRegister.inputSchema.properties.taskId).toEqual({
-        type: 'string',
-      });
-      // hook_cancel：selfInstanceId 必填，taskId/teamId 双可选，hookId/dedupKey 双可选（至少一个由 refine 保证）
-      const hookCancel = tools.find((t) => t.name === 'hook_cancel')!;
-      expect(hookCancel.inputSchema.required ?? []).toEqual([]);
-      expect(hookCancel.inputSchema.properties.hookId).toEqual({
-        type: 'string',
-      });
-      expect(hookCancel.inputSchema.properties.dedupKey).toEqual({
+      expect(hook.inputSchema.properties.delayMs).toEqual({ type: 'number' });
+      expect(hook.inputSchema.properties.hookId).toEqual({ type: 'string' });
+      expect(hook.inputSchema.properties.dedupKey).toEqual({
         type: 'string',
       });
     });
@@ -1219,96 +1172,7 @@ describe('PlatformMcpController (HTTP)', () => {
       });
     });
 
-    it('plan_complete → service.planComplete 收到 taskId/selfInstanceId', async () => {
-      const res = await mcpPost()
-        .set('x-worker-id', 'w_0001')
-        .send({
-          jsonrpc: '2.0',
-          id: 18,
-          method: 'tools/call',
-          params: {
-            name: 'plan_complete',
-            arguments: {
-              taskId: 't_1',
-              selfInstanceId: 'ta_main',
-            },
-          },
-        })
-        .expect(200);
-
-      expect(service.planComplete).toHaveBeenCalledWith(
-        // handler ctx 现额外携带 resolvedContext（回填溯源）——断言只锚定 workerId
-        expect.objectContaining({ workerId: 'w_0001' }),
-        {
-          taskId: 't_1',
-          selfInstanceId: 'ta_main',
-        },
-      );
-      const text = res.body.result.content[0].text as string;
-      expect(JSON.parse(text)).toEqual({
-        taskId: 't_1',
-        status: 'completed',
-        idempotent: false,
-      });
-    });
-
-    it('plan_finalize → service.planFinalize 收到 taskId/selfInstanceId', async () => {
-      const res = await mcpPost()
-        .set('x-worker-id', 'w_0001')
-        .send({
-          jsonrpc: '2.0',
-          id: 118,
-          method: 'tools/call',
-          params: {
-            name: 'plan_finalize',
-            arguments: { taskId: 't_1', selfInstanceId: 'ta_main' },
-          },
-        })
-        .expect(200);
-
-      expect(service.planFinalize).toHaveBeenCalledWith(
-        // handler ctx 现额外携带 resolvedContext（回填溯源）——断言只锚定 workerId
-        expect.objectContaining({ workerId: 'w_0001' }),
-        { taskId: 't_1', selfInstanceId: 'ta_main' },
-      );
-      const text = res.body.result.content[0].text as string;
-      expect(JSON.parse(text)).toEqual({
-        taskId: 't_1',
-        status: 'approved',
-        idempotent: false,
-        action: 'finalize',
-      });
-    });
-
-    it('plan_confirm → service.planConfirm 收到 taskId/selfInstanceId', async () => {
-      const res = await mcpPost()
-        .set('x-worker-id', 'w_0001')
-        .send({
-          jsonrpc: '2.0',
-          id: 119,
-          method: 'tools/call',
-          params: {
-            name: 'plan_confirm',
-            arguments: { taskId: 't_1', selfInstanceId: 'ta_main' },
-          },
-        })
-        .expect(200);
-
-      expect(service.planConfirm).toHaveBeenCalledWith(
-        // handler ctx 现额外携带 resolvedContext（回填溯源）——断言只锚定 workerId
-        expect.objectContaining({ workerId: 'w_0001' }),
-        { taskId: 't_1', selfInstanceId: 'ta_main' },
-      );
-      const text = res.body.result.content[0].text as string;
-      expect(JSON.parse(text)).toEqual({
-        taskId: 't_1',
-        status: 'executing',
-        idempotent: false,
-        action: 'confirm',
-      });
-    });
-
-    it('skill_create → service.skillCreate 收到 taskId/selfInstanceId/name/content', async () => {
+    it('skill(action=create) → service.skillCreate 收到 taskId/selfInstanceId/name/content', async () => {
       const content =
         '---\nname: git-ops\ndescription: Git ops\n---\n# Git Ops\n';
       const res = await mcpPost()
@@ -1318,8 +1182,9 @@ describe('PlatformMcpController (HTTP)', () => {
           id: 18,
           method: 'tools/call',
           params: {
-            name: 'skill_create',
+            name: 'skill',
             arguments: {
+              action: 'create',
               taskId: 't_1',
               selfInstanceId: 'ta_main',
               name: 'git-ops',
@@ -1329,10 +1194,11 @@ describe('PlatformMcpController (HTTP)', () => {
         })
         .expect(200);
 
-      expect(service.skillCreate).toHaveBeenCalledWith(
+      expect(service.skill).toHaveBeenCalledWith(
         // handler ctx 现额外携带 resolvedContext（回填溯源）——断言只锚定 workerId
         expect.objectContaining({ workerId: 'w_0001' }),
         {
+          action: 'create',
           taskId: 't_1',
           selfInstanceId: 'ta_main',
           name: 'git-ops',
@@ -1347,7 +1213,7 @@ describe('PlatformMcpController (HTTP)', () => {
       });
     });
 
-    it('memory_update → service.memoryUpdate 收到 taskId/selfInstanceId/memoryId/content', async () => {
+    it('memory(action=update) → service.memoryUpdate 收到 taskId/selfInstanceId/memoryId/content', async () => {
       const res = await mcpPost()
         .set('x-worker-id', 'w_0001')
         .send({
@@ -1355,8 +1221,9 @@ describe('PlatformMcpController (HTTP)', () => {
           id: 19,
           method: 'tools/call',
           params: {
-            name: 'memory_update',
+            name: 'memory',
             arguments: {
+              action: 'update',
               taskId: 't_1',
               selfInstanceId: 'ta_main',
               memoryId: 'me_0000000001',
@@ -1366,10 +1233,11 @@ describe('PlatformMcpController (HTTP)', () => {
         })
         .expect(200);
 
-      expect(service.memoryUpdate).toHaveBeenCalledWith(
+      expect(service.memory).toHaveBeenCalledWith(
         // handler ctx 现额外携带 resolvedContext（回填溯源）——断言只锚定 workerId
         expect.objectContaining({ workerId: 'w_0001' }),
         {
+          action: 'update',
           taskId: 't_1',
           selfInstanceId: 'ta_main',
           memoryId: 'me_0000000001',
@@ -1501,7 +1369,7 @@ describe('PlatformMcpController (HTTP)', () => {
       );
     });
 
-    it('memory_list 接受 selfSessionId（回归：此前 schema 无该字段，传了被 strip → 死循环）', async () => {
+    it('memory(action=list) 接受 selfSessionId（回归：此前 schema 无该字段，传了被 strip → 死循环）', async () => {
       await mcpPost()
         .set('x-worker-id', 'w_0001')
         .send({
@@ -1509,13 +1377,13 @@ describe('PlatformMcpController (HTTP)', () => {
           id: 35,
           method: 'tools/call',
           params: {
-            name: 'memory_list',
-            arguments: { teamId: 'tm_1', selfSessionId: 's_1' },
+            name: 'memory',
+            arguments: { action: 'list', teamId: 'tm_1', selfSessionId: 's_1' },
           },
         })
         .expect(200);
 
-      expect(service.memoryList).toHaveBeenCalledWith(
+      expect(service.memory).toHaveBeenCalledWith(
         expect.objectContaining({ workerId: 'w_0001' }),
         expect.objectContaining({
           teamId: 'tm_1',
@@ -2123,7 +1991,7 @@ describe('PlatformMcpController (HTTP)', () => {
         .expect(200);
 
     it('ISSUE_INVALID_TRANSITION（current=open）⇒ 单行含当前态/尝试动作/当前态合法动作全集', async () => {
-      service.issueTransition.mockRejectedValue(
+      service.issue.mockRejectedValue(
         new ConflictException({
           code: 'ISSUE_INVALID_TRANSITION',
           message: 'Issue 状态流转不合法',
@@ -2136,11 +2004,12 @@ describe('PlatformMcpController (HTTP)', () => {
         }),
       );
 
-      const res = await callTool('issue_transition', {
+      const res = await callTool('issue', {
         taskId: 't_1',
         selfInstanceId: 'tmm_sender',
         issueId: 'is_1',
-        action: 'resolve',
+        action: 'transition',
+        transition: 'resolve',
       });
 
       expect(res.body.error.code).toBe(-32009);
@@ -2154,7 +2023,7 @@ describe('PlatformMcpController (HTTP)', () => {
     });
 
     it('ISSUE_TRANSITIONS：current=in_progress ⇒ 合法动作含 resolve/reject 且不含 start', async () => {
-      service.issueTransition.mockRejectedValue(
+      service.issue.mockRejectedValue(
         new ConflictException({
           code: 'ISSUE_INVALID_TRANSITION',
           message: 'Issue 状态流转不合法',
@@ -2167,11 +2036,12 @@ describe('PlatformMcpController (HTTP)', () => {
         }),
       );
 
-      const res = await callTool('issue_transition', {
+      const res = await callTool('issue', {
         taskId: 't_1',
         selfInstanceId: 'tmm_sender',
         issueId: 'is_1',
-        action: 'close',
+        action: 'transition',
+        transition: 'close',
       });
 
       const message = res.body.error.message as string;
@@ -2228,18 +2098,19 @@ describe('PlatformMcpController (HTTP)', () => {
     });
 
     it('409 无 details ⇒ 报文与改造前逐字一致（前缀契约不变）', async () => {
-      service.issueTransition.mockRejectedValue(
+      service.issue.mockRejectedValue(
         new ConflictException({
           code: 'ISSUE_TASK_ARCHIVED',
           message: '任务已归档，不可创建 issue',
         }),
       );
 
-      const res = await callTool('issue_transition', {
+      const res = await callTool('issue', {
         taskId: 't_1',
         selfInstanceId: 'tmm_sender',
         issueId: 'is_1',
-        action: 'start',
+        action: 'transition',
+        transition: 'start',
       });
 
       expect(res.body.error.message).toBe(
@@ -2248,7 +2119,7 @@ describe('PlatformMcpController (HTTP)', () => {
     });
 
     it('非状态机 details ⇒ 追加紧凑 JSON（`details=` 前缀）', async () => {
-      service.issueTransition.mockRejectedValue(
+      service.issue.mockRejectedValue(
         new ConflictException({
           code: 'ISSUE_OTHER',
           message: '其他冲突',
@@ -2256,11 +2127,12 @@ describe('PlatformMcpController (HTTP)', () => {
         }),
       );
 
-      const res = await callTool('issue_transition', {
+      const res = await callTool('issue', {
         taskId: 't_1',
         selfInstanceId: 'tmm_sender',
         issueId: 'is_1',
-        action: 'start',
+        action: 'transition',
+        transition: 'start',
       });
 
       expect(res.body.error.message).toBe(
@@ -2269,20 +2141,21 @@ describe('PlatformMcpController (HTTP)', () => {
     });
 
     it('非 HttpException ⇒ 报文不变（不追加任何 details 段）', async () => {
-      service.issueTransition.mockRejectedValue(new Error('boom'));
+      service.issue.mockRejectedValue(new Error('boom'));
 
-      const res = await callTool('issue_transition', {
+      const res = await callTool('issue', {
         taskId: 't_1',
         selfInstanceId: 'tmm_sender',
         issueId: 'is_1',
-        action: 'start',
+        action: 'transition',
+        transition: 'start',
       });
 
       expect(res.body.error.message).toBe('boom');
     });
 
     it('超大 details ⇒ 截断到 ≤600 字符并以 `…` 收尾（报文有界）', async () => {
-      service.issueTransition.mockRejectedValue(
+      service.issue.mockRejectedValue(
         new ConflictException({
           code: 'ISSUE_HUGE',
           message: '载荷过大',
@@ -2290,11 +2163,12 @@ describe('PlatformMcpController (HTTP)', () => {
         }),
       );
 
-      const res = await callTool('issue_transition', {
+      const res = await callTool('issue', {
         taskId: 't_1',
         selfInstanceId: 'tmm_sender',
         issueId: 'is_1',
-        action: 'start',
+        action: 'transition',
+        transition: 'start',
       });
 
       const message = res.body.error.message as string;
@@ -2322,10 +2196,8 @@ describe('PlatformMcpController (HTTP)', () => {
         count: number;
         tools: string[];
       };
-      expect(body.count).toBe(42);
-      expect(
-        body.tools.some((line) => line.startsWith('issue_transition ')),
-      ).toBe(true);
+      expect(body.count).toBe(24);
+      expect(body.tools.some((line) => line.startsWith('issue '))).toBe(true);
       // 归属解析必然回退到「worker 最近会话」（可能无成员）⇒ 只读工具不得走该链路。
       expect(service.resolveToolCallerWithContext).not.toHaveBeenCalled();
       expect(toolPermission.assertToolAllowed).not.toHaveBeenCalled();
@@ -2340,14 +2212,14 @@ describe('PlatformMcpController (HTTP)', () => {
           method: 'tools/call',
           params: {
             name: 'tool_schema',
-            arguments: { name: 'issue_transitio' },
+            arguments: { name: 'issu' },
           },
         })
         .expect(200);
 
       expect(res.body.error.code).toBe(-32602);
       expect(res.body.error.message).toContain('PLATFORM_MCP_TOOL_UNKNOWN');
-      expect(res.body.error.message).toContain('issue_transition');
+      expect(res.body.error.message).toContain('issue');
     });
   });
 });

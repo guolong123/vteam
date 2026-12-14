@@ -34,7 +34,7 @@ import { UpdateExecutionPolicyDto } from './dto/update-execution-policy.dto';
 
 /**
  * resolveByAgent 返回（Todo 11/12 契约 + agent 详情双层展示）：
- * - `agentName`：opencode agent 名（`vteam-<agentKey>`，缺 `agentKey` 回退 `vteam-plan`）；
+ * - `agentName`：opencode agent 名（`vteam-<agentKey>`，缺 `agentKey` 回退首个内置角色）；
  * - `permission`：config 嵌套 `permission`（层① opencode 原生权限）；
  * - `tools`：层② guard allowlist（`config.tools` 合法项胜出，否则按 `agentName` 回退
  *   `ROLE_BOUNDARIES.toolAllows` 常量，与 `/agent-policies` 同源；未知角色 → `{}`）；
@@ -385,7 +385,7 @@ export function resolveTaskEffect(
 /**
  * opencode agent `mode` 的**派生权威**（唯一规则）：计划职责 agent 为 `all`（可被调度），
  * 其余（含自定义）为 `primary`。判据与 `resolveTaskEffect` 同源（职责注册表），
- * 不再散落 `vteam-plan` 字面量（agent-role-decommission todo 2）。
+ * 不再散落 agent 名字面量（agent-role-decommission todo 2）。
  */
 export function deriveAgentMode(name: string): 'primary' | 'all' {
   return getOpencodeAgentDuty(name) === 'plan' ? 'all' : 'primary';
@@ -415,7 +415,7 @@ export function resolveBashDeny(bashDeny: unknown): string[] {
     : [...ROLE_BASH_DENY_PATTERNS];
 }
 
-/** 常量派生的 layer① permission（无 `write` 键；仅 `vteam-plan` task allow）。 */
+/** 常量派生的 layer① permission（无 `write` 键；task 按职责派生）。 */
 export function buildRolePermission(
   name: VteamAgentName,
 ): Record<string, unknown> {
@@ -425,7 +425,7 @@ export function buildRolePermission(
     read: buildReadPermission(),
     bash: boundary.bashEffect,
     // opencode 原生 ctx.ask({permission:'task'}) 先于 guard 生效，两道门须同时打开：
-    // 仅 vteam-plan 放行 task（可扇出只读评审 subagent），其余角色保持 deny。
+    // 计划职责 agent（原生 plan 等）放行 task，其余角色保持 deny。
     task: resolveTaskEffect(name),
     // MCP 工具执行权限默认 allow（含全部 vteam_*）：vteam 工具由 platform-mcp
     // 服务端权限门（岗位 capabilities + resolveExecContext 绑定校验）兜底，
@@ -469,7 +469,7 @@ export function buildRoleCorrection(
  * - `tools`：`config.tools` 过滤后至少 1 条合法项 → canonical；否则常量 allowlist；
  * - `bashDeny`：`config.bashDeny` 为数组 → 强制转 `string[]`；否则常量清单；
  * - `correction` / `description`：`config` 值存在则用，否则常量；
- * - `mode`：不在 config 内，按既有规则派生（仅 `vteam-plan` 为 `all`）。
+ * - `mode`：不在 config 内，按既有规则派生（计划职责 agent 为 `all`）。
  */
 export function resolveBuiltinPolicy(
   name: VteamAgentName,
@@ -512,9 +512,8 @@ export function resolveBuiltinPolicy(
   };
 }
 
-/** /agent-policies 输出顺序（`vteam-plan` 首位 + 5 协作角色 + 只读 `vteam-librarian` 末位）。 */
+/** /agent-policies 输出顺序（5 协作角色 + 只读 `vteam-librarian` 末位）。 */
 const AGENT_POLICIES_ORDER: readonly VteamAgentName[] = [
-  'vteam-plan',
   'vteam-product',
   'vteam-architect',
   'vteam-developer',
@@ -525,7 +524,7 @@ const AGENT_POLICIES_ORDER: readonly VteamAgentName[] = [
 
 /**
  * 内置 agent 名 → 绑定策略 id 约定（seed.ts `ROLE_POLICY_BINDINGS`：`vteam-<role>` ↔ `ep_<role>`）。
- * 例：`vteam-plan` → `ep_plan`、`vteam-project_manager` → `ep_project_manager`。
+ * 例：`vteam-developer` → `ep_developer`、`vteam-project_manager` → `ep_project_manager`。
  */
 export function builtinPolicyIdOf(name: VteamAgentName): string {
   return `${POLICY_ID_PREFIX}_${name.replace(/^vteam-/, '')}`;
@@ -1077,7 +1076,7 @@ export class ExecutionPolicyService implements OnModuleInit {
   }
 
   private agentNameOf(agent: AgentPolicyInput): string {
-    return agent.agentKey ? `vteam-${agent.agentKey}` : 'vteam-plan';
+    return agent.agentKey ? `vteam-${agent.agentKey}` : AGENT_POLICIES_ORDER[0];
   }
 
   /**

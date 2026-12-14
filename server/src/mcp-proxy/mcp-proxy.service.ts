@@ -1,0 +1,405 @@
+import { HttpException, Injectable, Logger } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+import { McpCredentialsService } from '../mcp-credentials/mcp-credentials.service';
+import { McpProxyUserResolver } from './mcp-proxy.user-resolver';
+import { McpProxyUpstreamPool } from './mcp-proxy.upstream-pool';
+import {
+  MCP_PROXY_DEFAULT_TIMEOUT_MS,
+  MCP_PROXY_ERRORS,
+  MCP_PROXY_SERVER_NAME,
+  MCP_PROXY_SERVER_VERSION,
+  McpProxyError,
+  readEngineSessionId,
+  stripClientMeta,
+} from './mcp-proxy.constants';
+
+/** 一次代理请求的上下文（controller 校验 worker token 后传入）。 */
+export interface McpProxyCallContext {
+  serverId: string;
+  workerId: string;
+  /** worker 空间；旧全局 token 模式为 undefined，此时退回 server 自身空间。 */
+  workerSpaceId?: string;
+  signal?: AbortSignal;
+}
+
+/** JSON-RPC 响应形状。 */
+interface JsonRpcResponse {
+  jsonrpc: '2.0';
+  id: unknown;
+  result?: unknown;
+  error?: { code: number; message: string; data?: unknown };
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+/**
+ * MCP 凭证代理。
+ *
+ * 对下游：一个普通 MCP server（initialize / tools/list / tools/call / ping）。
+ * 对上游：按 `_meta` 里的引擎 sessionID 解析调用者，选择凭证，重建上游请求。
+ *
+ * 关键边界：
+ * - `_meta` 只作路由，不作认证；worker token 已在 controller 校验。
+ * - 只要 server 配了 personal 绑定，调用者没有 personal 凭证就报错，不回落共享。
+ */
+@Injectable()
+export class McpProxyService {
+  private readonly logger = new Logger(McpProxyService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly credentials: McpCredentialsService,
+    private readonly userResolver: McpProxyUserResolver,
+    private readonly pool: McpProxyUpstreamPool,
+  ) {}
+
+  /** 处理一条或一批 JSON-RPC 消息；返回 HTTP 状态与响应体。 */
+  async handle(
+    body: unknown,
+    ctx: McpProxyCallContext,
+  ): Promise<{ status: number; body: unknown }> {
+    if (Array.isArray(body)) {
+      const out: JsonRpcResponse[] = [];
+      for (const message of body) {
+        const response = await this.handleOne(message, ctx);
+        if (response) out.push(response);
+      }
+      return out.length > 0
+        ? { status: 200, body: out }
+        : { status: 202, body: { accepted: true } };
+    }
+    const response = await this.handleOne(body, ctx);
+    return response
+      ? { status: 200, body: response }
+      : { status: 202, body: { accepted: true } };
+  }
+
+  private async handleOne(
+    message: unknown,
+    ctx: McpProxyCallContext,
+  ): Promise<JsonRpcResponse | null> {
+    const msg = asRecord(message);
+    const method = typeof msg.method === 'string' ? msg.method : '';
+    const id = msg.id;
+    const isNotification = id === undefined;
+
+    // 通知（notifications/initialized 等）不需要响应。
+    if (isNotification) {
+      return null;
+    }
+
+    try {
+      if (method === 'initialize') {
+        return this.result(id, this.initialize(msg.params));
+      }
+      if (method === 'ping') {
+        return this.result(id, {});
+      }
+      if (method === 'tools/list') {
+        const server = await this.loadServer(ctx);
+        return this.result(id, await this.listTools(server));
+      }
+      if (method === 'tools/call') {
+        const server = await this.loadServer(ctx);
+        return this.result(id, await this.callTool(server, msg.params, ctx));
+      }
+      return this.error(
+        id,
+        -32601,
+        `Method not found: ${method}`,
+        'METHOD_NOT_FOUND',
+      );
+    } catch (e) {
+      if (e instanceof McpProxyError) {
+        return this.error(id, e.rpcCode, e.message, e.code);
+      }
+      if (e instanceof HttpException) {
+        const response = e.getResponse();
+        const body =
+          response && typeof response === 'object'
+            ? (response as { code?: unknown; message?: unknown })
+            : {};
+        return this.error(
+          id,
+          -32000,
+          typeof body.message === 'string' ? body.message : e.message,
+          typeof body.code === 'string' ? body.code : 'MCP_PROXY_HTTP_ERROR',
+        );
+      }
+      this.logger.error(
+        `MCP 代理内部错误：${e instanceof Error ? (e.stack ?? e.message) : String(e)}`,
+      );
+      return this.error(id, -32603, 'MCP 代理内部错误', 'INTERNAL_ERROR');
+    }
+  }
+
+  private initialize(params: unknown): unknown {
+    const p = asRecord(params);
+    const requested =
+      typeof p.protocolVersion === 'string' ? p.protocolVersion : '2025-03-26';
+    return {
+      protocolVersion: requested,
+      capabilities: { tools: {} },
+      serverInfo: {
+        name: MCP_PROXY_SERVER_NAME,
+        version: MCP_PROXY_SERVER_VERSION,
+      },
+    };
+  }
+
+  private async listTools(server: {
+    id: string;
+    name: string;
+  }): Promise<{ tools: unknown[] }> {
+    const rows = await this.toolRows(server);
+    return {
+      tools: rows.map((row) => ({
+        name: this.remoteNameOf(row, server.name),
+        description: row.description ?? undefined,
+        inputSchema:
+          row.schema && typeof row.schema === 'object'
+            ? row.schema
+            : { type: 'object', properties: {} },
+      })),
+    };
+  }
+
+  private async callTool(
+    server: {
+      id: string;
+      name: string;
+      type: string;
+      url: string | null;
+      headers: unknown;
+      templateVars: unknown;
+    },
+    params: unknown,
+    ctx: McpProxyCallContext,
+  ): Promise<unknown> {
+    const p = asRecord(params);
+    const name = typeof p.name === 'string' ? p.name : '';
+    if (!name) {
+      throw new McpProxyError(
+        MCP_PROXY_ERRORS.INVALID_PARAMS,
+        'tools/call 缺少工具名',
+        -32602,
+      );
+    }
+    if (server.type !== 'remote' || !server.url) {
+      throw new McpProxyError(
+        MCP_PROXY_ERRORS.LOCAL_UNSUPPORTED,
+        '凭证代理当前只支持 remote（HTTP）型 MCP server',
+      );
+    }
+
+    const meta = asRecord(p._meta);
+    const engineSessionId = readEngineSessionId(meta);
+    if (!engineSessionId) {
+      throw new McpProxyError(
+        MCP_PROXY_ERRORS.SESSION_REQUIRED,
+        'tools/call 缺少会话标识（_meta sessionID），无法选择凭证',
+      );
+    }
+    const workspaceId =
+      ctx.workerSpaceId ?? (await this.serverWorkspace(server.id));
+    const caller = await this.userResolver.resolve({
+      engineSessionId,
+      workerId: ctx.workerId,
+      workspaceId,
+    });
+    if (!caller) {
+      throw new McpProxyError(
+        MCP_PROXY_ERRORS.SESSION_UNKNOWN,
+        '会话未归属于当前 worker/空间，拒绝调用',
+      );
+    }
+
+    const toolRow = await this.findTool(server, name);
+    if (!toolRow) {
+      throw new McpProxyError(
+        MCP_PROXY_ERRORS.UNKNOWN_TOOL,
+        `未知工具：${name}`,
+        -32602,
+      );
+    }
+
+    const { headers, secrets } = await this.renderHeaders(
+      server,
+      caller.userId,
+      workspaceId,
+    );
+    const key = `${server.id}:${JSON.stringify(headers)}`;
+
+    const client = await this.pool.acquire({
+      key,
+      serverId: server.id,
+      url: server.url,
+      headers,
+    });
+
+    const timeout = Number(
+      process.env.MCP_PROXY_TIMEOUT_MS ?? MCP_PROXY_DEFAULT_TIMEOUT_MS,
+    );
+    try {
+      const result = await client.callTool(
+        {
+          name: this.remoteNameOf(toolRow, server.name),
+          arguments: asRecord(p.arguments),
+          _meta: stripClientMeta(meta),
+        },
+        undefined,
+        {
+          signal: ctx.signal,
+          timeout: Number.isFinite(timeout)
+            ? timeout
+            : MCP_PROXY_DEFAULT_TIMEOUT_MS,
+        },
+      );
+      return result;
+    } catch (e) {
+      const message = this.sanitize(
+        e instanceof Error ? e.message : String(e),
+        secrets,
+      );
+      if (/401|unauthorized|403|forbidden/i.test(message)) {
+        await this.pool.invalidate(key);
+        throw new McpProxyError(
+          MCP_PROXY_ERRORS.UPSTREAM_UNAUTHORIZED,
+          `上游 MCP 服务拒绝凭证：${message}`,
+        );
+      }
+      if (/404|not found|session/i.test(message)) {
+        await this.pool.invalidate(key);
+      }
+      throw new McpProxyError(
+        MCP_PROXY_ERRORS.UPSTREAM_UNAVAILABLE,
+        `上游 MCP 服务调用失败：${message}`,
+      );
+    }
+  }
+
+  /**
+   * 渲染 headers 里的 {{ var }}。
+   *
+   * 每个变量按 templateVars[var] 选择凭证来源（auto/personal/workspace/platform，
+   * 缺省 auto），再用该次调用选出的凭证明文做**单次**替换（不递归展开）。
+   */
+  private async renderHeaders(
+    server: {
+      id: string;
+      headers: unknown;
+      templateVars: unknown;
+    },
+    userId: string | null,
+    workspaceId: string,
+  ): Promise<{ headers: Record<string, string>; secrets: string[] }> {
+    const { values, secrets } = await this.credentials.renderTemplates(
+      server.headers,
+      {
+        templateVars: server.templateVars,
+        userId,
+        workspaceId,
+      },
+    );
+    if (Object.keys(values).length === 0) {
+      throw new McpProxyError(
+        MCP_PROXY_ERRORS.CREDENTIAL_MISSING,
+        '该 MCP server 没有配置任何凭证或请求头',
+      );
+    }
+    return { headers: values, secrets };
+  }
+
+  private async loadServer(ctx: McpProxyCallContext) {
+    const server = await this.prisma.mcpServer.findUnique({
+      where: { id: ctx.serverId },
+    });
+    if (!server || !server.enabled) {
+      throw new McpProxyError(
+        MCP_PROXY_ERRORS.SERVER_NOT_FOUND,
+        `MCP 服务器 ${ctx.serverId} 不存在或已停用`,
+      );
+    }
+    if (
+      ctx.workerSpaceId &&
+      server.workspaceId !== ctx.workerSpaceId &&
+      server.workspaceId !== 'ws_system'
+    ) {
+      throw new McpProxyError(
+        MCP_PROXY_ERRORS.SERVER_FORBIDDEN,
+        'MCP 服务器不属于当前 worker 的空间',
+      );
+    }
+    return server;
+  }
+
+  private async serverWorkspace(serverId: string): Promise<string> {
+    const row = await this.prisma.mcpServer.findUnique({
+      where: { id: serverId },
+      select: { workspaceId: true },
+    });
+    return row?.workspaceId ?? 'ws_default';
+  }
+
+  private async toolRows(server: { id: string; name: string }) {
+    return this.prisma.tool.findMany({
+      where: {
+        mcpServer: { in: [server.id, server.name] },
+        enabled: true,
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  private async findTool(
+    server: { id: string; name: string },
+    remoteName: string,
+  ) {
+    const rows = await this.toolRows(server);
+    return (
+      rows.find((row) => this.remoteNameOf(row, server.name) === remoteName) ??
+      null
+    );
+  }
+
+  /** 上游工具名：Tool.name = `${serverName}_${remoteName}`；不匹配时退回 action。 */
+  private remoteNameOf(
+    tool: { name: string; action: string },
+    serverName: string,
+  ): string {
+    const prefix = `${serverName}_`;
+    return tool.name.startsWith(prefix)
+      ? tool.name.slice(prefix.length)
+      : tool.action;
+  }
+
+  /** 错误文本脱敏：已知凭证明文绝不回显。 */
+  private sanitize(message: string, secrets: string[]): string {
+    let out = message;
+    for (const secret of secrets) {
+      if (secret) out = out.split(secret).join('****');
+    }
+    return out;
+  }
+
+  private result(id: unknown, result: unknown): JsonRpcResponse {
+    return { jsonrpc: '2.0', id: id ?? null, result };
+  }
+
+  private error(
+    id: unknown,
+    code: number,
+    message: string,
+    platformCode: string,
+  ): JsonRpcResponse {
+    return {
+      jsonrpc: '2.0',
+      id: id ?? null,
+      error: { code, message, data: { code: platformCode } },
+    };
+  }
+}

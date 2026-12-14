@@ -526,17 +526,18 @@ describe('MemoryMaintenanceService', () => {
       expect(prompt).toContain('拿不准就不动');
     });
 
-    it('引用 agent 侧工具名（vteam_memory_list / merge / archive），标签自由无词表', async () => {
+    it('引用 agent 侧工具名（vteam_memory / merge / archive），标签自由无词表', async () => {
       await service.runOnce();
       const prompt = dispatcher.dispatchAgentMention.mock.calls[0][0].text;
-      expect(prompt).toContain('vteam_memory_list');
+      expect(prompt).toContain('vteam_memory');
       expect(prompt).not.toContain('vteam_memory_search');
-      expect(prompt).toContain('vteam_memory_merge');
-      expect(prompt).toContain('vteam_memory_archive');
+      expect(prompt).toContain('vteam_memory_maintain');
+      expect(prompt).toContain('vteam_memory_maintain');
       expect(prompt).toContain('信息最全的一条');
       expect(prompt).not.toContain('howto / pitfall / constraint');
       expect(prompt).not.toContain('只改标签');
-      expect(prompt).not.toContain('vteam_memory_update');
+      expect(prompt).not.toContain('vteam_memory_save');
+      expect(prompt).not.toContain('vteam_memory_archive');
       expect(prompt).not.toContain('标签是否规范');
       expect(prompt).toContain('④ 清单是本轮新记忆的主体');
       expect(prompt).not.toContain('③ 标签');

@@ -450,6 +450,28 @@ export class DshResourceInjector implements ResourceInjector {
           ? record.command.timeout
           : undefined;
 
+    if (record.proxyEnabled) {
+      // 凭证代理：与 opencode 注入器同口径，只给代理 URL + worker 身份。
+      const base = this.options.mcpRegistry?.serverUrl;
+      const workerToken = this.options.mcpRegistry?.workerToken;
+      const workerId = this.options.mcpRegistry?.workerId;
+      if (!base || !workerToken || !workerId) {
+        return undefined;
+      }
+      return {
+        serverName: record.name,
+        transport: 'streamable-http',
+        url: `${base.replace(/\/+$/, '')}/api/v1/mcp-proxy/${encodeURIComponent(record.id)}`,
+        headers: {
+          'x-worker-token': workerToken,
+          'x-worker-id': workerId,
+        },
+        ...(timeoutMs === undefined ? {} : { toolCallTimeoutMs: timeoutMs }),
+        // 代理本身是平台服务：启动失败不应把整棵 dsh 树拖死，工具缺失即可见日志。
+        failOnStartupError: false,
+      };
+    }
+
     if (record.type === 'local') {
       const parts = Array.isArray(record.command?.command) ? record.command?.command : [];
       const bin = parts[0];

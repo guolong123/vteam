@@ -22,7 +22,6 @@ import { NotificationDispatcherService } from '../notifications/notification-dis
 import { ExecutionPolicyService } from '../execution-policies/execution-policy.service';
 import { SkillsService } from '../skills/skills.service';
 import { GitReposService } from '../git-repos/git-repos.service';
-import { PlanLifecycleService } from '../tasks/plan-lifecycle.service';
 import { MessageReceiptsService } from '../chat/message-receipts.service';
 
 /**
@@ -117,7 +116,6 @@ describe('PlatformMcpService 完工回执截断（缺陷 3）', () => {
         { provide: ExecutionPolicyService, useValue: {} },
         { provide: SkillsService, useValue: {} },
         { provide: GitReposService, useValue: { findAll: jest.fn() } },
-        { provide: PlanLifecycleService, useValue: planLifecycle },
         { provide: TriggerService, useValue: { schedule: jest.fn() } },
         { provide: MessageReceiptsService, useValue: receiptsSvc },
       ],
@@ -188,7 +186,6 @@ describe('PlatformMcpService 完工回执截断（缺陷 3）', () => {
     prisma.messageReceipt.findFirst.mockResolvedValue(null);
     prisma.messageReceipt.findMany.mockResolvedValue([]);
     prisma.messageReceipt.count.mockResolvedValue(0);
-    planLifecycle.getStatus.mockResolvedValue('executing');
   });
 
   afterEach(() => {

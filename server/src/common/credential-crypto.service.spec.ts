@@ -88,7 +88,7 @@ describe('CredentialCryptoService（AES-256-GCM 加密存储）', () => {
   describe('密钥解析与缺失策略', () => {
     it('生产环境缺失 key → 启动抛错（拒绝静默弱 key）', () => {
       expect(() => makeService(undefined, 'production')).toThrow(
-        'MODEL_CREDENTIAL_KEY 缺失',
+        'CREDENTIAL_ENCRYPTION_KEY（或 MODEL_CREDENTIAL_KEY）缺失',
       );
       expect(() => makeService('', 'production')).toThrow();
     });
@@ -101,7 +101,7 @@ describe('CredentialCryptoService（AES-256-GCM 加密存储）', () => {
 
     it('非法 key 长度/编码 → 抛错', () => {
       expect(() => makeService('short-key')).toThrow(
-        'MODEL_CREDENTIAL_KEY 必须为 32 字节',
+        'CREDENTIAL_ENCRYPTION_KEY（或 MODEL_CREDENTIAL_KEY）必须为 32 字节',
       );
       expect(() => makeService('zz'.repeat(32))).toThrow();
     });

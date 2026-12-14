@@ -32,7 +32,7 @@
  * ── 与既有守卫的关系（不重复）──────────────────────────────────────────────
  * - `role-capabilities-web-parity.spec.ts`：锁 **服务端 ↔ web 副本**（本 spec **不重复**它）。
  * - `agent-role-capabilities-split-grouped.migration.spec.ts`：锁**当前**矩阵形状
- *   （31 键全量、PM 全 true、外部岗 9 true/22 false）。本 spec 锁的是**另一个方向**：
+ *   （29 键全量、PM 全 true、外部岗 9 true/20 false）。本 spec 锁的是**另一个方向**：
  *   「**新增**键必须带**回填**」——即目录与存量行之间的**增量**契约。
  * - `seed.spec.ts`：锁 seed 落库值与 src 常量逐岗相等。本 spec 额外直接断言
  *   **seed 镜像目录**与服务端目录**键集相等**（缺一个键 ⇒ fresh install 的行就缺键）。
@@ -46,11 +46,14 @@ import { PrismaClient } from '@prisma/client';
 import {
   BUILTIN_AGENT_ROLES,
   BUILTIN_ROLE_CAPABILITY_MAPS,
+  FALLBACK_AGENT_ROLE,
+} from '../common/constants/agent-role.constants';
+import {
   EXTERNAL_AGENT_ROLE_CAPABILITIES,
   EXTERNAL_AGENT_ROLE_KEYS,
   EXTERNAL_AGENT_UNMANAGED_CAPABILITY_KEYS,
-  FALLBACK_AGENT_ROLE,
-} from '../common/constants/agent-role.constants';
+} from './external-roles.history.fixture';
+
 import {
   buildFactoryCapabilityMatrix,
   PLATFORM_CAPABILITY_KEYS,
@@ -80,8 +83,6 @@ const SEED_FILE = path.join(PRISMA_DIR, 'seed.ts');
 const BASELINE_COVERED_KEYS: readonly string[] = [
   'task.create',
   'task.transition',
-  'task.complete',
-  'plan.steps',
   'task.context',
   'team.view',
   'team.add_member',
@@ -93,17 +94,7 @@ const BASELINE_COVERED_KEYS: readonly string[] = [
   'doc.read',
   'doc.submit',
   'file.read',
-  'issue.create',
-  'issue.get',
-  'issue.list',
-  'issue.update',
-  'issue.transition',
-  'memory.save',
-  'memory.search',
-  'memory.update',
-  'skill.create',
   'question.confirm',
-  'my_profile',
   'hook.manage',
   'git.repos',
 ];

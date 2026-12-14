@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { EXTERNAL_AGENT_ROLES } from '../common/constants/agent-role.constants';
+import { EXTERNAL_AGENT_ROLES } from './external-roles.history.fixture';
 
 /**
  * 「外部 agent」功能下线后的 schema 契约（原 `20260919000011_agent_role_external_agent`）。

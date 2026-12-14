@@ -203,6 +203,7 @@ jobs:
             CODE_VERSION=${{ needs.meta.outputs.version }}
             APT_MIRROR=
             NPM_REGISTRY=https://registry.npmjs.org
+            PIP_INDEX_URL=
           cache-from: type=gha,scope=${{ matrix.image }}-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}-${{ matrix.arch }}
 

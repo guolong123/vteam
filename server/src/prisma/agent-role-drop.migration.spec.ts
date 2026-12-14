@@ -95,7 +95,7 @@ describe('agents.role removal current-schema contract (historical 20260919000010
   });
 
   it('builtin and fallback role identifiers still provide a non-null resolution target', () => {
-    expect(BUILTIN_AGENT_ROLES).toHaveLength(7);
+    expect(BUILTIN_AGENT_ROLES).toHaveLength(6);
     expect(FALLBACK_AGENT_ROLE.id).toBe('ar_general');
     expect(FALLBACK_AGENT_ROLE.key).toBe('general');
     for (const role of BUILTIN_AGENT_ROLES) {

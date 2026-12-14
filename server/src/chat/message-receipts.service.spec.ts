@@ -578,28 +578,4 @@ describe('MessageReceiptsService（plan-review-execution-gates Todo 5）', () =>
       expect(call?.[2]).toEqual({ type: 'team', id: 'tm_1' });
     });
   });
-
-  describe('plan 事件', () => {
-    it('emitPlanStatusChanged 广播 plan.status.<to>（team: 订阅收到翻转）', async () => {
-      prisma.task.findUnique.mockResolvedValue({ id: 't_1', teamId: 'tm_1' });
-      prisma.chatChannel.findFirst.mockResolvedValue(null);
-
-      await service.emitPlanStatusChanged({
-        taskId: 't_1',
-        from: 'approved',
-        to: 'executing',
-      });
-
-      const call = realtime.broadcast.mock.calls.find(
-        (c) => c[0] === 'plan.status.executing',
-      );
-      expect(call?.[1]).toMatchObject({
-        taskId: 't_1',
-        teamId: 'tm_1',
-        from: 'approved',
-        to: 'executing',
-      });
-      expect(call?.[2]).toEqual({ type: 'team', id: 'tm_1' });
-    });
-  });
 });

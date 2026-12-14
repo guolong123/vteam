@@ -161,7 +161,6 @@ const BAR_COLORS: readonly string[] = [
   roles.architect.color,
   roles.developer.color,
   roles.tester.color,
-  roles.plan.color,
 ];
 
 /* ------------------------------ 数值格式 ------------------------------ */

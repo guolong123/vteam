@@ -13,14 +13,7 @@ describe('opencode agent 职责约定（计划/执行一对一映射）', () => 
     );
   });
 
-  it('Todo 13：vteam-plan 为计划职责（策略 agent 计划侧候选）', () => {
-    expect(getOpencodeAgentDuty('vteam-plan')).toBe('plan');
-    expect(listPlanDutyAgents()).toEqual(
-      expect.arrayContaining(['plan', 'prometheus', 'vteam-plan']),
-    );
-  });
-
-  it('Todo 13：vteam-<role> 均为执行职责（仅 vteam-plan 进计划集，含只读 vteam-librarian）', () => {
+  it('Todo 13：vteam-<role> 均为执行职责（含只读 vteam-librarian）', () => {
     for (const name of [
       'vteam-product',
       'vteam-architect',

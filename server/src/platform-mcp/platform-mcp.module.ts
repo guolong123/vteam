@@ -15,7 +15,6 @@ import { WorkerTokenGuard } from '../workers/worker-token.guard';
 import { PlatformMcpController } from './platform-mcp.controller';
 import { PlatformMcpService } from './platform-mcp.service';
 import { PlatformToolPermissionService } from './platform-tool-permission.service';
-import { ReviewRoundTimeoutHandler } from '../chat/review-round-timeout.handler';
 import { SkillsModule } from '../skills/skills.module';
 
 /**
@@ -38,15 +37,11 @@ import { SkillsModule } from '../skills/skills.module';
  *   ArtifactsModule 仅依赖 RealtimeModule，无环。
  * - IssuesModule 导出 IssuesService（issue_* 工具经其做 agent 团队校验与 issue CRUD/状态机）；
  *   IssuesModule 仅依赖 RealtimeModule，无环。
- * - TasksModule 导出 TasksService（task_transition 工具经其做主实例校验与五态状态机流转）
- *   与 PlanStepsService（vteam_todo 工具经其读写 plan_tasks 执行步骤）；
+ * - TasksModule 导出 TasksService（task_transition 工具经其做主实例校验与五态状态机流转）；
  *   TasksModule imports RealtimeModule/WorkersModule，不反向依赖本模块，无环。
  * - QuestionsModule 导出 QuestionsService（question_confirm 工具经其做归属/完整性校验与
  *   question/permission 确认转发）；QuestionsModule imports RealtimeModule/WorkersModule，
  *   不反向依赖本模块，无环。
- * - ReviewRoundTimeoutHandler（review-round-open 超时消费者，文件落 chat 域、
- *   provider 注册在本模块）：本模块已 import IssuesModule（gate+rounds 导出）与
- *   TimersModule，无新增模块边（ChatModule 注册则需新增 IssuesModule 依赖）。
  * - PlatformToolPermissionService（工具权限门）：只依赖 PrismaService（全局 PrismaModule），
  *   按 `AgentRole.capabilities`（岗位业务能力点矩阵）判定，不再依赖 ExecutionPolicyService
  *   （2026-09-21 capability model 解耦）；controller 在 handler 之前调用，
@@ -79,7 +74,6 @@ import { SkillsModule } from '../skills/skills.module';
     PlatformMcpService,
     PlatformToolPermissionService,
     WorkerTokenGuard,
-    ReviewRoundTimeoutHandler,
   ],
 })
 export class PlatformMcpModule {}

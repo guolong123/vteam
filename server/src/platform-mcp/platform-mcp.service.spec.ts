@@ -6738,6 +6738,7 @@ describe('PlatformMcpService', () => {
           agentName: 'vteam-developer',
           promptSummary: 'x'.repeat(500),
           promptTruncated: true,
+          groups: [],
         });
       });
 
@@ -6817,7 +6818,7 @@ describe('PlatformMcpService', () => {
         expect(executionPolicyService.resolveByAgent).not.toHaveBeenCalled();
         expect(out.effectivePermission).toBeNull();
         expect(out.role).toBeNull();
-        expect(out.agentName).toBe('vteam-plan');
+        expect(out.agentName).toBe('vteam-developer');
       });
 
       it('自定义岗位 → effectivePermission 暴露岗位能力矩阵；执行 Agent 策略不参与', async () => {
@@ -7342,88 +7343,6 @@ describe('PlatformMcpService', () => {
         }),
       );
       expect(questionsService.createForPlatform).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('plan_complete（标记计划执行完成，仅主 Agent 可调）', () => {
-    const mainInstanceId = 'tmm_main';
-    const ctx = { workerId: 'w_1' } as any;
-
-    const mockGate = (mainId: string | null) => {
-      prisma.task.findUnique.mockResolvedValue({ id: 't_1', teamId: 'tm_1' });
-      prisma.team.findUnique.mockResolvedValue({ mainAgentMemberId: mainId });
-    };
-
-    const mockLifecycle = (result: {
-      plan: { status: string };
-      idempotent: boolean;
-    }) => {
-      const completePlan = jest.fn().mockResolvedValue(result);
-      (service as any).planLifecycle = { completePlan };
-      return completePlan;
-    };
-
-    it('主实例 + executing → 成功，返回 status:completed，completePlan 以 instanceId=selfInstanceId 调用', async () => {
-      allowWorkerAs(mainInstanceId);
-      mockGate(mainInstanceId);
-      const completePlan = mockLifecycle({
-        plan: { status: 'completed' },
-        idempotent: false,
-      });
-
-      const out = await service.planComplete(ctx, {
-        taskId: 't_1',
-        selfInstanceId: mainInstanceId,
-      });
-
-      expect(completePlan).toHaveBeenCalledWith('t_1', {
-        userId: mainInstanceId,
-        userName: null,
-        instanceId: mainInstanceId,
-      });
-      expect(out).toEqual({
-        taskId: 't_1',
-        status: 'completed',
-        idempotent: false,
-      });
-    });
-
-    it('非主实例不再被身份门拒绝 → 触达 completePlan（原 403 已移除）', async () => {
-      allowWorkerAs('tmm_other');
-      mockGate(mainInstanceId);
-      const completePlan = mockLifecycle({
-        plan: { status: 'completed' },
-        idempotent: false,
-      });
-
-      const out = await service.planComplete(ctx, {
-        taskId: 't_1',
-        selfInstanceId: 'tmm_other',
-      });
-
-      expect(completePlan).toHaveBeenCalledWith('t_1', {
-        userId: 'tmm_other',
-        userName: null,
-        instanceId: 'tmm_other',
-      });
-      expect(out).toEqual({
-        taskId: 't_1',
-        status: 'completed',
-        idempotent: false,
-      });
-    });
-
-    it('planLifecycle 缺失（null）→ 503', async () => {
-      allowWorkerAs(mainInstanceId);
-      mockGate(mainInstanceId);
-      (service as any).planLifecycle = undefined;
-
-      await expect(
-        service.planComplete(ctx, {
-          taskId: 't_1',
-          selfInstanceId: mainInstanceId,
-        }),
-      ).rejects.toMatchObject({ status: 503 });
     });
   });
 
@@ -8469,8 +8388,7 @@ describe('PlatformMcpService', () => {
         'chat_history',
         'group_post',
         'notify_agent',
-        'memory_save',
-        'memory_list',
+        'memory',
       ]) {
         const tool = tools.find((t) => t.name === name)!;
         const schema = tool.inputSchema as unknown as {
@@ -8487,8 +8405,13 @@ describe('PlatformMcpService', () => {
                     ? { targetInstanceId: 'tmm_2' }
                     : {}),
                 }
-              : name === 'memory_save'
-                ? { selfInstanceId: 'tmm_1', level: 'global', content: 'x' }
+              : name === 'memory'
+                ? {
+                    action: 'save',
+                    selfInstanceId: 'tmm_1',
+                    level: 'global',
+                    content: 'x',
+                  }
                 : {};
         expect(schema.safeParse({ ...base, teamId: 'tm_1' }).success).toBe(
           true,
@@ -8877,15 +8800,16 @@ describe('PlatformMcpService', () => {
       expect(skillsService.create).not.toHaveBeenCalled();
     });
 
-    it('tools/list 含 skill_create；selfInstanceId/name/content 必填', () => {
+    it('tools/list 含 skill；create 时 name/content 必填', () => {
       const tools = buildPlatformMcpTools(service);
-      const tool = tools.find((t) => t.name === 'skill_create')!;
+      const tool = tools.find((t) => t.name === 'skill')!;
       expect(tool).toBeDefined();
       const schema = tool.inputSchema as unknown as {
         safeParse: (v: unknown) => { success: boolean };
       };
       expect(
         schema.safeParse({
+          action: 'create',
           taskId,
           selfInstanceId: senderInstanceId,
           name: 'git-ops',
@@ -8894,6 +8818,7 @@ describe('PlatformMcpService', () => {
       ).toBe(true);
       expect(
         schema.safeParse({
+          action: 'create',
           selfInstanceId: senderInstanceId,
           name: 'git-ops',
         }).success,
@@ -8965,11 +8890,6 @@ describe('PlatformMcpService', () => {
         spec: 'server/src/platform-mcp/platform-mcp.service.spec.ts',
       },
       {
-        family: 'terminal-task-execution-dispatch',
-        code: 'TERMINAL_TASK_DISPATCH_REFUSED',
-        spec: 'server/src/chat/worker-dispatcher.gate.spec.ts',
-      },
-      {
         family: 'accept-archive-mcp-site',
         code: TASK_ERRORS.TASK_AGENT_COMPLETION_FORBIDDEN,
         spec: 'server/src/platform-mcp/platform-mcp.service.spec.ts',
@@ -8990,11 +8910,6 @@ describe('PlatformMcpService', () => {
         spec: 'server/src/platform-mcp/platform-mcp.service.spec.ts',
       },
       {
-        family: 'plan-hash-stale-including-plan-role',
-        code: 'PLAN_HASH_STALE',
-        spec: 'server/src/chat/worker-dispatcher.gate.spec.ts',
-      },
-      {
         family: 'question-confirm-self-approval',
         code: QUESTION_CONFIRM_INTEGRITY_ERRORS.SELF_CONFIRMATION_FORBIDDEN,
         spec: 'server/src/platform-mcp/platform-mcp.service.spec.ts',
@@ -9008,7 +8923,7 @@ describe('PlatformMcpService', () => {
 
     it('保留检查注册表非空、族名互异、每条命名错误码且其锁定 spec 文件存在', () => {
       const repoRoot = path.resolve(__dirname, '..', '..', '..');
-      expect(RETAINED_CHECKS.length).toBe(10);
+      expect(RETAINED_CHECKS.length).toBe(8);
       expect(new Set(RETAINED_CHECKS.map((c) => c.family)).size).toBe(
         RETAINED_CHECKS.length,
       );
@@ -12546,16 +12461,13 @@ describe('PlatformMcpService.feedbackReport / feedbackList', () => {
       {} as any,
       {} as any,
       {} as any,
-      {} as any,
-      {} as any,
-      {} as any,
       feedbackService as any,
     );
 
   const validArgs = {
     category: 'platform_tool',
-    target: 'vteam_memory_save',
-    title: 'vteam_memory_save 报错看不懂',
+    target: 'vteam_memory',
+    title: 'vteam_memory 报错看不懂',
     content: '现象：报错；复现：level=task；期望：提示合法取值',
   };
 
@@ -12603,7 +12515,7 @@ describe('PlatformMcpService.feedbackReport / feedbackList', () => {
     expect(report).toHaveBeenCalledWith(
       expect.objectContaining({
         category: 'platform_tool',
-        target: 'vteam_memory_save',
+        target: 'vteam_memory',
         taskId: 't_1',
         teamId: 'tm_1',
         sessionId: 's_1',

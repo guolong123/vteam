@@ -17,17 +17,13 @@ import { IssuesService } from '../issues/issues.service';
 import { QuestionsService } from '../questions/questions.service';
 import { GitReposService } from '../git-repos/git-repos.service';
 import { SessionLifecycleService } from '../workers/session-lifecycle.service';
-import { PlanLifecycleService } from '../tasks/plan-lifecycle.service';
 import { TasksService } from '../tasks/tasks.service';
 import {
   capabilityKeyForTool,
   isCapabilityGranted,
   PLATFORM_CAPABILITY_KEYS,
 } from '../common/constants/platform-capability.constants';
-import {
-  BUILTIN_ROLE_CAPABILITY_MAPS,
-  EXTERNAL_AGENT_ROLE_CAPABILITIES,
-} from '../common/constants/agent-role.constants';
+import { BUILTIN_ROLE_CAPABILITY_MAPS } from '../common/constants/agent-role.constants';
 import { PLATFORM_MCP_ERRORS } from './platform-mcp.constants';
 import { PlatformMcpService } from './platform-mcp.service';
 import { PlatformToolPermissionService } from './platform-tool-permission.service';
@@ -191,7 +187,6 @@ describe('role×tool authority matrix (server-gate-removal-tool-authority todo 9
     createByAgent: jest.Mock;
     updateTeam: jest.Mock;
   };
-  let planLifecycle: { completePlan: jest.Mock; autoEnsureRow: jest.Mock };
   let workerDispatcher: {
     dispatchAgentMention: jest.Mock;
     isAgentExecuting: jest.Mock;
@@ -234,10 +229,6 @@ describe('role×tool authority matrix (server-gate-removal-tool-authority todo 9
       createByAgent: jest.fn(),
       updateTeam: jest.fn(),
     };
-    planLifecycle = {
-      completePlan: jest.fn(),
-      autoEnsureRow: jest.fn(),
-    };
     workerDispatcher = {
       dispatchAgentMention: jest.fn().mockResolvedValue(undefined),
       isAgentExecuting: jest.fn().mockReturnValue(null),
@@ -268,7 +259,6 @@ describe('role×tool authority matrix (server-gate-removal-tool-authority todo 9
           useValue: { confirmByAgent: jest.fn(), createForPlatform: jest.fn() },
         },
         { provide: GitReposService, useValue: { findAll: jest.fn() } },
-        { provide: PlanLifecycleService, useValue: planLifecycle },
       ],
     }).compile();
     service = module.get(PlatformMcpService);
@@ -357,24 +347,27 @@ describe('role×tool authority matrix (server-gate-removal-tool-authority todo 9
         (await decideCell(deniedGate.gate, 'vteam-developer', 'vteam_doclib'))
           .action,
       ).toBe('deny');
-      // 外部 3 岗：真实门读岗位 capabilities 列（EXTERNAL_AGENT_ROLE_CAPABILITIES）。
-      const externalGate = new PlatformToolPermissionService({
+      // 自定义岗位：真实门读岗位 capabilities 列。
+      const customGate = new PlatformToolPermissionService({
         teamMember: {
           findUnique: jest.fn(async () => ({
             role: {
-              id: 'ar_sisyphus',
-              key: 'sisyphus',
-              capabilities: { ...EXTERNAL_AGENT_ROLE_CAPABILITIES },
+              id: 'ar_custom',
+              key: 'custom-x',
+              capabilities: { 'doc.read': true, 'task.create': false },
             },
           })),
         },
       } as never);
       await expect(
-        externalGate.assertToolAllowed('tmm_external', 'tool_schema'),
+        customGate.assertToolAllowed('tmm_custom', 'tool_schema'),
       ).resolves.toBeUndefined();
-      // 负对照：同一外部矩阵对门控工具仍 deny ⇒ 上面不是「门全开」的假绿。
       await expect(
-        externalGate.assertToolAllowed('tmm_external', 'task_create'),
+        customGate.assertToolAllowed('tmm_custom', 'doclib'),
+      ).resolves.toBeUndefined();
+      // 负对照：同一矩阵对门控工具仍 deny ⇒ 上面不是「门全开」的假绿。
+      await expect(
+        customGate.assertToolAllowed('tmm_custom', 'task_create'),
       ).rejects.toMatchObject({
         response: expect.objectContaining({
           code: PLATFORM_MCP_ERRORS.TOOL_NOT_PERMITTED,
@@ -401,11 +394,8 @@ describe('role×tool authority matrix (server-gate-removal-tool-authority todo 9
         ['vteam-architect', 'vteam_task_create'],
         ['vteam-developer', 'vteam_task_create'],
         ['vteam-tester', 'vteam_task_transition'],
-        ['vteam-librarian', 'vteam_skill_create'],
-        ['vteam-plan', 'vteam_task_create'],
-        ['vteam-plan', 'vteam_question_confirm'],
-        ['vteam-product', 'vteam_plan_complete'],
-        ['vteam-product', 'vteam_skill_create'],
+        ['vteam-librarian', 'vteam_issue'],
+        ['vteam-product', 'vteam_memory_maintain'],
       ];
       for (const [agent, tool] of negatives) {
         expect(
@@ -543,21 +533,6 @@ describe('role×tool authority matrix (server-gate-removal-tool-authority todo 9
         result: started,
       });
 
-      // 3) plan_complete
-      planLifecycle.completePlan.mockResolvedValue({
-        plan: { status: 'completed' },
-        idempotent: false,
-      });
-      const planComplete = await service.planComplete(ctx, {
-        taskId: 't_happy',
-        selfInstanceId: mainId,
-      });
-      steps.push({
-        step: 'plan_complete',
-        ok: planComplete.status === 'completed',
-        result: planComplete,
-      });
-
       // 4) mark-pending-review
       tasksService.transitionByAgent.mockResolvedValueOnce({
         id: 't_happy',
@@ -581,7 +556,6 @@ describe('role×tool authority matrix (server-gate-removal-tool-authority todo 9
       expect(steps.map((s) => s.step)).toEqual([
         'task_create',
         'task_transition.start',
-        'plan_complete',
         'task_transition.mark-pending-review',
       ]);
     });
@@ -655,14 +629,12 @@ function buildRealTasksService(
     unregister: jest.fn(),
     triggerMemoryHarvest: jest.fn().mockResolvedValue(undefined),
   };
-  const planLifecycle = { autoEnsureRow: jest.fn().mockResolvedValue({}) };
   return new TasksService(
     prisma as unknown as PrismaService,
     idGen as unknown as IdGeneratorService,
     realtime as unknown as RealtimeService,
     sessionLifecycle as unknown as SessionLifecycleService,
     progression as never,
-    planLifecycle as unknown as PlanLifecycleService,
   );
 }
 

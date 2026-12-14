@@ -14,6 +14,12 @@ import { api } from "@/lib/api";
 
 export type AgentRoleType = "builtin" | "custom";
 
+/** 纪律固定提示条目：前置到 user 消息的提醒正文 + 注入频率（0=关闭，1=每条，N=每 N 条）。 */
+export interface DisciplineRule {
+  prompt: string;
+  every: number;
+}
+
 export interface AgentRoleDto {
   id: string;
   /** 所属工作空间（平台共享=ws_system；内置岗位通常在平台空间） */
@@ -31,10 +37,8 @@ export interface AgentRoleDto {
    */
   capabilities: Record<string, boolean> | null;
   rolePrompt: string | null;
-  /** 纪律固定提示：周期性前置到 user 消息的提醒正文；空 = 不启用。 */
-  disciplinePrompt: string | null;
-  /** 注入频率：0=关闭；1=每条；N≥2=每 N 条用户消息一次。默认 3。 */
-  disciplineEvery: number;
+  /** 纪律固定提示（可多条，每条独立频率）；空数组 = 不启用。 */
+  disciplineRules: DisciplineRule[];
   sortOrder: number;
   createdAt: string;
   updatedAt: string;
@@ -57,8 +61,7 @@ export interface CreateAgentRolePayload {
   /** 完整能力点 map（目录内每个键都在；缺省不传 = 服务端保持/使用出厂默认）。 */
   capabilities?: Record<string, boolean> | null;
   rolePrompt?: string;
-  disciplinePrompt?: string | null;
-  disciplineEvery?: number;
+  disciplineRules?: DisciplineRule[] | null;
   sortOrder?: number;
 }
 
@@ -70,8 +73,7 @@ export interface UpdateAgentRolePayload {
   /** 完整能力点 map；内置岗位的 PATCH **只允许**携带本字段（身份字段仍只读）。 */
   capabilities?: Record<string, boolean> | null;
   rolePrompt?: string | null;
-  disciplinePrompt?: string | null;
-  disciplineEvery?: number;
+  disciplineRules?: DisciplineRule[] | null;
   sortOrder?: number;
 }
 

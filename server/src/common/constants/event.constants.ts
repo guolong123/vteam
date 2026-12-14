@@ -48,15 +48,6 @@ export const EVENT_TYPES = {
   RECEIPT_EXPIRED: 'receipt.expired',
   ROUND_COMPLETE: 'round.complete',
   ROUND_STALE: 'round.stale',
-  // plan.status.* 后缀与 PLAN_LIFECYCLE_STATUS 七态一一对应
-  //（tasks/plan-lifecycle.service.ts；event.constants.spec.ts 断言同步）。
-  PLAN_STATUS_DRAFT: 'plan.status.draft',
-  PLAN_STATUS_REVIEWING: 'plan.status.reviewing',
-  PLAN_STATUS_PENDING_FINAL: 'plan.status.pending_final',
-  PLAN_STATUS_APPROVED: 'plan.status.approved',
-  PLAN_STATUS_REJECTED: 'plan.status.rejected',
-  PLAN_STATUS_EXECUTING: 'plan.status.executing',
-  PLAN_STATUS_COMPLETED: 'plan.status.completed',
   // trigger-unification todo-20：trigger 生命周期可观测事件（HookService 终态/
   // 否决路径经 RealtimeService.emit 落 realtime_events + 广播，/system/triggers
   // 回答"why didn't it wake"；命名沿用 trigger.reconcile（todo-3）点号前缀）。

@@ -3,9 +3,12 @@ import * as path from 'path';
 import {
   BUILTIN_AGENT_ROLES,
   BUILTIN_ROLE_CAPABILITY_MAPS,
+} from '../common/constants/agent-role.constants';
+import {
   EXTERNAL_AGENT_ROLE_CAPABILITIES,
   EXTERNAL_AGENT_ROLE_KEYS,
-} from '../common/constants/agent-role.constants';
+} from './external-roles.history.fixture';
+
 import {
   ROLE_BOUNDARIES,
   VTEAM_MCP_TOOL_NAMES,
@@ -20,7 +23,7 @@ import {
 /**
  * Contract for migration `20261009020000_capability_memory_org_tools`（记忆整理升级回填）。
  *
- * 缺陷：`vteam_memory_archive` / `vteam_memory_merge`（memory-enhancement Todo 8a）的**注册面
+ * 缺陷：`vteam_memory_maintain` / `vteam_memory_maintain`（memory-enhancement Todo 8a）的**注册面
  * 齐备**但**存量数据面从未回填**——fresh install 由 seed 首次 create 写入完整矩阵（34 工具），
  * upgrade 路径上两个键在 `execution_policies.config.tools` 与 `agent_roles.capabilities`
  * 双双缺失。生产 Agent 如实上报「当前工具集只有 memory_search/save/update，没有 merge/archive」。
@@ -34,7 +37,7 @@ import {
  *    `EXTERNAL_AGENT_ROLE_CAPABILITIES` / 其余行的出厂取值逐格比对（SQL↔TS 防漂移）；
  * 5. **无 DDL**：SET 到的列要么建表时已存在，要么由**链上更早**的迁移 ADD COLUMN
  *    （`capabilities_configured_at` 由 20260929000000 建立）——防重演 PR #36 的 `ERROR 1054`；
- * 6. **防误建 tools 对象**：`execution_policies` 两条语句必须带 `vteam_memory_update` 在场守卫。
+ * 6. **防误建 tools 对象**：`execution_policies` 两条语句必须带 `vteam_memory` 在场守卫。
  *
  * 语义背景见迁移文件头（缺失键在两层的不同语义：层② guard allowlist「缺键 = 不在 allowlist」，
  * 层 `AgentRole.capabilities`「缺键 = 放行」default-allow）。
@@ -74,9 +77,13 @@ const BASELINE_MIGRATION = path.resolve(
 const SCHEMA = path.resolve(__dirname, '..', '..', 'prisma', 'schema.prisma');
 
 /** Todo 8a 新增的两个 MCP 工具真实暴露名。 */
-const TOOL_KEYS = ['vteam_memory_archive', 'vteam_memory_merge'] as const;
+const TOOL_KEYS = ['vteam_memory_maintain'] as const;
+/** 历史迁移 SQL 里写的旧原子工具名（迁移不可变，解析仍按其字面量）。 */
+const OLD_TOOL_KEYS = ['vteam_memory_archive', 'vteam_memory_merge'] as const;
 /** 与之对应的两个业务能力点键。 */
-const CAPABILITY_KEYS = ['memory.archive', 'memory.merge'] as const;
+const CAPABILITY_KEYS = ['memory.maintain'] as const;
+/** 历史迁移 SQL 里写的旧能力点键。 */
+const OLD_CAPABILITY_KEYS = ['memory.archive', 'memory.merge'] as const;
 
 const BUILTIN_KEYS = BUILTIN_AGENT_ROLES.map((role) => role.key);
 const PM_KEY = 'project_manager';
@@ -189,7 +196,6 @@ describe('记忆整理能力点存量回填迁移 20261009020000', () => {
         expect(VTEAM_MCP_TOOL_NAMES).toContain(tool);
       }
       expect(capabilityKeyForTool(TOOL_KEYS[0])).toBe(CAPABILITY_KEYS[0]);
-      expect(capabilityKeyForTool(TOOL_KEYS[1])).toBe(CAPABILITY_KEYS[1]);
       for (const key of CAPABILITY_KEYS) {
         expect(isPlatformCapabilityKey(key)).toBe(true);
       }
@@ -227,18 +233,15 @@ describe('记忆整理能力点存量回填迁移 20261009020000', () => {
     it('出厂岗位矩阵：PM 两键为 true，其余 6 内置岗与 3 外部岗均为 false', () => {
       expect(BUILTIN_ROLE_CAPABILITY_MAPS[PM_KEY]).toMatchObject({
         [CAPABILITY_KEYS[0]]: true,
-        [CAPABILITY_KEYS[1]]: true,
       });
       for (const key of NON_PM_BUILTIN_KEYS) {
         expect(BUILTIN_ROLE_CAPABILITY_MAPS[key]).toMatchObject({
           [CAPABILITY_KEYS[0]]: false,
-          [CAPABILITY_KEYS[1]]: false,
         });
       }
       for (const key of EXTERNAL_AGENT_ROLE_KEYS) {
         expect(EXTERNAL_AGENT_ROLE_CAPABILITIES).toMatchObject({
           [CAPABILITY_KEYS[0]]: false,
-          [CAPABILITY_KEYS[1]]: false,
         });
         expect(key).toBeTruthy();
       }
@@ -248,7 +251,7 @@ describe('记忆整理能力点存量回填迁移 20261009020000', () => {
   describe('② execution_policies.config.tools（层② guard allowlist）', () => {
     it('两个工具键都写 ep_project_manager 且值为 allow', () => {
       const parsed = policyAssignments();
-      for (const tool of TOOL_KEYS) {
+      for (const tool of OLD_TOOL_KEYS) {
         const hit = parsed.filter((p) => p.tool === tool);
         expect(hit).toHaveLength(1);
         expect(hit[0].policyId).toBe('ep_project_manager');
@@ -286,30 +289,33 @@ describe('记忆整理能力点存量回填迁移 20261009020000', () => {
       const parsed = roleAssignments();
       expect(parsed).toHaveLength(8);
       for (const a of parsed) {
-        expect(CAPABILITY_KEYS).toContain(
-          a.key as (typeof CAPABILITY_KEYS)[number],
+        expect(OLD_CAPABILITY_KEYS).toContain(
+          a.key as (typeof OLD_CAPABILITY_KEYS)[number],
         );
       }
       // 每键 4 条：PM=true / 其余 6 岗=false / 外部 3 岗=false / NOT IN 其余行=true。
-      for (const key of CAPABILITY_KEYS) {
+      for (const key of OLD_CAPABILITY_KEYS) {
         expect(parsed.filter((a) => a.key === key)).toHaveLength(4);
       }
     });
 
-    for (const key of CAPABILITY_KEYS) {
-      it(`${key}：PM=true、其余 6 内置岗=false、外部 3 岗=false，逐岗与出厂矩阵一致`, () => {
+    for (const key of OLD_CAPABILITY_KEYS) {
+      it(`${key}：PM=true、其余内置岗=false、外部 3 岗=false，逐岗与出厂矩阵一致`, () => {
         const written = writtenFor(key);
         expect(written).toEqual({
           [PM_KEY]: true,
           ...Object.fromEntries(NON_PM_BUILTIN_KEYS.map((k) => [k, false])),
+          // 历史迁移编写时尚有 plan 岗（现已被计划模式下线移除）。
+          plan: false,
           ...Object.fromEntries(
             EXTERNAL_AGENT_ROLE_KEYS.map((k) => [k, false]),
           ),
         });
         // 与 src 权威常量逐格比对（SQL↔TS 防漂移，不靠上面的硬编码名单自证）。
         for (const roleKey of BUILTIN_KEYS) {
+          // 旧键（archive/merge）在并集后统一落到 memory.maintain。
           expect(written[roleKey]).toBe(
-            BUILTIN_ROLE_CAPABILITY_MAPS[roleKey][key],
+            BUILTIN_ROLE_CAPABILITY_MAPS[roleKey]['memory.maintain'],
           );
         }
       });
@@ -317,12 +323,12 @@ describe('记忆整理能力点存量回填迁移 20261009020000', () => {
       it(`${key}：NOT IN 语句覆盖其余行，取值为出厂默认（defaultDeny:false ⇒ true）`, () => {
         const exclusion = restExclusion(key);
         expect(exclusion).not.toBeNull();
-        // 排除名单必须恰好是 7 内置 + 3 外部，多一个少一个都会让某类行漏写或被写两次。
+        // 排除名单必须恰好是历史岗位（含已移除的 plan）+ 3 外部，多一个少一个都会让某类行漏写或被写两次。
         expect([...(exclusion as string[])].sort()).toEqual(
-          [...BUILTIN_KEYS, ...EXTERNAL_AGENT_ROLE_KEYS].sort(),
+          [...BUILTIN_KEYS, 'plan', ...EXTERNAL_AGENT_ROLE_KEYS].sort(),
         );
         expect(restExclusion(key)).toHaveLength(
-          BUILTIN_KEYS.length + EXTERNAL_AGENT_ROLE_KEYS.length,
+          BUILTIN_KEYS.length + 1 + EXTERNAL_AGENT_ROLE_KEYS.length,
         );
         const restStmt = roleAssignments().find(
           (a) => a.key === key && a.negated,

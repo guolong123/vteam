@@ -18,9 +18,8 @@ import { builtinPolicyIdOf } from '../execution-policy.service';
  * 本模块为**纯夹具**（不依赖 jest），可被任意 spec import；不含生产逻辑。
  */
 
-/** `/agent-policies` 输出顺序（`vteam-plan` 首位 + 5 协作角色 + 只读 `vteam-librarian` 末位）。 */
+/** `/agent-policies` 输出顺序（5 协作角色 + 只读 `vteam-librarian` 末位）。 */
 export const BUILTIN_ORDER: readonly VteamAgentName[] = [
-  'vteam-plan',
   'vteam-product',
   'vteam-architect',
   'vteam-developer',
@@ -34,12 +33,12 @@ export function constantDerived(name: VteamAgentName) {
   const boundary = ROLE_BOUNDARIES[name];
   return {
     description: boundary.scopeSummary,
-    mode: name === 'vteam-plan' ? 'all' : 'primary',
+    mode: 'primary',
     permission: {
       edit: buildEditPermission(boundary.writeGlobs),
       read: buildReadPermission(),
       bash: boundary.bashEffect,
-      task: name === 'vteam-plan' ? ('allow' as const) : ('deny' as const),
+      task: 'deny' as const,
       ...Object.fromEntries(
         VTEAM_MCP_TOOL_NAMES.map((tool) => [tool, 'allow' as const]),
       ),
@@ -88,7 +87,7 @@ export function factorySeedConfig(name: VteamAgentName) {
       edit: buildEditPermission(boundary.writeGlobs),
       read: buildReadPermission(),
       bash: boundary.bashEffect,
-      task: name === 'vteam-plan' ? ('allow' as const) : ('deny' as const),
+      task: 'deny' as const,
       ...Object.fromEntries(
         VTEAM_MCP_TOOL_NAMES.map((tool) => [tool, 'allow' as const]),
       ),

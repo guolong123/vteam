@@ -673,7 +673,7 @@ export class TaskProgressionScheduler implements OnModuleInit, OnModuleDestroy {
    *    团队会话是盲区；主会话静默 ≠ 任务停滞——成员会话可能仍 running 且持续产出
    *    （写脚本/数据/截图）。团队内任一会话 status=running 且近期有活动 → 在途。
    *    卡死的 running 会话由空闲判死（30min 静默翻 failed）兜底，不会永久递延。
-   * 直接经 prisma 查询（与 plan-lifecycle/tasks.service 的 prisma.issue 直查同模式，
+   * 直接经 prisma 查询（与 tasks.service 的 prisma.issue 直查同模式，
    * 不注入 IssuesService/ChatService，无循环依赖）。任一命中即在途。
    * 查询异常或模型缺席 → 视为不在途（fail-closed 沿旧行为置阻塞：宁可误报，
    * 不可漏报空转；异常记 warn 不阻断）。

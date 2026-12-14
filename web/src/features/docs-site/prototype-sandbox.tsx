@@ -1,7 +1,8 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import type { DeviceType } from "./types";
+import { resolveProtoVendor } from "./prototype-vendor";
 import { neutral, surface, border, space, radius, fontSize, fontFamily } from "@/src/theme/tokens";
 
 type EsbuildApi = typeof import("esbuild-wasm");
@@ -24,11 +25,14 @@ function resolveSharedFile(spec: string): string | null {
   return SHARED_FILES.find((f) => f.replace(/\.(ts|tsx)$/, "") === name) ?? null;
 }
 
-function protoCompilePlugin(): import("esbuild-wasm").Plugin {
+function protoCompilePlugin(
+  usedVendorFiles: Set<string>,
+): import("esbuild-wasm").Plugin {
   const SHARED_NS = "proto-shared";
   const REACT_NS = "proto-react";
   const REACT_DOM_NS = "proto-react-dom";
   const EMPTY_NS = "proto-empty";
+  const VENDOR_NS = "proto-vendor";
   return {
     name: "proto-shared",
     setup(build) {
@@ -55,10 +59,21 @@ function protoCompilePlugin(): import("esbuild-wasm").Plugin {
         const m = /_shared\/(.+)$/.exec(args.path);
         if (m) { const f = resolveSharedFile(m[1]); if (f) return { path: f, namespace: SHARED_NS }; }
         if (args.path.startsWith("@md-docs/")) return { path: args.path, namespace: EMPTY_NS };
+        // 第三方库白名单：命中后桥接到 vendor 运行时注册的全局对象（见 prototype-vendor.ts）。
+        const vendor = resolveProtoVendor(args.path);
+        if (vendor) {
+          usedVendorFiles.add(vendor.file);
+          return { path: args.path, namespace: VENDOR_NS };
+        }
         return null;
       });
       build.onLoad({ filter: /.*/, namespace: SHARED_NS }, () => ({ loader: "js", contents: "export const dummy=1;" }));
       build.onLoad({ filter: /.*/, namespace: EMPTY_NS }, () => ({ loader: "js", contents: "export default {};" }));
+      build.onLoad({ filter: /.*/, namespace: VENDOR_NS }, (args) => ({
+        loader: "js",
+        // CJS 桥：named / namespace import 均由 esbuild 的 interop 从该对象取属性。
+        contents: `module.exports = (globalThis.__PROTO_VENDOR__ || {})[${JSON.stringify(args.path)}];`,
+      }));
     },
   };
 }
@@ -75,9 +90,25 @@ async function fetchPrototypeSource(taskId: string, file: string): Promise<strin
 }
 
 async function fetchRuntimeJs(): Promise<string> {
-  const res = await fetch("/vendor/react-runtime.js");
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.text();
+  const res = fetch("/vendor/react-runtime.js");
+  return res.then((r) => {
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.text();
+  });
+}
+
+/** vendor 运行时文本缓存（同一库只在首次使用时拉取；与 react-runtime 一样按文本内嵌进 srcdoc）。 */
+const vendorJsCache = new Map<string, Promise<string>>();
+function fetchVendorJs(file: string): Promise<string> {
+  let cached = vendorJsCache.get(file);
+  if (!cached) {
+    cached = fetch(`/vendor/${file}`).then((res) => {
+      if (!res.ok) throw new Error(`加载 vendor 运行时 ${file} 失败：HTTP ${res.status}`);
+      return res.text();
+    });
+    vendorJsCache.set(file, cached);
+  }
+  return cached;
 }
 
 function collectCss(): string {
@@ -99,15 +130,18 @@ function collectCss(): string {
 const esc = (s: string) => s.replace(/<\/script/gi, "<\\/script");
 const escStyle = (s: string) => s.replace(/<\/style/gi, "<\\/style");
 
-function buildSrcdoc(runtimeJs: string, bundleCode: string, cssText: string): string {
+function buildSrcdoc(runtimeJs: string, vendorJs: readonly string[], bundleCode: string, cssText: string): string {
   const renderScript = `(function(){var rootEl=document.getElementById('root');var mod=globalThis.__ProtoModule||{};var raw=mod.default||mod.Component;var Component=raw&&typeof raw==='object'&&typeof raw.Component==='function'?raw.Component:raw;if(typeof Component!=='function'){rootEl.textContent='原型未导出默认组件';return;}var client=globalThis.ReactDOMClient;var React=globalThis.React;if(client&&client.createRoot&&React){client.createRoot(rootEl).render(React.createElement(Component));}else if(globalThis.ReactDOM&&React){globalThis.ReactDOM.render(React.createElement(Component),rootEl);}else{rootEl.textContent='React runtime 缺失';return;}function reportHeight(){var h=Math.max(document.body?document.body.scrollHeight:0,document.documentElement?document.documentElement.scrollHeight:0,rootEl.scrollHeight);if(window.parent&&window.parent!==window){window.parent.postMessage({type:'proto-height',height:h},'*');}}setTimeout(reportHeight,80);if(typeof ResizeObserver!=='undefined'){try{new ResizeObserver(reportHeight).observe(rootEl);}catch(e){}}})();`;
   const baseStyle = `html,body{margin:0;padding:0;min-height:100%;background:#f8fafc;}#root{min-height:100%;}*{box-sizing:border-box;}`;
   const tailwindCdn = `<script src="https://cdn.tailwindcss.com"><\/script>`;
-  return `<!DOCTYPE html><html><head><meta charset="utf-8" />${tailwindCdn}<style>${baseStyle}</style><style>${escStyle(cssText)}</style></head><body><div id="root"></div><script>${esc(runtimeJs)}</script><script>${esc(bundleCode)}</script><script>${esc(renderScript)}</script></body></html>`;
+  // vendor 运行时（白名单第三方库）先于 bundle 注入：bundle 里的桥接模块在求值时读取全局注册表。
+  const vendorScripts = vendorJs.map((js) => `<script>${esc(js)}</script>`).join("");
+  return `<!DOCTYPE html><html><head><meta charset="utf-8" />${tailwindCdn}<style>${baseStyle}</style><style>${escStyle(cssText)}</style></head><body><div id="root"></div><script>${esc(runtimeJs)}</script>${vendorScripts}<script>${esc(bundleCode)}</script><script>${esc(renderScript)}</script></body></html>`;
 }
 
-async function compilePrototype(source: string): Promise<{ bundleCode: string; bundleCss: string }> {
+async function compilePrototype(source: string): Promise<{ bundleCode: string; bundleCss: string; vendorFiles: string[] }> {
   const esbuild = await ensureEsbuild();
+  const usedVendorFiles = new Set<string>();
   const result = await esbuild.build({
     stdin: { contents: source, loader: "tsx", sourcefile: "prototype/index.tsx", resolveDir: "/" },
     bundle: true,
@@ -118,14 +152,14 @@ async function compilePrototype(source: string): Promise<{ bundleCode: string; b
     target: "es2017",
     logLevel: "silent",
     write: false,
-    plugins: [protoCompilePlugin()],
+    plugins: [protoCompilePlugin(usedVendorFiles)],
   });
   if (result.errors.length > 0) throw new Error(`原型编译失败：\n${result.errors.map((e) => e.text).join("\n")}`);
   const files = result.outputFiles ?? [];
   const bundleCode = files[0]?.text;
   if (!bundleCode) throw new Error("原型编译无输出");
   const bundleCss = files.length > 1 ? files[1].text : "";
-  return { bundleCode, bundleCss };
+  return { bundleCode, bundleCss, vendorFiles: [...usedVendorFiles] };
 }
 
 /**
@@ -165,12 +199,14 @@ export function PrototypeSandbox({
           fetchRuntimeJs(),
         ]);
         if (cancelled) return;
-        const { bundleCode, bundleCss } = await compilePrototype(sourceText);
+        const { bundleCode, bundleCss, vendorFiles } = await compilePrototype(sourceText);
+        if (cancelled) return;
+        const vendorJs = await Promise.all(vendorFiles.map(fetchVendorJs));
         if (cancelled) return;
         const parentCss = collectCss();
         if (cancelled) return;
         const cssText = bundleCss ? bundleCss + "\n" + parentCss : parentCss;
-        const srcdoc = buildSrcdoc(runtimeJs, bundleCode, cssText);
+        const srcdoc = buildSrcdoc(runtimeJs, vendorJs, bundleCode, cssText);
         setState({ status: "ready", srcdoc });
         setHeight(480);
       } catch (err) {

@@ -115,6 +115,19 @@ RUN apt-get update && \
         fonts-noto-cjk fonts-noto-color-emoji fonts-liberation fontconfig 2>/dev/null || true && \
     rm -rf /var/lib/apt/lists/* && fc-cache -f || true
 
+# Office 文档生成（Agent 可直接创建 Word / Excel / PPT）：
+# - python-docx → .docx；openpyxl → .xlsx；python-pptx → .pptx
+# - bookworm 的 Python 是 externally-managed，容器里用 --break-system-packages 装进系统 site-packages，
+#   保证 opencode / dsh 的 shell 与沙箱子进程都能直接 import（不依赖 PYTHONPATH 是否被透传）。
+# - PIP_INDEX_URL 可覆盖：国内构建用镜像源，海外 CI 传空走官方 PyPI。
+ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple
+RUN set -e; \
+    PIP_ARGS=""; \
+    if [ -n "${PIP_INDEX_URL}" ]; then PIP_ARGS="--index-url ${PIP_INDEX_URL}"; fi; \
+    python3 -m pip install --no-cache-dir --break-system-packages $PIP_ARGS \
+      python-docx openpyxl python-pptx && \
+    python3 -c "import docx, openpyxl, pptx; print('office python libs ok')"
+
 # Chrome for Testing 运行库（显式安装，见上：不能依赖 `--with-deps`）。
 # 包清单来自 agent-browser 的依赖列表 + ldd 实测缺失项；Debian bookworm 包名。
 RUN apt-get update && \

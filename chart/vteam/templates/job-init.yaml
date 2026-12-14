@@ -1,4 +1,4 @@
-# init Job（一次性）：prisma migrate deploy && node dist/prisma/seed.js
+# init Job（一次性）：prisma migrate deploy && 计划员存量清理 && seed
 # 对齐 compose 门控：init 等待 db(healthy) 后再执行，server 依赖 init(completed)。
 # db.enabled=true：initContainer 用 node net 探测 mysql service 就绪。
 # db.external.enabled=true：跳过等待（外部 DB 假定就绪），直接迁移/种子。
@@ -55,7 +55,7 @@ spec:
           command:
             - sh
             - -c
-            - npx prisma migrate deploy && node dist/prisma/seed.js
+            - npx prisma migrate deploy && node dist/prisma/remove-plan-mode.js && node dist/prisma/seed.js
           envFrom:
             - configMapRef:
                 name: {{ include "vteam.config.name" . }}

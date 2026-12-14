@@ -115,14 +115,6 @@ export default defineConfig({
       ],
     },
     {
-      name: "mock-api",
-      testMatch: [
-        /plan-archive\.spec\.ts/,
-        /plan-finalize\.spec\.ts/,
-        /plan-status\.spec\.ts/,
-      ],
-    },
-    {
       name: "mcp-status",
       testMatch: /mcp-status\.spec\.ts/,
       use: { storageState: ".auth/user.json" },

@@ -28,6 +28,9 @@ import {
   McpServerRecordLike,
 } from './mcp-discovery';
 import { tenantUniqueWhere } from '../common/tenant/tenant-unique';
+import { getTenantContext } from '../common/tenant/tenant-context';
+import { TENANT_WORKSPACE_ID } from '../common/tenant/tenant.constants';
+import { McpCredentialsService } from '../mcp-credentials/mcp-credentials.service';
 
 /** MCP 服务器域主键前缀（对齐 15 篇 §2.2：`ms_<零填充序号>`，如 ms_0000000001）。 */
 const MCP_SERVER_ID_PREFIX = 'ms';
@@ -37,6 +40,13 @@ const TOOL_ID_PREFIX = 'tl';
 
 /** Tool action 合法形态（对齐 create-mcp-server.dto name 规则：小写开头）。 */
 const TOOL_ACTION_RE = /^[a-z0-9][a-z0-9-_.]*$/;
+
+/** Json 列 → 普通对象（非对象返回空，避免 spread null 抛错）。 */
+function asJsonObject(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
 
 /**
  * 远端工具名 → Tool action：小写 + 非法字符替换为 '-'；
@@ -78,6 +88,7 @@ export class McpServersService implements OnModuleInit {
     private readonly idGen: IdGeneratorService,
     @Inject(forwardRef(() => WorkersService))
     private readonly workersService: WorkersService,
+    private readonly credentials: McpCredentialsService,
   ) {}
 
   /**
@@ -243,6 +254,9 @@ export class McpServersService implements OnModuleInit {
   async create(dto: CreateMcpServerDto) {
     await this.assertNameAvailable(dto.name.trim());
     this.validateConfig(dto.type, dto.command, dto.url);
+    this.validateOwner(dto.ownerType, dto.ownerId);
+    this.validateProxy(dto.type, dto.proxyEnabled === true);
+    this.validateTemplateVars(dto.templateVars);
 
     const server = await this.prisma.mcpServer.create({
       data: {
@@ -254,6 +268,16 @@ export class McpServersService implements OnModuleInit {
         headers: dto.headers as Prisma.InputJsonValue | undefined,
         oauth: dto.oauth as Prisma.InputJsonValue | undefined,
         enabled: dto.enabled ?? true,
+        ownerType: dto.ownerType ?? 'workspace',
+        ownerId:
+          dto.ownerType === 'platform'
+            ? null
+            : (dto.ownerId ??
+              (dto.ownerType === 'user'
+                ? undefined
+                : getTenantContext()?.workspaceId)),
+        proxyEnabled: dto.proxyEnabled ?? false,
+        templateVars: dto.templateVars as Prisma.InputJsonValue | undefined,
       },
     });
     await this.broadcastReloadConfig();
@@ -282,6 +306,16 @@ export class McpServersService implements OnModuleInit {
       dto.command !== undefined ? dto.command : existing.command;
     const effectiveUrl = dto.url !== undefined ? dto.url : existing.url;
     this.validateConfig(effectiveType, effectiveCommand, effectiveUrl);
+    this.validateOwner(
+      dto.ownerType ??
+        (existing.ownerType as 'user' | 'workspace' | 'platform'),
+      dto.ownerId !== undefined ? dto.ownerId : existing.ownerId,
+    );
+    this.validateProxy(
+      effectiveType,
+      dto.proxyEnabled !== undefined ? dto.proxyEnabled : existing.proxyEnabled,
+    );
+    this.validateTemplateVars(dto.templateVars);
 
     const server = await this.prisma.mcpServer.update({
       where: { id },
@@ -299,6 +333,14 @@ export class McpServersService implements OnModuleInit {
           ? { oauth: dto.oauth as Prisma.InputJsonValue }
           : {}),
         ...(dto.enabled !== undefined ? { enabled: dto.enabled } : {}),
+        ...(dto.ownerType !== undefined ? { ownerType: dto.ownerType } : {}),
+        ...(dto.ownerId !== undefined ? { ownerId: dto.ownerId } : {}),
+        ...(dto.proxyEnabled !== undefined
+          ? { proxyEnabled: dto.proxyEnabled }
+          : {}),
+        ...(dto.templateVars !== undefined
+          ? { templateVars: dto.templateVars as Prisma.InputJsonValue }
+          : {}),
       },
     });
     await this.broadcastReloadConfig();
@@ -345,7 +387,36 @@ export class McpServersService implements OnModuleInit {
 
     let discovered: DiscoveredMcpTool[];
     try {
-      discovered = await this.discoverTools(server);
+      // 模板变量（{{ var }}）必须在直连上游前解析：同步与凭证代理共用同一套规则。
+      // 否则会把字面量 {{ ketadb_token }} 当成 token 发出去 → 上游 invalid_token。
+      const ctx = getTenantContext();
+      let record = server;
+      if (server.type === 'remote') {
+        const rendered = await this.credentials.renderTemplates(
+          server.headers,
+          {
+            templateVars: server.templateVars,
+            userId: ctx?.userId ?? null,
+            workspaceId: server.workspaceId,
+          },
+        );
+        record = { ...server, headers: rendered.values };
+      } else if (server.type === 'local') {
+        const command = asJsonObject(server.command);
+        const rendered = await this.credentials.renderTemplates(
+          command.environment,
+          {
+            templateVars: server.templateVars,
+            userId: ctx?.userId ?? null,
+            workspaceId: server.workspaceId,
+          },
+        );
+        record = {
+          ...server,
+          command: { ...command, environment: rendered.values },
+        };
+      }
+      discovered = await this.discoverTools(record);
     } catch (e) {
       throw new BadRequestException({
         code: MCP_SERVER_ERRORS.MCP_SERVER_SYNC_FAILED,
@@ -523,6 +594,62 @@ export class McpServersService implements OnModuleInit {
         code: MCP_SERVER_ERRORS.MCP_SERVER_INVALID_CONFIG,
         message: 'remote 类型服务器必须提供合法 http(s) url',
       });
+    }
+  }
+
+  /**
+   * 所有者字段校验：
+   * - user 必须有 ownerId；
+   * - platform 只能落在系统空间（ws_system）；
+   * - workspace 缺省归属当前空间。
+   */
+  private validateOwner(
+    ownerType: 'user' | 'workspace' | 'platform' | undefined,
+    ownerId: string | null | undefined,
+  ): void {
+    if (ownerType === 'user' && !ownerId) {
+      throw new BadRequestException({
+        code: MCP_SERVER_ERRORS.MCP_SERVER_INVALID_CONFIG,
+        message: 'ownerType=user 时必须提供 ownerId（用户 id）',
+      });
+    }
+    if (
+      ownerType === 'platform' &&
+      getTenantContext()?.workspaceId !== TENANT_WORKSPACE_ID.SYSTEM
+    ) {
+      throw new BadRequestException({
+        code: MCP_SERVER_ERRORS.MCP_SERVER_INVALID_CONFIG,
+        message: '平台级 MCP server 只能在系统空间（ws_system）创建',
+      });
+    }
+  }
+
+  /** 代理只支持 remote（HTTP）型：local 子进程没有可代理的上游请求头。 */
+  private validateProxy(type: string, proxyEnabled: boolean): void {
+    if (proxyEnabled && type !== 'remote') {
+      throw new BadRequestException({
+        code: MCP_SERVER_ERRORS.MCP_SERVER_INVALID_CONFIG,
+        message: '凭证代理只支持 remote（HTTP）型 MCP server',
+      });
+    }
+  }
+
+  /** templateVars 的值必须是凭证定义 id（mc_…）。 */
+  private validateTemplateVars(vars?: Record<string, string>): void {
+    if (!vars) return;
+    for (const [name, definitionId] of Object.entries(vars)) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+        throw new BadRequestException({
+          code: MCP_SERVER_ERRORS.MCP_SERVER_INVALID_CONFIG,
+          message: `模板变量名非法：${name}（需为标识符）`,
+        });
+      }
+      if (!/^mc_[A-Za-z0-9_]+$/.test(definitionId)) {
+        throw new BadRequestException({
+          code: MCP_SERVER_ERRORS.MCP_SERVER_INVALID_CONFIG,
+          message: `模板变量 ${name} 必须绑定凭证定义 id（mc_…）`,
+        });
+      }
     }
   }
 

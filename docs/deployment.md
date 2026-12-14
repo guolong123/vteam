@@ -908,7 +908,7 @@ WHERE `key` IN ('sisyphus','prometheus','atlas');
 - ⇒ **这与"v2 上必然失败"是两回事**：默认 agent 在 v2 上**存在** ⇒ 成员**能跑**，只是干活的角色
   退回了默认那个 ⇒ **不阻塞切换**，属于收尾性质的"锦上添花"。
 - 想让它落到**真正的**平台 agent，可以把 `team_members.agent_id` 改指一个**真实**的平台 agent 行
-  （如 `a_developer` / `a_plan`）——**可选，不做也不会失败**。
+  （如 `a_developer` / `a_architect`）——**可选，不做也不会失败**。
   ⚠️ **别照抄一条 UPDATE 就完事**：`team_members` 上有唯一键
   **(team_id, agent_id, seq)**（`uk_team_members_team_agent_seq`）⇒ 同一团队里**已有**同 `agent_id`
   且同 `seq` 的成员时，这条改指会**撞唯一键直接失败**（MySQL 报 Duplicate entry）⇒ 改指前先查

@@ -9,8 +9,8 @@ import { createHash } from 'node:crypto';
  * 定位：**平台级反馈池**——Agent 对平台机制/平台工具/外部工具的问题反馈，
  * 不归属任何工作区/团队/任务；管理员在 /system/feedback 审核。
  * 与既有通道的边界（platform-feedback 内置技能同步强调）：
- * - 任务内协作问题（缺陷/需求/优化）→ issue 域（vteam_issue_*）；
- * - 可复用经验（howto/pitfall/constraint）→ 记忆域（vteam_memory_save）；
+ * - 任务内协作问题（缺陷/需求/优化）→ issue 域（vteam_issue）；
+ * - 可复用经验（howto/pitfall/constraint）→ 记忆域（vteam_memory(action:"save")）；
  * - 对平台本身的吐槽 → 本域（vteam_feedback_report）。
  */
 

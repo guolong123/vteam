@@ -31,14 +31,13 @@ const GLOBALS_CSS_PATH = path.join(WEB_ROOT, "app", "globals.css");
 
 const HEX_RE = /#[0-9A-Fa-f]{6}\b/;
 
-/** 计划锁定的六个角色键（顺序 = `roles` 声明序；改键/增删条目必须在此显式暴露）。 */
+/** 计划锁定的五个角色键（顺序 = `roles` 声明序；改键/增删条目必须在此显式暴露）。 */
 const EXPECTED_ROLE_KEYS = [
   "product",
   "project_manager",
   "architect",
   "developer",
   "tester",
-  "plan",
 ] as const satisfies readonly RoleKey[];
 
 /** 计划锁定的标签（B10 不改 label）。 */
@@ -48,7 +47,6 @@ const EXPECTED_LABELS: Record<RoleKey, string> = {
   architect: "架构师",
   developer: "开发者",
   tester: "测试",
-  plan: "计划员",
 };
 
 type RolePart = "color" | "bg" | "border";

@@ -27,7 +27,7 @@ export function sanitizeWorkDirName(name: string): string {
 /**
  * 任务工作目录根（env WORK_DIR 的缺省值）：任务目录 = `<根>/tasks/<taskId>`。
  *
- * 放在本纯函数模块而非 worker-dispatcher：plan-docs.service 也要用它拼同一个任务目录，
+ * 放在本纯函数模块而非 worker-dispatcher：便于多个调用方复用同一拼法，
  * 若从 worker-dispatcher 导入会重演上面注释里的循环依赖（tasks 模块 ↔ chat 模块）。
  */
 
@@ -51,7 +51,7 @@ export function workspaceWorkRoot(root: string, workspaceId?: string): string {
 
 /**
  * 任务目录绝对路径（`<根>/tasks/<taskId>`，去尾斜杠避免 `//tasks`）。
- * worker-dispatcher 与 plan-docs.service 共用，保证"agent 写的"与"页面读的"同目录。
+ * worker-dispatcher 等多处共用，保证路径拼法一致。
  */
 export function taskDirOf(
   root: string,

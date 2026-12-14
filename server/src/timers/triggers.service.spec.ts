@@ -475,25 +475,6 @@ describe('TriggersService（GET 列表 + DELETE 取消，mocked Prisma，无 DB�
       expect(out.items[0].display.ownerLabel).toBe('开发者-1（developer）');
     });
 
-    it('review_round_timeout：一行式 issue 标题 + 轮次', async () => {
-      const { svc, prisma } = makeService();
-      enrichedMocks(prisma);
-      prisma.trigger.count.mockResolvedValue(1);
-      prisma.trigger.findMany.mockResolvedValue([
-        triggerRow({
-          kind: 'review_round_timeout',
-          payload: { issueId: 'is_1', round: 2, taskId: 't_1' },
-        }),
-      ]);
-
-      const out = await svc.findAll({}, ADMIN);
-
-      expect(out.items[0].display.description).toBe(
-        '评审轮次超时 · issue《计划评审》 第2轮',
-      );
-      expect(out.items[0].display.taskLabel).toBe('S9 历史数据准确性测试');
-    });
-
     it('progression_patrol / session_idle_scan：任务巡检 + 首字看门狗', async () => {
       const { svc, prisma } = makeService();
       enrichedMocks(prisma);

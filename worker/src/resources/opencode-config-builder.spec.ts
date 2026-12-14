@@ -221,6 +221,43 @@ describe("buildAgentDefinitions", () => {
     expect(rules.at(-1)?.effect).toBe("allow");
   });
 
+  it("控制面已声明 external_directory ask 时，仍追加 WORK_DIR allow（线上任务目录被反复询问的回归）", () => {
+    const section = buildAgentDefinitions(
+      [
+        agent("vteam-a", {
+          permission: { external_directory: { "*": "ask", "/tmp/*": "allow" } },
+        }),
+      ],
+      { workDir: "/data/vteam-worker" },
+    );
+    const rules = section["vteam-a"].permissions.filter(
+      (rule) => rule.action === "external_directory",
+    );
+    expect(rules.slice(0, 2)).toEqual([
+      { action: "external_directory", resource: "*", effect: "ask" },
+      { action: "external_directory", resource: "/tmp/*", effect: "allow" },
+    ]);
+    expect(rules).toContainEqual({
+      action: "external_directory",
+      resource: "/data/vteam-worker/**",
+      effect: "allow",
+    });
+    expect(rules.at(-1)?.effect).toBe("allow");
+  });
+
+  it("控制面显式 external_directory deny → 不再追加 WORK_DIR allow", () => {
+    const section = buildAgentDefinitions(
+      [agent("vteam-a", { permission: { external_directory: "deny" } })],
+      { workDir: "/data/vteam-worker" },
+    );
+    const rules = section["vteam-a"].permissions.filter(
+      (rule) => rule.action === "external_directory",
+    );
+    expect(rules).toEqual([
+      { action: "external_directory", resource: "*", effect: "deny" },
+    ]);
+  });
+
   it("workDir 为根目录 → 不整盘放行，保持仅 ask", () => {
     const section = buildAgentDefinitions([agent("vteam-a")], { workDir: "/" });
     const rules = section["vteam-a"].permissions.filter(

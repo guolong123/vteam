@@ -87,7 +87,6 @@ const SCOPE_LITERAL_RE =
 const DESC_LITERAL_RE =
   /UPDATE `execution_policies`\nSET `description` = '((?:[^'\\]|\\.)*)'/;
 
-const NEW_PROMPT = BUILTIN_ROLE_PROMPTS.project_manager;
 const NEW_SCOPE = ROLE_BOUNDARIES[PM].scopeSummary;
 
 describe(`migration ${MIGRATION_DIR_NAME}`, () => {
@@ -122,12 +121,15 @@ describe(`migration ${MIGRATION_DIR_NAME}`, () => {
     expect(ddl).not.toMatch(/\bREPLACE\b/i);
   });
 
-  it('③ role_prompt 条：改 agent_roles、字面量 === live 常量、行选择器是 key = project_manager', () => {
+  it('③ role_prompt 条：改 agent_roles、字面量为历史正文、行选择器是 key = project_manager', () => {
     const stmt = statements()[0];
     expect(stmt).toMatch(/^UPDATE `agent_roles` SET `role_prompt` = '/);
     expect(stmt).toContain('`updated_at` = NOW(3)');
     expect(stmt).toContain("`key` = 'project_manager'");
-    expect(literalAfter(stmt, ROLE_LITERAL_RE)).toBe(NEW_PROMPT);
+    const historical = literalAfter(stmt, ROLE_LITERAL_RE);
+    expect(historical).toContain('# 角色：项目经理');
+    // 计划模式下线后 live 常量已更新；历史迁移不可变，故不再与 live 常量相等。
+    expect(BUILTIN_ROLE_PROMPTS.project_manager).not.toBe(historical);
   });
 
   it('④ scopeSummary 条：改 execution_policies.config、字面量 === live scopeSummary', () => {
@@ -180,7 +182,9 @@ describe(`migration ${MIGRATION_DIR_NAME}`, () => {
     const roleGuards = [
       ...statements()[0].matchAll(/OR `role_prompt` = '((?:[^'\\]|\\.)+)'/g),
     ].map((m) => unescapeLiteral(m[1]));
-    expect(roleGuards).not.toContain(NEW_PROMPT);
+    expect(roleGuards).not.toContain(
+      literalAfter(statements()[0], ROLE_LITERAL_RE),
+    );
 
     const scopeGuards = [
       ...statements()[1].matchAll(/scopeSummary'\)\) = '((?:[^'\\]|\\.)+)'/g),

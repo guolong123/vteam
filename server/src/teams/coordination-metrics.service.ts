@@ -146,7 +146,7 @@ interface RoleIndex {
  *   私聊回流时 sender_instance_id 可能是「收件实例」，按它归岗会把别人写进 PM 的
  *   私聊频道的话算成 PM 说的（线上实测：3 条 tester 的回信落在 PM 私聊频道，
  *   按实例归岗 PM 会虚高到 109，按 Agent 归岗才是 106 = 计划里的基线）。
- * - 一个 Agent 被多个岗位成员复用时（线上：a_developer 同时被 developer/plan
+ * - 一个 Agent 被多个岗位成员复用时（线上：a_developer 同时被 developer/librarian
  *   两个岗位的成员使用），归到**岗位序最靠前**的那一个（sortOrder，再按 key 兜底），
  *   保证「岗位分解之和 == 全团队消息数」，不重复计数。
  * - 产出物按 `artifact_versions.author_agent_id` 归岗（产出物的作者记在版本行上，

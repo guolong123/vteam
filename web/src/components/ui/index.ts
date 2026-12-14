@@ -44,6 +44,8 @@ export { RowAction, RowActions } from "./row-action";
 export type { RowActionProps, RowActionTone } from "./row-action";
 export { PrimaryButton } from "./primary-button";
 export type { PrimaryButtonProps } from "./primary-button";
+export { DateTimePicker } from "./date-time-picker";
+export type { DateTimePickerProps } from "./date-time-picker";
 export { SectionTitle, SectionLabel } from "./section-title";
 export type { SectionTitleProps } from "./section-title";
 export { MetricCard } from "./metric-card";

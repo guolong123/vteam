@@ -257,31 +257,25 @@ const notifyAgentSchema = z.object({
     .enum(['execution', 'review', 'nudge', 'wake'])
     .optional()
     .describe(
-      '执行分类（缺省 execution：任务维度下要求计划已确认进入 executing，否则 reason=plan-gated 被拦（不落库不广播）；review/nudge/wake 豁免门禁；review 派发词须带三元组 round + planVersion(+hash) + expected 名单，否则 reason=review-triplet 被拦（不落库不广播）；内部唤醒传 wake 且永不记账）',
+      '执行分类（缺省 execution；review/nudge/wake 为内部派发豁免节流预算；内部唤醒传 wake 且永不记账）',
     ),
   force: z
     .preprocess((v) => v === true || v === 'true', z.boolean())
     .optional()
     .describe(
-      '强行绕过计划门禁/issue 锁的**布尔开关**（只认 true，字符串 "true" 亦可）：**必须同时给顶层 forceReason 且其非空**才真正生效，否则门禁照拦不误。⚠️ 不要写成 force:{reason:"..."}——本参数的 JSON Schema 渲染成 {"type":"object"} 只是 zod preprocess 的副作用，平台实际只认布尔；传对象会被静默归一为 false（不报错、也不绕过），你会以为强制已生效而实际被门禁拦下。',
+      '强行绕过 issue 锁的**布尔开关**（只认 true，字符串 "true" 亦可）：**必须同时给顶层 forceReason 且其非空**才真正生效，否则门禁照拦不误。⚠️ 不要写成 force:{reason:"..."}——本参数的 JSON Schema 渲染成 {"type":"object"} 只是 zod preprocess 的副作用，平台实际只认布尔；传对象会被静默归一为 false（不报错、也不绕过），你会以为强制已生效而实际被门禁拦下。',
     ),
   forceReason: z
     .string()
     .optional()
     .describe(
-      'force 绕过的**审计原因**（**顶层独立参数**，不要嵌套进 force 里）：与 force=true 同时给出且非空才生效（缺省/空串 = force 无效，门禁照拦）；落回执行 forceReason 列留审计行。',
+      'force 绕过的**原因**（**顶层独立参数**，不要嵌套进 force 里）：与 force=true 同时给出且非空才生效（缺省/空串 = force 无效，门禁照拦）；落回执行 forceReason 列。',
     ),
   supersede: z
     .boolean()
     .optional()
     .describe(
-      '本次派发是「对我此前发给同一目标的在途派发的更正」：为 true 时不被内容去重（dedup）吞掉，新消息正文引用原派发 messageId（返回 origMessageId + superseded:true）并以本条为准。与 force 完全不同：force 是「审计留痕地强行绕过门禁」（须给 forceReason），supersede 是「更正我自己上一条派发」的语义——**不绕过任何门禁**（路由 403 / 节流 / issue 锁 / 计划哈希门 / 评审三元组门照拦），也不需要 forceReason；没有可替换的在途派发时 supersede 退化为普通派发（去重照旧生效）。两者互补：supersede 破去重、force 破门禁——更正若还被 issue 锁拦（reason=duplicate），需同时给 force=true + forceReason 走审计豁免。',
-    ),
-  planHash: z
-    .string()
-    .optional()
-    .describe(
-      '调用方携带的计划哈希（planVersion.hash sha1-8 口径；执行认哈希：与冻结正式版哈希不一致即 reason=plan-gated 被拦并提示两边短哈希；缺省不查哈希）',
+      '本次派发是「对我此前发给同一目标的在途派发的更正」：为 true 时不被内容去重（dedup）吞掉，新消息正文引用原派发 messageId（返回 origMessageId + superseded:true）并以本条为准。与 force 完全不同：force 是「审计留痕地强行绕过门禁」（须给 forceReason），supersede 是「更正我自己上一条派发」的语义——**不绕过任何门禁**（路由 403 / 节流 / issue 锁照拦），也不需要 forceReason；没有可替换的在途派发时 supersede 退化为普通派发（去重照旧生效）。两者互补：supersede 破去重、force 破门禁——更正若还被 issue 锁拦（reason=duplicate），需同时给 force=true + forceReason 走审计豁免。',
     ),
   receiptTimeoutMin: z
     .number()
@@ -490,7 +484,7 @@ export const memorySaveSchema = z.object({
     .boolean()
     .optional()
     .describe(
-      '是否让这条记忆每轮自动注入 prompt，省去你主动 list/search（默认 false = 仅可通过 vteam_memory_list 按需检索）。注入受众按 level 决定：team/global → 本团队主 Agent；role → 本团队该岗位全部 agent。仅对高价值、每轮都该记住的条目开 true——注入会占用 prompt 预算。',
+      '是否让这条记忆每轮自动注入 prompt，省去你主动 list/search（默认 false = 仅可通过 vteam_memory(action:"list") 按需检索）。注入受众按 level 决定：team/global → 本团队主 Agent；role → 本团队该岗位全部 agent。仅对高价值、每轮都该记住的条目开 true——注入会占用 prompt 预算。',
     ),
 });
 
@@ -609,7 +603,7 @@ export const memoryArchiveSchema = z.object({
   selfSessionId: z.string().optional().describe(SELF_SESSION_ID_DESC),
   memoryId: z
     .string()
-    .describe('记忆条目 id（me_ 前缀，vteam_memory_list 返回值）'),
+    .describe('记忆条目 id（me_ 前缀，vteam_memory(action:"list") 返回值）'),
 });
 
 type MemoryArchiveArgs = z.infer<typeof memoryArchiveSchema>;
@@ -704,7 +698,7 @@ export const feedbackReportSchema = z.object({
     .max(191)
     .optional()
     .describe(
-      '具体对象：工具名/机制名（如 vteam_memory_save / review-round-gate / jenkins-cli）；可选但建议填，便于管理员定位与查重',
+      '具体对象：工具名/机制名（如 vteam_memory(action:"save") / review-round-gate / jenkins-cli）；可选但建议填，便于管理员定位与查重',
     ),
   severity: z
     .enum(['blocker', 'major', 'minor', 'suggestion'])
@@ -717,7 +711,7 @@ export const feedbackReportSchema = z.object({
     .min(1)
     .max(512)
     .describe(
-      '一句话标题（含对象+问题现象，如「vteam_memory_save level=role 未绑岗位时报错信息看不懂」）',
+      '一句话标题（含对象+问题现象，如「vteam_memory(action:"save") level=role 未绑岗位时报错信息看不懂」）',
     ),
   content: z
     .string()
@@ -831,61 +825,6 @@ export const teamAddMemberSchema = z.object({
 });
 
 type TeamAddMemberArgs = z.infer<typeof teamAddMemberSchema>;
-
-export const planCompleteSchema = z.object({
-  taskId: z.string().describe('任务 ID'),
-  selfInstanceId: z
-    .string()
-    .optional()
-    .describe('调用方成员 id（tmm_ 前缀，你的成员身份，由系统提示注入）'),
-  selfSessionId: z.string().optional().describe(SELF_SESSION_ID_DESC),
-});
-
-type PlanCompleteArgs = z.infer<typeof planCompleteSchema>;
-
-export const vteamTodoSchema = z.object({
-  taskId: z.string().describe('任务 ID'),
-  action: z
-    .enum(['write', 'done', 'list'])
-    .describe(
-      '操作：write=按 seq 写入/覆盖步骤（幂等，同 planId+seq 覆盖）；done=把该步标记为完成；list=按 seq 升序列出步骤',
-    ),
-  seq: z
-    .number()
-    .int()
-    .positive()
-    .optional()
-    .describe(
-      '步骤序号（从 1 起，planId+seq 唯一）。write 缺省自动取 max(seq)+1；done 必填（定位步骤）；list 可选（忽略）',
-    ),
-  title: z
-    .string()
-    .max(200)
-    .optional()
-    .describe('步骤标题（action=write 必填）'),
-  content: z
-    .string()
-    .max(8000)
-    .optional()
-    .describe('步骤明细（可选，落 content JSON；验收标准/六要素可写在这里）'),
-  status: z
-    .enum(['pending', 'in_progress', 'done', 'blocked', 'skipped'])
-    .optional()
-    .describe(
-      '步骤状态（action=write 可选，缺省 pending；词表与 plan_tasks.status 一致）',
-    ),
-  assignee: z
-    .string()
-    .optional()
-    .describe('负责成员实例 id（tmm_ 前缀，可选；可经 vteam_team_view 查询）'),
-  selfInstanceId: z
-    .string()
-    .optional()
-    .describe('调用方成员 id（tmm_ 前缀，由系统提示注入）'),
-  selfSessionId: z.string().optional().describe(SELF_SESSION_ID_DESC),
-});
-
-type VteamTodoArgs = z.infer<typeof vteamTodoSchema>;
 
 const channelSendSchema = z
   .object({
@@ -1520,7 +1459,7 @@ const TRANSITION_TABLE_BY_TOOL: Record<
     { readonly from: readonly string[] | string; readonly to: string }
   >
 > = {
-  issue_transition: ISSUE_TRANSITIONS,
+  issue: ISSUE_TRANSITIONS,
   task_transition: TASK_TRANSITIONS,
 };
 
@@ -1584,6 +1523,11 @@ function closestToolNames(
 
 /** zod schema → JSON Schema；个别 schema 不可表示时退回既有 shim（不抛错）。 */
 function toolJsonSchema(schema: z.ZodTypeAny): Record<string, unknown> {
+  // 合并工具的 discriminatedUnion：统一走拍平展示（native 输出是 oneOf，
+  // 没有顶层 properties/required，自省与枚举清单会全空）。
+  if (Array.isArray((schema as { options?: unknown[] }).options)) {
+    return zodObjectToJsonSchema(schema) as unknown as Record<string, unknown>;
+  }
   try {
     return z.toJSONSchema(schema) as Record<string, unknown>;
   } catch (err) {
@@ -1698,6 +1642,58 @@ export function introspectPlatformTools(
   return describeSingleTool(tool);
 }
 
+/* ---------------------------------------------------------------------------
+ * 合并工具 schema（2026-12 工具收敛）：每个家族一个 action 工具。
+ * 用 discriminatedUnion 而非字段并集：每个 action 仍走原子的完整校验
+ * （refine/必填/枚举全部保留），JSON Schema 以 oneOf 呈现，模型可逐 action 查阅。
+ * ------------------------------------------------------------------------- */
+
+const issueActionSchema = z.discriminatedUnion('action', [
+  issueCreateSchema.extend({ action: z.literal('create') }),
+  issueListSchema.extend({ action: z.literal('list') }),
+  issueGetSchema.extend({ action: z.literal('get') }),
+  issueUpdateSchema.extend({ action: z.literal('update') }),
+  issueTransitionSchema.omit({ action: true }).extend({
+    action: z.literal('transition'),
+    transition: issueTransitionSchema.shape.action,
+  }),
+]);
+type IssueActionArgs = z.infer<typeof issueActionSchema>;
+
+const memoryActionSchema = z.discriminatedUnion('action', [
+  memorySaveSchema.extend({ action: z.literal('save') }),
+  memoryListSchema.extend({ action: z.literal('list') }),
+  memoryUpdateSchema.extend({ action: z.literal('update') }),
+]);
+type MemoryActionArgs = z.infer<typeof memoryActionSchema>;
+
+const memoryMaintainSchema = z.discriminatedUnion('action', [
+  memoryArchiveSchema.extend({ action: z.literal('archive') }),
+  memoryMergeSchema.extend({ action: z.literal('merge') }),
+]);
+type MemoryMaintainArgs = z.infer<typeof memoryMaintainSchema>;
+
+const skillActionSchema = z.discriminatedUnion('action', [
+  skillCreateSchema.extend({ action: z.literal('create') }),
+  skillListSchema.extend({ action: z.literal('list') }),
+  skillGetSchema.extend({ action: z.literal('get') }),
+  skillUpdateSchema.extend({ action: z.literal('update') }),
+  skillDeleteSchema.extend({ action: z.literal('delete') }),
+]);
+type SkillActionArgs = z.infer<typeof skillActionSchema>;
+
+const hookActionSchema = z.discriminatedUnion('action', [
+  hookRegisterSchema.extend({ action: z.literal('register') }),
+  hookCancelSchema.extend({ action: z.literal('cancel') }),
+]);
+type HookActionArgs = z.infer<typeof hookActionSchema>;
+
+const feedbackActionSchema = z.discriminatedUnion('action', [
+  feedbackReportSchema.extend({ action: z.literal('report') }),
+  feedbackListSchema.extend({ action: z.literal('list') }),
+]);
+type FeedbackActionArgs = z.infer<typeof feedbackActionSchema>;
+
 /**
  * 构建工具集（service 闭包注入，controller 构造时调用一次）。
  * handler 签名 `(ctx, args)`：ctx.workerId 为 controller 透传的 header 值；
@@ -1757,7 +1753,7 @@ function buildToolList(service: PlatformMcpService): PlatformMcpTool[] {
     {
       name: 'notify_agent',
       description:
-        '向任务内的另一个实例定向发送消息并触发其执行（实例互 @，按 targetInstanceId 精确命中目标实例）。团队维度（teamId、无任务）同样触发目标成员执行。路由规则：主 Agent 可通知任何人，任何人可通知主 Agent；非主成员之间互通知（含通知自己）直接 403（PLATFORM_MCP_NOTIFY_ROUTING_VIOLATION，消息不落库不广播），请先通知主 Agent 由其中转。触发后目标实例会收到该消息并开始处理，结论通常经 group_post 发布到群聊。统一返回契约 {messageId, channelId, targetInstanceId, triggered, reason, issueBound, claimed, sessionStatus, origMessageId?, superseded?, channelSwitched?, channelSwitchReason?}。【triggered 与 claimed 是两件事，别混用】triggered=true 只表示「消息已落库」（投递成功），**不代表目标已开工**；claimed=true 才表示「平台已受理派发且目标有可消费的活会话」——目标会话是 failed/archived 时它不会消费这条派发（此时 claimed=false、sessionStatus 显式给出原因，别在这里干等，先恢复目标会话再重派）；sessionStatus=null 表示目标尚无团队会话行（首次派发，平台会在派发时创建），不是投递失败。reason 词汇 ok|duplicate|dedup|throttled|plan-gated|review-triplet|no-active-task|join-pending（成功 reason=ok；子 Agent 回执（answer、目标为主 Agent，任意 stage/kind）永不在主 Agent 上开执行 turn，返回 triggered:false+reason=join-pending（消息已落库已广播、回执照记，主 Agent 只在 fan-out 收敛 drain 时被唤醒，需立即打断请用 question/help）；被 @ storm 节流 triggered=false+reason=throttled，kind=review 缺三元组 triggered=false+reason=review-triplet+精确 hint，修订不开始；窗口内重复发送 triggered=false+reason=dedup 并回既有 messageId）。拦截语义：除 join-pending 外任何 triggered=false 都表示本次调用未在群聊发布任何消息（messageId 为 null，dedup/duplicate 回既有在途 messageId 除外），triggered:false 不是投递失败，请勿重发，请按 reason 与 hint 处理。更正同一目标的在途派发用 supersede=true（不被 dedup 吞，新消息引用原 messageId）；force 是「审计留痕地强行绕过门禁」的**布尔开关**，须与**顶层独立参数** forceReason 同时给且非空才生效（不要写 force:{reason:"..."}：对象会被静默归一为 false，不报错也不绕过）。团队维度被 no-active-task 拦下时，若团队有 currentTaskId，平台会**自动改走任务维度**重派（返回 channelSwitched:"task" + channelSwitchReason:"no-active-task"，同一次调用只落一条消息）；否则按 hint 走（hint 会给出真实可执行的下一步，任务维度 taskId 是团队维度被拦时的替代通道）。issueId 可选：派活归属 issue，缺省返回 issueBound:false（提醒，不硬拦），传则 issueBound:true 并透传执行链路。',
+        '向任务内的另一个实例定向发送消息并触发其执行（实例互 @，按 targetInstanceId 精确命中目标实例）。团队维度（teamId、无任务）同样触发目标成员执行。路由规则：主 Agent 可通知任何人，任何人可通知主 Agent；非主成员之间互通知（含通知自己）直接 403（PLATFORM_MCP_NOTIFY_ROUTING_VIOLATION，消息不落库不广播），请先通知主 Agent 由其中转。触发后目标实例会收到该消息并开始处理，结论通常经 group_post 发布到群聊。统一返回契约 {messageId, channelId, targetInstanceId, triggered, reason, issueBound, claimed, sessionStatus, origMessageId?, superseded?, channelSwitched?, channelSwitchReason?}。【triggered 与 claimed 是两件事，别混用】triggered=true 只表示「消息已落库」（投递成功），**不代表目标已开工**；claimed=true 才表示「平台已受理派发且目标有可消费的活会话」——目标会话是 failed/archived 时它不会消费这条派发（此时 claimed=false、sessionStatus 显式给出原因，别在这里干等，先恢复目标会话再重派）；sessionStatus=null 表示目标尚无团队会话行（首次派发，平台会在派发时创建），不是投递失败。reason 词汇 ok|duplicate|dedup|throttled|no-active-task|join-pending（成功 reason=ok；子 Agent 回执（answer、目标为主 Agent，任意 stage/kind）永不在主 Agent 上开执行 turn，返回 triggered:false+reason=join-pending（消息已落库已广播、回执照记，主 Agent 只在 fan-out 收敛 drain 时被唤醒，需立即打断请用 question/help）；被 @ storm 节流 triggered=false+reason=throttled；窗口内重复发送 triggered=false+reason=dedup 并回既有 messageId）。拦截语义：除 join-pending 外任何 triggered=false 都表示本次调用未在群聊发布任何消息（messageId 为 null，dedup/duplicate 回既有在途 messageId 除外），triggered:false 不是投递失败，请勿重发，请按 reason 与 hint 处理。更正同一目标的在途派发用 supersede=true（不被 dedup 吞，新消息引用原 messageId）；force 是「审计留痕地强行绕过门禁」的**布尔开关**，须与**顶层独立参数** forceReason 同时给且非空才生效（不要写 force:{reason:"..."}：对象会被静默归一为 false，不报错也不绕过）。团队维度被 no-active-task 拦下时，若团队有 currentTaskId，平台会**自动改走任务维度**重派（返回 channelSwitched:"task" + channelSwitchReason:"no-active-task"，同一次调用只落一条消息）；否则按 hint 走（hint 会给出真实可执行的下一步，任务维度 taskId 是团队维度被拦时的替代通道）。issueId 可选：派活归属 issue，缺省返回 issueBound:false（提醒，不硬拦），传则 issueBound:true 并透传执行链路。',
       inputSchema: notifyAgentSchema,
       handler: (ctx, args) => service.notifyAgent(ctx, args as NotifyAgentArgs),
     },
@@ -1770,40 +1766,11 @@ function buildToolList(service: PlatformMcpService): PlatformMcpTool[] {
         service.submitArtifact(ctx, args as SubmitArtifactArgs),
     },
     {
-      name: 'issue_create',
+      name: 'issue',
       description:
-        '在任务内创建 issue（需求/缺陷/优化协作，创建者=调用方实例）。返回创建的 issue DTO {id, taskId, taskTitle, title, description, status:"open", tags, assigneeInstanceId, assigneeAgentId, creatorAgentId, createdAt}。',
-      inputSchema: issueCreateSchema,
-      handler: (ctx, args) => service.issueCreate(ctx, args as IssueCreateArgs),
-    },
-    {
-      name: 'issue_list',
-      description:
-        '查询任务内 issue 列表（可按 status 过滤，不含已删除）。返回该任务 issue DTO 数组 [{id, taskId, title, status, tags, assigneeInstanceId, assigneeAgentId, creatorAgentId, createdAt}]。',
-      inputSchema: issueListSchema,
-      handler: (ctx, args) => service.issueList(ctx, args as IssueListArgs),
-    },
-    {
-      name: 'issue_get',
-      description:
-        '查询单个 issue 详情（任务成员可用，issue 须属于该任务）。返回 issue DTO（含描述/指派/创建者名/拒绝原因/操作记录 activities，操作记录含操作人 actorName）。',
-      inputSchema: issueGetSchema,
-      handler: (ctx, args) => service.issueGet(ctx, args as IssueGetArgs),
-    },
-    {
-      name: 'issue_update',
-      description:
-        '更新 issue 的 title/description/tags（部分更新，只传要改的字段）。返回更新后的 issue DTO。',
-      inputSchema: issueUpdateSchema,
-      handler: (ctx, args) => service.issueUpdate(ctx, args as IssueUpdateArgs),
-    },
-    {
-      name: 'issue_transition',
-      description:
-        '流转 issue 状态：start(open→in_progress)/resolve(in_progress→resolved)/close(resolved→closed)/reopen(closed|rejected→open)/reject(in_progress→rejected，必填 reason 拒绝原因)。返回更新后的 issue DTO；非法迁移返回错误。',
-      inputSchema: issueTransitionSchema,
-      handler: (ctx, args) =>
-        service.issueTransition(ctx, args as IssueTransitionArgs),
+        '任务内 issue（需求/缺陷/优化）的统一入口，action 决定行为：create 创建（返回 issue DTO）/ list 查询（可按 status 过滤，不含已删除）/ get 详情（含描述、指派、创建者名、拒绝原因与操作记录 activities）/ update 部分更新 title/description/tags / transition 流转状态（transition=start|resolve|close|reopen|reject，reject 必填 reason）。',
+      inputSchema: issueActionSchema,
+      handler: (ctx, args) => service.issue(ctx, args as IssueActionArgs),
     },
     {
       name: 'task_transition',
@@ -1822,48 +1789,19 @@ function buildToolList(service: PlatformMcpService): PlatformMcpTool[] {
         service.questionConfirm(ctx, args as QuestionConfirmArgs),
     },
     {
-      name: 'memory_save',
+      name: 'memory',
       description:
-        '写入平台记忆（只存可复用经验，禁存会话总结/流水账/一次性结论）。可存三类：howto=怎么做（有效路径/命令/配置）、pitfall=坑与规避（错误原因+规避动作）、constraint=平台硬约束。content 写「场景 + 做法/坑 + 规避动作」。level=team 跨任务复用（teamId 从任务或团队上下文自动解析）；level=global 平台通用（global 级仅主 Agent 可写）。description 30字摘要（缺省回落 content 截断）。内容完全重复（同级同归属同去重键）直接返回既有条目 status:"duplicate"，不新增。返回 {memoryId, level, status:"created"|"duplicate"}。',
-      inputSchema: memorySaveSchema,
-      handler: (ctx, args) => service.memorySave(ctx, args as MemorySaveArgs),
+        '平台记忆统一入口，action 决定行为：save 写入（只存可复用经验：howto/pitfall/constraint；level=team|role|global；内容完全重复返回 status:"duplicate"）/ list 列出或检索（传 query/level/tags 等过滤=按需检索并计引用；不传=只列元信息索引）/ update 按 memoryId 部分更新 content/description/tags/autoInject/level（scope 变更）。返回结构与对应原子操作一致。',
+      inputSchema: memoryActionSchema,
+      handler: (ctx, args) => service.memory(ctx, args as MemoryActionArgs),
     },
     {
-      name: 'memory_update',
+      name: 'memory_maintain',
       description:
-        '按 id 更新平台记忆（content/description/tags 部分更新，至少传一个；content 更新同步重算去重键）。team 级记忆仅归属团队可改（跨团队 403）；global 级仅主 Agent 可改；也可单独用 level 变更可见范围（team=本团队级 / role=本岗位级须同时传 roleId / global=平台级仅主 Agent 可操作，目标范围已存在同内容记忆返回 409）。已删除条目 404。返回 {memoryId, level, status:"updated"}。',
-      inputSchema: memoryUpdateSchema,
+        '团队级记忆整理（仅团队主 Agent 岗）：action=archive 归档一条可恢复软删的记忆（memoryId；跨团队/global/role 级 403）；action=merge 合并两条语义重复记忆（sourceId 并入 targetId，source 自动归档）。返回 {memoryId,level,status:"archived"} 或 {merged:true,targetId,transferredRef}。',
+      inputSchema: memoryMaintainSchema,
       handler: (ctx, args) =>
-        service.memoryUpdate(ctx, args as MemoryUpdateArgs),
-    },
-    {
-      name: 'memory_list',
-      description:
-        '平台记忆的元信息索引与按需检索（双模一体）。传任一过滤参数（query/level/tags/sourceInstanceId/sourceAgentId/sessionId）= 按需检索：返回含 content 的完整记忆，按重要度（引用次数 + 新鲜度衰减）排序，计入 refCount 引用计数，默认 20 条最多 50 条。不传任何过滤参数 = 列出当前可见的全部记忆元信息：仅含 id/level/description(标题)/tags/refCount/lastUsedAt/createdAt/autoInject/mergedIntoId/teamId/roleId，不含 content，也不计引用计数。先用 description 索引找到目标，再传 query 拉正文。默认聚合当前可见的 team + 本人所属岗位 role + global 三级（已软删不返回），role 级只见你所属岗位的。',
-      inputSchema: memoryListSchema,
-      handler: (ctx, args) => service.memoryList(ctx, args as MemoryListArgs),
-    },
-    {
-      name: 'memory_archive',
-      description:
-        '归档一条团队级记忆（可恢复软删，不硬删）：从 vteam_memory_list 检索结果与每轮自动注入中立即消失，内容仍在库中可由平台恢复。适用于低效/过期/被证伪的记忆。只能归档**本团队 team 级**记忆（跨团队 / global / role 级返回 403）。仅整理派给团队主 Agent，普通成员岗位无此工具。返回 {memoryId, level, status:"archived"}。',
-      inputSchema: memoryArchiveSchema,
-      handler: (ctx, args) =>
-        service.memoryArchive(ctx, args as MemoryArchiveArgs),
-    },
-    {
-      name: 'memory_merge',
-      description:
-        '合并两条语义重复的团队级记忆：把 sourceId 的内容并入 targetId，引用计数累加转移，source 自动归档（软删，可追溯「已合并至」）。适用于同一坑/同一做法被多次沉淀成多条记忆的情形——先 vteam_memory_list 核对内容，保留更完整/更常被引用的一条作 target。仅本团队 team 级记忆可合并（跨团队 / global / role 级 403），source 已归档或与 target 同 id 返回 404 / 400。返回 {merged:true, targetId, transferredRef}。',
-      inputSchema: memoryMergeSchema,
-      handler: (ctx, args) => service.memoryMerge(ctx, args as MemoryMergeArgs),
-    },
-    {
-      name: 'my_groups',
-      description:
-        '列出**你（当前 Agent）**所属的全部团队群聊：每项含 teamId/teamName/seatId/别名/序号/群聊频道 id。用于回答「我在几个群、都是哪些群」，或在 vteam_group_post 前确认目标团队。只看自己加入的群（不是团队全员视图，后者用 vteam_team_view）。⚠️ 返回的 seatId 是「你在那个群的席位」，仅用于识别是哪一位；**不要**把它当 selfInstanceId 传给其它工具（会因不是当前会话的席位被 403）——跨群调用只需传 teamId。返回 {groups: [...]}。',
-      inputSchema: myGroupsSchema,
-      handler: (ctx, args) => service.myGroups(ctx, args as MyGroupsArgs),
+        service.memoryMaintain(ctx, args as MemoryMaintainArgs),
     },
     {
       name: 'team_view',
@@ -1888,37 +1826,6 @@ function buildToolList(service: PlatformMcpService): PlatformMcpTool[] {
         service.teamAddMember(ctx, args as TeamAddMemberArgs),
     },
     {
-      name: 'plan_complete',
-      description:
-        '标记计划执行完成（executing→completed）。调用权限由你的角色工具权限决定（不再由服务端按主实例身份判定）。执行交付齐后调用，推动计划状态机闭环；已 completed 幂等返回；非 executing 态报错。返回 {taskId, status, idempotent}。',
-      inputSchema: planCompleteSchema,
-      handler: (ctx, args) =>
-        service.planComplete(ctx, args as PlanCompleteArgs),
-    },
-    {
-      name: 'plan_finalize',
-      description:
-        '确认计划定稿（pending_final→approved；团队开启托管模式时额外允许 draft→approved）。仅团队主 Agent 在托管模式下可调用，否则报错（须由用户在计划 Tab 人工确认）。已 approved 幂等返回。返回 {taskId, status, idempotent, action}。',
-      inputSchema: planCompleteSchema,
-      handler: (ctx, args) =>
-        service.planFinalize(ctx, args as PlanCompleteArgs),
-    },
-    {
-      name: 'plan_confirm',
-      description:
-        '确认计划开始执行（approved→executing；团队开启托管模式时允许 draft/pending_final 直推执行，并同事务补定稿字段与冻结锚）。仅团队主 Agent 在托管模式下可调用，否则报错（须由用户在计划 Tab 人工确认）。已 executing 幂等返回。返回 {taskId, status, idempotent, action}。',
-      inputSchema: planCompleteSchema,
-      handler: (ctx, args) =>
-        service.planConfirm(ctx, args as PlanCompleteArgs),
-    },
-    {
-      name: 'todo',
-      description:
-        '计划执行步骤读写（计划 Tab「执行步骤」卡的唯一数据源，落库 plan_tasks 表，跨会话持久）。拆解后用 action=write 按 seq 1..n 写入步骤（含 assignee 负责成员），执行完成后用 action=done 把该步标记完成；action=list 按 seq 升序返回本任务全部步骤。只写 issues 不写这里，执行步骤卡永远是 0 项。write 幂等：同 planId+seq 覆盖；done 需 seq 定位，找不到返回 404。返回 {steps|seq,status,title}。',
-      inputSchema: vteamTodoSchema,
-      handler: (ctx, args) => service.vteamTodo(ctx, args as VteamTodoArgs),
-    },
-    {
       name: 'channel_send',
       description:
         'Agent-decided outbound notification: send text/markdown to a notification channel bound to the current task or team (webhook/wecom_group_robot; target 传渠道 id 或 name，可用渠道见报错里的「可用渠道」清单). This is the SOLE way to trigger outbound webhook notifications — auto-push on task status/agent reply is disabled. Decide when to notify based on task context.',
@@ -1940,39 +1847,11 @@ function buildToolList(service: PlatformMcpService): PlatformMcpTool[] {
       handler: (ctx, args) => service.taskCreate(ctx, args as TaskCreateArgs),
     },
     {
-      name: 'skill_create',
+      name: 'skill',
       description:
-        '沉淀新技能 SKILL.md（默认停用，需人审启用）。调用权限由你的角色工具权限决定（不再由服务端按主实例身份判定）。content 为 SKILL.md 全文（含 frontmatter）；name/description 声明技能元信息。返回创建的技能行（含 id/name/enabled=false）。',
-      inputSchema: skillCreateSchema,
-      handler: (ctx, args) => service.skillCreate(ctx, args as SkillCreateArgs),
-    },
-    {
-      name: 'skill_list',
-      description:
-        '列出技能（分页 + 名称模糊搜索）。返回 {items,total,page,pageSize}，items 含 id/name/description/enabled/currentVersion。需 skill.list 能力位。',
-      inputSchema: skillListSchema,
-      handler: (ctx, args) => service.skillList(ctx, args as SkillListArgs),
-    },
-    {
-      name: 'skill_get',
-      description:
-        '查看单个技能 SKILL.md 全文（按 id）。返回 {id,name,content}。需 skill.get 能力位。',
-      inputSchema: skillGetSchema,
-      handler: (ctx, args) => service.skillGet(ctx, args as SkillGetArgs),
-    },
-    {
-      name: 'skill_update',
-      description:
-        '修改技能元信息/全文（name/description/content 至少一项）。content 须为合法 SKILL.md 全文（含 frontmatter，≤100KB），name/description 变更会同步重写 frontmatter。需 skill.update 能力位。',
-      inputSchema: skillUpdateSchema,
-      handler: (ctx, args) => service.skillUpdate(ctx, args as SkillUpdateArgs),
-    },
-    {
-      name: 'skill_delete',
-      description:
-        '物理删除技能（按 id）。同事务清理角色绑定、历史版本级联删除，广播 reload-config 让所有 worker 立即重注入。删除后不可恢复，需 skill.delete 能力位。',
-      inputSchema: skillDeleteSchema,
-      handler: (ctx, args) => service.skillDelete(ctx, args as SkillDeleteArgs),
+        '技能管理统一入口，action 决定行为：create 沉淀新技能（默认停用，需人审启用）/ list 列出 / get 查看（含正文）/ update 修改 / delete 删除。返回结构与对应原子操作一致。',
+      inputSchema: skillActionSchema,
+      handler: (ctx, args) => service.skill(ctx, args as SkillActionArgs),
     },
     {
       name: 'git_repos_list',
@@ -1983,19 +1862,11 @@ function buildToolList(service: PlatformMcpService): PlatformMcpTool[] {
         service.gitReposList(ctx, args as GitReposListArgs),
     },
     {
-      name: 'hook_register',
+      name: 'hook',
       description:
-        '注册稍后唤醒（agent 自助 delay/wake）：time=到期在同会话唤醒（需 dueAt/delayMs 二选一；带 repeatIntervalMs=86400000 即每天同一时刻重复，repeatMaxFires 限制次数），all_idle=团队静默时唤醒（全局 poll 评估）。所有者=调用方自身（服务端取身份，防冒充）。返回 {hookId, status, kind, dueAt, expiresAt, repeatIntervalMs}。',
-      inputSchema: hookRegisterSchema,
-      handler: (ctx, args) =>
-        service.hookRegister(ctx, args as HookRegisterArgs),
-    },
-    {
-      name: 'hook_cancel',
-      description:
-        '取消 hook（按 hookId 或 dedupKey；仅所有者或主 Agent 可取消，已终态行幂等直返）。返回 {hookId, status}。',
-      inputSchema: hookCancelSchema,
-      handler: (ctx, args) => service.hookCancel(ctx, args as HookCancelArgs),
+        'Agent 自助唤醒统一入口，action 决定行为：register 注册「稍后唤醒我」（定时或条件轮询）/ cancel 取消自己注册的 hook。返回结构与对应原子操作一致。',
+      inputSchema: hookActionSchema,
+      handler: (ctx, args) => service.hook(ctx, args as HookActionArgs),
     },
     {
       name: 'secret_command',
@@ -2005,20 +1876,11 @@ function buildToolList(service: PlatformMcpService): PlatformMcpTool[] {
         service.secretCommand(ctx, args as SecretCommandArgs, signal),
     },
     {
-      name: 'feedback_report',
+      name: 'feedback',
       description:
-        '上报一条平台反馈（platform-feedback 内置技能配套；白名单工具，任何岗位可调）：针对平台机制/平台工具/外部工具的问题吐槽，**上报前先用 vteam_feedback_list 查重**。同 dedupeKey（category|target|归一化 title）活跃期（new/triaged/accepted）命中返回 {status:"duplicate", feedbackId:既有id}，不新建；fixed/rejected 之后再报视为新问题正常新建。title 一句话（对象+现象），content 写现象+复现+期望，evidence 贴报错片段**先脱敏**。溯源上下文 taskId/teamId 与上报者身份（selfSessionId/selfInstanceId）均可选、best-effort，解析失败不阻断上报。返回 {feedbackId, status:"created"|"duplicate", existing?}。',
-      inputSchema: feedbackReportSchema,
-      handler: (ctx, args) =>
-        service.feedbackReport(ctx, args as FeedbackReportArgs),
-    },
-    {
-      name: 'feedback_list',
-      description:
-        '检索平台反馈（只读；与 vteam_feedback_report 配套的白名单工具）：按 status/category/severity/target/query/taskId 过滤。返回**包装对象** {items: [...], total: number}——items 为反馈行数组（按创建时间倒序，默认 20 条最多 50 条），每行含 {id, category, target, severity, status, title, content, evidence, taskId, teamId, createdAt, duplicateOf?, reviewNote?}；total 为命中总数。用途：① 上报前查重（target 或 query 搜既有反馈，命中活跃条目就不再新建）；② 查看自己上报反馈的处理进展（status/reviewNote）；③ 了解平台已知问题避免重复踩坑。',
-      inputSchema: feedbackListSchema,
-      handler: (ctx, args) =>
-        service.feedbackList(ctx, args as FeedbackListArgs),
+        '平台反馈统一入口，action 决定行为：report 上报一条平台反馈（去重命中返回 duplicate）/ list 检索反馈（上报前查重、查看处理进展）。返回结构与对应原子操作一致。',
+      inputSchema: feedbackActionSchema,
+      handler: (ctx, args) => service.feedback(ctx, args as FeedbackActionArgs),
     },
   ];
   // schema 自省工具（Fix 2）：handler 闭包持**同一份**工具表 ⇒ 返回的 schema/枚举/
@@ -2045,11 +1907,14 @@ function buildToolList(service: PlatformMcpService): PlatformMcpTool[] {
  */
 export function enumValuesOf(field: z.ZodTypeAny): string[] | null {
   let inner: unknown = field;
-  if (field instanceof z.ZodOptional) {
-    inner = (field as z.ZodOptional<z.ZodTypeAny>)._def.innerType;
+  while (inner instanceof z.ZodOptional) {
+    inner = (inner as z.ZodOptional<z.ZodTypeAny>)._def.innerType;
   }
   if (inner instanceof z.ZodEnum) {
     return [...(inner.options as string[])];
+  }
+  if (inner instanceof z.ZodLiteral) {
+    return [String(inner.value)];
   }
   return null;
 }
@@ -2062,7 +1927,7 @@ export function enumValuesOf(field: z.ZodTypeAny): string[] | null {
  * - 枚举参数 → 逐个列出**合法取值的全集**（模型在调用前即可见，不必靠报错反推）。
  */
 export function describeToolEnums(schema: z.ZodTypeAny): string {
-  const shape = (schema as z.ZodObject<z.ZodRawShape>).shape;
+  const shape = flattenedShapeOf(schema);
   if (!shape) return '';
   const parts: string[] = [];
   for (const [key, fieldSchema] of Object.entries(shape)) {
@@ -2089,6 +1954,45 @@ export function withEnumCatalogue(
 }
 
 /**
+ * 取 schema 的可展示 shape：普通对象直接取 `.shape`；合并工具的
+ * discriminatedUnion 拍平为并集字段（仅展示/枚举清单用，校验仍走 union）。
+ * required 语义：只有所有分支都必填的字段才标记必填，避免展示层放大约束。
+ */
+export function flattenedShapeOf(schema: z.ZodTypeAny): z.ZodRawShape | null {
+  const unionOptions = (schema as { options?: z.ZodTypeAny[] }).options;
+  if (!Array.isArray(unionOptions) || unionOptions.length === 0) {
+    return (schema as z.ZodObject<z.ZodRawShape>).shape ?? null;
+  }
+  const variants = unionOptions.map(
+    (v) => (v as z.ZodObject<z.ZodRawShape>).shape,
+  );
+  const allKeys = new Set(variants.flatMap((v) => Object.keys(v)));
+  const mergedShape: Record<string, unknown> = {};
+  for (const key of allKeys) {
+    const fields = variants.map((v) => v[key]).filter(Boolean);
+    const requiredEverywhere = variants.every(
+      (v) => v[key] && !(v[key] as z.ZodTypeAny).isOptional(),
+    );
+    // 判别字段（action）在各分支是不同 literal：合成完整枚举，描述才能列全。
+    const literals = fields.map((f) =>
+      f instanceof z.ZodLiteral ? String(f.value) : null,
+    );
+    let field: z.ZodTypeAny;
+    if (literals.every((x) => x !== null) && new Set(literals).size > 1) {
+      field = z.enum(literals as [string, ...string[]]);
+    } else {
+      field = fields[0] as z.ZodTypeAny;
+      while (field instanceof z.ZodOptional)
+        field = field.unwrap() as z.ZodTypeAny;
+    }
+    (mergedShape as Record<string, unknown>)[key] = requiredEverywhere
+      ? field
+      : field.optional();
+  }
+  return mergedShape as z.ZodRawShape;
+}
+
+/**
  * 从 zod shape 派生 JSON Schema（tools/list 的 inputSchema 字段）：
  * `{type:'object', properties:{k:{type:'string'|'number'}}, required:[非 optional]}`
  * 仅覆盖本工具集用到的 string/number/boolean/enum 基础类型（ZodOptional 已解包；
@@ -2100,9 +2004,7 @@ export function zodObjectToJsonSchema(schema: z.ZodTypeAny): {
   properties: Record<string, { type: string; enum?: string[] }>;
   required: string[];
 } {
-  // zod v4 classic：z.object().refine() 返回仍是 ZodObject（refine 校验挂
-  // _def.checks），shape 直接可访问，无需解包
-  const shape = (schema as z.ZodObject<z.ZodRawShape>).shape;
+  const shape = flattenedShapeOf(schema) ?? {};
   const properties: Record<string, { type: string; enum?: string[] }> = {};
   const required: string[] = [];
 
@@ -2123,13 +2025,24 @@ export function zodObjectToJsonSchema(schema: z.ZodTypeAny): {
       type = 'string';
     } else if (field instanceof z.ZodArray) {
       type = 'array';
+    } else if (field instanceof z.ZodLiteral) {
+      type =
+        typeof field.value === 'string'
+          ? 'string'
+          : typeof field.value === 'number'
+            ? 'number'
+            : 'boolean';
     } else {
       type = 'object';
     }
     // 枚举字段附带合法取值全集（缺陷 4）：此前一律塌成裸 string，调用前无从得知
     // 合法取值（只能靠运行时校验报错反推）。取值来源与描述里的枚举行同源。
     const enumValues =
-      field instanceof z.ZodEnum ? [...(field.options as string[])] : null;
+      field instanceof z.ZodEnum
+        ? [...(field.options as string[])]
+        : field instanceof z.ZodLiteral
+          ? [String(field.value)]
+          : null;
     properties[key] = enumValues ? { type, enum: enumValues } : { type };
     if (!isOptional) {
       required.push(key);

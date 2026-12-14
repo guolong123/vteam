@@ -1275,10 +1275,10 @@ test.describe("B5 author 与角色并列，B9 禁止裸 id 兜底", () => {
       id: "tmm_5",
       teamId: TEAM_ID,
       agentId: "a_dup_role",
-      alias: "计划员",
+      alias: "架构师",
       seq: 1,
       workDir: "/tmp/b5",
-      agent: { id: "a_dup_role", name: "计划员", role: "plan" },
+      agent: { id: "a_dup_role", name: "架构师", role: "architect" },
     });
     return team;
   }
@@ -1324,10 +1324,10 @@ test.describe("B5 author 与角色并列，B9 禁止裸 id 兜底", () => {
     const dedupe = b5Row(page, 1);
     await assertIdentityCount(dedupe, "b5_2", 1);
     const dedupeAuthor = dedupe.getByTestId("chat-bubble-author");
-    await expect(dedupeAuthor).toHaveText("计划员");
+    await expect(dedupeAuthor).toHaveText("架构师");
     await expect(dedupe.getByTestId("message-identity-role")).toHaveCount(0);
     const dedupeText = (await dedupeAuthor.innerText()).replace(/\s+/g, " ");
-    expect(dedupeText.split("计划员").length - 1, "同值身份只出现一次").toBe(1);
+    expect(dedupeText.split("架构师").length - 1, "同值身份只出现一次").toBe(1);
 
     const tester = b5Row(page, 8);
     await assertIdentityCount(tester, "b5_9", 1);
@@ -1343,7 +1343,7 @@ test.describe("B5 author 与角色并列，B9 禁止裸 id 兜底", () => {
     const unmappedAgent = b5Row(page, 2);
     await assertIdentityCount(unmappedAgent, "b5_3", 1);
     const agentAuthor = unmappedAgent.getByTestId("chat-bubble-author");
-    await expect(agentAuthor).toHaveText("计划员");
+    await expect(agentAuthor).toHaveText("架构师");
     await expect(unmappedAgent.getByTestId("message-identity-role")).toHaveCount(0);
     expect(await unmappedAgent.innerText()).not.toMatch(RAW_ID_SCAN);
 

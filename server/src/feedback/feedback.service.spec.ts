@@ -41,9 +41,9 @@ describe('FeedbackService', () => {
 
   const validInput = {
     category: 'platform_tool',
-    target: 'vteam_memory_save',
+    target: 'vteam_memory',
     severity: 'minor',
-    title: 'vteam_memory_save 报错信息看不懂',
+    title: 'vteam_memory 报错信息看不懂',
     content:
       '现象：调用报错 code=MEMORY_LEVEL_INVALID；复现：level=task；期望：提示合法取值',
   };
@@ -118,12 +118,12 @@ describe('FeedbackService', () => {
       const data = prisma.feedback.create.mock.calls[0][0].data;
       expect(data.id).toBe('fb_0000000002');
       expect(data.category).toBe('platform_tool');
-      expect(data.target).toBe('vteam_memory_save');
+      expect(data.target).toBe('vteam_memory');
       expect(data.severity).toBe('minor');
       expect(data.dedupeKey).toBe(
         computeFeedbackDedupeKey(
           'platform_tool',
-          'vteam_memory_save',
+          'vteam_memory',
           validInput.title,
         ),
       );

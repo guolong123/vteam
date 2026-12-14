@@ -904,9 +904,6 @@ export class TriggersService {
     if (row.kind === TRIGGER_KIND.RECEIPT_NUDGE) {
       return '回执超时后';
     }
-    if (row.kind === TRIGGER_KIND.REVIEW_ROUND_TIMEOUT) {
-      return '评审轮次超时后';
-    }
     if (row.kind === TRIGGER_KIND.PROGRESSION_PATROL) {
       return row.intervalMs
         ? `每 ${this.intervalText(row.intervalMs)} 自动巡检`
@@ -1001,19 +998,6 @@ export class TriggersService {
       const receipt = receiptId ? ctx.receipts.get(receiptId) : undefined;
       if (receipt) return this.collapse(receipt.summary, 100) || fallback;
       if (receiptId) return `${fallback} · 关联回执已删除`;
-      return fallback;
-    }
-    if (row.kind === TRIGGER_KIND.REVIEW_ROUND_TIMEOUT) {
-      const issueId = this.str(p['issueId']);
-      const round = p['round'];
-      const roundText =
-        typeof round === 'number' || typeof round === 'string'
-          ? ` 第${round}轮`
-          : '';
-      if (issueId) {
-        const issue = ctx.issues.get(issueId);
-        return `评审轮次超时 · issue《${issue?.title ?? `已删除的议题${DELETED_MARK}`}》${roundText}`.trim();
-      }
       return fallback;
     }
     if (row.kind === TRIGGER_KIND.PROGRESSION_PATROL) {

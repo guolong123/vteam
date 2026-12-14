@@ -1095,10 +1095,6 @@ describe('TeamsService', () => {
         { id: 't_0000000002' },
       ]);
       const tx = mockCascadeTx({
-        plan: {
-          findMany: jest.fn().mockResolvedValue([{ id: 'pl_1' }]),
-          deleteMany: jest.fn().mockResolvedValue({}),
-        },
         issue: {
           findMany: jest.fn().mockResolvedValue([{ id: 'is_1' }]),
           deleteMany: jest.fn().mockResolvedValue({}),
@@ -1112,9 +1108,6 @@ describe('TeamsService', () => {
       expect(result.deleted).toBe(true);
       expect(tx.taskMessageChannel.deleteMany).toHaveBeenCalledWith({
         where: { taskId: { in: ['t_0000000001', 't_0000000002'] } },
-      });
-      expect(tx.planTask.deleteMany).toHaveBeenCalledWith({
-        where: { planId: { in: ['pl_1'] } },
       });
       expect(tx.issueActivity.deleteMany).toHaveBeenCalledWith({
         where: { issueId: { in: ['is_1'] } },

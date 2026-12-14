@@ -1,0 +1,100 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+
+/** 一次 MCP 调用解析出的 vteam 会话与用户。 */
+export interface ResolvedMcpCaller {
+  sessionId: string;
+  userId: string;
+}
+
+/**
+ * 把引擎 sessionID 映射到 vteam 会话与用户。
+ *
+ * 解析顺序：
+ * 1. task 模式：Task.createdBy；
+ * 2. team 模式：当前 running 的 SessionTurn → Message.senderId；
+ * 3. 兜底：TeamMember.memberId → Member.createdBy；再兜底 Session.memberId。
+ *
+ * 只做归属校验与身份解析，不信任 `_meta` 本身：worker token 由 controller 校验，
+ * 这里再校验 session 属于该 worker/空间。
+ */
+@Injectable()
+export class McpProxyUserResolver {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async resolve(input: {
+    engineSessionId: string;
+    workerId: string;
+    workspaceId: string;
+  }): Promise<ResolvedMcpCaller | null> {
+    const session = await this.prisma.session.findFirst({
+      where: {
+        instanceRef: input.engineSessionId,
+        workspaceId: input.workspaceId,
+      },
+      orderBy: { updatedAt: 'desc' },
+    });
+    if (!session) {
+      return null;
+    }
+    if (session.workerId && session.workerId !== input.workerId) {
+      return null;
+    }
+
+    // 1. task 模式
+    if (session.taskId) {
+      const task = await this.prisma.task.findUnique({
+        where: { id: session.taskId },
+        select: { createdBy: true },
+      });
+      if (task?.createdBy) {
+        return { sessionId: session.id, userId: task.createdBy };
+      }
+    }
+
+    // 2. team 模式：当前运行轮次的消息发送者
+    const turn = await this.prisma.sessionTurn.findFirst({
+      where: { sessionId: session.id, status: 'running' },
+      orderBy: { seq: 'desc' },
+      select: { messageId: true },
+    });
+    if (turn?.messageId) {
+      const message = await this.prisma.message.findUnique({
+        where: { id: turn.messageId },
+        select: { senderId: true },
+      });
+      if (message?.senderId) {
+        return { sessionId: session.id, userId: message.senderId };
+      }
+    }
+
+    // 3. 兜底：席位对应的 member 创建者，再兜底 session.memberId
+    const memberId = session.memberId;
+    if (memberId) {
+      const member = await this.prisma.member.findUnique({
+        where: { id: memberId },
+        select: { createdBy: true },
+      });
+      if (member?.createdBy) {
+        return { sessionId: session.id, userId: member.createdBy };
+      }
+    }
+    if (session.teamMemberId) {
+      const seat = await this.prisma.teamMember.findUnique({
+        where: { id: session.teamMemberId },
+        select: { memberId: true },
+      });
+      if (seat?.memberId) {
+        const member = await this.prisma.member.findUnique({
+          where: { id: seat.memberId },
+          select: { createdBy: true },
+        });
+        if (member?.createdBy) {
+          return { sessionId: session.id, userId: member.createdBy };
+        }
+      }
+    }
+
+    return null;
+  }
+}

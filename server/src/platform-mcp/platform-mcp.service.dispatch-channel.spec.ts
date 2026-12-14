@@ -15,7 +15,6 @@ import { NotificationDispatcherService } from '../notifications/notification-dis
 import { ExecutionPolicyService } from '../execution-policies/execution-policy.service';
 import { SkillsService } from '../skills/skills.service';
 import { GitReposService } from '../git-repos/git-repos.service';
-import { PlanLifecycleService } from '../tasks/plan-lifecycle.service';
 import { buildPlatformMcpTools } from './platform-mcp.tools';
 
 /**
@@ -56,7 +55,6 @@ describe('PlatformMcpService notify_agent 派发通道语义（批次 A）', () 
     dispatchAgentMention: jest.Mock;
     isAgentExecuting: jest.Mock;
   };
-  let planLifecycle: { getStatus: jest.Mock; autoEnsureRow: jest.Mock };
   let loggerWarnSpy: jest.SpyInstance;
 
   const taskId = 't_0000000001';
@@ -114,10 +112,6 @@ describe('PlatformMcpService notify_agent 派发通道语义（批次 A）', () 
       dispatchAgentMention: jest.fn().mockResolvedValue(undefined),
       isAgentExecuting: jest.fn().mockReturnValue(null),
     };
-    planLifecycle = {
-      getStatus: jest.fn().mockResolvedValue('executing'),
-      autoEnsureRow: jest.fn().mockResolvedValue(undefined),
-    };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -138,7 +132,6 @@ describe('PlatformMcpService notify_agent 派发通道语义（批次 A）', () 
         { provide: ExecutionPolicyService, useValue: {} },
         { provide: SkillsService, useValue: {} },
         { provide: GitReposService, useValue: { findAll: jest.fn() } },
-        { provide: PlanLifecycleService, useValue: planLifecycle },
       ],
     }).compile();
 

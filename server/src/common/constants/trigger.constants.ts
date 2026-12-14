@@ -8,14 +8,12 @@
  *   trigger.service.ts；未知 kind 在 fireOne 落 failed 大声暴露）；
  *   消费者迁移归 todo-5/6；`progression_patrol`/`session_idle_scan`/
  *   `hook_fire`/`hook_poll` 由 todo-8/9/11 消费，此处先声明防白名单 churn。
- * - dedup 口径与历史逐字节一致：`receipt_nudge:{teamId}:{receiptId}`、
- *   `review_round_timeout:{issueId}:{round}`（buildTriggerDedupKey 只是组装，
- *   不改变既有 key 形状）。
+ * - dedup 口径与历史逐字节一致：`receipt_nudge:{teamId}:{receiptId}`
+ *   （buildTriggerDedupKey 只是组装，不改变既有 key 形状）。
  */
 
 export const TRIGGER_KIND = {
   RECEIPT_NUDGE: 'receipt_nudge',
-  REVIEW_ROUND_TIMEOUT: 'review_round_timeout',
   PROGRESSION_PATROL: 'progression_patrol',
   SESSION_IDLE_SCAN: 'session_idle_scan',
   HOOK_FIRE: 'hook_fire',
@@ -91,7 +89,6 @@ export function triggerSourceOf(kind: string): TriggerSource {
  */
 export const TRIGGER_KIND_LABEL: Record<string, string> = {
   [TRIGGER_KIND.RECEIPT_NUDGE]: '催办',
-  [TRIGGER_KIND.REVIEW_ROUND_TIMEOUT]: '评审超时',
   [TRIGGER_KIND.PROGRESSION_PATROL]: '进度巡检',
   [TRIGGER_KIND.SESSION_IDLE_SCAN]: '空闲扫描',
   [TRIGGER_KIND.HOOK_FIRE]: '定时',

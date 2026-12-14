@@ -1290,6 +1290,26 @@ export class ResourceInjector {
   private buildMcpEntry(
     server: McpServerRecord,
   ): Record<string, unknown> | null {
+    if (server.proxyEnabled) {
+      // 凭证代理：worker 只拿代理 URL + 自己的身份，上游凭证由 server 侧按调用者注入。
+      // 这里直接写实际值（不走 {env:} 模板），避免外部 worker 的 serve 环境缺变量。
+      const entry: Record<string, unknown> = {
+        type: "remote",
+        url: apiUrl(this.serverUrl, `/mcp-proxy/${encodeURIComponent(server.id)}`),
+        headers: {
+          "x-worker-token": this.workerToken,
+          "x-worker-id": this.workerId,
+        },
+        oauth: false,
+      };
+      const timeout =
+        typeof server.timeout === "number" && server.timeout > 0
+          ? server.timeout
+          : 300_000;
+      entry.timeout = buildMcpTimeout(timeout);
+      entry.disabled = server.enabled === false;
+      return entry;
+    }
     if (server.type === "local") {
       const command = server.command?.command;
       if (!Array.isArray(command) || command.length === 0) {

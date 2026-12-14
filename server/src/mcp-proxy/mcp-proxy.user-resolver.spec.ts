@@ -1,0 +1,79 @@
+import { PrismaService } from '../prisma/prisma.service';
+import { McpProxyUserResolver } from './mcp-proxy.user-resolver';
+
+describe('McpProxyUserResolver', () => {
+  const prisma = {
+    session: { findFirst: jest.fn() },
+    task: { findUnique: jest.fn() },
+    sessionTurn: { findFirst: jest.fn() },
+    message: { findUnique: jest.fn() },
+    member: { findUnique: jest.fn() },
+    teamMember: { findUnique: jest.fn() },
+  };
+  const resolver = new McpProxyUserResolver(prisma as unknown as PrismaService);
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it('task 模式：用 Task.createdBy', async () => {
+    prisma.session.findFirst.mockResolvedValue({
+      id: 's_1',
+      taskId: 't_1',
+      workerId: 'w_1',
+      memberId: null,
+      teamMemberId: null,
+    });
+    prisma.task.findUnique.mockResolvedValue({ createdBy: 'u_a' });
+
+    await expect(
+      resolver.resolve({
+        engineSessionId: 'ses_1',
+        workerId: 'w_1',
+        workspaceId: 'ws_a',
+      }),
+    ).resolves.toEqual({ sessionId: 's_1', userId: 'u_a' });
+  });
+
+  it('team 模式：用当前 running 轮次的消息发送者', async () => {
+    prisma.session.findFirst.mockResolvedValue({
+      id: 's_1',
+      taskId: null,
+      workerId: 'w_1',
+      memberId: 'mbr_1',
+      teamMemberId: null,
+    });
+    prisma.sessionTurn.findFirst.mockResolvedValue({ messageId: 'msg_1' });
+    prisma.message.findUnique.mockResolvedValue({ senderId: 'u_b' });
+
+    await expect(
+      resolver.resolve({
+        engineSessionId: 'ses_1',
+        workerId: 'w_1',
+        workspaceId: 'ws_a',
+      }),
+    ).resolves.toEqual({ sessionId: 's_1', userId: 'u_b' });
+  });
+
+  it('session 不存在或不属于该 worker → null（fail-closed）', async () => {
+    prisma.session.findFirst.mockResolvedValue(null);
+    await expect(
+      resolver.resolve({
+        engineSessionId: 'ses_x',
+        workerId: 'w_1',
+        workspaceId: 'ws_a',
+      }),
+    ).resolves.toBeNull();
+
+    prisma.session.findFirst.mockResolvedValue({
+      id: 's_1',
+      taskId: null,
+      workerId: 'w_other',
+    });
+    await expect(
+      resolver.resolve({
+        engineSessionId: 'ses_1',
+        workerId: 'w_1',
+        workspaceId: 'ws_a',
+      }),
+    ).resolves.toBeNull();
+  });
+});
