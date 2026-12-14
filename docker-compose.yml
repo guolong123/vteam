@@ -3,7 +3,7 @@
 #
 # 四服务 + 一个一次性 init 服务：
 #   db      mysql:8（volume + healthcheck，compose 网络内互通，不映射宿主端口）
-#   init    一次性：prisma migrate deploy + seed（service_completed_successfully 门控 server）
+#   init    一次性：prisma migrate deploy + 计划员存量清理 + seed（service_completed_successfully 门控 server）
 #   server  NestJS（healthcheck /api/v1/health；宿主 13000 避开本地 dev 3000）
 #   web     Next.js standalone（build ARG 注入 API_PROXY_TARGET=http://server:3000；
 #           宿主 13001 避开本地 dev 3001）
@@ -45,7 +45,7 @@ services:
   init:
     build: ./server
     container_name: vteam-compose-init
-    command: sh -c "npx prisma migrate deploy && node dist/prisma/seed.js"
+    command: sh -c "npx prisma migrate deploy && node dist/prisma/remove-plan-mode.js && node dist/prisma/seed.js"
     environment: &server-env
       DATABASE_URL: mysql://root:${MYSQL_ROOT_PASSWORD:-vteam-root}@db:3306/vteam
     depends_on:
