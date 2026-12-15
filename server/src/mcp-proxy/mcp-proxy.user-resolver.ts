@@ -41,18 +41,8 @@ export class McpProxyUserResolver {
       return null;
     }
 
-    // 1. task 模式
-    if (session.taskId) {
-      const task = await this.prisma.task.findUnique({
-        where: { id: session.taskId },
-        select: { createdBy: true },
-      });
-      if (task?.createdBy) {
-        return { sessionId: session.id, userId: task.createdBy };
-      }
-    }
-
-    // 2. team 模式：当前运行轮次的消息发送者
+    // 1. 当前运行轮次的消息发送者：谁在这个会话里发起了这轮，就用谁的身份。
+    //    必须优先于 task.createdBy：任务通常由管理员创建，但实际对话/调用的是普通用户。
     const turn = await this.prisma.sessionTurn.findFirst({
       where: { sessionId: session.id, status: 'running' },
       orderBy: { seq: 'desc' },
@@ -61,10 +51,21 @@ export class McpProxyUserResolver {
     if (turn?.messageId) {
       const message = await this.prisma.message.findUnique({
         where: { id: turn.messageId },
-        select: { senderId: true },
+        select: { senderId: true, senderType: true },
       });
-      if (message?.senderId) {
+      if (message?.senderId && message.senderType === 'user') {
         return { sessionId: session.id, userId: message.senderId };
+      }
+    }
+
+    // 2. task 模式兜底：任务创建者
+    if (session.taskId) {
+      const task = await this.prisma.task.findUnique({
+        where: { id: session.taskId },
+        select: { createdBy: true },
+      });
+      if (task?.createdBy) {
+        return { sessionId: session.id, userId: task.createdBy };
       }
     }
 

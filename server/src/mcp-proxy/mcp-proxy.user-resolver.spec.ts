@@ -33,6 +33,30 @@ describe('McpProxyUserResolver', () => {
     ).resolves.toEqual({ sessionId: 's_1', userId: 'u_a' });
   });
 
+  it('task 模式有 running 轮次：优先当前消息发送者，而不是 Task.createdBy', async () => {
+    prisma.session.findFirst.mockResolvedValue({
+      id: 's_1',
+      taskId: 't_1',
+      workerId: 'w_1',
+      memberId: null,
+      teamMemberId: null,
+    });
+    prisma.sessionTurn.findFirst.mockResolvedValue({ messageId: 'msg_1' });
+    prisma.message.findUnique.mockResolvedValue({
+      senderId: 'u_member',
+      senderType: 'user',
+    });
+    prisma.task.findUnique.mockResolvedValue({ createdBy: 'u_admin' });
+
+    await expect(
+      resolver.resolve({
+        engineSessionId: 'ses_1',
+        workerId: 'w_1',
+        workspaceId: 'ws_a',
+      }),
+    ).resolves.toEqual({ sessionId: 's_1', userId: 'u_member' });
+  });
+
   it('team 模式：用当前 running 轮次的消息发送者', async () => {
     prisma.session.findFirst.mockResolvedValue({
       id: 's_1',
@@ -42,7 +66,10 @@ describe('McpProxyUserResolver', () => {
       teamMemberId: null,
     });
     prisma.sessionTurn.findFirst.mockResolvedValue({ messageId: 'msg_1' });
-    prisma.message.findUnique.mockResolvedValue({ senderId: 'u_b' });
+    prisma.message.findUnique.mockResolvedValue({
+      senderId: 'u_b',
+      senderType: 'user',
+    });
 
     await expect(
       resolver.resolve({

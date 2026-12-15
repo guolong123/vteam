@@ -194,6 +194,97 @@ describe('McpCredentialsService（定义 + 按主体存值）', () => {
     );
   });
 
+  it('resolveForCaller：按 [调用者空间, ws_system] 查询定义与值', async () => {
+    prisma.mcpCredentialDefinition.findFirst.mockResolvedValue({
+      id: 'mc_1',
+      name: 'ketadb_token',
+    });
+    prisma.mcpCredentialValue.findMany.mockResolvedValue([
+      {
+        id: 'mcv_platform',
+        scope: 'platform',
+        ownerId: '',
+        enabled: true,
+        expiresAt: null,
+        credentialRef: 'encrypted',
+        updatedAt: new Date(),
+      },
+    ]);
+
+    await service.resolveForCaller('mc_1', 'u_b', 'ws_b');
+
+    expect(prisma.mcpCredentialDefinition.findFirst).toHaveBeenCalledWith({
+      where: { id: 'mc_1', workspaceId: { in: ['ws_b', 'ws_system'] } },
+    });
+    expect(prisma.mcpCredentialValue.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          definitionId: 'mc_1',
+          workspaceId: { in: ['ws_b', 'ws_system'] },
+        },
+      }),
+    );
+  });
+
+  it('resolveForCaller：定义不在调用者空间/系统空间 → 报错', async () => {
+    prisma.mcpCredentialDefinition.findFirst.mockResolvedValue(null);
+    await expect(
+      service.resolveForCaller('mc_1', 'u_b', 'ws_b'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('resolveForCaller：多人 personal 各取各的（按 owner 命中）', async () => {
+    prisma.mcpCredentialDefinition.findFirst.mockResolvedValue({
+      id: 'mc_1',
+      name: 'ketadb_token',
+    });
+    prisma.mcpCredentialValue.findMany.mockResolvedValue([
+      {
+        id: 'mcv_a',
+        scope: 'personal',
+        ownerId: 'u_a',
+        enabled: true,
+        expiresAt: null,
+        credentialRef: 'encrypted',
+        updatedAt: new Date(),
+      },
+      {
+        id: 'mcv_b',
+        scope: 'personal',
+        ownerId: 'u_b',
+        enabled: true,
+        expiresAt: null,
+        credentialRef: 'encrypted',
+        updatedAt: new Date(),
+      },
+    ]);
+
+    const resolved = await service.resolveForCaller('mc_1', 'u_b', 'ws_a');
+    expect(resolved.valueId).toBe('mcv_b');
+  });
+
+  it('resolveForCaller：平台值可被任意空间使用', async () => {
+    prisma.mcpCredentialDefinition.findFirst.mockResolvedValue({
+      id: 'mc_1',
+      name: 'ketadb_token',
+    });
+    prisma.mcpCredentialValue.findMany.mockResolvedValue([
+      {
+        id: 'mcv_platform',
+        scope: 'platform',
+        ownerId: '',
+        enabled: true,
+        expiresAt: null,
+        credentialRef: 'encrypted',
+        updatedAt: new Date(),
+      },
+    ]);
+
+    const resolved = await service.resolveForCaller('mc_1', 'u_b', 'ws_b');
+    expect(resolved.scope).toBe('platform');
+    expect(resolved.valueId).toBe('mcv_platform');
+  });
+
   it('renderTemplates：每个变量独立解析并单次替换', async () => {
     prisma.mcpCredentialDefinition.findFirst.mockResolvedValue({
       id: 'mc_1',
