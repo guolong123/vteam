@@ -58,7 +58,26 @@ export class McpProxyUserResolver {
       }
     }
 
-    // 2. task 模式兜底：任务创建者
+    // 2. 团队级固定身份（兜底）：仅在无 running 轮次时使用，避免覆盖活跃用户。
+    const teamId = session.teamId ?? session.currentTeamId;
+    if (teamId) {
+      const team = await this.prisma.team.findUnique({
+        where: { id: teamId },
+        select: { mcpIdentityUserId: true },
+      });
+      const fixedUserId = team?.mcpIdentityUserId;
+      if (fixedUserId) {
+        const fixedUser = await this.prisma.user.findUnique({
+          where: { id: fixedUserId },
+          select: { id: true, enabled: true },
+        });
+        if (fixedUser?.enabled) {
+          return { sessionId: session.id, userId: fixedUser.id };
+        }
+      }
+    }
+
+    // 3. task 模式兜底：任务创建者
     if (session.taskId) {
       const task = await this.prisma.task.findUnique({
         where: { id: session.taskId },
@@ -69,7 +88,7 @@ export class McpProxyUserResolver {
       }
     }
 
-    // 3. 兜底：席位对应的 member 创建者，再兜底 session.memberId
+    // 4. 兜底：席位对应的 member 创建者，再兜底 session.memberId
     const memberId = session.memberId;
     if (memberId) {
       const member = await this.prisma.member.findUnique({

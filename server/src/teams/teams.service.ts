@@ -722,6 +722,32 @@ export class TeamsService implements OnModuleInit {
         data.mainAgentMemberId = member.id;
       }
     }
+    if (dto.mcpIdentityUserId !== undefined) {
+      const uid = dto.mcpIdentityUserId?.trim() || null;
+      if (uid) {
+        const user = await this.prisma.user.findUnique({
+          where: { id: uid },
+          select: { id: true, enabled: true },
+        });
+        if (!user || !user.enabled) {
+          throw new BadRequestException({
+            code: TEAM_ERRORS.USER_NOT_FOUND,
+            message: `MCP 固定身份用户 ${uid} 不存在或已禁用`,
+          });
+        }
+        const membership = await this.prisma.teamUserMember.findUnique({
+          where: { teamId_userId: { teamId: id, userId: uid } },
+          select: { id: true },
+        });
+        if (!membership) {
+          throw new BadRequestException({
+            code: TEAM_ERRORS.MEMBER_NOT_FOUND,
+            message: 'MCP 固定身份必须是该团队的用户成员',
+          });
+        }
+      }
+      data.mcpIdentityUserId = uid;
+    }
     if (Object.keys(data).length === 0) {
       return this.findOne(id);
     }
@@ -2042,6 +2068,8 @@ export class TeamsService implements OnModuleInit {
       // 团队级首选 worker（null = 自动调度）；成员级选择优先于本值（见 worker-dispatcher 两级 resolver）。
       // 缺此字段会让页面上的选择被空值悄悄覆盖（既有陷阱，tasks.service.ts 亦有同形注释）。
       preferredWorkerId: team.preferredWorkerId ?? null,
+      // MCP 固定身份（团队级兜底；null = 不固定）。缺此字段会让设置页选择被空值覆盖。
+      mcpIdentityUserId: (team as any).mcpIdentityUserId ?? null,
       defaultModelId: (team as any).defaultModelId ?? null,
       maxConcurrentTasks: team.maxConcurrentTasks ?? null,
       activeTaskCount,

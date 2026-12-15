@@ -202,6 +202,9 @@ model Team {
   defaultModelId     String?   @map("default_model_id")
   /// 并行任务并发上限（并行任务计划 D1）：NULL = 不限；start 时校验活跃占用（in_progress+blocked）。
   maxConcurrentTasks Int?      @map("max_concurrent_tasks")
+  /// MCP 固定身份用户（团队级兜底；NULL = 不固定，按调用者/任务创建者解析）。
+  /// 软引用 users.id：不建 FK，用户删除后解析侧按“不存在”跳过。
+  mcpIdentityUserId  String?   @map("mcp_identity_user_id")
   version            Int       @default(0) @map("version")
   createdBy          String    @map("created_by")
   createdAt          DateTime  @default(now()) @map("created_at")

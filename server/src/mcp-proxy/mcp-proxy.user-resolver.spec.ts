@@ -9,6 +9,8 @@ describe('McpProxyUserResolver', () => {
     message: { findUnique: jest.fn() },
     member: { findUnique: jest.fn() },
     teamMember: { findUnique: jest.fn() },
+    team: { findUnique: jest.fn() },
+    user: { findUnique: jest.fn() },
   };
   const resolver = new McpProxyUserResolver(prisma as unknown as PrismaService);
 
@@ -47,6 +49,54 @@ describe('McpProxyUserResolver', () => {
       senderType: 'user',
     });
     prisma.task.findUnique.mockResolvedValue({ createdBy: 'u_admin' });
+
+    await expect(
+      resolver.resolve({
+        engineSessionId: 'ses_1',
+        workerId: 'w_1',
+        workspaceId: 'ws_a',
+      }),
+    ).resolves.toEqual({ sessionId: 's_1', userId: 'u_member' });
+  });
+
+  it('无 running 轮次：团队固定身份优先于 task 创建者', async () => {
+    prisma.session.findFirst.mockResolvedValue({
+      id: 's_1',
+      taskId: 't_1',
+      teamId: 'tm_1',
+      workerId: 'w_1',
+      memberId: null,
+      teamMemberId: null,
+    });
+    prisma.sessionTurn.findFirst.mockResolvedValue(null);
+    prisma.team.findUnique.mockResolvedValue({ mcpIdentityUserId: 'u_fixed' });
+    prisma.user.findUnique.mockResolvedValue({ id: 'u_fixed', enabled: true });
+    prisma.task.findUnique.mockResolvedValue({ createdBy: 'u_admin' });
+
+    await expect(
+      resolver.resolve({
+        engineSessionId: 'ses_1',
+        workerId: 'w_1',
+        workspaceId: 'ws_a',
+      }),
+    ).resolves.toEqual({ sessionId: 's_1', userId: 'u_fixed' });
+  });
+
+  it('running 轮次优先于团队固定身份', async () => {
+    prisma.session.findFirst.mockResolvedValue({
+      id: 's_1',
+      taskId: null,
+      teamId: 'tm_1',
+      workerId: 'w_1',
+      memberId: null,
+      teamMemberId: null,
+    });
+    prisma.sessionTurn.findFirst.mockResolvedValue({ messageId: 'msg_1' });
+    prisma.message.findUnique.mockResolvedValue({
+      senderId: 'u_member',
+      senderType: 'user',
+    });
+    prisma.team.findUnique.mockResolvedValue({ mcpIdentityUserId: 'u_fixed' });
 
     await expect(
       resolver.resolve({
