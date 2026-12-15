@@ -2,7 +2,7 @@
 
 import { Icon } from "@/src/components/ui/icon";
 
-import { CreateSpaceHint, SpaceBadge } from "@/src/components/ui/space-badge";
+import { CreateSpaceHint } from "@/src/components/ui/space-badge";
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
@@ -231,7 +231,6 @@ function GitRepoRow({ repo, grants, isAdmin, onConfigure, onDelete }: { repo: Gi
           <span data-testid="git-repo-origin" style={{ fontSize: fontSize.xs, color: neutral[500], fontFamily: fontFamily.mono, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
             {parsed.owner ? `${parsed.owner} · ${parsed.host}` : parsed.host || repo.repoUrl}
           </span>
-          <SpaceBadge workspaceId={repo.workspaceId} />
         </span>
       </span>
       <span style={REPO_COLS.auth}><AuthTypeBadge authType={repo.authType} /></span>
