@@ -41,7 +41,43 @@ export class McpProxyUserResolver {
       return null;
     }
 
-    // 1. task 模式
+    // 1. 当前运行轮次的消息发送者：谁在这个会话里发起了这轮，就用谁的身份。
+    //    必须优先于 task.createdBy：任务通常由管理员创建，但实际对话/调用的是普通用户。
+    const turn = await this.prisma.sessionTurn.findFirst({
+      where: { sessionId: session.id, status: 'running' },
+      orderBy: { seq: 'desc' },
+      select: { messageId: true },
+    });
+    if (turn?.messageId) {
+      const message = await this.prisma.message.findUnique({
+        where: { id: turn.messageId },
+        select: { senderId: true, senderType: true },
+      });
+      if (message?.senderId && message.senderType === 'user') {
+        return { sessionId: session.id, userId: message.senderId };
+      }
+    }
+
+    // 2. 团队级固定身份（兜底）：仅在无 running 轮次时使用，避免覆盖活跃用户。
+    const teamId = session.teamId ?? session.currentTeamId;
+    if (teamId) {
+      const team = await this.prisma.team.findUnique({
+        where: { id: teamId },
+        select: { mcpIdentityUserId: true },
+      });
+      const fixedUserId = team?.mcpIdentityUserId;
+      if (fixedUserId) {
+        const fixedUser = await this.prisma.user.findUnique({
+          where: { id: fixedUserId },
+          select: { id: true, enabled: true },
+        });
+        if (fixedUser?.enabled) {
+          return { sessionId: session.id, userId: fixedUser.id };
+        }
+      }
+    }
+
+    // 3. task 模式兜底：任务创建者
     if (session.taskId) {
       const task = await this.prisma.task.findUnique({
         where: { id: session.taskId },
@@ -52,23 +88,7 @@ export class McpProxyUserResolver {
       }
     }
 
-    // 2. team 模式：当前运行轮次的消息发送者
-    const turn = await this.prisma.sessionTurn.findFirst({
-      where: { sessionId: session.id, status: 'running' },
-      orderBy: { seq: 'desc' },
-      select: { messageId: true },
-    });
-    if (turn?.messageId) {
-      const message = await this.prisma.message.findUnique({
-        where: { id: turn.messageId },
-        select: { senderId: true },
-      });
-      if (message?.senderId) {
-        return { sessionId: session.id, userId: message.senderId };
-      }
-    }
-
-    // 3. 兜底：席位对应的 member 创建者，再兜底 session.memberId
+    // 4. 兜底：席位对应的 member 创建者，再兜底 session.memberId
     const memberId = session.memberId;
     if (memberId) {
       const member = await this.prisma.member.findUnique({

@@ -82,6 +82,8 @@ export interface TeamDto {
   mainAgentMemberId: string | null;
   /** 团队级首选 worker id（null = 自动调度到任意可用节点；节点删除后为悬空软引用）。 */
   preferredWorkerId?: string | null;
+  /** MCP 固定身份用户 id（团队级兜底；null = 不固定）。 */
+  mcpIdentityUserId?: string | null;
   /** 群聊默认模型（md_ 目录行 id）；成员级默认模型优先。 */
   defaultModelId?: string | null;
   version: number;
@@ -130,6 +132,8 @@ export interface UpdateTeamPayload {
   mainAgentMemberId?: string | null;
   /** 团队级首选 worker id（显式 null / 空串 = 清除选择，回自动调度；弱校验不校验节点存在性）。 */
   preferredWorkerId?: string | null;
+  /** MCP 固定身份用户 id（团队级兜底；null 清空）。 */
+  mcpIdentityUserId?: string | null;
   version?: number;
 }
 

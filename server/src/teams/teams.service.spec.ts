@@ -821,6 +821,43 @@ describe('TeamsService', () => {
       expect(result.managedMode).toBe(true);
     });
 
+    it('PATCH mcpIdentityUserId：校验用户存在且是团队用户成员，并回吐到 DTO', async () => {
+      prisma.team.findUnique
+        .mockResolvedValueOnce(teamRow({ version: 0 }))
+        .mockResolvedValueOnce(
+          teamRow({ mcpIdentityUserId: 'u_admin', version: 1 }),
+        );
+      prisma.team.updateMany.mockResolvedValue({ count: 1 });
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'u_admin',
+        enabled: true,
+      });
+      prisma.teamUserMember.findUnique.mockResolvedValue({ id: 'tum_1' });
+
+      const result: any = await service.update('tm_0000000001', {
+        mcpIdentityUserId: 'u_admin',
+        version: 0,
+      } as any);
+
+      expect(prisma.team.updateMany).toHaveBeenCalledWith({
+        where: { id: 'tm_0000000001', version: 0 },
+        data: expect.objectContaining({ mcpIdentityUserId: 'u_admin' }),
+      });
+      expect(result.mcpIdentityUserId).toBe('u_admin');
+    });
+
+    it('PATCH mcpIdentityUserId：用户不是团队成员 → 400', async () => {
+      prisma.team.findUnique.mockResolvedValue(teamRow({ version: 0 }));
+      prisma.user.findUnique.mockResolvedValue({ id: 'u_x', enabled: true });
+      prisma.teamUserMember.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.update('tm_0000000001', {
+          mcpIdentityUserId: 'u_x',
+        } as any),
+      ).rejects.toThrow(BadRequestException);
+    });
+
     it('PATCH name/description/reuseSession 成功并 version+1 + 广播', async () => {
       prisma.team.findUnique.mockResolvedValue(teamRow({ version: 3 }));
       prisma.team.update.mockResolvedValue(

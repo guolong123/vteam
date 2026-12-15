@@ -70,4 +70,14 @@ export class UpdateTeamDto {
   @IsOptional()
   @IsInt()
   version?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'MCP 固定身份用户 id（团队级兜底；null 清空）。仅在无 running 轮次时使用。',
+  })
+  @IsOptional()
+  @ValidateIf((o) => o.mcpIdentityUserId !== null)
+  @IsString()
+  @MaxLength(191)
+  mcpIdentityUserId?: string | null;
 }

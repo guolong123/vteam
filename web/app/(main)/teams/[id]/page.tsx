@@ -44,6 +44,14 @@ interface ApiWorkerRow {
   status: string;
 }
 
+/** GET /users 条目（MCP 固定身份选择器只需要展示字段）。 */
+interface WorkspaceUserRow {
+  id: string;
+  username: string;
+  displayName: string;
+  enabled: boolean;
+}
+
 function toAvatarRole(role: string | null): RoleKey {
   return role && (ROLE_KEYS as readonly string[]).includes(role as RoleKey) ? (role as RoleKey) : "developer";
 }
@@ -186,6 +194,16 @@ export default function TeamDetailPage() {
     enabled: !!id,
   });
   const workers = workersQuery.data ?? [];
+  // MCP 固定身份候选：当前空间用户，再按团队成员过滤（与 user-members 同一查询键）
+  const usersQuery = useQuery({
+    queryKey: ["workspace-users"],
+    queryFn: () =>
+      api.get<{ items: WorkspaceUserRow[] }>("/users", {
+        query: { page: 1, pageSize: 200 },
+      }),
+    enabled: !!id,
+    staleTime: 60_000,
+  });
   // 在线优先 + 展示名排序（与 agents 页/模型页同一惯例）
   const sortedWorkers = [...workers].sort((a, b) => {
     if (a.status !== "offline" && b.status === "offline") return -1;
@@ -241,7 +259,7 @@ export default function TeamDetailPage() {
   const deletable = !!team;
 
   const patchMutation = useMutation({
-    mutationFn: (payload: { name?: string; description?: string | null; reuseSession?: boolean; mainAgentMemberId?: string | null; preferredWorkerId?: string | null }) =>
+    mutationFn: (payload: { name?: string; description?: string | null; reuseSession?: boolean; mainAgentMemberId?: string | null; preferredWorkerId?: string | null; mcpIdentityUserId?: string | null }) =>
       teamsApi.update(id, { ...payload, version: team?.version }),
   });
 
@@ -282,8 +300,18 @@ export default function TeamDetailPage() {
     }
   };
 
-  const handleSaveName = async () => {
-    if (!team || editName.trim() === team.name && editDesc.trim() === (team.description ?? "")) return;
+  const handleSetMcpIdentity = async (userId: string) => {
+    setActionError(null);
+    try {
+      await patchMutation.mutateAsync({ mcpIdentityUserId: userId || null });
+      queryClient.invalidateQueries({ queryKey: ["team", id] });
+      queryClient.invalidateQueries({ queryKey: ["teams"] });
+    } catch (err) {
+      setActionError(isApiError(err) ? err.message : "更新 MCP 固定身份失败");
+    }
+  };
+
+  const handleSaveName = async () => {    if (!team || editName.trim() === team.name && editDesc.trim() === (team.description ?? "")) return;
     if (!editName.trim()) { setActionError("团队名称不能为空"); return; }
     setActionError(null);
     try {
@@ -468,6 +496,43 @@ export default function TeamDetailPage() {
           </select>
           <span style={{ fontSize: fontSize.xs, color: neutral[500], flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             未选则自动调度到任意可用节点；成员可在会话页覆盖
+          </span>
+        </div>
+        <div data-testid="team-mcp-identity-section" style={{ display: "flex", alignItems: "center", gap: space.md, paddingTop: space.md, borderTop: `1px dashed ${neutral[200]}` }}>
+          <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[700], whiteSpace: "nowrap" }}>MCP 固定身份</span>
+          <select
+            data-testid="team-mcp-identity-select"
+            value={team.mcpIdentityUserId ?? ""}
+            disabled={patchMutation.isPending}
+            onChange={(e) => handleSetMcpIdentity(e.target.value)}
+            aria-label="团队 MCP 固定身份（无轮次时兜底）"
+            style={{
+              fontFamily: fontFamily.body,
+              fontSize: fontSize.sm,
+              color: neutral[800],
+              backgroundColor: "var(--color-surface)",
+              border: `1px solid ${neutral[300]}`,
+              borderRadius: radius.md,
+              padding: `${space.xs}px ${space.sm}px`,
+              cursor: "pointer",
+              minWidth: 220,
+            }}
+          >
+            <option value="">不固定（按调用者解析）</option>
+            {team.mcpIdentityUserId &&
+              !(usersQuery.data?.items ?? []).some((u) => u.id === team.mcpIdentityUserId) && (
+                <option value={team.mcpIdentityUserId}>{team.mcpIdentityUserId}</option>
+              )}
+            {(usersQuery.data?.items ?? [])
+              .filter((u) => (team.userMembers ?? []).some((m) => m.userId === u.id))
+              .map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.displayName || u.username}
+                </option>
+              ))}
+          </select>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500], flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            仅在当前没有 running 轮次时兜底；固定后 MCP 调用使用该用户的 personal 凭证
           </span>
         </div>
       </section>

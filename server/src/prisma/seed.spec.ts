@@ -48,6 +48,7 @@ const mockPrisma = {
   mcpServer: {
     upsert: jest.fn().mockResolvedValue({}),
     findUnique: jest.fn().mockResolvedValue(null),
+    findMany: jest.fn().mockResolvedValue([]),
     update: jest.fn().mockResolvedValue({}),
     updateMany: jest.fn().mockResolvedValue({ count: 0 }),
   },
@@ -599,5 +600,31 @@ describe('seed（模板 Agent 预置 + 角色策略）', () => {
       expect(call[0].create.role).toBe('owner');
       expect(call[0].update).toEqual({});
     }
+  });
+
+  it('工具归一系统空间只搬内置/平台 MCP，空间自建 MCP 不搬（防唯一键冲突）', async () => {
+    mockPrisma.mcpServer.findMany.mockResolvedValue([
+      { id: 'ms_vteam', name: 'vteam' },
+      { id: 'ms_platform_other', name: 'swagger' },
+    ]);
+    await main();
+
+    expect(mockPrisma.tool.updateMany).toHaveBeenCalledWith({
+      where: {
+        OR: [
+          { source: 'builtin' },
+          {
+            mcpServer: {
+              in: ['ms_vteam', 'vteam', 'ms_platform_other', 'swagger'],
+            },
+          },
+        ],
+      },
+      data: { workspaceId: 'ws_system' },
+    });
+    expect(mockPrisma.mcpServer.updateMany).toHaveBeenCalledWith({
+      where: { name: { in: ['vteam', 'vteam-api'] } },
+      data: { workspaceId: 'ws_system' },
+    });
   });
 });
