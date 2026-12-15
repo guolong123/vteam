@@ -3032,10 +3032,25 @@ function TeamRuntimeConfig({ team }: { team: any }) {
       ),
     enabled: !!team?.id,
   });
+  const usersQuery = useQuery({
+    queryKey: ["workspace-users"],
+    queryFn: () =>
+      api.get<{
+        items: Array<{
+          id: string;
+          username: string;
+          displayName: string;
+          enabled: boolean;
+        }>;
+      }>("/users", { query: { page: 1, pageSize: 200 } }),
+    enabled: !!team?.id,
+    staleTime: 60_000,
+  });
   const save = useMutation({
     mutationFn: (payload: {
       defaultModelId?: string | null;
       preferredWorkerId?: string | null;
+      mcpIdentityUserId?: string | null;
     }) => teamsApi.update(team.id, payload),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["team", team.id] });
@@ -3095,6 +3110,43 @@ function TeamRuntimeConfig({ team }: { team: any }) {
               label: `${w.name ?? w.id}${w.status !== "online" ? "（离线）" : ""}`,
               keywords: w.name ?? w.id,
             })),
+          ]}
+        />
+      </label>
+      <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+        <span style={{ fontSize: 10, color: neutral[400] }}>
+          MCP 固定身份（无轮次时兜底）
+        </span>
+        <SearchableSelect
+          testId="team-mcp-identity"
+          value={team.mcpIdentityUserId ?? ""}
+          onChange={(v) => save.mutate({ mcpIdentityUserId: v || null })}
+          placeholder="不固定（按调用者解析）"
+          searchPlaceholder="搜索团队成员"
+          options={[
+            { value: "", label: "不固定（按调用者解析）" },
+            ...(team.mcpIdentityUserId &&
+            !(usersQuery.data?.items ?? []).some(
+              (u) => u.id === team.mcpIdentityUserId,
+            )
+              ? [
+                  {
+                    value: team.mcpIdentityUserId,
+                    label: team.mcpIdentityUserId,
+                  },
+                ]
+              : []),
+            ...(usersQuery.data?.items ?? [])
+              .filter((u) =>
+                (team.userMembers ?? []).some(
+                  (m: { userId: string }) => m.userId === u.id,
+                ),
+              )
+              .map((u) => ({
+                value: u.id,
+                label: u.displayName || u.username,
+                keywords: `${u.username} ${u.displayName}`,
+              })),
           ]}
         />
       </label>
