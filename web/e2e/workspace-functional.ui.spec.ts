@@ -97,7 +97,12 @@ test.describe.serial("用户视角功能验收", () => {
       .getByTestId(/^workspace-row-/)
       .filter({ hasText: sharedSpace })
       .click();
-    await page.getByTestId("workspace-invite-userid").fill("u_seed_member");
+    await expect(
+      page
+        .getByTestId("workspace-invite-userid")
+        .locator('option[value="u_seed_member"]'),
+    ).toHaveCount(1, { timeout: 15_000 });
+    await page.getByTestId("workspace-invite-userid").selectOption("u_seed_member");
     await page.getByTestId("workspace-invite-submit").click();
     await expect(page.getByTestId("workspace-notice")).toContainText("已加入");
     await expect(

@@ -108,6 +108,17 @@ export class WorkspacesController {
     return this.workspaces.issueWorkerJoinToken(user.id, id);
   }
 
+  @Get(':id/invite-candidates')
+  @ApiOperation({
+    summary: '可邀请用户候选（owner/admin：未加入该空间的全平台用户）',
+  })
+  listInviteCandidates(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.workspaces.listInviteCandidates(user.id, id);
+  }
+
   @Get(':id/members')
   @ApiOperation({ summary: '空间成员列表' })
   listMembers(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {

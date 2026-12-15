@@ -417,6 +417,29 @@ export class WorkspacesService {
     return rows;
   }
 
+  /**
+   * 可邀请用户候选（owner/admin）：全平台启用中、且尚未加入该空间的用户。
+   *
+   * 不能复用 GET /users：该端点按「当前空间成员」过滤，新空间里只剩创建者自己，
+   * 导致邀请下拉恒为空；邀请语义应是「把平台上的用户拉进本空间」。
+   */
+  async listInviteCandidates(actorId: string, workspaceId: string) {
+    await this.assertManager(actorId, workspaceId);
+    const members = await this.prisma.workspaceMember.findMany({
+      where: { workspaceId },
+      select: { userId: true },
+    });
+    const memberIds = members.map((m) => m.userId);
+    return this.prisma.user.findMany({
+      where: {
+        enabled: true,
+        ...(memberIds.length ? { id: { notIn: memberIds } } : {}),
+      },
+      select: { id: true, username: true, displayName: true, enabled: true },
+      orderBy: [{ displayName: 'asc' }, { username: 'asc' }],
+    });
+  }
+
   /** 邀请成员（owner/admin；需目标用户存在且未加入）。 */
   async addMember(
     actorId: string,

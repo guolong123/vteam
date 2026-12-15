@@ -366,15 +366,17 @@ export default function WorkspacesPage() {
     !selected.isSystem &&
     ["owner", "admin"].includes(selected.role ?? "");
 
-  // 邀请成员的候选用户（GET /users 由租户中间件按当前空间过滤）
+  // 邀请成员的候选用户：全平台未加入该空间的启用用户（owner/admin 可查）
   const usersQuery = useQuery({
-    queryKey: ["workspace-users"],
-    queryFn: () =>
-      api.get<{ items: UserOptionRow[] }>("/users", {
-        query: { page: 1, pageSize: 200 },
-      }),
-    enabled: canManage,
-    staleTime: 60_000,
+    queryKey: ["workspace-invite-candidates", selected?.id],
+    queryFn: async () => {
+      const data = await api.get<
+        UserOptionRow[] | { items: UserOptionRow[] }
+      >(`/workspaces/${selected?.id}/invite-candidates`);
+      return Array.isArray(data) ? data : (data.items ?? []);
+    },
+    enabled: canManage && !!selected,
+    staleTime: 30_000,
   });
 
   // toast 4s 自动消失
@@ -431,6 +433,10 @@ export default function WorkspacesPage() {
       await queryClient.invalidateQueries({
         queryKey: ["workspace-members", selected?.id],
       });
+      await queryClient.invalidateQueries({
+        queryKey: ["workspace-invite-candidates", selected?.id],
+      });
+      setInviteUserId("");
     }, "成员已加入");
 
   const handleRemove = (userId: string) =>
@@ -479,7 +485,7 @@ export default function WorkspacesPage() {
     () => new Set((membersQuery.data ?? []).map((m) => m.userId)),
     [membersQuery.data],
   );
-  const invitableUsers = (usersQuery.data?.items ?? []).filter(
+  const invitableUsers = (usersQuery.data ?? []).filter(
     (u) => u.enabled && !memberUserIds.has(u.id),
   );
 
