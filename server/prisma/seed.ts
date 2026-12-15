@@ -2224,13 +2224,39 @@ allowed-tools:
   await prisma.skill.updateMany({
     data: { workspaceId: SEED_WORKSPACE.SYSTEM },
   });
+  // 只搬平台自带的工具：内置工具 + 挂在平台 MCP server（vteam/vteam-api，
+  // 或已在系统空间）下的 MCP 工具。
+  // 空间自建的 MCP（devops 等）及其工具必须留在原空间：全量 updateMany 会把
+  // 不同空间的同 action 行挤到同一 (workspace_id, action)，撞唯一键让 seed 失败。
+  const platformMcpRows = await prisma.mcpServer.findMany({
+    where: {
+      OR: [
+        { name: { in: ['vteam', 'vteam-api'] } },
+        { workspaceId: SEED_WORKSPACE.SYSTEM },
+      ],
+    },
+    select: { id: true, name: true },
+  });
+  const platformMcpRefs = [
+    ...new Set(platformMcpRows.flatMap((s) => [s.id, s.name])),
+  ];
   await prisma.tool.updateMany({
+    where: {
+      OR: [
+        { source: 'builtin' },
+        ...(platformMcpRefs.length > 0
+          ? [{ mcpServer: { in: platformMcpRefs } }]
+          : []),
+      ],
+    },
     data: { workspaceId: SEED_WORKSPACE.SYSTEM },
   });
   await prisma.executionPolicy.updateMany({
     data: { workspaceId: SEED_WORKSPACE.SYSTEM },
   });
+  // 平台内置 MCP server 归系统空间；空间自建 MCP 保持原空间。
   await prisma.mcpServer.updateMany({
+    where: { name: { in: ['vteam', 'vteam-api'] } },
     data: { workspaceId: SEED_WORKSPACE.SYSTEM },
   });
 
