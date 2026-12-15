@@ -113,8 +113,14 @@ function MemberRow({
               <button type="button" data-testid="set-main-agent" onClick={onSetMain} style={{ border: "none", background: "none", color: neutral[500], cursor: "pointer", padding: 0, fontSize: 12, fontWeight: 600, fontFamily: fontFamily.body }}>设为主</button>
             )}
           </div>
-          <span style={{ fontSize: 12, color: neutral[500], fontFamily: fontFamily.mono, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 340 }}>
-            {member.agent?.name ?? member.agentId} · {member.id}
+          <span
+            title={member.id}
+            style={{ fontSize: 12, color: neutral[500], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 340 }}
+          >
+            {member.agent?.name ?? member.agentId}
+            {member.alias && member.alias !== (member.agent?.name ?? member.agentId)
+              ? ` · ${member.alias}`
+              : ""}
           </span>
         </div>
         <span style={{ flex: 1 }} />
@@ -445,7 +451,6 @@ export default function TeamDetailPage() {
         </div>
         <textarea data-testid="team-desc-edit" value={editDesc} onChange={(e) => setEditDesc(e.target.value)} rows={1} placeholder="添加团队描述…" aria-label="团队描述" style={{ width: "100%", boxSizing: "border-box", padding: `6px ${space.sm}px`, borderRadius: radius.sm, border: "1px solid transparent", backgroundColor: "transparent", fontSize: fontSize.sm, color: neutral[500],resize: "none", lineHeight: 1.6, fontFamily: fontFamily.body }} onFocus={(e) => { e.currentTarget.style.borderColor = neutral[200]; }} onBlur={(e) => { e.currentTarget.style.borderColor = "transparent"; }} />
         <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap", fontSize: 12, color: neutral[500] }}>
-          <span style={{ fontFamily: fontFamily.mono, backgroundColor: neutral[50], border: `1px solid ${neutral[200]}`, borderRadius: radius.sm, padding: "1px 6px" }}>{team.id}</span>
           <span>v{team.version}</span>
           <span>{new Date(team.updatedAt).toLocaleString()}</span>
           <span style={{ color: "var(--color-accent-text)", fontWeight: 600 }}>{team.members.length} 成员</span>
@@ -614,7 +619,7 @@ export default function TeamDetailPage() {
                   <div style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[900], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {(team as unknown as { currentTaskTitle?: string | null }).currentTaskTitle ?? "任务"}
                   </div>
-                  <div style={{ fontFamily: fontFamily.mono, fontSize: 12, color: neutral[500], marginTop: 2 }}>{team.currentTaskId}</div>
+
                 </div>
               ) : (
                 <div data-testid="no-current-task" style={{ fontSize: fontSize.sm, color: neutral[500] }}>暂无进行中任务（空闲）</div>

@@ -2,7 +2,7 @@
  * 团队用户成员管理（极简）
  * =============================================
  * 独立于 Agent 成员区（MemberRow）：用户成员是团队级概念，
- * 仅展示 TeamDto.userMembers（id/userId/role/joinedAt）+ 按用户 ID 添加/移除。
+ * 仅展示 TeamDto.userMembers（id/userId/role/joinedAt/user）+ 按用户选择添加/移除。
  * 无邀请/审批流；失败行内展示，不做路由跳转。
  */
 import { useMemo, useState } from "react";
@@ -70,7 +70,11 @@ function UserMemberRow({
           fontFamily: fontFamily.body,
         }}
       >
-        {(member.userId.slice(0, 1) || "?").toUpperCase()}
+        {(
+          member.user?.displayName ||
+          member.user?.username ||
+          member.userId
+        ).slice(0, 1).toUpperCase()}
       </span>
       <span
         data-testid="user-member-id"
@@ -85,7 +89,9 @@ function UserMemberRow({
           minWidth: 0,
         }}
       >
-        {member.userId}
+        {member.user
+          ? `${member.user.displayName || member.user.username}（${member.user.username}）`
+          : member.userId}
       </span>
       <span
         data-testid="user-member-role"
