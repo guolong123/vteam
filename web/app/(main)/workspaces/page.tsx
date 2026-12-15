@@ -53,6 +53,13 @@ interface MemberRow {
   user: { id: string; username: string; displayName: string; enabled: boolean };
 }
 
+interface UserOptionRow {
+  id: string;
+  username: string;
+  displayName: string;
+  enabled: boolean;
+}
+
 interface AdminWorkspaceRow {
   id: string;
   name: string;
@@ -299,6 +306,17 @@ export default function WorkspacesPage() {
     !selected.isSystem &&
     ["owner", "admin"].includes(selected.role ?? "");
 
+  // 邀请成员的候选用户（GET /users 由租户中间件按当前空间过滤）
+  const usersQuery = useQuery({
+    queryKey: ["workspace-users"],
+    queryFn: () =>
+      api.get<{ items: UserOptionRow[] }>("/users", {
+        query: { page: 1, pageSize: 200 },
+      }),
+    enabled: canManage,
+    staleTime: 60_000,
+  });
+
   // toast 4s 自动消失
   useEffect(() => {
     if (!toast) return;
@@ -391,6 +409,13 @@ export default function WorkspacesPage() {
   }, [allSpaces, allSpaceQuery]);
   const visibleAllSpaces = filteredAllSpaces.slice(0, allSpaceLimit);
   const readOnlyView = !!viewWorkspace;
+  const memberUserIds = useMemo(
+    () => new Set((membersQuery.data ?? []).map((m) => m.userId)),
+    [membersQuery.data],
+  );
+  const invitableUsers = (usersQuery.data?.items ?? []).filter(
+    (u) => u.enabled && !memberUserIds.has(u.id),
+  );
 
   const systemWorkspace = workspaces.find((w) => w.isSystem);
   // 当前空间置顶 → 系统空间 → 其余（按名称）；默认折叠，避免空间多时把成员/迁移区推到很下面
@@ -735,14 +760,28 @@ export default function WorkspacesPage() {
             </div>
             {canManage ? (
               <div style={{ display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap" }}>
-                <input
+                <select
                   data-testid="workspace-invite-userid"
-                  style={{ ...inputStyle, width: 190 }}
-                  placeholder={readOnlyView ? "只读视图下不可邀请" : "用户 id（如 u_0000000002）"}
+                  style={{ ...inputStyle, width: 220 }}
                   value={inviteUserId}
-                  disabled={readOnlyView}
+                  disabled={readOnlyView || usersQuery.isLoading}
                   onChange={(e) => setInviteUserId(e.target.value)}
-                />
+                >
+                  <option value="">
+                    {usersQuery.isLoading
+                      ? "加载用户…"
+                      : usersQuery.isError
+                        ? "用户列表加载失败"
+                        : invitableUsers.length === 0
+                          ? "本空间没有可邀请的用户"
+                          : "选择用户…"}
+                  </option>
+                  {invitableUsers.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.displayName || u.username}（{u.username}）
+                    </option>
+                  ))}
+                </select>
                 <select
                   data-testid="workspace-invite-role"
                   style={{ ...inputStyle, width: 110 }}
@@ -884,13 +923,19 @@ export default function WorkspacesPage() {
               value={relocId}
               onChange={(e) => setRelocId(e.target.value)}
             />
-            <input
+            <select
               data-testid="reloc-target"
               style={inputStyle}
-              placeholder="目标空间 id（ws_system = 共享）"
               value={relocTarget}
               onChange={(e) => setRelocTarget(e.target.value)}
-            />
+            >
+              <option value="">目标空间…</option>
+              {allSpaces.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.isSystem ? "平台共享（" + w.name + "）" : w.name} · {w.id}
+                </option>
+              ))}
+            </select>
             <input
               data-testid="reloc-reason"
               style={inputStyle}
