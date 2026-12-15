@@ -781,6 +781,104 @@ export class WorkspacesService {
     return worker?.workspaceId;
   }
 
+  /**
+   * 可迁移资源候选（管理员）：按资源类型返回跨全部空间的「名称 + 所属空间」，
+   * 供工作台迁移表单下拉选择，避免手输内部 ID。
+   */
+  async listRelocationCandidates(type: string): Promise<
+    Array<{
+      id: string;
+      name: string;
+      workspaceId: string;
+      workspaceName: string;
+    }>
+  > {
+    if (!RELOCATABLE_RESOURCE_TYPES.includes(type as RelocatableResourceType)) {
+      throw new BadRequestException({
+        code: WORKSPACE_ERRORS.RELOCATE_UNSUPPORTED,
+        message: `不支持迁移的资源类型：${type}`,
+      });
+    }
+    const resourceType = type as RelocatableResourceType;
+    const def = RELOCATABLE_RESOURCES[resourceType];
+    const selectByType: Record<
+      RelocatableResourceType,
+      Record<string, boolean>
+    > = {
+      agent: { name: true },
+      agent_role: { name: true },
+      skill: { name: true },
+      tool: { name: true, action: true },
+      execution_policy: { name: true },
+      model: { name: true },
+      model_credential: { providerID: true },
+      mcp_server: { name: true },
+      git_repo: { repoUrl: true },
+      git_credential: { name: true },
+      worker: { name: true },
+    };
+    return runWithTenant(
+      { workspaceId: TENANT_WORKSPACE_ID.SYSTEM, mode: 'system' },
+      async () => {
+        const delegate = (
+          this.prisma as unknown as Record<
+            string,
+            {
+              findMany?: (args: unknown) => Promise<
+                Array<Record<string, unknown>>
+              >;
+            }
+          >
+        )[def.delegate];
+        if (!delegate?.findMany) return [];
+        const [rows, workspaces] = await Promise.all([
+          delegate.findMany({
+            select: {
+              id: true,
+              workspaceId: true,
+              ...selectByType[resourceType],
+            },
+          }),
+          this.prisma.workspace.findMany({
+            select: { id: true, name: true },
+          }),
+        ]);
+        const wsName = new Map(workspaces.map((w) => [w.id, w.name]));
+        return (rows ?? [])
+          .map((row) => {
+            const id = String(row.id ?? '');
+            const workspaceId = String(row.workspaceId ?? '');
+            let label = '';
+            switch (resourceType) {
+              case 'model_credential':
+                label = `${String(row.providerID ?? '')} 凭据`;
+                break;
+              case 'git_repo':
+                label = String(row.repoUrl ?? '');
+                break;
+              case 'tool':
+                label = String(row.name || row.action || '');
+                break;
+              default:
+                label = String(row.name ?? '');
+            }
+            return {
+              id,
+              name: label || id,
+              workspaceId,
+              workspaceName: wsName.get(workspaceId) ?? '未知空间',
+            };
+          })
+          .filter((item) => !!item.id)
+          .sort(
+            (a, b) =>
+              a.workspaceName.localeCompare(b.workspaceName, 'zh-Hans-CN') ||
+              a.name.localeCompare(b.name, 'zh-Hans-CN'),
+          );
+      },
+    );
+  }
+
   /** 迁移审计列表（管理员，最近优先）；补充资源/空间/操作者的可读名称，避免前端裸露内部 id。 */
   async listRelocations(limit = 50) {
     const rows = await this.prisma.workspaceRelocation.findMany({

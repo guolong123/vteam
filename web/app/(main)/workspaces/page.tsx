@@ -73,6 +73,13 @@ interface AdminWorkspaceRow {
   memberCount: number;
 }
 
+interface RelocationCandidate {
+  id: string;
+  name: string;
+  workspaceId: string;
+  workspaceName: string;
+}
+
 interface RelocationRow {
   id: string;
   resourceType: string;
@@ -304,6 +311,25 @@ export default function WorkspacesPage() {
   const [relocTarget, setRelocTarget] = useState("");
   const [relocReason, setRelocReason] = useState("");
 
+  // 当前资源类型下可迁移的资源候选（名称 + 所属空间，避免手输内部 id）
+  const relocCandidatesQuery = useQuery({
+    queryKey: ["workspace-relocation-candidates", relocType],
+    queryFn: async () => {
+      const data = await api.get<
+        RelocationCandidate[] | { items: RelocationCandidate[] }
+      >("/workspaces/relocation-candidates", {
+        query: { type: relocType },
+      });
+      return Array.isArray(data) ? data : (data.items ?? []);
+    },
+    enabled: admin,
+    staleTime: 30_000,
+  });
+  const relocCandidates = relocCandidatesQuery.data ?? [];
+  const selectedRelocCandidate = relocCandidates.find((c) => c.id === relocId) ?? null;
+  const relocSameWorkspace =
+    !!selectedRelocCandidate && relocTarget === selectedRelocCandidate.workspaceId;
+
   const workspacesQuery = useQuery({
     queryKey: ["workspaces"],
     queryFn: () => api.get<WorkspaceRow[]>("/workspaces"),
@@ -426,7 +452,11 @@ export default function WorkspacesPage() {
       await queryClient.invalidateQueries({
         queryKey: ["workspace-relocations"],
       });
+      await queryClient.invalidateQueries({
+        queryKey: ["workspace-relocation-candidates"],
+      });
       setRelocId("");
+      setRelocTarget("");
     }, "资源已迁移（已写审计）");
 
   const allSpaces = useMemo(
@@ -935,24 +965,51 @@ export default function WorkspacesPage() {
                       className="ws-select"
                       style={{ ...selectStyle, width: "100%" }}
                       value={relocType}
-                      onChange={(e) => setRelocType(e.target.value)}
+                      onChange={(e) => {
+                        setRelocType(e.target.value);
+                        setRelocId("");
+                        setRelocTarget("");
+                      }}
                     >
                       {RELOCATABLE_TYPES.map((t) => (
                         <option key={t} value={t}>
-                          {t}
+                          {RELOCATABLE_LABELS[t] ?? t}
                         </option>
                       ))}
                     </select>
                   </label>
                   <label style={fieldLabel}>
-                    资源名称 / ID
-                    <Input
-                      testid="reloc-resource-id"
+                    资源名称
+                    <select
+                      data-testid="reloc-resource-id"
+                      className="ws-select"
+                      style={{ ...selectStyle, width: "100%" }}
                       value={relocId}
-                      onChange={(e) => setRelocId(e.target.value)}
-                      placeholder="输入资源 id"
-                      style={{ width: "100%", height: 34 }}
-                    />
+                      disabled={relocCandidatesQuery.isLoading}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        setRelocId(nextId);
+                        const cand = relocCandidates.find((c) => c.id === nextId);
+                        if (cand && relocTarget === cand.workspaceId) {
+                          setRelocTarget("");
+                        }
+                      }}
+                    >
+                      <option value="">
+                        {relocCandidatesQuery.isLoading
+                          ? "加载资源中…"
+                          : relocCandidatesQuery.isError
+                            ? "资源列表加载失败"
+                            : relocCandidates.length === 0
+                              ? "暂无可迁移资源"
+                              : "选择要迁移的资源…"}
+                      </option>
+                      {relocCandidates.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} · 所属：{c.workspaceName}
+                        </option>
+                      ))}
+                    </select>
                   </label>
                   <label style={fieldLabel}>
                     目标空间
@@ -964,11 +1021,15 @@ export default function WorkspacesPage() {
                       onChange={(e) => setRelocTarget(e.target.value)}
                     >
                       <option value="">目标空间…</option>
-                      {allSpaces.map((w) => (
-                        <option key={w.id} value={w.id}>
-                          {w.isSystem ? `平台共享（${w.name}）` : w.name}
-                        </option>
-                      ))}
+                      {allSpaces.map((w) => {
+                        const isCurrentOfResource = selectedRelocCandidate?.workspaceId === w.id;
+                        return (
+                          <option key={w.id} value={w.id}>
+                            {w.isSystem ? `平台共享（${w.name}）` : w.name}
+                            {isCurrentOfResource ? "（资源当前所在）" : ""}
+                          </option>
+                        );
+                      })}
                     </select>
                   </label>
                   <label style={fieldLabel}>
@@ -985,7 +1046,7 @@ export default function WorkspacesPage() {
                     variant="primary"
                     size="md"
                     testid="reloc-submit"
-                    disabled={busy || !relocId.trim() || !relocTarget.trim() || readOnlyView}
+                    disabled={busy || !relocId.trim() || !relocTarget.trim() || relocSameWorkspace || readOnlyView}
                     title={readOnlyView ? "只读视图下不可迁移资源" : undefined}
                     onClick={handleRelocate}
                     style={{ height: 34, padding: "0 16px" }}
@@ -993,6 +1054,17 @@ export default function WorkspacesPage() {
                     迁移
                   </Button>
                 </div>
+                {relocSameWorkspace ? (
+                  <div
+                    style={{
+                      fontSize: fontSize.xs,
+                      color: "var(--color-warn-text)",
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    资源已在所选目标空间，请选择其它目标空间。
+                  </div>
+                ) : null}
                 <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
                   <span style={{ fontSize: fontSize.xs, fontWeight: 600, color: neutral[500] }}>最近迁移审计</span>
                   {(relocationsQuery.data ?? []).length === 0 && !relocationsQuery.isLoading ? (

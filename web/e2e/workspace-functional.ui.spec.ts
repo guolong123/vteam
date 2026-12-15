@@ -165,8 +165,11 @@ test.describe.serial("用户视角功能验收", () => {
     const agentId = ((await agentRes.json()) as { id: string }).id;
 
     await page.goto("/workspaces");
-    await page.getByTestId("reloc-resource-id").fill(agentId);
-    await page.getByTestId("reloc-target").fill("ws_system");
+    await expect(
+      page.getByTestId("reloc-resource-id").locator(`option[value="${agentId}"]`),
+    ).toHaveCount(1, { timeout: 15_000 });
+    await page.getByTestId("reloc-resource-id").selectOption(agentId);
+    await page.getByTestId("reloc-target").selectOption("ws_system");
     await page.getByTestId("reloc-reason").fill("功能验收共享");
     await page.getByTestId("reloc-submit").click();
     await expect(page.getByTestId("workspace-notice")).toContainText("已迁移");
