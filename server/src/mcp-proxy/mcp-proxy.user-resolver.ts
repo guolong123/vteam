@@ -27,13 +27,24 @@ export class McpProxyUserResolver {
     workerId: string;
     workspaceId: string;
   }): Promise<ResolvedMcpCaller | null> {
-    const session = await this.prisma.session.findFirst({
-      where: {
-        instanceRef: input.engineSessionId,
-        workspaceId: input.workspaceId,
-      },
-      orderBy: { updatedAt: 'desc' },
-    });
+    // _meta 可能来自两种客户端：
+    // - opencode：ses_…（引擎会话 id，落 sessions.instance_ref）
+    // - 有的集成/平台工具：s_…（vteam 会话主键）
+    // 两种都接受，再统一做空间/worker 归属校验。
+    const session = input.engineSessionId.startsWith('s_')
+      ? await this.prisma.session.findFirst({
+          where: {
+            id: input.engineSessionId,
+            workspaceId: input.workspaceId,
+          },
+        })
+      : await this.prisma.session.findFirst({
+          where: {
+            instanceRef: input.engineSessionId,
+            workspaceId: input.workspaceId,
+          },
+          orderBy: { updatedAt: 'desc' },
+        });
     if (!session) {
       return null;
     }
@@ -43,14 +54,26 @@ export class McpProxyUserResolver {
 
     // 1. 当前运行轮次的消息发送者：谁在这个会话里发起了这轮，就用谁的身份。
     //    必须优先于 task.createdBy：任务通常由管理员创建，但实际对话/调用的是普通用户。
-    const turn = await this.prisma.sessionTurn.findFirst({
+    //    轮次结束后 Agent 仍可能继续调用 MCP（异步续跑），故 running 缺失时取
+    //    最近一个**已结束**轮次；绝不取 pending（那是还没执行的新一轮，不能顶掉当前轮）。
+    const runningTurn = await this.prisma.sessionTurn.findFirst({
       where: { sessionId: session.id, status: 'running' },
       orderBy: { seq: 'desc' },
       select: { messageId: true },
     });
-    if (turn?.messageId) {
+    const lastFinishedTurn =
+      runningTurn ??
+      (await this.prisma.sessionTurn.findFirst({
+        where: {
+          sessionId: session.id,
+          status: { in: ['done', 'failed', 'cancelled', 'expired'] },
+        },
+        orderBy: { seq: 'desc' },
+        select: { messageId: true },
+      }));
+    if (lastFinishedTurn?.messageId) {
       const message = await this.prisma.message.findUnique({
-        where: { id: turn.messageId },
+        where: { id: lastFinishedTurn.messageId },
         select: { senderId: true, senderType: true },
       });
       if (message?.senderId && message.senderType === 'user') {

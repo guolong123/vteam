@@ -35,6 +35,55 @@ describe('McpProxyUserResolver', () => {
     ).resolves.toEqual({ sessionId: 's_1', userId: 'u_a' });
   });
 
+  it('_meta 传平台 s_ 主键：按 Session.id 查，而不是 instanceRef', async () => {
+    prisma.session.findFirst.mockResolvedValue({
+      id: 's_1',
+      taskId: 't_1',
+      workerId: 'w_1',
+      memberId: null,
+      teamMemberId: null,
+    });
+    prisma.sessionTurn.findFirst.mockResolvedValue(null);
+    prisma.task.findUnique.mockResolvedValue({ createdBy: 'u_a' });
+
+    await expect(
+      resolver.resolve({
+        engineSessionId: 's_1',
+        workerId: 'w_1',
+        workspaceId: 'ws_a',
+      }),
+    ).resolves.toEqual({ sessionId: 's_1', userId: 'u_a' });
+    expect(prisma.session.findFirst).toHaveBeenCalledWith({
+      where: { id: 's_1', workspaceId: 'ws_a' },
+    });
+  });
+
+  it('轮次已结束：取最近已结束轮次的用户，而不是 task.createdBy', async () => {
+    prisma.session.findFirst.mockResolvedValue({
+      id: 's_1',
+      taskId: 't_1',
+      workerId: 'w_1',
+      memberId: null,
+      teamMemberId: null,
+    });
+    prisma.sessionTurn.findFirst
+      .mockResolvedValueOnce(null) // 无 running
+      .mockResolvedValueOnce({ messageId: 'msg_done' }); // 最近已结束
+    prisma.message.findUnique.mockResolvedValue({
+      senderId: 'u_done',
+      senderType: 'user',
+    });
+    prisma.task.findUnique.mockResolvedValue({ createdBy: 'u_admin' });
+
+    await expect(
+      resolver.resolve({
+        engineSessionId: 'ses_1',
+        workerId: 'w_1',
+        workspaceId: 'ws_a',
+      }),
+    ).resolves.toEqual({ sessionId: 's_1', userId: 'u_done' });
+  });
+
   it('task 模式有 running 轮次：优先当前消息发送者，而不是 Task.createdBy', async () => {
     prisma.session.findFirst.mockResolvedValue({
       id: 's_1',
