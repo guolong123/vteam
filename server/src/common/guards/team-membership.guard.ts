@@ -10,6 +10,7 @@ import {
 import { Request } from 'express';
 import { AUTH_ERRORS } from '../../auth/auth.constants';
 import { PrismaService } from '../../prisma/prisma.service';
+import { isPlatformAdminByUserId } from '../../users/admin-permission';
 
 /**
  * 团队用户成员校验守卫（remove-project-dimension 团队门）。
@@ -69,6 +70,11 @@ export class TeamMembershipGuard implements CanActivate {
     });
 
     if (!member) {
+      // 平台管理员不受 team_user_members 限制：团队列表对 r_admin 全量可见
+      // （resolveVisibleTeamIds 明确保留全空间可见），详情/配置也必须能进。
+      if (await isPlatformAdminByUserId(this.prisma, user.id)) {
+        return true;
+      }
       throw new ForbiddenException({
         code: TEAM_MEMBERSHIP_ERRORS.NOT_MEMBER,
         message: '您不是该团队成员',

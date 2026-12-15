@@ -10,6 +10,7 @@ describe('TeamMembershipGuard', () => {
     team: { findUnique: jest.fn() },
     task: { findUnique: jest.fn() },
     teamUserMember: { findUnique: jest.fn() },
+    user: { findUnique: jest.fn().mockResolvedValue(null) },
   };
   const guard = new TeamMembershipGuard(prisma as never);
   const ctxOf = (user: unknown, params: unknown) =>
@@ -53,6 +54,20 @@ describe('TeamMembershipGuard', () => {
       code: TEAM_MEMBERSHIP_ERRORS.NOT_MEMBER,
       message: '您不是该团队成员',
     });
+  });
+
+  it('平台管理员非团队成员也放行（列表可见 → 详情可进）', async () => {
+    prisma.team.findUnique.mockResolvedValue({ id: 'tm_1' });
+    prisma.teamUserMember.findUnique.mockResolvedValue(null);
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'u_admin',
+      enabled: true,
+      role: { permissions: { all: true } },
+    });
+
+    await expect(
+      guard.canActivate(ctxOf({ id: 'u_admin' }, { id: 'tm_1' })),
+    ).resolves.toBe(true);
   });
 
   it('无 id/taskId 参数仅要求登录（auth-only，不查任何表）', async () => {
