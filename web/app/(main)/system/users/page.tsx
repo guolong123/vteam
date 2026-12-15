@@ -602,7 +602,7 @@ function UserFormModal({ open, roles, workspaces, submitting, error, onClose, on
               .filter((w) => !w.isSystem)
               .map((w) => (
                 <option key={w.id} value={w.id}>
-                  {w.name}（{w.id}）
+                  {w.name}
                 </option>
               ))}
           </select>
@@ -1154,7 +1154,6 @@ function EditUserModal({ open, target, roles, workspaces, submitting, error, onC
                       }}
                     />
                     <span style={{ color: neutral[700] }}>{w.name}</span>
-                    <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>{w.id}</span>
                   </label>
                 );
               })}

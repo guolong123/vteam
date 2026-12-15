@@ -2213,9 +2213,6 @@ function ConfigPanel({
             <span style={{ color: neutral[800], fontWeight: 500 }}>
               {currentModelName ?? "未设置"}
             </span>
-            {currentModel && (
-              <span style={{ color: neutral[500] }}>· {currentModel.id}</span>
-            )}
           </div>
           <select
             data-testid="model-select"

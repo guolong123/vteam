@@ -3625,7 +3625,7 @@ function MemberContextPanel({
             <option value="">自动调度</option>
             {(workersQuery.data ?? []).map((w) => (
               <option key={w.id} value={w.id}>
-                {w.name ?? w.id}
+                {w.name ?? "未命名节点"}
                 {w.status !== "online" ? "（离线）" : ""}
               </option>
             ))}
@@ -3642,7 +3642,7 @@ function MemberContextPanel({
           <span style={{ color: neutral[500] }}>当前节点</span>
           <span style={{ color: neutral[700] }}>
             {currentWorker
-              ? `${currentWorker.name ?? currentWorker.id}（${currentWorker.status}）`
+              ? `${currentWorker.name ?? "未命名节点"}（${currentWorker.status}）`
               : (session?.workerId ?? "尚未绑定")}
           </span>
           <span style={{ color: neutral[500] }}>私有目录</span>
@@ -3702,7 +3702,7 @@ function MemberContextPanel({
                   whiteSpace: "nowrap",
                 }}
               >
-                {g.teamName ?? g.teamId}
+                {g.teamName ?? "未知团队"}
               </span>
               <span style={{ color: neutral[500] }}>#{g.seq}</span>
             </a>

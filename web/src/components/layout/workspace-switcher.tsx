@@ -262,7 +262,7 @@ export function WorkspaceSwitcher({
                       {w.name}
                     </span>
                     <span style={{ ...labelStyle, fontSize: 12 }}>
-                      {w.id}
+                      {isCurrent ? "当前空间" : w.isSystem ? "平台只读" : "切换至此空间"}
                     </span>
                   </span>
                   {isCurrent ? (

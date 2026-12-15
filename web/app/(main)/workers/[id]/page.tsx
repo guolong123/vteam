@@ -664,7 +664,7 @@ export default function WorkerDetailPage() {
                     wordBreak: "break-all",
                   }}
                 >
-                  {worker.id}
+                  {worker.name ?? "未命名节点"}
                 </span>
               </div>
               <div

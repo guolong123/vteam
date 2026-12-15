@@ -610,15 +610,15 @@ export default function MembersPage() {
                   <AgentAvatar role={roleKey} size="md" />
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{member.name}</div>
-                    <div style={{ fontSize: 12, color: neutral[500], fontFamily: fontFamily.mono, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{member.id}</div>
+                    <div style={{ fontSize: fontSize.xs, color: neutral[500], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{member.description || "—"}</div>
                   </div>
                 </div>
                 <span style={{ fontSize: fontSize.xs, color: theme.color, backgroundColor: theme.bg, border: `1px solid ${theme.border}`, padding: "1px 6px", borderRadius: radius.pill, justifySelf: "start" }}>
                   {member.role?.name ?? "未绑岗位"}
                 </span>
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: fontSize.xs, color: neutral[700], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{member.agent?.name ?? member.agentId}</div>
-                  <div style={{ fontSize: 12, color: neutral[500], fontFamily: fontFamily.mono }}>{member.agent?.agentKey ?? ""}</div>
+                  <div style={{ fontSize: fontSize.xs, color: neutral[700], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{member.agent?.name ?? "未绑定 Agent"}</div>
+                  <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>{member.role?.name ? `岗位：${member.role.name}` : "未绑岗位"}</div>
                 </div>
                 <div style={{ minWidth: 0 }}>
                   <div title={member.privateWorkDir ?? ""} style={{ fontSize: fontSize.xs, color: member.privateWorkDir ? neutral[700] : neutral[500], fontFamily: fontFamily.mono, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>

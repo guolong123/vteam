@@ -246,9 +246,7 @@ function WorkerCard({
           <span
             data-testid="worker-id"
             data-worker-id={worker.id}
-            title={`节点 ID：${worker.id}（详情路由主键）${
-              worker.name ? ` · 主机名：${worker.name}（非路由主键）` : ""
-            }`}
+            title={`节点：${worker.name ?? "未命名节点"}`}
             style={{
               fontSize: fontSize.lg,
               fontWeight: 600,
@@ -260,7 +258,7 @@ function WorkerCard({
               whiteSpace: "nowrap",
             }}
           >
-            {worker.id}
+            {worker.name ?? "未命名节点"}
           </span>
           <SpaceBadge workspaceId={worker.workspaceId} />
         </div>

@@ -507,7 +507,7 @@ function MergedMarker({ mergedIntoId }: { mergedIntoId: string }) {
     <span
       data-testid="memory-merged-marker"
       data-merged-into={mergedIntoId}
-      title={`该记忆已被合并进 ${mergedIntoId}，不再参与注入与检索`}
+      title="该记忆已被合并进其它记忆，不再参与注入与检索"
       style={{
         display: "inline-flex",
         alignItems: "center",
@@ -522,7 +522,7 @@ function MergedMarker({ mergedIntoId }: { mergedIntoId: string }) {
         flexShrink: 0,
       }}
     >
-      已合并至 {mergedIntoId}
+      已合并至其它记忆
     </span>
   );
 }
@@ -538,7 +538,7 @@ function RoleBadge({
   return (
     <span
       data-testid="memory-role-badge"
-      title={`岗位 ID：${roleId}`}
+      title={name ?? "未命名岗位"}
       style={{
         display: "inline-flex",
         alignItems: "center",
@@ -553,7 +553,7 @@ function RoleBadge({
         flexShrink: 0,
       }}
     >
-      {name ?? roleId}
+      {name ?? "未命名岗位"}
     </span>
   );
 }
@@ -1060,15 +1060,6 @@ function MemoryDetailDrawer({
           <div style={{ minWidth: 0 }}>
             <div
               style={{
-                fontSize: fontSize.xs,
-                color: neutral[500],
-                fontFamily: fontFamily.mono,
-              }}
-            >
-              {memory.id}
-            </div>
-            <div
-              style={{
                 fontSize: fontSize.xl,
                 fontWeight: 600,
                 color: neutral[900],
@@ -1139,12 +1130,6 @@ function MemoryDetailDrawer({
             lineHeight: 1.6,
           }}
         >
-          <div style={metaRow}>
-            <span style={metaKey}>记忆 ID：</span>
-            <span style={{ fontFamily: fontFamily.mono, color: neutral[700] }}>
-              {memory.id}
-            </span>
-          </div>
           <div style={metaRow}>
             <span style={metaKey}>级别：</span>
             <span>{LEVEL_META[memory.level].label}</span>

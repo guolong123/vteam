@@ -214,7 +214,7 @@ export default function TeamsPage() {
                   <AgentAvatar role="product" size="md" shape="square" dot={false} initials={team.name.slice(0, 1)} style={{ backgroundImage: "linear-gradient(135deg, var(--color-brand-fill-hover), var(--color-brand-fill))", color: "#FFF", border: "none" }} />
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{team.name}</div>
-                    <div style={{ fontSize: 12, color: neutral[500], fontFamily: fontFamily.mono }}>{team.id}</div>
+                    <div style={{ fontSize: fontSize.xs, color: neutral[500], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{team.description || "暂无描述"}</div>
                   </div>
                 </div>
                 <span style={{ textAlign: "right", fontSize: fontSize.sm, color: neutral[700], fontVariantNumeric: "tabular-nums" }}>{team.members.length}</span>
@@ -290,7 +290,7 @@ export default function TeamsPage() {
             <div style={{ padding: `${space.lg}px ${space.xl}px ${space.md}px`, borderBottom: `1px solid ${neutral[100]}`, display: "flex", alignItems: "flex-start" }}>
               <div>
                 <div style={{ fontSize: fontSize.lg, fontWeight: 700, color: neutral[900] }}>团队详情</div>
-                <div style={{ fontSize: fontSize.xs, color: neutral[500], marginTop: 4 }}>{selected.id} · v{selected.version}</div>
+                <div style={{ fontSize: fontSize.xs, color: neutral[500], marginTop: 4 }}>v{selected.version}</div>
               </div>
               <span style={{ flex: 1 }} />
               <button type="button" onClick={() => setSelected(null)} style={{ border: "none", background: "none", fontSize: 20, color: neutral[500], cursor: "pointer" }}>×</button>

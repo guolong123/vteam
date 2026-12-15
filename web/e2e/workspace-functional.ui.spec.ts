@@ -170,7 +170,7 @@ test.describe.serial("用户视角功能验收", () => {
     await page.getByTestId("reloc-reason").fill("功能验收共享");
     await page.getByTestId("reloc-submit").click();
     await expect(page.getByTestId("workspace-notice")).toContainText("已迁移");
-    await expect(page.getByTestId(/^relocation-/).first()).toContainText(agentId);
+    await expect(page.getByTestId(/^relocation-/).first()).toContainText(`迁移验收Agent-${ts}`);
     await shot(page, "管理员-迁移共享与审计");
 
     // 11) 登出

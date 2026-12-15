@@ -361,6 +361,8 @@ export class WorkspacesService {
       isSystem: boolean;
       status: string;
       ownerUserId: string | null;
+      ownerDisplayName: string | null;
+      ownerUsername: string | null;
       createdAt: Date;
       memberCount: number;
     }>
@@ -373,6 +375,7 @@ export class WorkspacesService {
         isSystem: true,
         status: true,
         ownerUserId: true,
+        owner: { select: { displayName: true, username: true } },
         createdAt: true,
         _count: { select: { members: true } },
       },
@@ -384,6 +387,8 @@ export class WorkspacesService {
       isSystem: row.isSystem,
       status: row.status,
       ownerUserId: row.ownerUserId,
+      ownerDisplayName: row.owner?.displayName ?? null,
+      ownerUsername: row.owner?.username ?? null,
       createdAt: row.createdAt,
       memberCount: row._count.members,
     }));
@@ -776,12 +781,73 @@ export class WorkspacesService {
     return worker?.workspaceId;
   }
 
-  /** 迁移审计列表（管理员，最近优先）。 */
+  /** 迁移审计列表（管理员，最近优先）；补充资源/空间/操作者的可读名称，避免前端裸露内部 id。 */
   async listRelocations(limit = 50) {
-    return this.prisma.workspaceRelocation.findMany({
+    const rows = await this.prisma.workspaceRelocation.findMany({
       orderBy: { createdAt: 'desc' },
       take: Math.min(Math.max(limit, 1), 200),
     });
+    if (rows.length === 0) return [];
+    const wsIds = [...new Set(rows.flatMap((r) => [r.fromWorkspaceId, r.toWorkspaceId]))];
+    const userIds = [...new Set(rows.map((r) => r.actorUserId))];
+    const [wsList, users] = await Promise.all([
+      this.prisma.workspace.findMany({
+        where: { id: { in: wsIds } },
+        select: { id: true, name: true },
+      }),
+      this.prisma.user.findMany({
+        where: { id: { in: userIds } },
+        select: { id: true, username: true, displayName: true },
+      }),
+    ]);
+    const wsName = new Map(wsList.map((w) => [w.id, w.name]));
+    const userName = new Map(
+      users.map((u) => [u.id, u.displayName || u.username]),
+    );
+    const lookup: Record<string, { delegate: string; field: string }> = {
+      agent: { delegate: 'agent', field: 'name' },
+      agent_role: { delegate: 'agentRole', field: 'name' },
+      skill: { delegate: 'skill', field: 'name' },
+      tool: { delegate: 'tool', field: 'name' },
+      execution_policy: { delegate: 'executionPolicy', field: 'name' },
+      model: { delegate: 'model', field: 'name' },
+      model_credential: { delegate: 'modelCredential', field: 'providerID' },
+      mcp_server: { delegate: 'mcpServer', field: 'name' },
+      git_repo: { delegate: 'gitRepo', field: 'repoUrl' },
+      git_credential: { delegate: 'gitCredential', field: 'name' },
+      worker: { delegate: 'worker', field: 'name' },
+    };
+    const resourceNames = new Map<string, string>();
+    await Promise.all(
+      [...new Set(rows.map((r) => r.resourceType))].map(async (type) => {
+        const spec = lookup[type];
+        if (!spec) return;
+        const delegate = (this.prisma as unknown as Record<string, { findMany?: (args: unknown) => Promise<Array<Record<string, unknown>>> }>)[spec.delegate];
+        if (!delegate?.findMany) return;
+        const ids = [...new Set(rows.filter((r) => r.resourceType === type).map((r) => r.resourceId))];
+        try {
+          const found = await delegate.findMany({
+            where: { id: { in: ids } },
+            select: { id: true, [spec.field]: true },
+          });
+          for (const item of found ?? []) {
+            const val = item[spec.field];
+            if (typeof val === 'string' && val) {
+              resourceNames.set(`${type}:${String(item.id)}`, val);
+            }
+          }
+        } catch {
+          // 资源表数据缺失不应影响审计列表展示
+        }
+      }),
+    );
+    return rows.map((r) => ({
+      ...r,
+      resourceName: resourceNames.get(`${r.resourceType}:${r.resourceId}`) ?? null,
+      fromWorkspaceName: wsName.get(r.fromWorkspaceId) ?? null,
+      toWorkspaceName: wsName.get(r.toWorkspaceId) ?? null,
+      actorName: userName.get(r.actorUserId) ?? null,
+    }));
   }
 
   /**

@@ -685,7 +685,7 @@ export default function WorkerInstallPage() {
                   {workspaces.map((w) => (
                     <option key={w.id} value={w.id}>
                       {w.name}
-                      {w.isSystem ? "（平台共享空间）" : ""} · {w.id}
+                      {w.isSystem ? "（平台共享空间）" : ""}
                     </option>
                   ))}
                 </select>
