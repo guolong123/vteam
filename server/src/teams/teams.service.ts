@@ -553,7 +553,19 @@ export class TeamsService implements OnModuleInit {
             },
             orderBy: [{ seq: 'asc' }, { id: 'asc' }],
           },
-          userMembers: { orderBy: { joinedAt: 'asc' } },
+          userMembers: {
+            orderBy: { joinedAt: 'asc' },
+            include: {
+              user: {
+                select: {
+                  id: true,
+                  username: true,
+                  displayName: true,
+                  enabled: true,
+                },
+              },
+            },
+          },
           currentTask: { select: { id: true, title: true, status: true } },
         },
         orderBy: { createdAt: 'desc' },
@@ -660,7 +672,19 @@ export class TeamsService implements OnModuleInit {
           },
           orderBy: [{ agentId: 'asc' }, { seq: 'asc' }],
         },
-        userMembers: { orderBy: { joinedAt: 'asc' } },
+        userMembers: {
+          orderBy: { joinedAt: 'asc' },
+          include: {
+            user: {
+              select: {
+                id: true,
+                username: true,
+                displayName: true,
+                enabled: true,
+              },
+            },
+          },
+        },
         currentTask: { select: { id: true, title: true, status: true } },
       },
     });
@@ -2108,6 +2132,15 @@ export class TeamsService implements OnModuleInit {
       userId: u.userId,
       role: u.role,
       joinedAt: u.joinedAt,
+      // 用户展示信息（findOne 已 include）；缺省 null 由前端回退 userId。
+      user: u.user
+        ? {
+            id: u.user.id,
+            username: u.user.username,
+            displayName: u.user.displayName,
+            enabled: u.user.enabled,
+          }
+        : null,
     }));
     const currentTask = (team as any).currentTask ?? null;
     return {

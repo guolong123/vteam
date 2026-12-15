@@ -2791,7 +2791,18 @@ describe('TeamsService', () => {
         teamRow({
           members: [teamMemberRow()],
           userMembers: [
-            { id: 'tum_0000000001', userId, role: 'owner', joinedAt },
+            {
+              id: 'tum_0000000001',
+              userId,
+              role: 'owner',
+              joinedAt,
+              user: {
+                id: userId,
+                username: 'seed-admin',
+                displayName: 'Seed 管理员',
+                enabled: true,
+              },
+            },
           ],
         }),
       );
@@ -2802,6 +2813,12 @@ describe('TeamsService', () => {
         userId,
         role: 'owner',
         joinedAt,
+        user: {
+          id: userId,
+          username: 'seed-admin',
+          displayName: 'Seed 管理员',
+          enabled: true,
+        },
       });
     });
 

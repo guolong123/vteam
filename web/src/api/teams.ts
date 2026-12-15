@@ -59,6 +59,13 @@ export interface TeamUserMemberDto {
   userId: string;
   role: string;
   joinedAt: string;
+  /** 用户展示信息（服务端 include；旧数据可能为 null）。 */
+  user?: {
+    id: string;
+    username: string;
+    displayName: string;
+    enabled: boolean;
+  } | null;
 }
 
 export interface TeamDto {
