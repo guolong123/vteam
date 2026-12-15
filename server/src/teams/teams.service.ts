@@ -65,6 +65,9 @@ const TEAM_ERRORS = {
    * 不会再撞 RESTRICT；仍撞（未来新增 RESTRICT 关联表）⇒ 409 业务码，绝不裸 500。
    */
   MEMBER_HAS_HISTORY: 'MEMBER_HAS_HISTORY',
+  /** 团队用户成员不能清空（至少一个用户 / 一个 owner） */
+  LAST_USER_MEMBER: 'LAST_USER_MEMBER',
+  LAST_OWNER: 'LAST_OWNER',
   USER_NOT_FOUND: 'USER_NOT_FOUND',
   USER_ALREADY_MEMBER: 'USER_ALREADY_MEMBER',
   VERSION_CONFLICT: 'VERSION_CONFLICT',
@@ -399,6 +402,37 @@ export class TeamsService implements OnModuleInit {
           joinedAt: new Date(),
         },
       });
+
+      // 空间 owner/admin 默认加入团队：否则普通用户建的团队对管理员不可见
+      // （团队可见性按 team_user_members 过滤），管理员无法协助加人/管理。
+      const createdWorkspaceId = (created as { workspaceId?: string })
+        ?.workspaceId;
+      const workspaceMemberModel = (tx as any).workspaceMember;
+      if (
+        createdWorkspaceId &&
+        typeof workspaceMemberModel?.findMany === 'function'
+      ) {
+        const admins = (await workspaceMemberModel.findMany({
+          where: {
+            workspaceId: createdWorkspaceId,
+            role: { in: ['owner', 'admin'] },
+          },
+          select: { userId: true, role: true },
+        })) as Array<{ userId?: string; role?: string }>;
+        for (const adminRow of admins ?? []) {
+          const adminUserId = adminRow?.userId;
+          if (!adminUserId || adminUserId === userId) continue;
+          await tx.teamUserMember.create({
+            data: {
+              id: await this.idGen.nextId(ID_PREFIX.teamUserMember),
+              teamId,
+              userId: adminUserId,
+              role: adminRow.role === 'owner' ? 'owner' : 'admin',
+              joinedAt: new Date(),
+            },
+          });
+        }
+      }
 
       // 建团队即建群聊频道（D11：一团队一群，与团队同事务；失败整体回滚，不再依赖懒创建兜底）。
       await tx.chatChannel.create({
@@ -1299,6 +1333,27 @@ export class TeamsService implements OnModuleInit {
         code: TEAM_ERRORS.MEMBER_NOT_FOUND,
         message: '成员不存在',
       });
+    }
+    // 孤儿团队守卫：至少保留一个用户成员；owner 至少保留一个。
+    const remaining = await (this.prisma as any).teamUserMember.count({
+      where: { teamId },
+    });
+    if (remaining <= 1) {
+      throw new BadRequestException({
+        code: TEAM_ERRORS.LAST_USER_MEMBER,
+        message: '团队至少保留一个用户成员，不能删除最后一人',
+      });
+    }
+    if (member.role === 'owner') {
+      const owners = await (this.prisma as any).teamUserMember.count({
+        where: { teamId, role: 'owner' },
+      });
+      if (owners <= 1) {
+        throw new BadRequestException({
+          code: TEAM_ERRORS.LAST_OWNER,
+          message: '团队至少保留一个 owner，请先转移所有权',
+        });
+      }
     }
     await (this.prisma as any).teamUserMember.delete({
       where: { id: member.id },

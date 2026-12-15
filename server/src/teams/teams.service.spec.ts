@@ -125,6 +125,7 @@ describe('TeamsService', () => {
         findUnique: jest.fn(),
         // findAll 的成员可见性过滤（与 /conversations 同口径）
         findMany: jest.fn().mockResolvedValue([]),
+        count: jest.fn().mockResolvedValue(2),
         delete: jest.fn(),
       },
       user: { findUnique: jest.fn() },
@@ -186,6 +187,7 @@ describe('TeamsService', () => {
         // D11：建团队即建群聊频道（同事务）
         create: jest.fn().mockResolvedValue({ id: 'c_0000000001' }),
       },
+      workspaceMember: { findMany: jest.fn().mockResolvedValue([]) },
       $queryRawUnsafe: jest.fn().mockResolvedValue([{ maxSeq: 0 }]),
     };
     prisma.$transaction.mockImplementation(async (fn: any) => {
@@ -2750,6 +2752,39 @@ describe('TeamsService', () => {
       expect(result.userMembers[0]).toMatchObject({ userId, role: 'owner' });
     });
 
+    it('create 团队时把空间 owner/admin 一并加入（普通用户建团队后管理员可见）', async () => {
+      prisma.team.findUnique.mockResolvedValue(null);
+      idGen.nextId
+        .mockResolvedValueOnce('tm_0000000001')
+        .mockResolvedValueOnce('tum_0000000001')
+        .mockResolvedValueOnce('tum_0000000002');
+      const tx = mockCreateTx(teamRow({ workspaceId: 'ws_default' }));
+      tx.workspaceMember.findMany.mockResolvedValue([
+        { userId, role: 'owner' },
+        { userId: 'u_ws_admin', role: 'admin' },
+        { userId: 'u_ws_owner', role: 'owner' },
+      ]);
+      prisma.team.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(teamRow({ userMembers: [] }));
+
+      await service.create(userId, { name: 'team-admin-join' } as any);
+
+      expect(tx.teamUserMember.create).toHaveBeenCalledTimes(3);
+      expect(tx.teamUserMember.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ userId: 'u_ws_admin', role: 'admin' }),
+      });
+      expect(tx.teamUserMember.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ userId: 'u_ws_owner', role: 'owner' }),
+      });
+      // 创建者只写一次（不因同时是空间 owner 而重复）
+      expect(
+        tx.teamUserMember.create.mock.calls.filter(
+          (c: any[]) => c[0].data.userId === userId,
+        ),
+      ).toHaveLength(1);
+    });
+
     it('findOne/GET 返回 userMembers 数组（id/userId/role/joinedAt 形状）', async () => {
       const joinedAt = new Date('2026-09-01T00:00:00Z');
       prisma.team.findUnique.mockResolvedValue(
@@ -2902,6 +2937,44 @@ describe('TeamsService', () => {
       await expect(
         service.removeUserMember('tm_0000000001', 'ghost'),
       ).rejects.toThrow(NotFoundException);
+    });
+
+    it('removeUserMember 最后一人 → 400，不删除（防孤儿团队）', async () => {
+      prisma.team.findUnique.mockResolvedValue(teamRow());
+      prisma.teamUserMember.findUnique.mockResolvedValue({
+        id: 'tum_1',
+        teamId: 'tm_0000000001',
+        userId: 'u_only',
+        role: 'owner',
+      });
+      prisma.teamUserMember.count.mockResolvedValueOnce(1);
+
+      await expect(
+        service.removeUserMember('tm_0000000001', 'u_only'),
+      ).rejects.toMatchObject({
+        response: { code: 'LAST_USER_MEMBER' },
+      });
+      expect(prisma.teamUserMember.delete).not.toHaveBeenCalled();
+    });
+
+    it('removeUserMember 最后一个 owner → 400', async () => {
+      prisma.team.findUnique.mockResolvedValue(teamRow());
+      prisma.teamUserMember.findUnique.mockResolvedValue({
+        id: 'tum_1',
+        teamId: 'tm_0000000001',
+        userId: 'u_owner',
+        role: 'owner',
+      });
+      prisma.teamUserMember.count
+        .mockResolvedValueOnce(2)
+        .mockResolvedValueOnce(1);
+
+      await expect(
+        service.removeUserMember('tm_0000000001', 'u_owner'),
+      ).rejects.toMatchObject({
+        response: { code: 'LAST_OWNER' },
+      });
+      expect(prisma.teamUserMember.delete).not.toHaveBeenCalled();
     });
   });
 
