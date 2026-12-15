@@ -198,6 +198,7 @@ describe('TeamsController', () => {
         team: { findUnique: jest.fn().mockResolvedValue({ id: 'tm_1' }) },
         task: { findUnique: jest.fn() },
         teamUserMember: { findUnique: jest.fn().mockResolvedValue(null) },
+        user: { findUnique: jest.fn().mockResolvedValue(null) },
       };
       const guard = new TeamMembershipGuard(prisma as never);
       const ctx = {

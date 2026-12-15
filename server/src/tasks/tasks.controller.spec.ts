@@ -513,6 +513,7 @@ describe('TasksController', () => {
         team: { findUnique: jest.fn().mockResolvedValue(null) },
         task: { findUnique: jest.fn().mockResolvedValue({ teamId: 'tm_1' }) },
         teamUserMember: { findUnique: jest.fn().mockResolvedValue(null) },
+        user: { findUnique: jest.fn().mockResolvedValue(null) },
       } as never);
       const ctx = {
         switchToHttp: () => ({
