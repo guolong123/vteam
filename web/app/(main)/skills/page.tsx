@@ -1,5 +1,7 @@
 "use client";
 
+import { Icon } from "@/src/components/ui/icon";
+
 /**
  * 技能与工具管理页（Phase 5 T4：skills-tools-manage 原型保真迁移）
  * =============================================
@@ -75,7 +77,7 @@ const baseFont: CSSProperties = { fontFamily: fontFamily.body };
  * 与角色色，遵循"扩展 token"范式在页面内定义具名常量并注释原因，不扩散共享层。
  */
 const sourceColors = {
-  内置: { color: "var(--color-accent-text)", bg: "var(--color-accent-soft)", border: "rgba(13,148,136,0.22)" },
+  内置: { color: "var(--color-accent-text)", bg: "var(--color-accent-soft)", border: "color-mix(in srgb, var(--color-primary) 22%, transparent)" },
   上传: { color: "#7C3AED", bg: "rgba(124,58,237,0.10)", border: "rgba(124,58,237,0.22)" },
 } as const;
 
@@ -95,7 +97,7 @@ const groupTheme = {
     desc: "平台预置，开箱即用",
     color: "var(--color-accent-text)",
     bg: "var(--color-accent-soft)",
-    border: "rgba(13,148,136,0.22)",
+    border: "color-mix(in srgb, var(--color-primary) 22%, transparent)",
   },
   mcp: {
     icon: "◈",
@@ -108,7 +110,7 @@ const groupTheme = {
 } as const;
 
 /** 内置工具「开箱即用」徽章（平台预置语义，蓝系同内置来源） */
-const builtinReadyTheme = { color: "var(--color-accent-text)", bg: "var(--color-accent-soft)", border: "rgba(13,148,136,0.22)" };
+const builtinReadyTheme = { color: "var(--color-accent-text)", bg: "var(--color-accent-soft)", border: "color-mix(in srgb, var(--color-primary) 22%, transparent)" };
 
 /* ------------------------------ MCP 语义主题（页面内扩展 token） ------------------------------
  * MCP 的「类型 / 连接状态」语义独立于任务四态与角色色，遵循"扩展 token"范式在页面内
@@ -138,7 +140,7 @@ type McpStatus =
 
 /** 类型徽章主题：Local=本地二进制（蓝系）/ Remote=远程服务（紫系，与 v2 标识同族） */
 const mcpTypeTheme: Record<McpType, { label: string; color: string; bg: string; border: string }> = {
-  local: { label: "Local 本地", color: "var(--color-accent-text)", bg: "var(--color-accent-soft)", border: "rgba(13,148,136,0.22)" },
+  local: { label: "Local 本地", color: "var(--color-accent-text)", bg: "var(--color-accent-soft)", border: "color-mix(in srgb, var(--color-primary) 22%, transparent)" },
   remote: { label: "Remote 远程", color: "#7C3AED", bg: "rgba(124,58,237,0.10)", border: "rgba(124,58,237,0.22)" },
 };
 
@@ -153,12 +155,12 @@ const mcpStatusTheme: Record<
   { label: string; mark: string; color: string; bg: string; border: string }
 > = {
   connected: { label: "已连接", mark: "●", color: "var(--color-success-text)", bg: "rgba(16,185,129,0.10)", border: "rgba(16,185,129,0.28)" },
-  pending: { label: "连接中", mark: "◐", color: "var(--color-accent-text)", bg: "var(--color-accent-soft)", border: "rgba(13,148,136,0.22)" },
+  pending: { label: "连接中", mark: "◐", color: "var(--color-accent-text)", bg: "var(--color-accent-soft)", border: "color-mix(in srgb, var(--color-primary) 22%, transparent)" },
   disabled: { label: "已停用", mark: "○", color: "var(--color-neutral-500)", bg: "var(--color-neutral-100)", border: "var(--color-neutral-200)" },
   failed: { label: "连接失败", mark: "✗", color: "var(--color-danger-text)", bg: "var(--color-danger-soft)", border: "rgba(239,68,68,0.22)" },
   needs_auth: { label: "待授权", mark: "🔑", color: "var(--color-warn-text)", bg: "rgba(245,158,11,0.10)", border: "rgba(245,158,11,0.28)" },
   disconnected: { label: "未连接", mark: "⚠️", color: "var(--color-neutral-500)", bg: "var(--color-neutral-100)", border: "var(--color-neutral-200)" },
-  connecting: { label: "连接中", mark: "◐", color: "var(--color-accent-text)", bg: "var(--color-accent-soft)", border: "rgba(13,148,136,0.22)" },
+  connecting: { label: "连接中", mark: "◐", color: "var(--color-accent-text)", bg: "var(--color-accent-soft)", border: "color-mix(in srgb, var(--color-primary) 22%, transparent)" },
 };
 
 /* 连接中 ◐ 旋转动画（scoped：stmmcp 前缀避免污染其他原型） */
@@ -662,7 +664,7 @@ function SkillItemRow({
       {/* 绑定角色（后端 Skill/Tool 无角色列 → 空态显示「未绑定」） */}
       <div style={{ display: "flex", alignItems: "center", gap: space.xs, flexShrink: 0 }}>
         {s.roles.length === 0 ? (
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>未绑定</span>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>未绑定</span>
         ) : (
           s.roles.map((r) => (
             <AgentBadge key={r} role={r} />
@@ -777,7 +779,7 @@ function ToolSubTabs({
           >
             <span
               aria-hidden
-              style={{ fontSize: fontSize.xs, lineHeight: 1, color: isActive ? t.color : neutral[400] }}
+              style={{ fontSize: fontSize.xs, lineHeight: 1, color: isActive ? t.color : neutral[500] }}
             >
               {t.icon}
             </span>
@@ -787,7 +789,7 @@ function ToolSubTabs({
                 aria-hidden
                 style={{
                   fontSize: fontSize.xs,
-                  color: isActive ? t.color : neutral[400],
+                  color: isActive ? t.color : neutral[500],
                   backgroundColor: isActive ? t.color + "14" : neutral[100],
                   padding: "0 6px",
                   borderRadius: radius.pill,
@@ -879,7 +881,7 @@ function BuiltinToolRow({
       {/* 绑定角色（后端 Tool 无角色列 → 空态显示「未绑定」） */}
       <div style={{ display: "flex", alignItems: "center", gap: space.xs, flexShrink: 0 }}>
         {t.roles.length === 0 ? (
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>未绑定</span>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>未绑定</span>
         ) : (
           t.roles.map((r) => (
             <AgentBadge key={r} role={r} />
@@ -944,7 +946,7 @@ function McpTypeBadge({ type }: { type: McpType }) {
         ...baseFont,
       }}
     >
-      <span aria-hidden style={{ fontSize: fontSize.xs }}>◈</span>
+      <Icon name="skills" size={13} />
       {theme.label}
     </span>
   );
@@ -1123,7 +1125,7 @@ function McpToolRow({
       {/* 绑定角色（后端 Tool 无角色列 → 空态显示「未绑定」） */}
       <div style={{ display: "flex", alignItems: "center", gap: space.xs, flexShrink: 0 }}>
         {t.roles.length === 0 ? (
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>未绑定</span>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>未绑定</span>
         ) : (
           t.roles.map((r) => (
             <AgentBadge key={r} role={r} />
@@ -1453,7 +1455,7 @@ function McpServerSection({
         <span
           style={{
             fontSize: fontSize.xs,
-            color: neutral[400],
+            color: neutral[500],
             backgroundColor: "var(--color-neutral-200)",
             padding: "0 7px",
             borderRadius: radius.pill,
@@ -1463,7 +1465,7 @@ function McpServerSection({
         >
           {servers.length}
         </span>
-        <span style={{ fontSize: fontSize.xs, color: neutral[400], flex: 1 }}>
+        <span style={{ fontSize: fontSize.xs, color: neutral[500], flex: 1 }}>
           工具可关联的 MCP server（worker 侧注入 opencode.json mcp 节）
         </span>
         {canManage && (
@@ -1501,11 +1503,11 @@ function McpServerSection({
             gap: space.xs,
             padding: `${space.md}px`,
             fontSize: fontSize.sm,
-            color: neutral[400],
+            color: neutral[500],
             textAlign: "center",
           }}
         >
-          <span aria-hidden style={{ fontSize: 28, color: neutral[500] }}>◈</span>
+          <Icon name="skills" size={28} style={{ color: neutral[500] }} />
           <span style={{ fontSize: 16, fontWeight: 700, color: neutral[800] }}>还没有 MCP 服务器</span>
           <span style={{ fontSize: fontSize.md, color: neutral[500], lineHeight: 1.6 }}>
             {canManage ? "注册 MCP 服务器后，其暴露的工具会自动出现在「MCP 工具」列表" : "请管理员注册 MCP 服务器"}
@@ -1910,7 +1912,7 @@ function McpServerModal({
                     flex: 1,
                     padding: `${space.sm}px ${space.md}px`,
                     borderRadius: radius.md,
-                    border: type === t ? `1px solid #0D9488` : `1px solid ${neutral[200]}`,
+                    border: type === t ? `1px solid var(--color-primary)` : `1px solid ${neutral[200]}`,
                     backgroundColor: type === t ? "var(--color-accent-soft)" : "var(--color-surface)",
                     color: type === t ? "#1E40AF" : neutral[600],
                     fontSize: fontSize.sm,
@@ -2183,7 +2185,7 @@ function McpServerModal({
                       }}
                     >
                       {templateVarNames.length === 0 ? (
-                        <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                        <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                           还没有模板变量。在 headers 中写
                           {' "Authorization": "Bearer {{ token }}" '}
                           即可自动出现变量配置。
@@ -2336,7 +2338,7 @@ function McpServerModal({
                 fontWeight: 500,
                 cursor: submitting ? "default" : "pointer",
                 opacity: submitting ? 0.6 : 1,
-                boxShadow: "0 6px 16px rgba(13,148,136,.3)",
+                boxShadow: "0 6px 16px color-mix(in srgb, var(--color-primary) 30%, transparent)",
                 fontFamily: fontFamily.body,
               }}
             >
@@ -2519,7 +2521,7 @@ function ToolDetailModal({
             ) : (
               <span
                 data-testid="tool-detail-mcp-server"
-                style={{ fontSize: fontSize.md, color: neutral[400] }}
+                style={{ fontSize: fontSize.md, color: neutral[500] }}
               >
                 {tool.mcpServer ?? "未关联（server 记录缺失）"}
               </span>
@@ -3149,7 +3151,7 @@ export default function SkillToolManagePage() {
               backgroundColor:
                 notice.kind === "success" ? "rgba(16,185,129,0.10)" : notice.kind === "error" ? "var(--color-danger-soft)" : "var(--color-accent-soft)",
               border:
-                notice.kind === "success" ? "1px solid rgba(16,185,129,0.28)" : notice.kind === "error" ? "1px solid rgba(239,68,68,0.22)" : "1px solid rgba(13,148,136,0.22)",
+                notice.kind === "success" ? "1px solid rgba(16,185,129,0.28)" : notice.kind === "error" ? "1px solid rgba(239,68,68,0.22)" : "1px solid color-mix(in srgb, var(--color-primary) 22%, transparent)",
               color:
                 notice.kind === "success" ? "#065F46" : notice.kind === "error" ? "var(--color-danger-text)" : "#1E40AF",
               fontSize: fontSize.sm,
@@ -3256,7 +3258,7 @@ export default function SkillToolManagePage() {
               <>
                 {/* 新建技能 = 交互式创建（弹窗表单 → 前端组装 SKILL.md → FormData 复用 POST /skills） */}
                 <PrimaryButton testid="create-skill-button" onClick={handleOpenCreateSkill}>
-                  <span aria-hidden>✦</span>
+                  <Icon name="sparkles" size={14} />
                   新建技能
                 </PrimaryButton>
                 <PrimaryButton variant="outline" testid="upload-skill-button" onClick={handleUploadSkillClick}>
@@ -3301,7 +3303,7 @@ export default function SkillToolManagePage() {
             (isLoading ? (
               <div
                 data-testid="skills-loading"
-                style={{ fontSize: fontSize.md, color: neutral[400], padding: `${space.xl}px 0` }}
+                style={{ fontSize: fontSize.md, color: neutral[500], padding: `${space.xl}px 0` }}
               >
                 加载中…
               </div>
@@ -3353,11 +3355,11 @@ export default function SkillToolManagePage() {
                   gap: space.sm,
                   padding: `${space.xl}px`,
                   fontSize: fontSize.md,
-                  color: neutral[400],
+                  color: neutral[500],
                   textAlign: "center",
                 }}
               >
-                <span aria-hidden style={{ fontSize: 28, color: neutral[500] }}>✦</span>
+                <Icon name="sparkles" size={28} style={{ color: neutral[500] }} />
                 <span style={{ fontSize: 16, fontWeight: 700, color: neutral[800] }}>还没有技能</span>
                 <span style={{ fontSize: fontSize.md, color: neutral[500], lineHeight: 1.6 }}>
                   上传 SKILL.md 或交互式新建，技能会按角色分发到 worker 节点
@@ -3401,7 +3403,7 @@ export default function SkillToolManagePage() {
               {isLoading ? (
                 <div
                   data-testid="tools-loading"
-                  style={{ fontSize: fontSize.md, color: neutral[400], padding: `${space.xl}px 0` }}
+                  style={{ fontSize: fontSize.md, color: neutral[500], padding: `${space.xl}px 0` }}
                 >
                   加载中…
                 </div>
@@ -3454,7 +3456,7 @@ export default function SkillToolManagePage() {
                       gap: space.sm,
                       padding: `${space.xl}px`,
                       fontSize: fontSize.md,
-                      color: neutral[400],
+                      color: neutral[500],
                       textAlign: "center",
                     }}
                   >
@@ -3535,14 +3537,14 @@ export default function SkillToolManagePage() {
                         <span style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[900], fontFamily: fontFamily.mono }}>
                           {effectiveSelectedServer.name}
                         </span>
-                        <span style={{ fontSize: fontSize.xs, color: neutral[400], fontFamily: fontFamily.mono }}>
+                        <span style={{ fontSize: fontSize.xs, color: neutral[500], fontFamily: fontFamily.mono }}>
                           {mcpServerEndpoint(effectiveSelectedServer)}
                         </span>
                       </div>
                       {serverToolsQuery.isPending ? (
                         <div
                           data-testid="server-tools-loading"
-                          style={{ fontSize: fontSize.md, color: neutral[400], padding: `${space.xl}px 0` }}
+                          style={{ fontSize: fontSize.md, color: neutral[500], padding: `${space.xl}px 0` }}
                         >
                           加载中…
                         </div>
@@ -3589,11 +3591,11 @@ export default function SkillToolManagePage() {
                             gap: space.sm,
                             padding: `${space.xl}px`,
                             fontSize: fontSize.md,
-                            color: neutral[400],
+                            color: neutral[500],
                             textAlign: "center",
                           }}
                         >
-                          <span aria-hidden style={{ fontSize: fontSize.xl }}>◈</span>
+                          <Icon name="skills" size={18} />
                           <span>该服务器暂无工具</span>
                         </div>
                       ) : (
@@ -3638,10 +3640,10 @@ export default function SkillToolManagePage() {
             alignItems: "center",
             gap: space.xs,
             fontSize: fontSize.xs,
-            color: neutral[400],
+            color: neutral[500],
           }}
         >
-          <span aria-hidden style={{ fontSize: fontSize.sm }}>◷</span>
+          <Icon name="triggers" size={13} />
           skill/tool 变更生效路径：v1 写文件 + 重启实例；v2 由 worker 内 transform 热更新；
           MCP 工具经 v2 connect/disconnect 控制连接（07 篇 10.3 / 10.4 / 4 章）
         </div>
@@ -3693,7 +3695,7 @@ export default function SkillToolManagePage() {
                 data-testid="view-skill-modal-close"
                 aria-label="关闭"
                 onClick={() => setViewingSkill(null)}
-                style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 26, height: 26, flexShrink: 0, borderRadius: "50%", border: "none", cursor: "pointer", backgroundColor: "transparent", color: neutral[400], fontSize: fontSize.lg, lineHeight: 1 }}
+                style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 26, height: 26, flexShrink: 0, borderRadius: "50%", border: "none", cursor: "pointer", backgroundColor: "transparent", color: neutral[500], fontSize: fontSize.lg, lineHeight: 1 }}
               >
                 ✕
               </button>
@@ -3724,7 +3726,7 @@ export default function SkillToolManagePage() {
               <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                 绑定角色{" "}
                 {viewingSkill.roles.length === 0 ? (
-                  <span style={{ color: neutral[400] }}>未绑定</span>
+                  <span style={{ color: neutral[500] }}>未绑定</span>
                 ) : (
                   viewingSkill.roles.map((r) => <AgentBadge key={r} role={r} />)
                 )}
@@ -3745,13 +3747,13 @@ export default function SkillToolManagePage() {
               style={{ flex: 1, minHeight: 0, overflowY: "auto", paddingRight: space.xs, borderTop: `1px solid ${neutral[100]}`, paddingTop: space.md }}
             >
               {viewLoading ? (
-                <div style={{ fontSize: fontSize.sm, color: neutral[400], padding: space.lg }}>加载技能内容…</div>
+                <div style={{ fontSize: fontSize.sm, color: neutral[500], padding: space.lg }}>加载技能内容…</div>
               ) : viewError ? (
                 <div role="alert" style={{ fontSize: fontSize.sm, color: "var(--color-danger-text)", padding: space.lg }}>{viewError}</div>
               ) : doc.body.trim() ? (
                 <Markdown>{doc.body}</Markdown>
               ) : (
-                <div style={{ fontSize: fontSize.sm, color: neutral[400], padding: space.lg }}>该技能没有正文内容</div>
+                <div style={{ fontSize: fontSize.sm, color: neutral[500], padding: space.lg }}>该技能没有正文内容</div>
               )}
             </div>
           </div>
@@ -3836,7 +3838,7 @@ export default function SkillToolManagePage() {
                 }}
               />
             </ModalFieldRow>
-            <div style={{ fontSize: fontSize.xs, color: neutral[400], lineHeight: 1.6 }}>
+            <div style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.6 }}>
               修改「技能名/描述」会同步写入 SKILL.md 的 frontmatter；内容可直接编辑全文（需保留 ---
               frontmatter 块）。
             </div>
@@ -3892,7 +3894,7 @@ export default function SkillToolManagePage() {
                   fontWeight: 500,
                   cursor: editMutation.isPending || editLoading ? "default" : "pointer",
                   opacity: editMutation.isPending || editLoading ? 0.6 : 1,
-                  boxShadow: "0 6px 16px rgba(13,148,136,.3)",
+                  boxShadow: "0 6px 16px color-mix(in srgb, var(--color-primary) 30%, transparent)",
                   fontFamily: fontFamily.body,
                 }}
               >
@@ -3998,7 +4000,7 @@ export default function SkillToolManagePage() {
                     borderRadius: radius.md,
                     backgroundColor: neutral[50],
                     border: `1px dashed ${neutral[200]}`,
-                    color: neutral[400],
+                    color: neutral[500],
                     fontSize: fontSize.sm,
                     fontFamily: fontFamily.mono,
                   }}
@@ -4088,7 +4090,7 @@ export default function SkillToolManagePage() {
                     !csName.trim() || !csDescription.trim() || !csBody.trim() || createSkillMutation.isPending
                       ? 0.6
                       : 1,
-                  boxShadow: "0 6px 16px rgba(13,148,136,.3)",
+                  boxShadow: "0 6px 16px color-mix(in srgb, var(--color-primary) 30%, transparent)",
                   fontFamily: fontFamily.body,
                 }}
               >

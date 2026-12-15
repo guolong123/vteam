@@ -8,8 +8,8 @@ import { neutral, surface, border, space, radius, fontSize, fontFamily } from "@
 const EMPTY_DOCS: DocDef[] = [];
 
 /* 品牌蓝（对齐 roleText.product，双主题下保持可读） */
-const ACCENT = "#0D9488";
-const ACCENT_BG = "rgba(13,148,136,0.10)";
+const ACCENT = "var(--color-primary)";
+const ACCENT_BG = "color-mix(in srgb, var(--color-primary) 10%, transparent)";
 
 const TRASH_ICON = (
   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -30,7 +30,7 @@ function FileContentCard({ fileUrl, fileExt, fileName }: { fileUrl: string; file
         <span style={{ display: "flex", width: 36, height: 36, alignItems: "center", justifyContent: "center", borderRadius: radius.sm, backgroundColor: ACCENT_BG, fontSize: fontSize.sm, fontWeight: 700, color: ACCENT, fontFamily: fontFamily.body }}>{fileExt.slice(0, 4).toUpperCase()}</span>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[800], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{fileName}</div>
-          <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>{fileExt.toUpperCase()} 文件</div>
+          <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>{fileExt.toUpperCase()} 文件</div>
         </div>
         <a href={fileUrl} download={fileName || true} style={{ display: "inline-flex", alignItems: "center", gap: space.xs, padding: `${space.sm}px ${space.md}px`, borderRadius: radius.sm, border: "none", backgroundColor: ACCENT, color: "#FFF", fontSize: fontSize.sm, fontWeight: 500, textDecoration: "none", cursor: "pointer", fontFamily: fontFamily.body }}>
           <span aria-hidden style={{ fontSize: fontSize.sm, lineHeight: 1 }}>↓</span>
@@ -103,8 +103,8 @@ export function DocExplorer({ taskId, initialDocId }: { taskId: string; initialD
     <div data-testid="docs-explorer" style={{ display: "flex", minHeight: 0, flex: 1, backgroundColor: surface }}>
       <aside className="hidden lg:flex" style={{ width: 256, flexShrink: 0, flexDirection: "column", borderRight: `1px solid ${border}`, backgroundColor: neutral[50], fontFamily: fontFamily.body }}>
         <div style={{ flexShrink: 0, overflowY: "auto", borderBottom: `1px solid ${border}` }}>
-          <p style={{ padding: `${space.lg}px ${space.lg}px ${space.sm}px`, fontSize: fontSize.xs, fontWeight: 600, color: neutral[400] }}>文档</p>
-          {registryQuery.isError ? <p style={{ padding: `0 ${space.lg}px ${space.lg}px`, fontSize: fontSize.xs, color: "var(--color-danger-text)" }}>文档列表加载失败</p> : rootDocs.length === 0 ? <p style={{ padding: `0 ${space.lg}px ${space.lg}px`, fontSize: fontSize.xs, color: neutral[400] }}>{registryQuery.isPending ? "加载中…" : "暂无产出物"}</p> : (
+          <p style={{ padding: `${space.lg}px ${space.lg}px ${space.sm}px`, fontSize: fontSize.xs, fontWeight: 600, color: neutral[500] }}>文档</p>
+          {registryQuery.isError ? <p style={{ padding: `0 ${space.lg}px ${space.lg}px`, fontSize: fontSize.xs, color: "var(--color-danger-text)" }}>文档列表加载失败</p> : rootDocs.length === 0 ? <p style={{ padding: `0 ${space.lg}px ${space.lg}px`, fontSize: fontSize.xs, color: neutral[500] }}>{registryQuery.isPending ? "加载中…" : "暂无产出物"}</p> : (
             <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: `${space.xs}px ${space.sm}px ${space.lg}px` }}>
               {rootDocs.map((root) => {
                 const kids = childrenOf(root.id);
@@ -118,9 +118,9 @@ export function DocExplorer({ taskId, initialDocId }: { taskId: string; initialD
                       onMouseLeave={() => setHoverId(null)}
                       style={{ display: "flex", alignItems: "center", gap: 4, borderRadius: radius.sm, ...(active ? { backgroundColor: ACCENT_BG } : {}) }}
                     >
-                      {kids.length > 0 ? <button type="button" onClick={() => toggleExpand(root.id)} style={{ display: "flex", width: 20, height: 20, flexShrink: 0, alignItems: "center", justifyContent: "center", borderRadius: radius.sm, color: neutral[400], background: "transparent", cursor: "pointer" }}>{isExpanded ? "▾" : "▸"}</button> : <span style={{ width: 20, height: 20, flexShrink: 0 }} />}
+                      {kids.length > 0 ? <button type="button" onClick={() => toggleExpand(root.id)} style={{ display: "flex", width: 20, height: 20, flexShrink: 0, alignItems: "center", justifyContent: "center", borderRadius: radius.sm, color: neutral[500], background: "transparent", cursor: "pointer" }}>{isExpanded ? "▾" : "▸"}</button> : <span style={{ width: 20, height: 20, flexShrink: 0 }} />}
                       <button type="button" onClick={() => setActiveDocId(root.id)} aria-current={active ? "page" : undefined} style={{ display: "flex", minWidth: 0, flex: 1, alignItems: "center", gap: space.sm, borderRadius: radius.sm, padding: `${space.sm}px ${space.sm + 2}px`, textAlign: "left", cursor: "pointer", background: "transparent", color: active ? ACCENT : neutral[600], border: "none", fontFamily: fontFamily.body }}>
-                        <span style={{ display: "flex", width: 20, height: 20, flexShrink: 0, alignItems: "center", justifyContent: "center", borderRadius: radius.sm, fontSize: 9, fontWeight: 600, background: active ? "rgba(13,148,136,0.18)" : neutral[200], color: active ? ACCENT : neutral[500] }}>{root.fileExt ? root.fileExt.slice(0, 2).toUpperCase() : root.kind.slice(0, 2)}</span>
+                        <span style={{ display: "flex", width: 20, height: 20, flexShrink: 0, alignItems: "center", justifyContent: "center", borderRadius: radius.sm, fontSize: 12, fontWeight: 600, background: active ? "color-mix(in srgb, var(--color-primary) 18%, transparent)" : neutral[200], color: active ? ACCENT : neutral[500] }}>{root.fileExt ? root.fileExt.slice(0, 2).toUpperCase() : root.kind.slice(0, 2)}</span>
                         <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: fontSize.md, fontWeight: 500 }}>{root.name}</span>
                       </button>
                       {root.artifactId ? (
@@ -144,7 +144,7 @@ export function DocExplorer({ taskId, initialDocId }: { taskId: string; initialD
                       <div style={{ marginTop: 4, marginLeft: space.sm, display: "flex", flexDirection: "column", gap: 4, borderLeft: `1px solid ${border}`, paddingLeft: space.lg }}>
                         {kids.map((kid) => {
                           const kidActive = kid.id === activeDoc?.id;
-                          return <button key={kid.id} type="button" onClick={() => setActiveDocId(kid.id)} style={{ display: "flex", width: "100%", alignItems: "center", gap: space.sm, borderRadius: radius.sm, padding: `${space.sm}px ${space.sm + 2}px`, textAlign: "left", cursor: "pointer", background: kidActive ? ACCENT_BG : "transparent", color: kidActive ? ACCENT : neutral[500], border: "none", fontFamily: fontFamily.body }}><span style={{ width: 6, height: 6, flexShrink: 0, borderRadius: "50%", background: kidActive ? "#0D9488" : neutral[300] }} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 13 }}>{kid.name}</span></button>;
+                          return <button key={kid.id} type="button" onClick={() => setActiveDocId(kid.id)} style={{ display: "flex", width: "100%", alignItems: "center", gap: space.sm, borderRadius: radius.sm, padding: `${space.sm}px ${space.sm + 2}px`, textAlign: "left", cursor: "pointer", background: kidActive ? ACCENT_BG : "transparent", color: kidActive ? ACCENT : neutral[500], border: "none", fontFamily: fontFamily.body }}><span style={{ width: 6, height: 6, flexShrink: 0, borderRadius: "50%", background: kidActive ? "var(--color-primary)" : neutral[300] }} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 13 }}>{kid.name}</span></button>;
                         })}
                       </div>
                     )}
@@ -156,16 +156,16 @@ export function DocExplorer({ taskId, initialDocId }: { taskId: string; initialD
         </div>
       </aside>
       <main ref={mainRef} style={{ minWidth: 0, flex: 1, overflowY: "auto", backgroundColor: surface, fontFamily: fontFamily.body }}>
-        {registryQuery.isError ? <div style={{ display: "flex", height: "100%", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: space.md, padding: `0 ${space.xl}px`, textAlign: "center" }}><p style={{ fontSize: fontSize.md, color: "var(--color-danger-text)" }}>文档列表加载失败</p><button type="button" onClick={() => registryQuery.refetch()} style={{ borderRadius: radius.sm, border: `1px solid ${border}`, backgroundColor: surface, padding: "6px 12px", fontSize: fontSize.md, cursor: "pointer", color: neutral[700] }}>重试</button></div> : rootDocs.length === 0 ? <div style={{ display: "flex", height: "100%", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: `0 ${space.xl}px`, textAlign: "center" }}><p style={{ fontSize: fontSize.md, color: neutral[500] }}>该任务暂无产出物</p></div> : error ? <div style={{ display: "flex", height: "100%", alignItems: "center", justifyContent: "center", fontSize: fontSize.md, color: "var(--color-danger-text)" }}>{error}</div> : !content ? <div style={{ display: "flex", height: "100%", alignItems: "center", justifyContent: "center", fontSize: fontSize.md, color: neutral[400] }}>加载文档…</div> : isFileContent ? <FileContentCard fileUrl={content.fileUrl} fileExt={content.fileExt} fileName={activeDoc?.name ?? "file"} /> : (
+        {registryQuery.isError ? <div style={{ display: "flex", height: "100%", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: space.md, padding: `0 ${space.xl}px`, textAlign: "center" }}><p style={{ fontSize: fontSize.md, color: "var(--color-danger-text)" }}>文档列表加载失败</p><button type="button" onClick={() => registryQuery.refetch()} style={{ borderRadius: radius.sm, border: `1px solid ${border}`, backgroundColor: surface, padding: "6px 12px", fontSize: fontSize.md, cursor: "pointer", color: neutral[700] }}>重试</button></div> : rootDocs.length === 0 ? <div style={{ display: "flex", height: "100%", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: `0 ${space.xl}px`, textAlign: "center" }}><p style={{ fontSize: fontSize.md, color: neutral[500] }}>该任务暂无产出物</p></div> : error ? <div style={{ display: "flex", height: "100%", alignItems: "center", justifyContent: "center", fontSize: fontSize.md, color: "var(--color-danger-text)" }}>{error}</div> : !content ? <div style={{ display: "flex", height: "100%", alignItems: "center", justifyContent: "center", fontSize: fontSize.md, color: neutral[500] }}>加载文档…</div> : isFileContent ? <FileContentCard fileUrl={content.fileUrl} fileExt={content.fileExt} fileName={activeDoc?.name ?? "file"} /> : (
           <article style={{ margin: "0 auto", width: "100%", maxWidth: 960, padding: `${space.xl * 2}px ${space.xl}px ${space.xl * 2}px` }}>
             <DocsMarkdown markdown={mdContent!} prototypes={protos} taskId={taskId} />
-            <footer style={{ marginTop: space.xl * 2, borderTop: `1px solid ${border}`, paddingTop: space.lg, fontSize: fontSize.xs, color: neutral[400] }}>vteam docs · {activeDoc?.name}</footer>
+            <footer style={{ marginTop: space.xl * 2, borderTop: `1px solid ${border}`, paddingTop: space.lg, fontSize: fontSize.xs, color: neutral[500] }}>vteam docs · {activeDoc?.name}</footer>
           </article>
         )}
       </main>
       <aside className="hidden lg:block" style={{ width: 240, flexShrink: 0, overflowY: "auto", borderLeft: `1px solid ${border}`, backgroundColor: neutral[50], padding: `${space.lg}px 0`, fontFamily: fontFamily.body }}>
-        <p style={{ padding: `0 ${space.lg}px ${space.md}px`, fontSize: fontSize.xs, fontWeight: 600, color: neutral[400] }}>章节</p>
-        {!mdContent ? <p style={{ padding: `0 ${space.lg}px`, fontSize: fontSize.xs, color: neutral[400] }}>{isFileContent ? "非 md 文件无章节" : !activeDoc ? "暂无章节" : contentQuery.isPending ? "加载中…" : "暂无章节"}</p> : toc.length === 0 ? <p style={{ padding: `0 ${space.lg}px`, fontSize: fontSize.xs, color: neutral[400] }}>暂无章节</p> : (
+        <p style={{ padding: `0 ${space.lg}px ${space.md}px`, fontSize: fontSize.xs, fontWeight: 600, color: neutral[500] }}>章节</p>
+        {!mdContent ? <p style={{ padding: `0 ${space.lg}px`, fontSize: fontSize.xs, color: neutral[500] }}>{isFileContent ? "非 md 文件无章节" : !activeDoc ? "暂无章节" : contentQuery.isPending ? "加载中…" : "暂无章节"}</p> : toc.length === 0 ? <p style={{ padding: `0 ${space.lg}px`, fontSize: fontSize.xs, color: neutral[500] }}>暂无章节</p> : (
           <nav style={{ display: "flex", flexDirection: "column", gap: 4, padding: `0 ${space.sm}px ${space.lg}px` }}>
             {toc.map((t) => (
               <button key={t.id} type="button" onClick={() => scrollToHeading(t.id)} style={{ display: "block", width: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", borderRadius: radius.sm, textAlign: "left", cursor: "pointer", border: "none", fontFamily: fontFamily.body, ...(t.level === 2 ? { marginLeft: space.md, borderLeft: `1px solid ${border}`, padding: `4px ${space.md}px`, fontSize: fontSize.xs, color: neutral[500] } : { padding: `${space.sm}px ${space.md}px`, fontSize: 13, fontWeight: 600, color: neutral[700] }), ...(activeSection === t.id ? { backgroundColor: ACCENT_BG, color: ACCENT } : {}) }}>{t.text}</button>

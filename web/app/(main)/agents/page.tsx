@@ -1,5 +1,7 @@
 "use client";
 
+import { Icon } from "@/src/components/ui/icon";
+
 /**
  * Agent 管理页（Lane W：生效权限展示与编辑 + 真实 API 接入）
  * =============================================
@@ -494,7 +496,7 @@ function AgentListItem({
         <div
           style={{
             fontSize: fontSize.xs,
-            color: neutral[400],
+            color: neutral[500],
             marginTop: 2,
             whiteSpace: "nowrap",
             overflow: "hidden",
@@ -512,7 +514,7 @@ function AgentListItem({
             fontSize: fontSize.xs,
           }}
         >
-          <span style={{ color: neutral[400] }}>默认模型</span>
+          <span style={{ color: neutral[500] }}>默认模型</span>
           <span
             style={{
               color: isTemplate ? roleColor(roleKey) : CUSTOM_THEME.color,
@@ -550,14 +552,14 @@ const ROLE_COLORS: Record<RoleKey, string> = {
   tester: "#F59E0B",
 };
 const ROLE_BGS: Record<RoleKey, string> = {
-  product: "rgba(13,148,136,0.10)",
+  product: "color-mix(in srgb, var(--color-primary) 10%, transparent)",
   project_manager: "rgba(14,165,233,0.10)",
   architect: "rgba(124,58,237,0.10)",
   developer: "rgba(16,185,129,0.10)",
   tester: "rgba(245,158,11,0.10)",
 };
 const ROLE_BORDERS: Record<RoleKey, string> = {
-  product: "rgba(13,148,136,0.22)",
+  product: "color-mix(in srgb, var(--color-primary) 22%, transparent)",
   project_manager: "rgba(14,165,233,0.22)",
   architect: "rgba(124,58,237,0.22)",
   developer: "rgba(16,185,129,0.28)",
@@ -929,7 +931,7 @@ function NativeRuleMapEditor({
             border: `1px dashed ${neutral[300]}`,
             borderRadius: radius.sm,
             backgroundColor: "transparent",
-            color: canAdd ? neutral[600] : neutral[400],
+            color: canAdd ? neutral[600] : neutral[500],
             fontSize: fontSize.xs,
             padding: `2px ${space.sm}px`,
             cursor: canAdd ? "pointer" : "default",
@@ -938,7 +940,7 @@ function NativeRuleMapEditor({
           + 添加规则
         </button>
         {hint && (
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
             {hint}
           </span>
         )}
@@ -1265,7 +1267,7 @@ function EffectivePermissionSection({
           data-testid="effective-mcp-loading"
           style={{
             fontSize: fontSize.sm,
-            color: neutral[400],
+            color: neutral[500],
             padding: `${space.sm}px 0`,
           }}
         >
@@ -1279,7 +1281,7 @@ function EffectivePermissionSection({
           data-testid="effective-mcp-empty"
           style={{
             fontSize: fontSize.sm,
-            color: neutral[400],
+            color: neutral[500],
             padding: `${space.sm}px 0`,
           }}
         >
@@ -1327,7 +1329,7 @@ function EffectivePermissionSection({
           >
             <span
               aria-hidden
-              style={{ color: neutral[400], fontSize: fontSize.xs }}
+              style={{ color: neutral[500], fontSize: fontSize.xs }}
             >
               {isCollapsed ? "▸" : "▾"}
             </span>
@@ -1350,8 +1352,8 @@ function EffectivePermissionSection({
                 backgroundColor:
                   server && !server.enabled
                     ? neutral[100]
-                    : "rgba(13,148,136,0.10)",
-                border: `1px solid ${server && !server.enabled ? neutral[200] : "rgba(13,148,136,0.22)"}`,
+                    : "color-mix(in srgb, var(--color-primary) 10%, transparent)",
+                border: `1px solid ${server && !server.enabled ? neutral[200] : "color-mix(in srgb, var(--color-primary) 22%, transparent)"}`,
                 padding: "1px 6px",
                 borderRadius: radius.pill,
               }}
@@ -1362,7 +1364,7 @@ function EffectivePermissionSection({
               style={{
                 marginLeft: "auto",
                 fontSize: fontSize.xs,
-                color: neutral[400],
+                color: neutral[500],
                 flexShrink: 0,
               }}
             >
@@ -1379,7 +1381,7 @@ function EffectivePermissionSection({
               }}
             >
               {tools.length === 0 ? (
-                <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                   该服务下暂无工具
                 </div>
               ) : (
@@ -1426,7 +1428,7 @@ function EffectivePermissionSection({
                             >
                               {meta.label}
                             </span>
-                            <span style={{ color: neutral[400] }}>
+                            <span style={{ color: neutral[500] }}>
                               {" "}
                               · {meta.desc}
                             </span>
@@ -1446,7 +1448,7 @@ function EffectivePermissionSection({
                           <span
                             style={{
                               fontSize: fontSize.xs,
-                              color: neutral[400],
+                              color: neutral[500],
                             }}
                           >
                             已停用
@@ -1488,7 +1490,7 @@ function EffectivePermissionSection({
             border: `1px dashed ${neutral[300]}`,
             backgroundColor: neutral[50],
             fontSize: fontSize.sm,
-            color: neutral[400],
+            color: neutral[500],
           }}
         >
           未绑定执行策略
@@ -1536,7 +1538,7 @@ function EffectivePermissionSection({
         {typeof scopeSummary === "string" && scopeSummary && (
           <span
             data-testid="effective-permission-scope"
-            style={{ color: neutral[400], fontSize: fontSize.xs }}
+            style={{ color: neutral[500], fontSize: fontSize.xs }}
           >
             {scopeSummary}
           </span>
@@ -1640,7 +1642,7 @@ function EffectivePermissionSection({
                   />
                   <span
                     data-testid="native-task-effect-note"
-                    style={{ fontSize: fontSize.xs, color: neutral[400] }}
+                    style={{ fontSize: fontSize.xs, color: neutral[500] }}
                   >
                     task 控制子 Agent 扇出（opencode
                     原生权限，引擎直接执行）；嵌套深度另由引擎 subagent_depth
@@ -1728,7 +1730,7 @@ function EffectivePermissionSection({
                 fontWeight: 600,
                 color: "#FFFFFF",
                 backgroundColor: restartMutation.isPending
-                  ? neutral[400]
+                  ? neutral[500]
                   : "var(--color-warn-text)",
                 border: "none",
                 borderRadius: radius.md,
@@ -1746,7 +1748,7 @@ function EffectivePermissionSection({
           平台工具（vteam_*）调用授权以成员岗位绑定策略为准（角色 Tab）——见上方 scope note。 */}
       <span
         data-testid="effective-mcp-scope-note"
-        style={{ fontSize: fontSize.xs, color: neutral[400], lineHeight: 1.5 }}
+        style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.5 }}
       >
         平台工具（vteam_* MCP）的调用授权以成员岗位的平台能力点为准（「角色」Tab
         配置）； 本页工具开关不改变岗位授权。
@@ -1961,7 +1963,7 @@ function ConfigPanel({
             <div
               style={{
                 fontSize: fontSize.sm,
-                color: neutral[400],
+                color: neutral[500],
                 marginTop: 2,
                 overflow: "hidden",
                 textOverflow: "ellipsis",
@@ -2121,7 +2123,7 @@ function ConfigPanel({
           >
             提示词配置
           </span>
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
             提示词 · 即时生效于后续会话
           </span>
         </div>
@@ -2170,7 +2172,7 @@ function ConfigPanel({
           >
             模型与工具配置
           </span>
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
             默认模型 · 凭据
           </span>
         </div>
@@ -2195,18 +2197,13 @@ function ConfigPanel({
               minWidth: 0,
             }}
           >
-            <span
-              aria-hidden
-              style={{ color: accent, fontSize: fontSize.lg, lineHeight: 1 }}
-            >
-              ◉
-            </span>
+            <Icon name="models" size={16} style={{ color: accent }} />
             <span style={{ color: neutral[500] }}>当前</span>
             <span style={{ color: neutral[800], fontWeight: 500 }}>
               {currentModelName ?? "未设置"}
             </span>
             {currentModel && (
-              <span style={{ color: neutral[400] }}>· {currentModel.id}</span>
+              <span style={{ color: neutral[500] }}>· {currentModel.id}</span>
             )}
           </div>
           <select
@@ -2343,7 +2340,7 @@ function ConfigPanel({
             style={{
               marginLeft: "auto",
               fontSize: fontSize.xs,
-              color: neutral[400],
+              color: neutral[500],
             }}
           >
             {tokenConfigured
@@ -2383,7 +2380,7 @@ function ConfigPanel({
             alignItems: "center",
             gap: space.xs,
             fontSize: fontSize.xs,
-            color: neutral[400],
+            color: neutral[500],
           }}
         >
           <span aria-hidden style={{ fontSize: fontSize.xs }}>
@@ -2413,7 +2410,7 @@ function ConfigPanel({
           >
             引擎原生权限
           </span>
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
             {agent.effectivePermission
               ? "执行策略 · 可编辑"
               : "执行策略 · 未绑定"}
@@ -2423,7 +2420,7 @@ function ConfigPanel({
           data-testid="effective-permission-scope-note"
           style={{
             fontSize: fontSize.xs,
-            color: neutral[400],
+            color: neutral[500],
             lineHeight: 1.5,
           }}
         >
@@ -2594,7 +2591,7 @@ function CreateAgentModal({
             <div
               style={{
                 fontSize: fontSize.sm,
-                color: neutral[400],
+                color: neutral[500],
                 marginTop: space.xs,
               }}
             >
@@ -2617,7 +2614,7 @@ function CreateAgentModal({
               border: "none",
               cursor: "pointer",
               backgroundColor: "transparent",
-              color: neutral[400],
+              color: neutral[500],
               fontSize: fontSize.lg,
               lineHeight: 1,
             }}
@@ -2694,7 +2691,7 @@ function CreateAgentModal({
                 fontFamily: fontFamily.mono,
               }}
             />
-            <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+            <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
               执行体名为 vteam-{"<标识>"}
               ；小写字母开头，仅含小写字母/数字/_/-，最多63字符，且不能以 vteam-
               开头
@@ -2764,7 +2761,7 @@ function CreateAgentModal({
                 </option>
               ))}
             </select>
-            <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+            <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
               选择岗位将继承其默认 Agent
               的执行策略（权限/工具矩阵）后独立深拷贝；「无」使用最小骨架权限。
               改岗位标签不会自动重配已绑定策略。
@@ -2829,7 +2826,7 @@ function CreateAgentModal({
               fontWeight: 500,
               cursor: !canSubmit ? "default" : "pointer",
               opacity: !canSubmit ? 0.6 : 1,
-              boxShadow: "0 6px 16px rgba(13,148,136,.3)",
+              boxShadow: "0 6px 16px color-mix(in srgb, var(--color-primary) 30%, transparent)",
               fontFamily: fontFamily.body,
             }}
           >
@@ -2973,7 +2970,7 @@ function CloneAgentModal({
             <div
               style={{
                 fontSize: fontSize.sm,
-                color: neutral[400],
+                color: neutral[500],
                 marginTop: space.xs,
               }}
             >
@@ -2996,7 +2993,7 @@ function CloneAgentModal({
               border: "none",
               cursor: "pointer",
               backgroundColor: "transparent",
-              color: neutral[400],
+              color: neutral[500],
               fontSize: fontSize.lg,
               lineHeight: 1,
             }}
@@ -3066,7 +3063,7 @@ function CloneAgentModal({
                 fontFamily: fontFamily.mono,
               }}
             />
-            <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+            <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
               执行体名为 vteam-{"<标识>"}
               ；小写字母开头，仅含小写字母/数字/_/-，最多63字符，且不能以 vteam-
               开头
@@ -3139,7 +3136,7 @@ function CloneAgentModal({
               fontWeight: 500,
               cursor: !canSubmit ? "default" : "pointer",
               opacity: !canSubmit ? 0.6 : 1,
-              boxShadow: "0 6px 16px rgba(13,148,136,.3)",
+              boxShadow: "0 6px 16px color-mix(in srgb, var(--color-primary) 30%, transparent)",
               fontFamily: fontFamily.body,
             }}
           >
@@ -3486,7 +3483,7 @@ export default function AgentConfigPage() {
                 >
                   Agent 列表
                 </span>
-                <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                   {isPending ? "…" : `${data?.total ?? agents.length} 个`}
                 </span>
               </div>
@@ -3496,7 +3493,7 @@ export default function AgentConfigPage() {
                   data-testid="agents-loading"
                   style={{
                     fontSize: fontSize.md,
-                    color: neutral[400],
+                    color: neutral[500],
                     padding: `${space.xl}px 0`,
                   }}
                 >
@@ -3626,7 +3623,7 @@ export default function AgentConfigPage() {
                   padding: `${space.xxl}px`,
                 }}
               >
-                <span style={{ fontSize: fontSize.md, color: neutral[400] }}>
+                <span style={{ fontSize: fontSize.md, color: neutral[500] }}>
                   {isPending ? "加载中…" : "请选择左侧 Agent 查看配置"}
                 </span>
               </div>

@@ -34,8 +34,8 @@ const toolStatus: Record<
   "running" | "success" | "failed" | "awaiting-input",
   { label: string; color: string; symbol: string }
 > = {
-  running: { label: "运行中", color: "#0D9488", symbol: "●" },
-  success: { label: "", color: neutral[400], symbol: "✓" },
+  running: { label: "运行中", color: "var(--color-primary)", symbol: "●" },
+  success: { label: "", color: neutral[500], symbol: "✓" },
   failed: { label: "失败", color: "var(--color-danger-text)", symbol: "×" },
   "awaiting-input": { label: "等待填写敏感信息", color: "var(--color-warn-text)", symbol: "!" },
 };
@@ -151,7 +151,7 @@ export function MsgTool({ name, status, input, output, style, className }: MsgTo
           fontSize: fontSize.sm,
         }}
       >
-        <span aria-hidden style={{ flexShrink: 0, fontSize: fontSize.xs, color: neutral[400] }}>
+        <span aria-hidden style={{ flexShrink: 0, fontSize: fontSize.xs, color: neutral[500] }}>
           {open ? "▾" : "▸"}
         </span>
         <span aria-hidden style={{ flexShrink: 0, fontSize: fontSize.xs, lineHeight: 1, color: st.color }}>
@@ -186,7 +186,7 @@ export function MsgTool({ name, status, input, output, style, className }: MsgTo
         {outputLines > 0 ? (
           <span
             data-testid="msg-tool-output-lines"
-            style={{ flexShrink: 0, fontSize: fontSize.xs, color: neutral[400], whiteSpace: "nowrap" }}
+            style={{ flexShrink: 0, fontSize: fontSize.xs, color: neutral[500], whiteSpace: "nowrap" }}
           >
             {outputLines} 行输出
           </span>
@@ -226,17 +226,17 @@ export function MsgTool({ name, status, input, output, style, className }: MsgTo
           {editDiffs ? (
             <EditDiffView hunks={editDiffs} />
           ) : noIO ? (
-            <span style={{ color: neutral[400] }}>（无输入输出）</span>
+            <span style={{ color: neutral[500] }}>（无输入输出）</span>
           ) : (
             <>
               {detailInput.length > 0 && (
                 <div style={{ display: "flex", gap: space.sm, minWidth: 0 }}>
-                  <span style={{ color: neutral[400], flexShrink: 0 }}>输入</span>
+                  <span style={{ color: neutral[500], flexShrink: 0 }}>输入</span>
                   <pre style={{ margin: 0, flex: 1, minWidth: 0, ...detailFont }}>{detailInput}</pre>
                 </div>
               )}
               <div style={{ display: "flex", gap: space.sm, minWidth: 0 }}>
-                <span style={{ color: neutral[400], flexShrink: 0 }}>输出</span>
+                <span style={{ color: neutral[500], flexShrink: 0 }}>输出</span>
                 <pre
                   style={{
                     margin: 0,

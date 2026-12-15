@@ -696,7 +696,7 @@ function ChatPageContent() {
                   </button>
                 </div>
               </div>
-              <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+              <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                 {groupCount} 个群聊 · {dmCount} 位成员
               </div>
               <input
@@ -781,7 +781,7 @@ function ChatPageContent() {
                   <div
                     style={{
                       padding: space.lg,
-                      color: neutral[400],
+                      color: neutral[500],
                       fontSize: fontSize.sm,
                     }}
                   >
@@ -792,7 +792,7 @@ function ChatPageContent() {
                     data-testid="external-user-empty"
                     style={{
                       padding: space.lg,
-                      color: neutral[400],
+                      color: neutral[500],
                       fontSize: fontSize.sm,
                       lineHeight: 1.7,
                     }}
@@ -817,7 +817,7 @@ function ChatPageContent() {
                 <div
                   style={{
                     padding: space.lg,
-                    color: neutral[400],
+                    color: neutral[500],
                     fontSize: fontSize.sm,
                   }}
                 >
@@ -827,7 +827,7 @@ function ChatPageContent() {
                 <div
                   style={{
                     padding: space.lg,
-                    color: neutral[400],
+                    color: neutral[500],
                     fontSize: fontSize.sm,
                   }}
                 >
@@ -842,8 +842,8 @@ function ChatPageContent() {
                       <div
                         style={{
                           padding: `${space.sm}px ${space.sm}px 4px`,
-                          fontSize: 10,
-                          color: neutral[400],
+                          fontSize: 12,
+                          color: neutral[500],
                           fontWeight: 600,
                         }}
                       >
@@ -874,8 +874,8 @@ function ChatPageContent() {
                   <div
                     style={{
                       padding: `${space.sm}px ${space.sm}px 4px`,
-                      fontSize: 10,
-                      color: neutral[400],
+                      fontSize: 12,
+                      color: neutral[500],
                       fontWeight: 600,
                     }}
                   >
@@ -971,7 +971,7 @@ function ChatPageContent() {
                     return (
                       <span
                         style={{
-                          fontSize: 10,
+                          fontSize: 12,
                           fontWeight: 700,
                           color:
                             running.status === "blocked"
@@ -981,7 +981,7 @@ function ChatPageContent() {
                             running.status === "blocked"
                               ? "var(--color-danger-soft)"
                               : "var(--color-accent-soft)",
-                          border: `1px solid ${running.status === "blocked" ? "rgba(239,68,68,0.25)" : "rgba(13,148,136,0.22)"}`,
+                          border: `1px solid ${running.status === "blocked" ? "rgba(239,68,68,0.25)" : "color-mix(in srgb, var(--color-primary) 22%, transparent)"}`,
                           borderRadius: radius.pill,
                           padding: "1px 8px",
                         }}
@@ -1082,7 +1082,7 @@ function ChatPageContent() {
                     borderRadius: radius.pill,
                     backgroundColor: "#FFFBEB",
                     border: "1px solid #FDE68A",
-                    fontSize: 10,
+                    fontSize: 12,
                     color: "#92400E",
                     whiteSpace: "nowrap",
                   }}
@@ -1101,7 +1101,7 @@ function ChatPageContent() {
                     color: organizing
                       ? "var(--color-accent-text)"
                       : neutral[600],
-                    border: `1px solid ${organizing ? "rgba(13,148,136,0.45)" : neutral[200]}`,
+                    border: `1px solid ${organizing ? "color-mix(in srgb, var(--color-primary) 45%, transparent)" : neutral[200]}`,
                     borderRadius: radius.md,
                     padding: compactHeight ? "2px 8px" : "3px 10px",
                     background: organizing
@@ -1174,8 +1174,8 @@ function ChatPageContent() {
               <span
                 style={{
                   display: compactHeight ? "none" : undefined,
-                  fontSize: 10,
-                  color: neutral[400],
+                  fontSize: 12,
+                  color: neutral[500],
                   whiteSpace: "nowrap",
                   alignSelf: "center",
                   letterSpacing: "0.02em",
@@ -1210,7 +1210,7 @@ function ChatPageContent() {
                     display: "inline-flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: 700,
                   }}
                 >
@@ -1219,7 +1219,7 @@ function ChatPageContent() {
                 <span
                   style={{
                     display: compactHeight ? "none" : undefined,
-                    fontSize: 10,
+                    fontSize: 12,
                     color: !filterMemberId
                       ? "var(--color-accent-text)"
                       : neutral[500],
@@ -1295,7 +1295,7 @@ function ChatPageContent() {
                     <span
                       style={{
                         display: compactHeight ? "none" : undefined,
-                        fontSize: 10,
+                        fontSize: 12,
                         color: selected
                           ? "var(--color-accent-text)"
                           : neutral[500],
@@ -1315,8 +1315,8 @@ function ChatPageContent() {
                 style={{
                   display: compactHeight ? "none" : undefined,
                   marginLeft: "auto",
-                  fontSize: 10,
-                  color: neutral[400],
+                  fontSize: 12,
+                  color: neutral[500],
                   whiteSpace: "nowrap",
                 }}
               >
@@ -1467,11 +1467,11 @@ function ChatPageContent() {
                   </span>
                   <span
                     style={{
-                      fontSize: 10,
+                      fontSize: 12,
                       color:
                         member?.status === "active"
                           ? "var(--color-accent-text)"
-                          : neutral[400],
+                          : neutral[500],
                       backgroundColor:
                         member?.status === "active"
                           ? "var(--color-accent-soft)"
@@ -1497,7 +1497,7 @@ function ChatPageContent() {
               {dmNotice && (
                 <span
                   style={{
-                    fontSize: 10,
+                    fontSize: 12,
                     color: "var(--color-accent-text)",
                     maxWidth: 320,
                     overflow: "hidden",
@@ -1661,7 +1661,7 @@ function ChatPageContent() {
                   <span
                     style={{
                       marginLeft: "auto",
-                      fontSize: 10,
+                      fontSize: 12,
                       color: "var(--color-warn-text)",
                       backgroundColor: "var(--color-warn-bg)",
                       borderRadius: radius.pill,
@@ -1710,14 +1710,14 @@ function ChatPageContent() {
               }}
             >
               {messagesQuery.isPending ? (
-                <div style={{ color: neutral[400], fontSize: fontSize.sm }}>
+                <div style={{ color: neutral[500], fontSize: fontSize.sm }}>
                   加载消息中…
                 </div>
               ) : messages.length === 0 ? (
                 <div
                   style={{
                     margin: "auto",
-                    color: neutral[400],
+                    color: neutral[500],
                     fontSize: fontSize.sm,
                   }}
                 >
@@ -1742,7 +1742,7 @@ function ChatPageContent() {
                         style={{
                           alignSelf: "center",
                           fontSize: fontSize.xs,
-                          color: neutral[400],
+                          color: neutral[500],
                           backgroundColor: neutral[100],
                           borderRadius: radius.pill,
                           padding: "2px 10px",
@@ -1934,7 +1934,7 @@ function ChatPageContent() {
                 <div
                   style={{
                     fontSize: fontSize.xs,
-                    color: neutral[400],
+                    color: neutral[500],
                     marginTop: 2,
                   }}
                 >
@@ -1949,7 +1949,7 @@ function ChatPageContent() {
                   border: "none",
                   background: "none",
                   fontSize: fontSize.lg,
-                  color: neutral[400],
+                  color: neutral[500],
                   cursor: "pointer",
                 }}
               >
@@ -2027,8 +2027,8 @@ function ChatPageContent() {
                       </div>
                       <div
                         style={{
-                          fontSize: 10,
-                          color: busy ? "var(--color-warn-text)" : neutral[400],
+                          fontSize: 12,
+                          color: busy ? "var(--color-warn-text)" : neutral[500],
                         }}
                       >
                         {m?.role?.name ?? "成员"} ·{" "}
@@ -2059,7 +2059,7 @@ function ChatPageContent() {
                           color: "var(--color-warn-text)",
                           borderRadius: radius.sm,
                           padding: "2px 8px",
-                          fontSize: 10,
+                          fontSize: 12,
                           cursor: "pointer",
                           fontFamily: fontFamily.body,
                         }}
@@ -2121,7 +2121,7 @@ function ChatPageContent() {
                 <div
                   style={{
                     fontSize: fontSize.xs,
-                    color: neutral[400],
+                    color: neutral[500],
                     marginTop: 2,
                   }}
                 >
@@ -2138,7 +2138,7 @@ function ChatPageContent() {
                   border: "none",
                   background: "none",
                   fontSize: fontSize.lg,
-                  color: neutral[400],
+                  color: neutral[500],
                   cursor: "pointer",
                 }}
               >
@@ -2219,7 +2219,7 @@ function ChatPageContent() {
                       borderRadius: radius.md,
                       border: `1px solid ${checked ? "var(--color-accent-text)" : neutral[200]}`,
                       backgroundColor: checked
-                        ? "rgba(13,148,136,0.06)"
+                        ? "color-mix(in srgb, var(--color-primary) 6%, transparent)"
                         : "var(--color-surface)",
                       cursor: "pointer",
                     }}
@@ -2253,8 +2253,8 @@ function ChatPageContent() {
                       <span
                         style={{
                           display: "block",
-                          fontSize: 10,
-                          color: neutral[400],
+                          fontSize: 12,
+                          color: neutral[500],
                         }}
                       >
                         {member.role?.name ?? "成员"} · 已在 {member.groupCount}{" "}
@@ -2285,7 +2285,7 @@ function ChatPageContent() {
                 gap: space.sm,
               }}
             >
-              <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+              <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                 已选 {groupMemberIds.length} 位成员
               </span>
               <span style={{ flex: 1 }} />
@@ -2385,7 +2385,7 @@ function ChatPageContent() {
                 <div
                   style={{
                     fontSize: fontSize.xs,
-                    color: neutral[400],
+                    color: neutral[500],
                     marginTop: 2,
                   }}
                 >
@@ -2402,7 +2402,7 @@ function ChatPageContent() {
                   border: "none",
                   background: "none",
                   fontSize: fontSize.lg,
-                  color: neutral[400],
+                  color: neutral[500],
                   cursor: "pointer",
                 }}
               >
@@ -2439,11 +2439,11 @@ function ChatPageContent() {
               }}
             >
               {pickerMembersQuery.isPending ? (
-                <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                   加载中…
                 </span>
               ) : filteredPickerMembers.length === 0 ? (
-                <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                   没有匹配的成员
                 </span>
               ) : (
@@ -2481,14 +2481,14 @@ function ChatPageContent() {
                       >
                         {member.name}
                       </div>
-                      <div style={{ fontSize: 10, color: neutral[400] }}>
+                      <div style={{ fontSize: 12, color: neutral[500] }}>
                         {member.role?.name ?? "成员"} · 已在 {member.groupCount}{" "}
                         个群
                       </div>
                     </div>
                     <span
                       style={{
-                        fontSize: 10,
+                        fontSize: 12,
                         color: "var(--color-accent-text)",
                       }}
                     >
@@ -2533,7 +2533,7 @@ export default function ChatPage() {
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            color: neutral[400],
+            color: neutral[500],
             fontSize: fontSize.sm,
           }}
         >
@@ -2650,7 +2650,7 @@ function ConversationRow({
               color: "#FFF",
               borderRadius: radius.pill,
               padding: "0 5px",
-              fontSize: 9,
+              fontSize: 12,
               fontWeight: 700,
               lineHeight: "14px",
               whiteSpace: "nowrap",
@@ -2679,7 +2679,7 @@ function ConversationRow({
           <span
             style={{
               flexShrink: 0,
-              fontSize: 10,
+              fontSize: 12,
               color:
                 item.type === "group" ? "var(--color-accent-text)" : "#7C3AED",
               backgroundColor:
@@ -2693,12 +2693,12 @@ function ConversationRow({
             {item.badge}
           </span>
           {item.pinned && (
-            <span style={{ fontSize: 10, color: "var(--color-warn-text)" }}>
+            <span style={{ fontSize: 12, color: "var(--color-warn-text)" }}>
               置顶
             </span>
           )}
           <span
-            style={{ marginLeft: "auto", fontSize: 10, color: neutral[400] }}
+            style={{ marginLeft: "auto", fontSize: 12, color: neutral[500] }}
           >
             {item.lastMessage
               ? formatClockTime(item.lastMessage.createdAt)
@@ -2709,7 +2709,7 @@ function ConversationRow({
           <span
             style={{
               fontSize: fontSize.xs,
-              color: neutral[400],
+              color: neutral[500],
               overflow: "hidden",
               textOverflow: "ellipsis",
               whiteSpace: "nowrap",
@@ -2726,7 +2726,7 @@ function ConversationRow({
                 borderRadius: 9,
                 backgroundColor: "var(--color-danger-text)",
                 color: "#FFF",
-                fontSize: 10,
+                fontSize: 12,
                 display: "inline-flex",
                 alignItems: "center",
                 justifyContent: "center",
@@ -2764,7 +2764,7 @@ function MemberChip({
       <AgentAvatar role={role} size="sm" />
       <span
         style={{
-          fontSize: 10,
+          fontSize: 12,
           color: active ? "var(--color-accent-text)" : neutral[500],
           fontWeight: active ? 700 : 400,
           maxWidth: 52,
@@ -2796,7 +2796,7 @@ function statusColor(status: string): string {
   if (status === "in_progress") return "var(--color-accent-text)";
   if (status === "blocked") return "var(--color-danger-text)";
   if (status === "pending_review") return "var(--color-warn-text)";
-  if (status === "completed") return neutral[400];
+  if (status === "completed") return neutral[500];
   return neutral[500];
 }
 
@@ -2899,15 +2899,15 @@ function GroupContextPanel({
       >
         {tab === "tasks" && (
           <>
-            <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+            <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
               关联任务
             </div>
             {tasksLoading ? (
-              <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+              <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                 加载中…
               </span>
             ) : tasks.length === 0 ? (
-              <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+              <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                 暂无任务
               </span>
             ) : (
@@ -2941,7 +2941,7 @@ function GroupContextPanel({
                       display: "flex",
                       alignItems: "center",
                       gap: 6,
-                      fontSize: 10,
+                      fontSize: 12,
                       color: statusColor(task.status),
                     }}
                   >
@@ -2963,7 +2963,7 @@ function GroupContextPanel({
 
         {tab === "members" && (
           <>
-            <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+            <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
               参与成员 · {team?.members.length ?? 0}
             </div>
             {(team?.members ?? []).map((seat) => {
@@ -2983,7 +2983,7 @@ function GroupContextPanel({
                     borderRadius: radius.md,
                     border: `1px solid ${selected ? "var(--color-accent-text)" : neutral[200]}`,
                     backgroundColor: selected
-                      ? "rgba(13,148,136,0.06)"
+                      ? "color-mix(in srgb, var(--color-primary) 6%, transparent)"
                       : "var(--color-surface)",
                     cursor: "pointer",
                     textAlign: "left",
@@ -3011,8 +3011,8 @@ function GroupContextPanel({
                     <span
                       style={{
                         display: "block",
-                        fontSize: 10,
-                        color: busy ? "var(--color-warn-text)" : neutral[400],
+                        fontSize: 12,
+                        color: busy ? "var(--color-warn-text)" : neutral[500],
                       }}
                     >
                       {member?.role?.name ?? "成员"} ·{" "}
@@ -3027,19 +3027,19 @@ function GroupContextPanel({
 
         {tab === "outputs" && (
           <>
-            <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+            <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
               产出物{activeTask ? ` · ${activeTask.title}` : ""}
             </div>
             {!activeTask ? (
-              <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+              <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                 暂无进行中任务
               </div>
             ) : outputsQuery.isPending ? (
-              <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+              <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                 加载中…
               </div>
             ) : (outputsQuery.data?.items ?? []).length === 0 ? (
-              <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+              <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                 该任务暂无产出物
               </div>
             ) : (
@@ -3069,7 +3069,7 @@ function GroupContextPanel({
                   >
                     {item.title}
                   </span>
-                  <span style={{ fontSize: 10, color: neutral[400] }}>
+                  <span style={{ fontSize: 12, color: neutral[500] }}>
                     {item.type}
                   </span>
                 </a>
@@ -3115,7 +3115,7 @@ function GroupContextPanel({
         >
           查看 Agent 会话
         </div>
-        <div style={{ fontSize: 10, color: neutral[400], lineHeight: 1.6 }}>
+        <div style={{ fontSize: 12, color: neutral[500], lineHeight: 1.6 }}>
           Agent 内部推理过程不广播到群聊，仅最终回复展示。
         </div>
         <a
@@ -3178,7 +3178,7 @@ function GroupMemberContextPanel({
       <span
         style={{
           fontSize: fontSize.xs,
-          color: neutral[400],
+          color: neutral[500],
           width: 58,
           flexShrink: 0,
         }}
@@ -3304,8 +3304,8 @@ function GroupMemberContextPanel({
           <span
             style={{
               marginLeft: "auto",
-              fontSize: 10,
-              color: neutral[400],
+              fontSize: 12,
+              color: neutral[500],
               flexShrink: 0,
             }}
           >
@@ -3321,7 +3321,7 @@ function GroupMemberContextPanel({
         {seat.workDir ? infoRow("工作目录", seat.workDir) : null}
       </div>
 
-      <div style={{ fontSize: 10, color: neutral[400], lineHeight: 1.6 }}>
+      <div style={{ fontSize: 12, color: neutral[500], lineHeight: 1.6 }}>
         当前列表只显示该成员的完整会话（含思考与工具调用）。
         点「返回团队」回到团队消息视图。
       </div>
@@ -3449,7 +3449,7 @@ function MemberContextPanel({
           gap: 6,
         }}
       >
-        <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+        <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
           全局会话（只读）
         </div>
         <div
@@ -3460,7 +3460,7 @@ function MemberContextPanel({
             fontSize: fontSize.xs,
           }}
         >
-          <span style={{ color: neutral[400] }}>状态</span>
+          <span style={{ color: neutral[500] }}>状态</span>
           <span
             style={{
               color:
@@ -3475,7 +3475,7 @@ function MemberContextPanel({
                 : "空闲"
               : "未建立"}
           </span>
-          <span style={{ color: neutral[400] }}>会话 id</span>
+          <span style={{ color: neutral[500] }}>会话 id</span>
           <span
             style={{
               color: neutral[700],
@@ -3485,19 +3485,19 @@ function MemberContextPanel({
           >
             {session?.id ?? "—"}
           </span>
-          <span style={{ color: neutral[400] }}>最近活跃群</span>
+          <span style={{ color: neutral[500] }}>最近活跃群</span>
           <span style={{ color: neutral[700] }}>
             {member?.groups?.find((g) => g.teamId === session?.currentTeamId)
               ?.teamName ??
               teamName ??
               "—"}
           </span>
-          <span style={{ color: neutral[400] }}>最近结果</span>
+          <span style={{ color: neutral[500] }}>最近结果</span>
           <span style={{ color: neutral[700] }}>
             {session?.lastTurnOutcome ?? "—"}
           </span>
         </div>
-        <div style={{ fontSize: 10, color: neutral[400], lineHeight: 1.6 }}>
+        <div style={{ fontSize: 12, color: neutral[500], lineHeight: 1.6 }}>
           跨群共享同一会话；会话不随任务完成自动重置，只可手动重置。
         </div>
       </div>
@@ -3525,17 +3525,17 @@ function MemberContextPanel({
           <span
             data-testid="member-config-autosave"
             style={{
-              fontSize: 10,
+              fontSize: 12,
               color: saveMemberConfig.isPending
                 ? "var(--color-warn-text)"
-                : neutral[400],
+                : neutral[500],
             }}
           >
             {saveMemberConfig.isPending ? "保存中…" : "修改自动保存"}
           </span>
         </div>
         <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-          <span style={{ fontSize: 10, color: neutral[400] }}>执行 Agent</span>
+          <span style={{ fontSize: 12, color: neutral[500] }}>执行 Agent</span>
           <select
             value={agentId}
             onChange={(e) => {
@@ -3562,7 +3562,7 @@ function MemberContextPanel({
           </select>
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-          <span style={{ fontSize: 10, color: neutral[400] }}>默认模型</span>
+          <span style={{ fontSize: 12, color: neutral[500] }}>默认模型</span>
           <SearchableSelect
             testId="member-model-select"
             value={modelId}
@@ -3584,7 +3584,7 @@ function MemberContextPanel({
           />
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-          <span style={{ fontSize: 10, color: neutral[400] }}>
+          <span style={{ fontSize: 12, color: neutral[500] }}>
             首选 Worker 节点
           </span>
           <select
@@ -3622,13 +3622,13 @@ function MemberContextPanel({
             fontSize: fontSize.xs,
           }}
         >
-          <span style={{ color: neutral[400] }}>当前节点</span>
+          <span style={{ color: neutral[500] }}>当前节点</span>
           <span style={{ color: neutral[700] }}>
             {currentWorker
               ? `${currentWorker.name ?? currentWorker.id}（${currentWorker.status}）`
               : (session?.workerId ?? "尚未绑定")}
           </span>
-          <span style={{ color: neutral[400] }}>私有目录</span>
+          <span style={{ color: neutral[500] }}>私有目录</span>
           <span
             style={{
               color: neutral[700],
@@ -3638,13 +3638,13 @@ function MemberContextPanel({
           >
             {member?.privateWorkDir ?? "—"}
           </span>
-          <span style={{ color: neutral[400] }}>所在群聊</span>
+          <span style={{ color: neutral[500] }}>所在群聊</span>
           <span style={{ color: neutral[700] }}>
             {member?.groupCount ?? 0} 个
           </span>
         </div>
         {saveMemberConfig.isError && (
-          <span style={{ fontSize: 10, color: "var(--color-danger-text)" }}>
+          <span style={{ fontSize: 12, color: "var(--color-danger-text)" }}>
             {errorText(saveMemberConfig.error)}
           </span>
         )}
@@ -3660,7 +3660,7 @@ function MemberContextPanel({
             gap: 6,
           }}
         >
-          <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+          <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
             所在群聊
           </div>
           {(member?.groups ?? []).map((g) => (
@@ -3675,7 +3675,7 @@ function MemberContextPanel({
                 color: "var(--color-accent-text)",
                 padding: "4px 8px",
                 borderRadius: radius.sm,
-                backgroundColor: "rgba(13,148,136,0.06)",
+                backgroundColor: "color-mix(in srgb, var(--color-primary) 6%, transparent)",
               }}
             >
               <span
@@ -3687,7 +3687,7 @@ function MemberContextPanel({
               >
                 {g.teamName ?? g.teamId}
               </span>
-              <span style={{ color: neutral[400] }}>#{g.seq}</span>
+              <span style={{ color: neutral[500] }}>#{g.seq}</span>
             </a>
           ))}
         </div>
@@ -3703,7 +3703,7 @@ function MemberContextPanel({
             gap: 4,
           }}
         >
-          <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+          <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
             通知渠道
           </div>
           {(member?.notificationChannels ?? []).map((ch) => (
@@ -3711,10 +3711,10 @@ function MemberContextPanel({
               key={ch.id}
               style={{
                 fontSize: fontSize.xs,
-                color: ch.enabled ? neutral[700] : neutral[400],
+                color: ch.enabled ? neutral[700] : neutral[500],
               }}
             >
-              {ch.name} <span style={{ color: neutral[400] }}>({ch.type})</span>
+              {ch.name} <span style={{ color: neutral[500] }}>({ch.type})</span>
             </span>
           ))}
         </div>
@@ -3822,15 +3822,15 @@ function MemberSidePanel({
           fontSize: fontSize.xs,
         }}
       >
-        <span style={{ color: neutral[400] }}>绑定 Agent</span>
+        <span style={{ color: neutral[500] }}>绑定 Agent</span>
         <span style={{ color: neutral[700] }}>
           {member?.agent?.name ?? "—"}
         </span>
-        <span style={{ color: neutral[400] }}>默认模型</span>
+        <span style={{ color: neutral[500] }}>默认模型</span>
         <span style={{ color: neutral[700] }}>
           {member?.defaultModel?.name ?? "—"}
         </span>
-        <span style={{ color: neutral[400] }}>私有目录</span>
+        <span style={{ color: neutral[500] }}>私有目录</span>
         <span
           style={{
             color: neutral[700],
@@ -3840,15 +3840,15 @@ function MemberSidePanel({
         >
           {member?.privateWorkDir ?? "—"}
         </span>
-        <span style={{ color: neutral[400] }}>所在群聊</span>
+        <span style={{ color: neutral[500] }}>所在群聊</span>
         <span style={{ color: neutral[700] }}>
           {member?.groupCount ?? 0} 个
         </span>
       </div>
       <div
         style={{
-          fontSize: 10,
-          color: neutral[400],
+          fontSize: 12,
+          color: neutral[500],
           borderTop: `1px solid ${neutral[100]}`,
           paddingTop: space.sm,
         }}

@@ -21,7 +21,7 @@ import {
 export const MAX_TOPIC_TAGS = 6;
 
 /** 品牌青：自动注入开启态 / 引用计数强调色（与管理页同源）。 */
-const INJECT_ON = "#0D9488";
+const INJECT_ON = "var(--color-primary)";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -208,8 +208,8 @@ export function AutoInjectBadge({ on }: { on: boolean }) {
         alignItems: "center",
         padding: `${space.xs}px ${space.sm}px`,
         borderRadius: radius.pill,
-        backgroundColor: on ? "rgba(13,148,136,0.08)" : neutral[100],
-        border: `1px solid ${on ? "rgba(13,148,136,0.22)" : neutral[200]}`,
+        backgroundColor: on ? "color-mix(in srgb, var(--color-primary) 8%, transparent)" : neutral[100],
+        border: `1px solid ${on ? "color-mix(in srgb, var(--color-primary) 22%, transparent)" : neutral[200]}`,
         color: on ? INJECT_ON : neutral[500],
         fontSize: fontSize.xs,
         fontWeight: 500,
@@ -253,9 +253,9 @@ export function RefCountBadge({
         alignItems: "center",
         padding: `${space.xs}px ${space.sm}px`,
         borderRadius: radius.pill,
-        backgroundColor: hot ? "rgba(13,148,136,0.08)" : neutral[100],
-        border: `1px solid ${hot ? "rgba(13,148,136,0.22)" : neutral[200]}`,
-        color: hot ? INJECT_ON : neutral[400],
+        backgroundColor: hot ? "color-mix(in srgb, var(--color-primary) 8%, transparent)" : neutral[100],
+        border: `1px solid ${hot ? "color-mix(in srgb, var(--color-primary) 22%, transparent)" : neutral[200]}`,
+        color: hot ? INJECT_ON : neutral[500],
         fontSize: fontSize.xs,
         fontWeight: 500,
         lineHeight: 1.4,

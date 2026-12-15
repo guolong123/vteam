@@ -190,7 +190,7 @@ function MemoryRow({
         transition: "border-color .15s ease, background-color .15s ease",
       }}
       onMouseEnter={(e) => {
-        e.currentTarget.style.borderColor = "rgba(13,148,136,0.34)";
+        e.currentTarget.style.borderColor = "color-mix(in srgb, var(--color-primary) 34%, transparent)";
       }}
       onMouseLeave={(e) => {
         e.currentTarget.style.borderColor = neutral[200];
@@ -245,7 +245,7 @@ function MemoryRow({
             title={lastUsed ? `${createdAtFull}\n${lastUsed}` : createdAtFull}
             style={{
               fontSize: fontSize.xs,
-              color: neutral[400],
+              color: neutral[500],
               whiteSpace: "nowrap",
               flexShrink: 0,
             }}
@@ -434,7 +434,7 @@ function MemorySection({
         <div style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[700] }}>
           {title}
         </div>
-        <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+        <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
           {hint ?? `共 ${total} 条`}
         </div>
       </div>
@@ -456,7 +456,7 @@ function MemorySection({
       {!error && isLoading && (
         <div
           data-testid="team-memory-loading"
-          style={{ fontSize: fontSize.sm, color: neutral[400] }}
+          style={{ fontSize: fontSize.sm, color: neutral[500] }}
         >
           加载中…
         </div>
@@ -501,7 +501,7 @@ function MemorySection({
             gap: space.sm,
           }}
         >
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
             第 {page} / {totalPages} 页{isFetching ? " · 刷新中" : ""}
           </span>
           <div style={{ display: "flex", gap: space.sm }}>
@@ -831,7 +831,7 @@ export function TeamMemoriesTab({ teamId, teamName }: TeamMemoriesTabProps) {
       )}
 
       {teamName && (
-        <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+        <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
           浏览「{teamName}」的团队记忆与平台级记忆；编辑与合并请前往记忆管理页。
         </div>
       )}

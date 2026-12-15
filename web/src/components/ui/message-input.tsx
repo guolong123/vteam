@@ -481,8 +481,8 @@ function MessageInputImpl({
           {candidates.map(renderCandidate)}
         </div>
       )}
-      {/* 输入区：真实 textarea（受控 + 自增高），placeholder 色对齐原型 neutral[400] */}
-      <style>{`[data-testid="message-input"]::placeholder { color: ${neutral[400]}; }`}</style>
+      {/* 输入区：真实 textarea（受控 + 自增高），placeholder 色对齐原型 neutral[500] */}
+      <style>{`[data-testid="message-input"]::placeholder { color: ${neutral[500]}; }`}</style>
       <textarea
         data-testid="message-input"
         ref={textareaRef}
@@ -596,13 +596,13 @@ function MessageInputImpl({
                     {item.file.name}
                   </span>
                   {/* 大小对上传中/已上传都展示（上传中先用本地 file.size，完成后用服务端 meta.size） */}
-                  <span style={{ color: neutral[400], fontSize: fontSize.xs, whiteSpace: "nowrap" }}>
+                  <span style={{ color: neutral[500], fontSize: fontSize.xs, whiteSpace: "nowrap" }}>
                     {formatFileSize(item.meta?.size ?? item.file.size)}
                   </span>
                   {item.status === "uploading" && (
                     <span
                       data-testid="message-attach-uploading"
-                      style={{ color: neutral[400], fontSize: fontSize.xs, whiteSpace: "nowrap" }}
+                      style={{ color: neutral[500], fontSize: fontSize.xs, whiteSpace: "nowrap" }}
                     >
                       上传中…
                     </span>
@@ -616,7 +616,7 @@ function MessageInputImpl({
                     style={{
                       border: "none",
                       background: "transparent",
-                      color: neutral[400],
+                      color: neutral[500],
                       cursor: "pointer",
                       fontSize: fontSize.md,
                       lineHeight: 1,
@@ -660,13 +660,14 @@ function MessageInputImpl({
             flexShrink: 0,
             padding: compact ? `${space.xs}px ${space.md}px` : `${space.sm}px ${space.lg}px`,
             borderRadius: radius.pill,
-            backgroundColor: "#0D9488",
-            color: "#FFFFFF",
+            // 禁用态用中性底 + 次级灰字，避免「品牌色 + 半透明」仍像可点击按钮
+            backgroundColor: sendDisabled ? neutral[100] : "var(--color-primary)",
+            color: sendDisabled ? neutral[500] : "#FFFFFF",
             fontSize: fontSize.md,
-            fontWeight: 500,
-            border: "none",
+            fontWeight: 600,
+            border: sendDisabled ? `1px solid ${neutral[200]}` : "1px solid transparent",
             cursor: sendDisabled ? "not-allowed" : "pointer",
-            opacity: sendDisabled ? 0.5 : 1,
+            transition: "background-color .15s ease, color .15s ease, border-color .15s ease",
             ...baseFont,
           }}
         >

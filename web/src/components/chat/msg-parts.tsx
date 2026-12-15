@@ -453,8 +453,8 @@ export function MsgParts({ parts, bodyText, author, role, time, streaming, attac
             <Markdown>{text}</Markdown>
           </span>
           <span style={{ display: "inline-flex", alignItems: "center", gap: space.xs, flexShrink: 0 }}>
-            <LoadingDots color={neutral[400]} testid="msg-streaming-dots" />
-            <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>生成中</span>
+            <LoadingDots color={neutral[500]} testid="msg-streaming-dots" />
+            <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>生成中</span>
           </span>
         </div>
       );
@@ -627,9 +627,9 @@ function ProcessGroup({
         onClick={() => setManual((prev) => !(prev ?? streaming))}
         style={{ display: "flex", alignItems: "center", gap: 8, alignSelf: "flex-start", minHeight: 24, border: "none", background: "none", cursor: "pointer", padding: "2px 0", color: neutral[500], fontSize: fontSize.xs, fontFamily: fontFamily.body }}
       >
-        <span aria-hidden style={{ color: neutral[400] }}>{open ? "▾" : "▸"}</span>
+        <span aria-hidden style={{ color: neutral[500] }}>{open ? "▾" : "▸"}</span>
         <span>{label}</span>
-        {streaming ? <span style={{ color: neutral[400] }}>· 进行中</span> : null}
+        {streaming ? <span style={{ color: neutral[500] }}>· 进行中</span> : null}
       </button>
       {open && (
         <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>

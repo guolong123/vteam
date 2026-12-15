@@ -1,4 +1,6 @@
 "use client";
+
+import { Icon } from "@/src/components/ui/icon";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { CreateSpaceHint, SpaceBadge } from "@/src/components/ui/space-badge";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
@@ -481,17 +483,17 @@ const messageTypeTheme: Record<
 > = {
   generic_webhook: {
     label: "通用 Webhook",
-    color: "#0D9488",
+    color: "var(--color-primary)",
     bg: "var(--color-accent-soft)",
-    border: "rgba(13,148,136,0.22)",
+    border: "color-mix(in srgb, var(--color-primary) 22%, transparent)",
     iconBg: "var(--color-accent-soft)",
   },
   wecom_aibot: {
     label: "企微机器人",
-    color: "#0D9488",
+    color: "var(--color-primary)",
     bg: "#F0FDFA",
     border: "#99F6E4",
-    iconBg: "rgba(13,148,136,0.12)",
+    iconBg: "color-mix(in srgb, var(--color-primary) 12%, transparent)",
   },
   // GitHub 用主题自适应中性色，避免暗色模式下深灰图标/白底徽章看不清
   github_webhook: {
@@ -517,17 +519,17 @@ const notifTypeTheme: Record<
 > = {
   webhook: {
     label: "Webhook",
-    color: "#0D9488",
+    color: "var(--color-primary)",
     bg: "var(--color-accent-soft)",
-    border: "rgba(13,148,136,0.22)",
+    border: "color-mix(in srgb, var(--color-primary) 22%, transparent)",
     iconBg: "var(--color-accent-soft)",
   },
   wecom_group_robot: {
     label: "企微群机器人",
-    color: "#0D9488",
+    color: "var(--color-primary)",
     bg: "#F0FDFA",
     border: "#99F6E4",
-    iconBg: "rgba(13,148,136,0.12)",
+    iconBg: "color-mix(in srgb, var(--color-primary) 12%, transparent)",
   },
 };
 
@@ -1032,7 +1034,7 @@ function DeliveryDrawer({
           {q.isPending && items.length === 0 ? (
             <div
               style={{
-                color: neutral[400],
+                color: neutral[500],
                 textAlign: "center",
                 padding: space.xl,
               }}
@@ -1043,7 +1045,7 @@ function DeliveryDrawer({
             <div
               data-testid="integration-delivery-empty"
               style={{
-                color: neutral[400],
+                color: neutral[500],
                 textAlign: "center",
                 padding: space.xl,
               }}
@@ -1087,9 +1089,9 @@ function DeliveryDrawer({
                         d.direction === "inbound"
                           ? "rgba(124,58,237,0.10)"
                           : "var(--color-accent-soft)",
-                      color: d.direction === "inbound" ? "#7C3AED" : "#0D9488",
+                      color: d.direction === "inbound" ? "#7C3AED" : "var(--color-primary)",
                       fontSize: fontSize.xs,
-                      border: "1px solid rgba(13,148,136,0.22)",
+                      border: "1px solid color-mix(in srgb, var(--color-primary) 22%, transparent)",
                     }}
                   >
                     {d.direction ?? d.status}
@@ -1564,7 +1566,7 @@ function PolicyDrawer({
                   </option>
                 ))}
               </select>
-              <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+              <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                 一条规则只处理一个事件类型
               </span>
               <span style={{ flex: 1 }} />
@@ -1573,7 +1575,7 @@ function PolicyDrawer({
                   fontSize: fontSize.xs,
                   color: cur.enabled
                     ? "var(--color-success-text)"
-                    : neutral[400],
+                    : neutral[500],
                   whiteSpace: "nowrap",
                 }}
               >
@@ -1595,7 +1597,7 @@ function PolicyDrawer({
                 <span
                   style={{
                     fontSize: fontSize.xs,
-                    color: neutral[400],
+                    color: neutral[500],
                     fontWeight: 400,
                   }}
                 >
@@ -1692,7 +1694,7 @@ function PolicyDrawer({
                     padding: space.lg,
                     textAlign: "center",
                     fontSize: fontSize.xs,
-                    color: neutral[400],
+                    color: neutral[500],
                     border: `1px dashed ${neutral[200]}`,
                     borderRadius: radius.md,
                   }}
@@ -1735,7 +1737,7 @@ function PolicyDrawer({
                           borderRadius: radius.sm,
                           background: neutral[100],
                           color: neutral[500],
-                          fontSize: 10,
+                          fontSize: 12,
                         }}
                       >
                         {ri + 1}
@@ -1800,7 +1802,7 @@ function PolicyDrawer({
                             style={{
                               width: 32,
                               fontSize: fontSize.xs,
-                              color: neutral[400],
+                              color: neutral[500],
                             }}
                           >
                             {ci === 0
@@ -1866,7 +1868,7 @@ function PolicyDrawer({
                               border: "none",
                               background: "transparent",
                               cursor: "pointer",
-                              color: neutral[400],
+                              color: neutral[500],
                             }}
                           >
                             ×
@@ -1909,7 +1911,7 @@ function PolicyDrawer({
                       }}
                     >
                       <span
-                        style={{ fontSize: fontSize.xs, color: neutral[400] }}
+                        style={{ fontSize: fontSize.xs, color: neutral[500] }}
                       >
                         命中后
                       </span>
@@ -1958,7 +1960,7 @@ function PolicyDrawer({
                 <span
                   style={{
                     fontSize: fontSize.xs,
-                    color: neutral[400],
+                    color: neutral[500],
                     fontWeight: 400,
                   }}
                 >
@@ -2068,7 +2070,7 @@ function PolicyDrawer({
                         border: "none",
                         background: "transparent",
                         cursor: "pointer",
-                        color: neutral[400],
+                        color: neutral[500],
                       }}
                     >
                       ×
@@ -2177,7 +2179,7 @@ function PolicyDrawer({
                         style={{
                           ...tinyBtn,
                           fontFamily: fontFamily.mono,
-                          fontSize: 10,
+                          fontSize: 12,
                         }}
                       >{`{{${v.name}}}`}</button>
                     ))}
@@ -2237,7 +2239,7 @@ function PolicyDrawer({
                 <span
                   style={{
                     fontSize: fontSize.xs,
-                    color: neutral[400],
+                    color: neutral[500],
                     fontWeight: 400,
                   }}
                 >
@@ -2355,7 +2357,7 @@ function PolicyDrawer({
                     })}
                     {teams.length === 0 && (
                       <span
-                        style={{ fontSize: fontSize.xs, color: neutral[400] }}
+                        style={{ fontSize: fontSize.xs, color: neutral[500] }}
                       >
                         暂无团队，请先在团队管理中创建
                       </span>
@@ -2433,7 +2435,7 @@ function PolicyDrawer({
                     ))}
                     {members.length === 0 && (
                       <span
-                        style={{ fontSize: fontSize.xs, color: neutral[400] }}
+                        style={{ fontSize: fontSize.xs, color: neutral[500] }}
                       >
                         暂无成员，请先在成员管理中创建
                       </span>
@@ -2457,7 +2459,7 @@ function PolicyDrawer({
                 <span
                   style={{
                     fontSize: fontSize.xs,
-                    color: neutral[400],
+                    color: neutral[500],
                     fontWeight: 400,
                   }}
                 >
@@ -2524,7 +2526,7 @@ function PolicyDrawer({
                       onClick={() => setTestResult(pRunTest(cur, sample))}
                       style={{
                         ...tinyBtn,
-                        background: "#0D9488",
+                        background: "var(--color-primary)",
                         color: "#FFF",
                         border: "none",
                       }}
@@ -2599,8 +2601,8 @@ function PolicyDrawer({
                         >
                           <span
                             style={{
-                              fontSize: 10,
-                              color: neutral[400],
+                              fontSize: 12,
+                              color: neutral[500],
                               fontFamily: fontFamily.mono,
                             }}
                           >
@@ -2608,7 +2610,7 @@ function PolicyDrawer({
                           </span>
                           <span
                             style={{
-                              fontSize: 10,
+                              fontSize: 12,
                               color:
                                 c.status === "ok"
                                   ? "var(--color-success-text)"
@@ -2621,7 +2623,7 @@ function PolicyDrawer({
                             style={{
                               flex: 1,
                               minWidth: 0,
-                              fontSize: 10,
+                              fontSize: 12,
                               color: neutral[500],
                               overflow: "hidden",
                               textOverflow: "ellipsis",
@@ -2640,7 +2642,7 @@ function PolicyDrawer({
                             }}
                             style={{
                               ...tinyBtn,
-                              fontSize: 10,
+                              fontSize: 12,
                               color: "var(--color-accent-text)",
                               borderColor: "var(--color-accent-text)",
                             }}
@@ -2691,7 +2693,7 @@ function PolicyDrawer({
                           >
                             {testResult.action === "deliver" ? "放行" : "丢弃"}
                           </span>
-                          <span style={{ color: neutral[400], marginLeft: 6 }}>
+                          <span style={{ color: neutral[500], marginLeft: 6 }}>
                             {testResult.matchedRule
                               ? `命中规则「${testResult.matchedRule.name}」`
                               : "无规则命中，按默认动作处理"}
@@ -2747,7 +2749,7 @@ function PolicyDrawer({
             borderTop: `1px solid ${neutral[200]}`,
           }}
         >
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
             策略保存在渠道 config.messagePolicyRules（每条规则一个事件类型）
           </span>
           <div style={{ display: "flex", gap: space.sm }}>
@@ -2773,7 +2775,7 @@ function PolicyDrawer({
                 padding: `${space.sm}px ${space.lg}px`,
                 borderRadius: radius.md,
                 border: "none",
-                backgroundColor: "#0D9488",
+                backgroundColor: "var(--color-primary)",
                 color: "#FFF",
                 cursor: "pointer",
               }}
@@ -2964,7 +2966,7 @@ function MessageChannelsTab() {
       {channelsQuery.isPending ? (
         <div
           style={{
-            color: neutral[400],
+            color: neutral[500],
             textAlign: "center",
             padding: space.xl,
           }}
@@ -3039,7 +3041,7 @@ function MessageChannelsTab() {
                     color: theme.color,
                   }}
                 >
-                  ◈
+                  <Icon name="integrations" size={18} />
                 </span>
                 <div
                   style={{
@@ -3190,8 +3192,8 @@ function MessageChannelsTab() {
                         style={{
                           padding: `${space.xs}px ${space.md}px`,
                           borderRadius: radius.md,
-                          border: "1px solid #0D9488",
-                          backgroundColor: "#0D9488",
+                          border: "1px solid var(--color-primary)",
+                          backgroundColor: "var(--color-primary)",
                           color: "#FFF",
                           cursor: "pointer",
                           fontSize: fontSize.sm,
@@ -3674,7 +3676,7 @@ function MessageChannelModal({
               padding: `${space.sm}px ${space.lg}px`,
               borderRadius: radius.md,
               border: "none",
-              backgroundColor: "#0D9488",
+              backgroundColor: "var(--color-primary)",
               color: "#FFF",
               cursor: "pointer",
               opacity: submitting ? 0.6 : 1,
@@ -3804,7 +3806,7 @@ function NotificationChannelsTab() {
               padding: `${space.sm + 1}px ${space.lg}px`,
               borderRadius: radius.md,
               border: "none",
-              backgroundColor: "#0D9488",
+              backgroundColor: "var(--color-primary)",
               color: "#FFF",
               cursor: "pointer",
               fontFamily: fontFamily.body,
@@ -3840,7 +3842,7 @@ function NotificationChannelsTab() {
       {q.isPending ? (
         <div
           style={{
-            color: neutral[400],
+            color: neutral[500],
             textAlign: "center",
             padding: space.xl,
           }}
@@ -3850,7 +3852,7 @@ function NotificationChannelsTab() {
       ) : channels.length === 0 ? (
         <EmptyState
           testid="notification-empty"
-          icon="◈"
+          icon={<Icon name="integrations" size={24} strokeWidth={1.5} />}
           title="还没有通知渠道"
           description="通知渠道用于把 Agent 的完成/阻塞事件推送到外部群"
         />
@@ -3893,7 +3895,7 @@ function NotificationChannelsTab() {
                     color: theme.color,
                   }}
                 >
-                  ◈
+                  <Icon name="integrations" size={18} />
                 </span>
                 <div
                   style={{
@@ -4027,7 +4029,7 @@ function NotificationChannelsTab() {
                           borderRadius: radius.md,
                           border: `1px solid ${neutral[200]}`,
                           backgroundColor: "var(--color-surface)",
-                          color: "#0D9488",
+                          color: "var(--color-primary)",
                           cursor: "pointer",
                           fontSize: fontSize.sm,
                         }}
@@ -4366,7 +4368,7 @@ function NotificationChannelModal({
               padding: `${space.sm}px ${space.lg}px`,
               borderRadius: radius.md,
               border: "none",
-              backgroundColor: "#0D9488",
+              backgroundColor: "var(--color-primary)",
               color: "#FFF",
               cursor: "pointer",
               opacity: submitting ? 0.6 : 1,

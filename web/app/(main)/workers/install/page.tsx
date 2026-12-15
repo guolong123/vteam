@@ -134,7 +134,7 @@ function FieldRow({
     <div style={{ display: "flex", flexDirection: "column", gap: space.xs + 2 }}>
       <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between" }}>
         <span style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[800] }}>{label}</span>
-        {hint && <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>{hint}</span>}
+        {hint && <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>{hint}</span>}
       </div>
       {children}
     </div>
@@ -167,7 +167,7 @@ function StepBadge({ index }: { index: number }) {
         display: "inline-flex",
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: "rgba(13,148,136,0.10)",
+        backgroundColor: "color-mix(in srgb, var(--color-primary) 10%, transparent)",
         color: "var(--color-accent-text)",
         fontSize: fontSize.md,
         fontWeight: 700,
@@ -267,8 +267,8 @@ function InstallSteps({ steps }: { steps: string[] }) {
               display: "inline-flex",
               alignItems: "center",
               justifyContent: "center",
-              backgroundColor: "rgba(13,148,136,0.10)",
-              border: "1px solid rgba(13,148,136,0.22)",
+              backgroundColor: "color-mix(in srgb, var(--color-primary) 10%, transparent)",
+              border: "1px solid color-mix(in srgb, var(--color-primary) 22%, transparent)",
               color: "var(--color-accent-text)",
               fontSize: fontSize.sm,
               fontWeight: 600,
@@ -627,7 +627,7 @@ export default function WorkerInstallPage() {
                           padding: `${space.sm}px ${space.md}px`,
                           borderRadius: radius.md,
                           border: `1px solid ${active ? "var(--color-accent-text)" : neutral[200]}`,
-                          backgroundColor: active ? "rgba(13,148,136,0.10)" : "var(--color-surface)",
+                          backgroundColor: active ? "color-mix(in srgb, var(--color-primary) 10%, transparent)" : "var(--color-surface)",
                           color: active ? "var(--color-accent-text)" : neutral[700],
                           fontSize: fontSize.md,
                           cursor: disabled ? "not-allowed" : "pointer",
@@ -637,7 +637,7 @@ export default function WorkerInstallPage() {
                         }}
                       >
                         <span style={{ fontWeight: 600 }}>{item.label}</span>
-                        <span style={{ fontSize: fontSize.xs, color: active ? "var(--color-accent-text)" : neutral[400] }}>{item.desc}</span>
+                        <span style={{ fontSize: fontSize.xs, color: active ? "var(--color-accent-text)" : neutral[500] }}>{item.desc}</span>
                       </button>
                     );
                   })}
@@ -734,7 +734,7 @@ export default function WorkerInstallPage() {
                     {joinTokenError}
                   </span>
                 ) : (
-                  <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                  <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                     已自动签发并写入安装命令（X_WORKER_TOKEN / --token）；重新生成会立即作废旧令牌
                   </span>
                 )}
@@ -776,7 +776,7 @@ export default function WorkerInstallPage() {
               <div style={{ display: "flex", flexDirection: "column", gap: space.md, paddingTop: space.sm, borderTop: `1px solid ${neutral[100]}` }}>
                 <div style={{ display: "flex", alignItems: "baseline", gap: space.sm }}>
                   <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[700] }}>网络可达性（可选）</span>
-                  <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>外部/跨机 worker 必填 · 集群内留空</span>
+                  <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>外部/跨机 worker 必填 · 集群内留空</span>
                 </div>
 
                 <FieldRow
@@ -882,8 +882,8 @@ export default function WorkerInstallPage() {
                           display: "inline-flex",
                           alignItems: "center",
                           justifyContent: "center",
-                          backgroundColor: active ? "rgba(13,148,136,0.10)" : neutral[100],
-                          color: active ? "var(--color-accent-text)" : neutral[400],
+                          backgroundColor: active ? "color-mix(in srgb, var(--color-primary) 10%, transparent)" : neutral[100],
+                          color: active ? "var(--color-accent-text)" : neutral[500],
                           fontSize: fontSize.lg,
                         }}
                       >
@@ -893,7 +893,7 @@ export default function WorkerInstallPage() {
                         <span style={{ display: "block", fontSize: fontSize.md, fontWeight: 600, color: active ? neutral[900] : neutral[600] }}>
                           {m.label}
                         </span>
-                        <span style={{ display: "block", fontSize: fontSize.xs, color: neutral[400], marginTop: 1 }}>
+                        <span style={{ display: "block", fontSize: fontSize.xs, color: neutral[500], marginTop: 1 }}>
                           {m.desc}
                         </span>
                       </span>
@@ -914,7 +914,7 @@ export default function WorkerInstallPage() {
                       ? "docker 容器安装"
                       : "Windows PowerShell 安装（预览）"}
                 </span>
-                <span style={{ fontSize: fontSize.xs, color: neutral[400], marginLeft: "auto" }}>
+                <span style={{ fontSize: fontSize.xs, color: neutral[500], marginLeft: "auto" }}>
                   在目标机器执行
                 </span>
               </div>
@@ -937,7 +937,7 @@ export default function WorkerInstallPage() {
                     spellCheck={false}
                     style={inputStyle}
                   />
-                  <span style={{ fontSize: fontSize.xs, color: neutral[400], lineHeight: 1.6 }}>
+                  <span style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.6 }}>
                     填完整镜像引用（仓库 + tag）。
                     {isDsh
                       ? "dsh 引擎缺省 guojongg/vteam-worker-dsh:latest（node 24 + dsh CLI + bubblewrap，已内置沙箱补丁）；内网机器改填内网仓库的 vteam-worker-dsh。"
@@ -1005,7 +1005,7 @@ export default function WorkerInstallPage() {
                 fontSize: fontSize.md,
                 fontWeight: 500,
                 cursor: "pointer",
-                boxShadow: "0 6px 16px rgba(13,148,136,.3)",
+                boxShadow: "0 6px 16px color-mix(in srgb, var(--color-primary) 30%, transparent)",
                 fontFamily: fontFamily.body,
               }}
             >
@@ -1035,7 +1035,7 @@ export default function WorkerInstallPage() {
                 alignItems: "center",
                 gap: space.xs,
                 fontSize: fontSize.xs,
-                color: neutral[400],
+                color: neutral[500],
               }}
             >
               <span aria-hidden style={{ fontSize: fontSize.sm }}>▣</span>

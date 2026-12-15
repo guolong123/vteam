@@ -244,12 +244,12 @@ export function DateTimePicker({ value, onChange, testid }: DateTimePickerProps)
           style={{
             flex: 1,
             fontFamily: display(value) ? fontFamily.mono : fontFamily.body,
-            color: display(value) ? neutral[900] : neutral[400],
+            color: display(value) ? neutral[900] : neutral[500],
           }}
         >
           {display(value) || "选择日期时间"}
         </span>
-        <span style={{ color: neutral[400], fontSize: fontSize.xs }}>
+        <span style={{ color: neutral[500], fontSize: fontSize.xs }}>
           {open ? "▴" : "▾"}
         </span>
       </button>
@@ -323,7 +323,7 @@ export function DateTimePicker({ value, onChange, testid }: DateTimePickerProps)
                 )
               }
             />
-            <span style={{ color: neutral[400] }}>:</span>
+            <span style={{ color: neutral[500] }}>:</span>
             <input
               aria-label="分钟"
               type="number"
@@ -346,7 +346,7 @@ export function DateTimePicker({ value, onChange, testid }: DateTimePickerProps)
               gridTemplateColumns: "repeat(7, 1fr)",
               gap: 2,
               fontSize: fontSize.xs,
-              color: neutral[400],
+              color: neutral[500],
               textAlign: "center",
             }}
           >

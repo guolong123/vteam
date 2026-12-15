@@ -9,8 +9,8 @@ import { DeviceSwitcher } from "./device-switcher";
 import type { DeviceType } from "./types";
 import { neutral, surface, border, space, radius, fontSize, fontFamily } from "@/src/theme/tokens";
 
-const ACCENT = "#0D9488";
-const ACCENT_BG = "rgba(13,148,136,0.10)";
+const ACCENT = "var(--color-primary)";
+const ACCENT_BG = "color-mix(in srgb, var(--color-primary) 10%, transparent)";
 
 const TRASH_ICON = (
   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -69,18 +69,18 @@ export function PrototypePanel({ taskId, teamId, tasks, initialProtoId }: Protot
     <div data-testid="docs-prototype-panel" className="flex-col md:flex-row" style={{ display: "flex", minHeight: 0, flex: 1, backgroundColor: surface, fontFamily: fontFamily.body }}>
       <div className="flex md:hidden" style={{ flexShrink: 0, gap: space.sm, overflowX: "auto", borderBottom: `1px solid ${border}`, backgroundColor: surface, padding: `${space.sm}px ${space.md}px` }}>
         {prototypes.map((p) => (
-          <button key={p.id} type="button" onClick={() => setSelectedId(p.id)} style={{ flexShrink: 0, borderRadius: radius.pill, padding: "6px 12px", fontSize: fontSize.md, cursor: "pointer", border: "none", fontFamily: fontFamily.body, ...(p.id === effectiveId ? { backgroundColor: "#0D9488", color: "#FFFFFF" } : { border: `1px solid ${border}`, backgroundColor: surface, color: neutral[600] }) }}>{p.name}</button>
+          <button key={p.id} type="button" onClick={() => setSelectedId(p.id)} style={{ flexShrink: 0, borderRadius: radius.pill, padding: "6px 12px", fontSize: fontSize.md, cursor: "pointer", border: "none", fontFamily: fontFamily.body, ...(p.id === effectiveId ? { backgroundColor: "var(--color-primary)", color: "#FFFFFF" } : { border: `1px solid ${border}`, backgroundColor: surface, color: neutral[600] }) }}>{p.name}</button>
         ))}
       </div>
       <aside className="hidden md:flex" style={{ width: 256, flexShrink: 0, flexDirection: "column", borderRight: `1px solid ${border}`, backgroundColor: neutral[50] }}>
         <div style={{ flexShrink: 0, borderBottom: `1px solid ${border}`, padding: `${space.md}px ${space.lg}px` }}>
           <p style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: fontSize.md, fontWeight: 600, color: neutral[900] }}>原型</p>
-          <p style={{ marginTop: 2, fontSize: fontSize.xs, color: neutral[400] }}>{prototypes.length} 个原型 · 点击切换</p>
+          <p style={{ marginTop: 2, fontSize: fontSize.xs, color: neutral[500] }}>{prototypes.length} 个原型 · 点击切换</p>
         </div>
         <div style={{ minHeight: 0, flex: 1, overflowY: "auto", padding: `${space.lg}px 0` }}>
           <nav aria-label="原型导航" style={{ display: "flex", flexDirection: "column", gap: space.lg, padding: `${space.lg}px ${space.md}px` }}>
             <div>
-              <h3 style={{ padding: `0 ${space.md}px ${space.sm}px`, fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.05, color: neutral[400] }}>全部原型</h3>
+              <h3 style={{ padding: `0 ${space.md}px ${space.sm}px`, fontSize: 12, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.05, color: neutral[500] }}>全部原型</h3>
               <ul style={{ display: "flex", flexDirection: "column", gap: 2, listStyle: "none", margin: 0, padding: 0 }}>
                 {prototypes.map((proto) => {
                   const active = proto.id === effectiveId;
@@ -93,8 +93,8 @@ export function PrototypePanel({ taskId, teamId, tasks, initialProtoId }: Protot
                       style={{ display: "flex", alignItems: "center", gap: 4, borderRadius: radius.sm, ...(active ? { backgroundColor: ACCENT_BG } : {}) }}
                     >
                       <button type="button" onClick={() => setSelectedId(proto.id)} aria-current={active ? "page" : undefined} style={{ display: "flex", minWidth: 0, flex: 1, alignItems: "flex-start", gap: 10, borderRadius: radius.sm, padding: `${space.sm}px ${space.md}px`, textAlign: "left", cursor: "pointer", border: "none", fontFamily: fontFamily.body, backgroundColor: "transparent", color: active ? ACCENT : neutral[600] }}>
-                        <span style={{ marginTop: 4, width: 6, height: 6, flexShrink: 0, borderRadius: "50%", backgroundColor: active ? "#0D9488" : neutral[300] }} />
-                        <span style={{ minWidth: 0 }}><span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: fontSize.md, fontWeight: 500 }}>{proto.name}</span><span style={{ marginTop: 2, display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: fontFamily.mono, fontSize: 11, color: neutral[400] }}>{teamMode ? (itemTaskName(proto) ?? proto.file) : proto.id}</span></span>
+                        <span style={{ marginTop: 4, width: 6, height: 6, flexShrink: 0, borderRadius: "50%", backgroundColor: active ? "var(--color-primary)" : neutral[300] }} />
+                        <span style={{ minWidth: 0 }}><span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: fontSize.md, fontWeight: 500 }}>{proto.name}</span><span style={{ marginTop: 2, display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: fontFamily.mono, fontSize: 12, color: neutral[500] }}>{teamMode ? (itemTaskName(proto) ?? proto.file) : proto.id}</span></span>
                       </button>
                       {proto.artifactId ? (
                         <button
@@ -124,7 +124,7 @@ export function PrototypePanel({ taskId, teamId, tasks, initialProtoId }: Protot
         <div style={{ position: "sticky", top: 0, zIndex: 10, display: "flex", alignItems: "center", justifyContent: "space-between", gap: space.md, borderBottom: `1px solid ${border}`, backgroundColor: surface, padding: "10px 16px" }}>
           <div style={{ minWidth: 0 }}>
             <h3 style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: fontSize.md, fontWeight: 600, color: neutral[900] }}>{selected?.name ?? "原型预览"}</h3>
-            <p className="hidden sm:block" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: fontFamily.mono, fontSize: fontSize.xs, color: neutral[400] }}>{selected ? `prototype.vteam.local/${selected.file}` : ""}</p>
+            <p className="hidden sm:block" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: fontFamily.mono, fontSize: fontSize.xs, color: neutral[500] }}>{selected ? `prototype.vteam.local/${selected.file}` : ""}</p>
           </div>
           <DeviceSwitcher device={device} onChange={setDevice} />
         </div>
@@ -134,7 +134,7 @@ export function PrototypePanel({ taskId, teamId, tasks, initialProtoId }: Protot
               <PrototypeSandbox key={`${itemTaskId(selected)}:${selected.file}-${device}`} taskId={itemTaskId(selected)} file={selected.file} name={selected.name} device={device} />
             </DeviceFrame>
           </div>
-        ) : <div style={{ display: "flex", height: 256, alignItems: "center", justifyContent: "center", fontSize: fontSize.md, color: neutral[400] }}>选择左侧原型查看详情</div>}
+        ) : <div style={{ display: "flex", height: 256, alignItems: "center", justifyContent: "center", fontSize: fontSize.md, color: neutral[500] }}>选择左侧原型查看详情</div>}
       </main>
     </div>
   );

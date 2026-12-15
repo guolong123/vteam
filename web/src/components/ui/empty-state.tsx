@@ -1,8 +1,10 @@
 /**
- * EmptyState：空状态占位（图标 + 标题 + 描述）
+ * EmptyState：空状态占位（图标 + 标题 + 描述 + 可选操作）
  *
- * 从 docs/agent-platform/prototypes/_shared/components.tsx 原样迁移。
- * 结构 / 样式 / data-testid 与原型一致；token 引用统一走 src/theme/tokens.ts。
+ * 从 docs/agent-platform/prototypes/_shared/components.tsx 迁移并统一视觉：
+ * - 图标容器改为品牌色低饱和底 + 细边，不再用虚线大方框 + Unicode 占位字符；
+ * - 默认图标使用统一线性 SVG（Icon inbox），调用方可传 SVG/字符图标；
+ * - 标题/描述收敛最大宽度与行高，说明文字保持可读的次级灰（neutral[500]）。
  */
 import type { CSSProperties, ReactNode } from "react";
 import {
@@ -12,6 +14,7 @@ import {
   fontSize,
   fontFamily,
 } from "@/src/theme/tokens";
+import { Icon } from "./icon";
 
 const baseFont: CSSProperties = { fontFamily: fontFamily.body };
 
@@ -44,7 +47,7 @@ export function EmptyState({
         alignItems: "center",
         justifyContent: "center",
         gap: space.md,
-        padding: `${space.xxl}px`,
+        padding: `${space.xxl + space.sm}px ${space.xl}px`,
         textAlign: "center",
         ...baseFont,
         ...style,
@@ -53,25 +56,34 @@ export function EmptyState({
       <div
         aria-hidden
         style={{
-          width: 64,
-          height: 64,
+          width: 56,
+          height: 56,
           borderRadius: radius.lg,
-          backgroundColor: neutral[100],
-          border: `1px dashed ${neutral[300]}`,
+          backgroundColor:
+            "color-mix(in srgb, var(--color-primary) 7%, var(--color-surface))",
+          border:
+            "1px solid color-mix(in srgb, var(--color-primary) 16%, transparent)",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          fontSize: 26,
-          color: neutral[500],
+          fontSize: 24,
+          color: "var(--color-accent-text)",
         }}
       >
-        {icon ?? "◌"}
+        {icon ?? <Icon name="inbox" size={24} strokeWidth={1.5} />}
       </div>
-      <div>
-        <div style={{ fontSize: 16, fontWeight: 700, color: neutral[800] }}>
+      <div style={{ maxWidth: 420 }}>
+        <div style={{ fontSize: fontSize.lg, fontWeight: 600, color: neutral[800] }}>
           {title}
         </div>
-        <div style={{ fontSize: fontSize.md, color: neutral[500], marginTop: space.xs, lineHeight: 1.6 }}>
+        <div
+          style={{
+            fontSize: fontSize.md,
+            color: neutral[500],
+            marginTop: space.xs,
+            lineHeight: 1.65,
+          }}
+        >
           {description}
         </div>
       </div>

@@ -81,7 +81,7 @@ function TaskForm({
     <section style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: space.lg, padding: space.xl, borderRadius: radius.lg, backgroundColor: "var(--color-surface)", border: `1px solid ${neutral[200]}`, boxShadow: shadow.sm, ...baseFont }}>
       <div>
         <div style={{ fontSize: fontSize.lg, fontWeight: 600, color: neutral[900] }}>任务信息</div>
-        <div style={{ fontSize: fontSize.sm, color: neutral[400], marginTop: space.xs }}>描述任务目标，平台将按需指派团队完成。</div>
+        <div style={{ fontSize: fontSize.sm, color: neutral[500], marginTop: space.xs }}>描述任务目标，平台将按需指派团队完成。</div>
       </div>
       <div style={{ display: "flex", flexDirection: "column" }}>
         <label htmlFor="task-title-input" style={fieldLabel}>任务标题 <span style={{ color: "var(--color-danger-text)" }}>*</span></label>
@@ -97,17 +97,17 @@ function TaskForm({
         <button type="button" data-testid="doc-upload-btn" aria-label="上传背景文档" disabled={uploading} onClick={() => fileInputRef.current?.click()} style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: space.xs, padding: `${space.xl}px ${space.lg}px`, borderRadius: radius.md, border: `1.5px dashed ${neutral[300]}`, backgroundColor: neutral[50], color: neutral[500], cursor: uploading ? "default" : "pointer", opacity: uploading ? 0.7 : 1, fontFamily: fontFamily.body }}>
           <span aria-hidden style={{ fontSize: fontSize.xl, lineHeight: 1, color: "var(--color-accent-text)" }}>↑</span>
           <span style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[600] }}>{uploading ? "上传中…" : "点击或拖拽上传背景文档"}</span>
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>支持 PDF / Word / CSV，文件将沉淀到任务文档库供团队查看</span>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>支持 PDF / Word / CSV，文件将沉淀到任务文档库供团队查看</span>
         </button>
         <input ref={fileInputRef} type="file" data-testid="doc-file-input" accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.png,.jpg,.jpeg,.gif,.md,.txt" onChange={(e) => { const file = e.target.files?.[0]; if (file) onUploadFile(file); e.target.value = ""; }} style={{ display: "none" }} />
-        {uploadError && <div data-testid="doc-upload-error" role="alert" style={{ display: "flex", alignItems: "center", gap: space.sm, padding: `${space.md}px ${space.lg}px`, borderRadius: radius.md, backgroundColor: "rgba(239,68,68,0.10)", border: "1px solid rgba(239,68,68,0.22)", fontSize: fontSize.sm, color: "var(--color-danger-text)", lineHeight: 1.6 }}><span aria-hidden style={{ flexShrink: 0 }}>!</span><span style={{ flex: 1, minWidth: 0 }}>{uploadError}</span><button type="button" data-testid="doc-upload-error-dismiss" aria-label="关闭上传错误提示" onClick={onDismissUploadError} style={{ border: "none", background: "none", fontSize: fontSize.sm, color: neutral[400], cursor: "pointer", padding: space.xs, flexShrink: 0, fontFamily: fontFamily.body }}>✕</button></div>}
+        {uploadError && <div data-testid="doc-upload-error" role="alert" style={{ display: "flex", alignItems: "center", gap: space.sm, padding: `${space.md}px ${space.lg}px`, borderRadius: radius.md, backgroundColor: "rgba(239,68,68,0.10)", border: "1px solid rgba(239,68,68,0.22)", fontSize: fontSize.sm, color: "var(--color-danger-text)", lineHeight: 1.6 }}><span aria-hidden style={{ flexShrink: 0 }}>!</span><span style={{ flex: 1, minWidth: 0 }}>{uploadError}</span><button type="button" data-testid="doc-upload-error-dismiss" aria-label="关闭上传错误提示" onClick={onDismissUploadError} style={{ border: "none", background: "none", fontSize: fontSize.sm, color: neutral[500], cursor: "pointer", padding: space.xs, flexShrink: 0, fontFamily: fontFamily.body }}>✕</button></div>}
         <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
           {docs.map((doc) => (
             <div key={doc.url} data-testid="doc-file-item" style={{ display: "flex", alignItems: "center", gap: space.sm, padding: `${space.xs}px ${space.md}px`, borderRadius: radius.md, backgroundColor: neutral[50], border: `1px solid ${neutral[200]}` }}>
               <span aria-hidden style={{ width: 34, height: 34, borderRadius: radius.sm, backgroundColor: doc.color, color: "#FFFFFF", fontSize: fontSize.xs, fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{doc.ext}</span>
               <span style={{ flex: 1, minWidth: 0, fontSize: fontSize.md, color: neutral[700], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{doc.name}</span>
-              <span style={{ fontSize: fontSize.xs, color: neutral[400], flexShrink: 0 }}>{doc.size}</span>
-              <span role="button" data-testid="doc-file-remove" aria-label={`移除 ${doc.name}`} onClick={() => onRemoveDoc(doc.url)} style={{ fontSize: fontSize.sm, color: neutral[400], cursor: "pointer", padding: space.xs, flexShrink: 0 }}>✕</span>
+              <span style={{ fontSize: fontSize.xs, color: neutral[500], flexShrink: 0 }}>{doc.size}</span>
+              <span role="button" data-testid="doc-file-remove" aria-label={`移除 ${doc.name}`} onClick={() => onRemoveDoc(doc.url)} style={{ fontSize: fontSize.sm, color: neutral[500], cursor: "pointer", padding: space.xs, flexShrink: 0 }}>✕</span>
             </div>
           ))}
         </div>
@@ -146,17 +146,17 @@ function TeamSelectPanel({
       <div style={{ padding: space.xl, borderRadius: radius.lg, backgroundColor: "var(--color-surface)", border: `1px solid ${neutral[200]}`, boxShadow: shadow.sm, display: "flex", flexDirection: "column", gap: space.md }}>
         <div>
           <div style={{ fontSize: fontSize.lg, fontWeight: 600, color: neutral[900] }}>选择团队</div>
-          <div style={{ fontSize: fontSize.sm, color: neutral[400], marginTop: space.xs, lineHeight: 1.6 }}>团队全局复用，同一团队串行执行，群聊跨任务复用。</div>
+          <div style={{ fontSize: fontSize.sm, color: neutral[500], marginTop: space.xs, lineHeight: 1.6 }}>团队全局复用，同一团队串行执行，群聊跨任务复用。</div>
         </div>
         {teamsLoading ? (
-          <div data-testid="teams-loading" style={{ fontSize: fontSize.sm, color: neutral[400] }}>加载团队中…</div>
+          <div data-testid="teams-loading" style={{ fontSize: fontSize.sm, color: neutral[500] }}>加载团队中…</div>
         ) : teamsError ? (
           <div data-testid="teams-error" role="alert" style={{ display: "flex", flexDirection: "column", gap: space.sm }}>
             <span style={{ fontSize: fontSize.sm, color: "var(--color-danger-text)" }}>团队列表加载失败</span>
             <button type="button" data-testid="teams-retry" onClick={onRetry} style={{ padding: `${space.sm}px ${space.lg}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", color: neutral[600], fontSize: fontSize.md, cursor: "pointer", fontFamily: fontFamily.body }}>重试</button>
           </div>
         ) : teams.length === 0 ? (
-          <div data-testid="teams-empty" style={{ fontSize: fontSize.sm, color: neutral[400], padding: `${space.md}px`, borderRadius: radius.md, backgroundColor: neutral[50], border: `1px solid ${neutral[200]}` }}>
+          <div data-testid="teams-empty" style={{ fontSize: fontSize.sm, color: neutral[500], padding: `${space.md}px`, borderRadius: radius.md, backgroundColor: neutral[50], border: `1px solid ${neutral[200]}` }}>
             暂无团队，请先在「团队」页创建
             <Link data-testid="goto-teams" href="/teams" style={{ display: "inline-block", marginTop: space.sm, fontSize: fontSize.sm, color: "var(--color-accent-text)", textDecoration: "none" }}>去创建团队 →</Link>
           </div>
@@ -184,10 +184,10 @@ function TeamSelectPanel({
           <div data-testid="team-member-preview" style={{ display: "flex", flexDirection: "column", gap: space.sm, padding: `${space.md}px ${space.lg}px`, borderRadius: radius.md, backgroundColor: neutral[50], border: `1px solid ${neutral[200]}` }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
               <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[700] }}>成员预览</span>
-              <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>{selectedTeam.members.length} 个实例 · {selectedTeam.reuseSession ? "复用会话" : "每任务新会话"}</span>
+              <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>{selectedTeam.members.length} 个实例 · {selectedTeam.reuseSession ? "复用会话" : "每任务新会话"}</span>
             </div>
             {selectedTeam.members.length === 0 ? (
-              <span style={{ fontSize: fontSize.sm, color: neutral[400] }}>该团队暂无成员</span>
+              <span style={{ fontSize: fontSize.sm, color: neutral[500] }}>该团队暂无成员</span>
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
                 {selectedTeam.members.map((m) => {
@@ -198,13 +198,13 @@ function TeamSelectPanel({
                       <AgentAvatar role={role} size="sm" />
                       <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: fontSize.md, color: neutral[700], fontWeight: 500 }}>{m.alias}</span>
                       <span style={{ fontSize: fontSize.xs, color: theme.color, backgroundColor: theme.bg, border: `1px solid ${theme.border}`, borderRadius: radius.pill, padding: "1px 6px", flexShrink: 0 }}>{theme.label}</span>
-                      <span style={{ fontSize: fontSize.xs, color: neutral[400], flexShrink: 0 }}>#{m.seq}</span>
+                      <span style={{ fontSize: fontSize.xs, color: neutral[500], flexShrink: 0 }}>#{m.seq}</span>
                     </div>
                   );
                 })}
               </div>
             )}
-            <div style={{ fontSize: fontSize.xs, color: neutral[400], lineHeight: 1.5 }}>成员为只读预览，如需调整请至「团队」页编辑。</div>
+            <div style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.5 }}>成员为只读预览，如需调整请至「团队」页编辑。</div>
           </div>
         )}
 
@@ -213,7 +213,7 @@ function TeamSelectPanel({
           <input type="checkbox" data-testid="reset-after-complete-toggle" checked={resetAfterComplete} onChange={(e) => onResetChange(e.target.checked)} style={{ width: 16, height: 16, accentColor: "var(--color-accent-text)" }} />
           <span style={{ display: "flex", flexDirection: "column" }}>
             <span style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[800] }}>完成后重置会话</span>
-            <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>覆盖团队 reuseSession，为下一任务开新会话</span>
+            <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>覆盖团队 reuseSession，为下一任务开新会话</span>
           </span>
         </label>
 
@@ -222,12 +222,12 @@ function TeamSelectPanel({
           <input type="checkbox" data-testid="long-running-toggle" checked={longRunning} onChange={(e) => onLongRunningChange(e.target.checked)} style={{ width: 16, height: 16, accentColor: "var(--color-accent-text)" }} />
           <span style={{ display: "flex", flexDirection: "column" }}>
             <span style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[800] }}>长期值班任务（常驻进行中、豁免巡检）</span>
-            <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>常驻进行中、无终态；不被进度巡检判停</span>
+            <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>常驻进行中、无终态；不被进度巡检判停</span>
           </span>
         </label>
       </div>
 
-      <button type="button" data-testid="create-task-button" disabled={submitting} onClick={onCreate} style={{ width: "100%", padding: `${space.md + 2}px ${space.lg}px`, borderRadius: radius.md, border: "none", backgroundColor: "var(--color-brand-fill)", color: "#FFFFFF", fontSize: fontSize.lg, fontWeight: 600, cursor: submitting ? "default" : "pointer", opacity: submitting ? 0.7 : 1, boxShadow: "0 6px 16px rgba(13,148,136,.3)", fontFamily: fontFamily.body }}>
+      <button type="button" data-testid="create-task-button" disabled={submitting} onClick={onCreate} style={{ width: "100%", padding: `${space.md + 2}px ${space.lg}px`, borderRadius: radius.md, border: "none", backgroundColor: "var(--color-brand-fill)", color: "#FFFFFF", fontSize: fontSize.lg, fontWeight: 600, cursor: submitting ? "default" : "pointer", opacity: submitting ? 0.7 : 1, boxShadow: "0 6px 16px color-mix(in srgb, var(--color-primary) 30%, transparent)", fontFamily: fontFamily.body }}>
         {submitting ? "创建中…" : "创建任务"}
       </button>
       {created && <div data-testid="create-success" role="status" style={{ padding: `${space.md}px ${space.lg}px`, borderRadius: radius.md, backgroundColor: "rgba(16,185,129,0.10)", border: "1px solid rgba(16,185,129,0.28)", fontSize: fontSize.sm, color: "#065F46", fontWeight: 600 }}>✓ 任务已创建</div>}
@@ -319,17 +319,17 @@ export default function TaskCreatePage() {
           />
           <div data-testid="task-channel-binding-section" style={{ padding: space.xl, borderRadius: radius.lg, backgroundColor: "var(--color-surface)", border: `1px solid ${neutral[200]}`, boxShadow: shadow.sm, display: "flex", flexDirection: "column", gap: space.md, ...baseFont }}>
             <div style={{ fontSize: fontSize.lg, fontWeight: 600, color: neutral[900] }}>渠道绑定</div>
-            <div style={{ fontSize: fontSize.sm, color: neutral[400] }}>创建后自动绑定到任务，可在任务详情右侧栏调整</div>
+            <div style={{ fontSize: fontSize.sm, color: neutral[500] }}>创建后自动绑定到任务，可在任务详情右侧栏调整</div>
             <div style={{ display: "flex", flexDirection: "column", gap: space.sm }}>
               <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[700] }}>消息渠道 (入站)</span>
-              {(messageChannelsQuery.data as any[] ?? []).length === 0 ? <span style={{ fontSize: fontSize.sm, color: neutral[400] }}>{messageChannelsQuery.isPending ? "加载中…" : "暂无消息渠道"}</span> : (messageChannelsQuery.data as any[]).map((ch: any) => (
+              {(messageChannelsQuery.data as any[] ?? []).length === 0 ? <span style={{ fontSize: fontSize.sm, color: neutral[500] }}>{messageChannelsQuery.isPending ? "加载中…" : "暂无消息渠道"}</span> : (messageChannelsQuery.data as any[]).map((ch: any) => (
                 <label key={ch.id} style={{ display: "flex", alignItems: "center", gap: space.sm, cursor: "pointer" }}>
                   <input type="checkbox" data-testid="message-channel-checkbox" data-channel-id={ch.id} checked={selectedMessageChannelIds.includes(ch.id)} onChange={(e) => setSelectedMessageChannelIds((prev) => e.target.checked ? [...prev, ch.id] : prev.filter((id) => id !== ch.id))} />
-                  <span style={{ fontSize: fontSize.sm, color: neutral[700] }}>{ch.name}</span><span style={{ fontSize: fontSize.xs, color: neutral[400] }}>{ch.type}</span>
+                  <span style={{ fontSize: fontSize.sm, color: neutral[700] }}>{ch.name}</span><span style={{ fontSize: fontSize.xs, color: neutral[500] }}>{ch.type}</span>
                 </label>
               ))}
             </div>
-            <div style={{ fontSize: fontSize.xs, color: neutral[400], lineHeight: 1.6 }}>
+            <div style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.6 }}>
               通知渠道不再绑定到任务：请到「团队详情 / 成员库」绑定通知渠道（团队级或成员级），任务事件会自动路由。
             </div>
           </div>

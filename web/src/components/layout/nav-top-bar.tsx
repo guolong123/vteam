@@ -7,6 +7,7 @@
  */
 import type { CSSProperties, ReactNode } from "react";
 import { neutral, space, radius, fontSize, fontFamily, shadow } from "@/src/theme/tokens";
+import { Icon } from "@/src/components/ui/icon";
 
 /**
  * 顶栏固定高度（文档流内高度）。
@@ -107,6 +108,7 @@ export function NavTopBar({
               fontSize: fontSize.lg,
               fontWeight: 600,
               color: neutral[900],
+              fontFamily: fontFamily.display,
               lineHeight: 1.3,
               whiteSpace: "nowrap",
               overflow: "hidden",
@@ -116,7 +118,7 @@ export function NavTopBar({
             {title}
           </div>
           {subtitle && (
-            <div style={{ fontSize: fontSize.xs, color: neutral[400], marginTop: 1 }}>{subtitle}</div>
+            <div style={{ fontSize: fontSize.xs, color: neutral[500], marginTop: 1 }}>{subtitle}</div>
           )}
         </div>
       )}
@@ -141,15 +143,13 @@ export function NavTopBar({
           boxShadow: shadow.sm,
         }}
       >
-        <span aria-hidden style={{ fontSize: fontSize.lg, color: neutral[400], lineHeight: 1 }}>
-          ⌕
-        </span>
+        <Icon name="search" size={15} style={{ color: neutral[500] }} />
         <span
           style={{
             flex: 1,
             textAlign: "left",
             fontSize: fontSize.md,
-            color: neutral[400],
+            color: neutral[500],
             whiteSpace: "nowrap",
             overflow: "hidden",
             textOverflow: "ellipsis",
@@ -177,7 +177,7 @@ export function NavTopBar({
       <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
         <div style={{ textAlign: "right" }}>
           <div style={{ fontSize: fontSize.md, color: neutral[700], fontWeight: 500 }}>{userName}</div>
-          <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>{userRole}</div>
+          <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>{userRole}</div>
         </div>
         <span
           style={{

@@ -46,7 +46,7 @@ const ACTION_SETS: Record<IssueStatus, IssueAction[]> = {
 
 /** 动作元信息：按钮文案 / 强调色。颜色对齐 issue 状态语义（开始蓝/解决绿/关闭灰/重开琥珀/拒绝红）。 */
 const ACTION_META: Record<IssueAction, { label: string; color: string; pendingLabel: string }> = {
-  start: { label: "开始处理", color: "#0D9488", pendingLabel: "处理中…" },
+  start: { label: "开始处理", color: "var(--color-primary)", pendingLabel: "处理中…" },
   resolve: { label: "标记解决", color: "var(--color-success-text)", pendingLabel: "解决中…" },
   close: { label: "关闭", color: "var(--color-neutral-500)", pendingLabel: "关闭中…" },
   reopen: { label: "重新打开", color: "#D97706", pendingLabel: "重开中…" },
@@ -159,7 +159,7 @@ export function IssueStatusActions({ issueId, status, onSettled }: IssueStatusAc
         </span>
       )}
       {actions.length === 0 && (
-        <span style={{ fontSize: fontSize.sm, color: neutral[400] }}>无可用操作</span>
+        <span style={{ fontSize: fontSize.sm, color: neutral[500] }}>无可用操作</span>
       )}
 
       {/* 拒绝原因输入（reject 必填，is_0000000013） */}

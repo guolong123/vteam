@@ -94,7 +94,7 @@ function scopeLabel(scope: string): string {
 
 const scopeTone: Record<string, { color: string; bg: string; border: string }> = {
   personal: { color: "#7C3AED", bg: "rgba(124,58,237,0.10)", border: "rgba(124,58,237,0.25)" },
-  workspace: { color: "#0D9488", bg: "rgba(13,148,136,0.10)", border: "rgba(13,148,136,0.25)" },
+  workspace: { color: "var(--color-primary)", bg: "color-mix(in srgb, var(--color-primary) 10%, transparent)", border: "color-mix(in srgb, var(--color-primary) 25%, transparent)" },
   platform: { color: "#B45309", bg: "rgba(180,83,9,0.10)", border: "rgba(180,83,9,0.25)" },
 };
 
@@ -317,9 +317,9 @@ function ValueConfigModal({
             已有值
           </div>
           {loading ? (
-            <div style={{ fontSize: fontSize.sm, color: neutral[400] }}>加载中…</div>
+            <div style={{ fontSize: fontSize.sm, color: neutral[500] }}>加载中…</div>
           ) : values.length === 0 ? (
-            <div style={{ fontSize: fontSize.sm, color: neutral[400] }}>还没有配置任何值</div>
+            <div style={{ fontSize: fontSize.sm, color: neutral[500] }}>还没有配置任何值</div>
           ) : (
             values.map((v) => (
               <div
@@ -338,7 +338,7 @@ function ValueConfigModal({
               >
                 <ScopeBadge scope={v.scope} />
                 <span style={{ fontFamily: fontFamily.mono }}>{v.fingerprint}</span>
-                {v.mine && <span style={{ color: "#0D9488" }}>我的</span>}
+                {v.mine && <span style={{ color: "var(--color-primary)" }}>我的</span>}
                 {v.expiresAt && (
                   <span>过期：{new Date(v.expiresAt).toLocaleString()}</span>
                 )}
@@ -355,7 +355,7 @@ function ValueConfigModal({
             ))
           )}
           {hiddenPersonal > 0 && (
-            <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+            <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
               另有 {hiddenPersonal} 条他人的个人值（不可见）
             </div>
           )}
@@ -548,9 +548,9 @@ export function McpCredentialManager({
       )}
 
       {loading ? (
-        <div style={{ fontSize: fontSize.sm, color: neutral[400] }}>加载中…</div>
+        <div style={{ fontSize: fontSize.sm, color: neutral[500] }}>加载中…</div>
       ) : items.length === 0 ? (
-        <div style={{ padding: space.xl, borderRadius: radius.md, border: `1px dashed ${neutral[200]}`, textAlign: "center", fontSize: fontSize.sm, color: neutral[400] }}>
+        <div style={{ padding: space.xl, borderRadius: radius.md, border: `1px dashed ${neutral[200]}`, textAlign: "center", fontSize: fontSize.sm, color: neutral[500] }}>
           暂无可见凭证
         </div>
       ) : (
@@ -573,7 +573,7 @@ export function McpCredentialManager({
                 {item.name}
               </span>
               {item.description && (
-                <span style={{ fontSize: fontSize.xs, color: neutral[400], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                <span style={{ fontSize: fontSize.xs, color: neutral[500], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {item.description}
                 </span>
               )}

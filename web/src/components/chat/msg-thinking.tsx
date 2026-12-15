@@ -191,9 +191,9 @@ export function MsgThinking({ state, text, style, className }: MsgThinkingProps)
       >
         <div style={{ display: "flex", alignItems: "center", gap: space.sm, marginBottom: bodyExpanded ? space.xs : 0, minWidth: 0 }}>
           {pending ? (
-            <LoadingDots color={neutral[400]} />
+            <LoadingDots color={neutral[500]} />
           ) : (
-            <span aria-hidden style={{ fontSize: fontSize.sm, lineHeight: 1, flexShrink: 0, color: neutral[400] }}>
+            <span aria-hidden style={{ fontSize: fontSize.sm, lineHeight: 1, flexShrink: 0, color: neutral[500] }}>
               ◦
             </span>
           )}
@@ -220,7 +220,7 @@ export function MsgThinking({ state, text, style, className }: MsgThinkingProps)
                 overflow: "hidden",
                 position: "relative",
                 fontSize: fontSize.xs,
-                color: neutral[400],
+                color: neutral[500],
                 fontStyle: "italic",
                 whiteSpace: pending ? "nowrap" : undefined,
               }}
@@ -251,7 +251,7 @@ export function MsgThinking({ state, text, style, className }: MsgThinkingProps)
             </span>
           )}
           {!pending && (
-            <span style={{ fontSize: fontSize.xs, color: neutral[400], marginLeft: "auto", flexShrink: 0 }} aria-hidden>
+            <span style={{ fontSize: fontSize.xs, color: neutral[500], marginLeft: "auto", flexShrink: 0 }} aria-hidden>
               {open ? "▾ 收起" : "已思考 · 点击展开 ▸"}
             </span>
           )}

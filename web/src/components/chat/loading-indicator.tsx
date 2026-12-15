@@ -25,7 +25,7 @@ export interface LoadingDotsProps {
 /** 三连点 loading（思考中 / Agent 处理中指示器） */
 export function LoadingDots({
   testid = "loading-indicator",
-  color = neutral[400],
+  color = neutral[500],
 }: LoadingDotsProps) {
   return (
     <span
@@ -96,7 +96,7 @@ export function LoadingIndicator({
       <style>{chatCss}</style>
       <LoadingDots testid={dotsTestId} />
       {label}…
-      {time ? <span style={{ color: neutral[400], marginLeft: "auto" }}>{time}</span> : null}
+      {time ? <span style={{ color: neutral[500], marginLeft: "auto" }}>{time}</span> : null}
     </div>
   );
 }

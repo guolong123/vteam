@@ -159,13 +159,13 @@ export function ConfirmDialog({
               padding: `${space.sm + 1}px ${space.lg}px`,
               borderRadius: radius.pill,
               border: "none",
-              backgroundColor: danger ? "var(--color-danger-text)" : "#0D9488",
+              backgroundColor: danger ? "var(--color-danger-text)" : "var(--color-primary)",
               color: "#FFFFFF",
               fontSize: fontSize.md,
               fontWeight: 500,
               cursor: submitting ? "default" : "pointer",
               opacity: submitting ? 0.6 : 1,
-              boxShadow: `0 6px 16px ${danger ? "rgba(220,38,38,.3)" : "rgba(13,148,136,.3)"}`,
+              boxShadow: `0 6px 16px ${danger ? "rgba(220,38,38,.3)" : "color-mix(in srgb, var(--color-primary) 30%, transparent)"}`,
               fontFamily: fontFamily.body,
             }}
           >

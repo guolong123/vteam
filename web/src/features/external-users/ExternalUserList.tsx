@@ -20,7 +20,7 @@ interface ExternalUserListProps {
 /** 头像渐变板：按种子哈希取一组，保证同一用户跨刷新颜色稳定。 */
 const AVATAR_PALETTES: ReadonlyArray<{ from: string; to: string }> = [
   { from: "#818CF8", to: "#4F46E5" },
-  { from: "#2DD4BF", to: "#0D9488" },
+  { from: "#2DD4BF", to: "var(--color-primary)" },
   { from: "#60A5FA", to: "#2563EB" },
   { from: "#FBBF24", to: "#EA580C" },
   { from: "#A78BFA", to: "#7C3AED" },
@@ -124,7 +124,7 @@ export function ExternalUserList({
               alignItems: "center",
               padding: `${space.sm}px ${space.sm}px`,
               borderRadius: radius.md,
-              backgroundColor: active ? "rgba(13,148,136,0.10)" : "transparent",
+              backgroundColor: active ? "color-mix(in srgb, var(--color-primary) 10%, transparent)" : "transparent",
               fontFamily: fontFamily.body,
             }}
           >
@@ -149,8 +149,8 @@ export function ExternalUserList({
                   style={{
                     marginLeft: "auto",
                     flexShrink: 0,
-                    fontSize: 10,
-                    color: neutral[400],
+                    fontSize: 12,
+                    color: neutral[500],
                   }}
                 >
                   {formatExternalUserTime(item.lastMessageAt)}
@@ -169,7 +169,7 @@ export function ExternalUserList({
                     flex: 1,
                     minWidth: 0,
                     fontSize: fontSize.xs,
-                    color: neutral[400],
+                    color: neutral[500],
                     overflow: "hidden",
                     textOverflow: "ellipsis",
                     whiteSpace: "nowrap",
@@ -188,7 +188,7 @@ export function ExternalUserList({
                       padding: "0 5px",
                       backgroundColor: neutral[100],
                       color: neutral[500],
-                      fontSize: 10,
+                      fontSize: 12,
                       display: "inline-flex",
                       alignItems: "center",
                       justifyContent: "center",

@@ -12,18 +12,19 @@ import { useEffect, useState } from "react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { neutral, space, radius, fontSize, fontFamily, shadow } from "@/src/theme/tokens";
 import { useFocusTrap } from "@/hooks/use-focus-trap";
+import { Icon, type IconName } from "@/src/components/ui/icon";
 import { NAV_ITEMS } from "./nav-dock";
 
 const baseFont: CSSProperties = { fontFamily: fontFamily.body };
 
 /* ------------------------------ 导航语义常量 ------------------------------ */
-const NAV_ACTIVE = "#0D9488";
-const NAV_ACTIVE_DEEP = "#0D9488";
+const NAV_ACTIVE = "var(--color-primary)";
+const NAV_ACTIVE_DEEP = "var(--color-primary)";
 
 export interface CmdKItem {
   group: string;
   label: string;
-  icon: string;
+  icon: IconName;
   /** 静态高亮（如「当前所在页」），与键盘光标叠加。键盘光标本身不再依赖此字段。 */
   active?: boolean;
 }
@@ -60,7 +61,7 @@ export const DEFAULT_CMDK_NAV_ITEMS: CmdKItem[] = NAV_ITEMS.map((item) => ({
 
 /** 「操作」组快捷命令（非导航目标，与 Dock 无关） */
 export const DEFAULT_CMDK_ACTION_ITEMS: CmdKItem[] = [
-  { group: "操作", label: "新建任务", icon: "＋" },
+  { group: "操作", label: "新建任务", icon: "plus" },
 ];
 
 export const DEFAULT_CMDK_ITEMS: CmdKItem[] = [
@@ -164,7 +165,7 @@ const panelCss = navAnimStyle + `
   border: none;
   cursor: pointer;
   background: transparent;
-  color: ${neutral[400]};
+  color: ${neutral[500]};
   font-size: ${fontSize.lg}px;
   line-height: 1;
   transition: background-color .15s ease, color .15s ease;
@@ -281,7 +282,7 @@ export function CmdKPanel({
             backgroundColor: "color-mix(in srgb, var(--color-surface) 70%, transparent)",
           }}
         >
-          <span aria-hidden style={{ fontSize: 18, color: neutral[400], lineHeight: 1 }}>
+          <span aria-hidden style={{ fontSize: 18, color: neutral[500], lineHeight: 1 }}>
             ⌕
           </span>
           <input
@@ -321,7 +322,7 @@ export function CmdKPanel({
           <span
             style={{
               fontSize: fontSize.xs,
-              color: neutral[400],
+              color: neutral[500],
               border: `1px solid ${neutral[200]}`,
               borderRadius: radius.sm,
               padding: "1px 6px",
@@ -349,7 +350,7 @@ export function CmdKPanel({
               style={{
                 padding: `${space.sm + 2}px ${space.md}px`,
                 fontSize: fontSize.md,
-                color: neutral[400],
+                color: neutral[500],
                 textAlign: "center",
               }}
             >
@@ -363,7 +364,7 @@ export function CmdKPanel({
                   padding: `${space.sm}px ${space.md}px ${space.xs}px`,
                   fontSize: fontSize.xs,
                   fontWeight: 600,
-                  color: neutral[400],
+                  color: neutral[500],
                   textTransform: "uppercase",
                   letterSpacing: 0.06,
                 }}
@@ -384,7 +385,7 @@ export function CmdKPanel({
                   onClick={onSelect ? () => onSelect(item.label) : undefined}
                 >
                   <span className="navcmdk-item-icon" aria-hidden>
-                    {item.icon}
+                    <Icon name={item.icon} size={16} />
                   </span>
                   <span className="navcmdk-item-label">{item.label}</span>
                 </button>
@@ -404,7 +405,7 @@ export function CmdKPanel({
             borderTop: `1px solid ${neutral[200]}`,
             backgroundColor: "color-mix(in srgb, var(--color-surface) 70%, transparent)",
             fontSize: fontSize.xs,
-            color: neutral[400],
+            color: neutral[500],
           }}
         >
           {children ?? (

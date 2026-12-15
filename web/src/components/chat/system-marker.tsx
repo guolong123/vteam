@@ -106,14 +106,14 @@ export function SystemMarker({ text, time, style, className }: SystemMarkerProps
         <span aria-hidden style={{ color: neutral[300] }}>——</span>
         <span style={{ minWidth: 0, overflowWrap: "break-word" }}>{headline}</span>
         {time ? (
-          <span data-testid="system-marker-time" style={{ color: neutral[400] }}>
+          <span data-testid="system-marker-time" style={{ color: neutral[500] }}>
             · {time}
           </span>
         ) : null}
         <span
           aria-hidden
           style={{
-            color: neutral[400],
+            color: neutral[500],
             transform: expanded ? "rotate(180deg)" : "none",
             transition: "transform 120ms ease",
           }}

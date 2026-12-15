@@ -100,20 +100,20 @@ function MemberRow({
         <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
             <span style={{ fontSize: fontSize.sm, fontWeight: 700, color: neutral[900], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 220 }}>{displayName}</span>
-            <span style={{ fontSize: 10, color: theme.color, backgroundColor: theme.bg, border: `1px solid ${theme.border}`, padding: "0 6px", borderRadius: radius.pill }}>{theme.label}</span>
-            <span style={{ fontSize: 10, color: neutral[400] }}>#{member.seq}</span>
+            <span style={{ fontSize: 12, color: theme.color, backgroundColor: theme.bg, border: `1px solid ${theme.border}`, padding: "0 6px", borderRadius: radius.pill }}>{theme.label}</span>
+            <span style={{ fontSize: 12, color: neutral[500] }}>#{member.seq}</span>
             {member.member ? (
-              <span style={{ fontSize: 10, color: neutral[500], backgroundColor: neutral[100], border: `1px solid ${neutral[200]}`, padding: "0 6px", borderRadius: radius.pill }}>平台成员</span>
+              <span style={{ fontSize: 12, color: neutral[500], backgroundColor: neutral[100], border: `1px solid ${neutral[200]}`, padding: "0 6px", borderRadius: radius.pill }}>平台成员</span>
             ) : (
-              <span style={{ fontSize: 10, color: "var(--color-warn-text)", backgroundColor: "var(--color-warn-bg)", border: "1px solid #FCD34D", padding: "0 6px", borderRadius: radius.pill }}>旧席位</span>
+              <span style={{ fontSize: 12, color: "var(--color-warn-text)", backgroundColor: "var(--color-warn-bg)", border: "1px solid #FCD34D", padding: "0 6px", borderRadius: radius.pill }}>旧席位</span>
             )}
             {isMain ? (
-              <span data-testid="main-badge" style={{ fontSize: 10, color: "#FFF", backgroundColor: "#F59E0B", padding: "0 6px", borderRadius: radius.pill, fontWeight: 700 }}>★ 主 Agent</span>
+              <span data-testid="main-badge" style={{ fontSize: 12, color: "#FFF", backgroundColor: "#F59E0B", padding: "0 6px", borderRadius: radius.pill, fontWeight: 700 }}>★ 主 Agent</span>
             ) : (
-              <button type="button" data-testid="set-main-agent" onClick={onSetMain} style={{ border: "none", background: "none", color: neutral[400], cursor: "pointer", padding: 0, fontSize: 10, fontWeight: 600, fontFamily: fontFamily.body }}>设为主</button>
+              <button type="button" data-testid="set-main-agent" onClick={onSetMain} style={{ border: "none", background: "none", color: neutral[500], cursor: "pointer", padding: 0, fontSize: 12, fontWeight: 600, fontFamily: fontFamily.body }}>设为主</button>
             )}
           </div>
-          <span style={{ fontSize: 10, color: neutral[400], fontFamily: fontFamily.mono, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 340 }}>
+          <span style={{ fontSize: 12, color: neutral[500], fontFamily: fontFamily.mono, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 340 }}>
             {member.agent?.name ?? member.agentId} · {member.id}
           </span>
         </div>
@@ -123,19 +123,19 @@ function MemberRow({
           data-testid="member-save"
           disabled={!dirty}
           onClick={() => onSave({ alias: alias.trim() || undefined, workDir: workDir.trim() || undefined })}
-          style={{ padding: `5px 12px`, borderRadius: radius.md, border: "none", backgroundColor: dirty ? "var(--color-accent-text)" : neutral[100], color: dirty ? "#FFF" : neutral[400], fontSize: fontSize.xs, fontWeight: 600, cursor: dirty ? "pointer" : "default", fontFamily: fontFamily.body }}
+          style={{ padding: `5px 12px`, borderRadius: radius.md, border: "none", backgroundColor: dirty ? "var(--color-accent-text)" : neutral[100], color: dirty ? "#FFF" : neutral[500], fontSize: fontSize.xs, fontWeight: 600, cursor: dirty ? "pointer" : "default", fontFamily: fontFamily.body }}
         >
           {dirty ? "保存修改" : "已保存"}
         </button>
-        <button type="button" data-testid="member-remove" onClick={onRemove} title="移除成员" style={{ border: `1px solid ${neutral[200]}`, background: "var(--color-surface)", color: neutral[400], cursor: "pointer", padding: "5px 10px", fontSize: fontSize.xs, borderRadius: radius.md, fontFamily: fontFamily.body }}>移除</button>
+        <button type="button" data-testid="member-remove" onClick={onRemove} title="移除成员" style={{ border: `1px solid ${neutral[200]}`, background: "var(--color-surface)", color: neutral[500], cursor: "pointer", padding: "5px 10px", fontSize: fontSize.xs, borderRadius: radius.md, fontFamily: fontFamily.body }}>移除</button>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1.6fr)", gap: space.sm, paddingLeft: 44 }}>
         <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-          <span style={{ fontSize: 10, color: neutral[400] }}>群内别名</span>
+          <span style={{ fontSize: 12, color: neutral[500] }}>群内别名</span>
           <input data-testid="member-alias-input" value={alias} onChange={(e) => setAlias(e.target.value)} placeholder="例如：架构-老周" aria-label="成员别名" style={{ padding: `6px 10px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", fontSize: fontSize.sm, color: neutral[800], fontFamily: fontFamily.body }} />
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-          <span style={{ fontSize: 10, color: neutral[400] }}>团队工作目录</span>
+          <span style={{ fontSize: 12, color: neutral[500] }}>团队工作目录</span>
           <input data-testid="member-workdir-input" value={workDir} onChange={(e) => setWorkDir(e.target.value)} placeholder="/data/vteam-worker/…" aria-label="工作目录" style={{ padding: `6px 10px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: neutral[50], fontSize: fontSize.xs, color: neutral[600], fontFamily: fontFamily.mono }} />
         </label>
       </div>
@@ -386,7 +386,7 @@ export default function TeamDetailPage() {
     },
   });
 
-  if (teamQuery.isPending) return <div data-testid="team-detail-loading" style={{ padding: space.xl, color: neutral[400], ...baseFont }}>加载中…</div>;
+  if (teamQuery.isPending) return <div data-testid="team-detail-loading" style={{ padding: space.xl, color: neutral[500], ...baseFont }}>加载中…</div>;
   if (teamQuery.isError) return (
     <div data-testid="team-detail-error" role="alert" style={{ padding: space.xl, ...baseFont, display: "flex", flexDirection: "column", gap: space.md }}>
       <span style={{ color: "var(--color-danger-text)" }}>{isApiError(teamQuery.error) ? teamQuery.error.message : "加载失败"}</span>
@@ -421,7 +421,7 @@ export default function TeamDetailPage() {
               fontSize: fontSize.sm,
               fontWeight: 600,
               cursor: "pointer",
-              boxShadow: "0 4px 12px rgba(13,148,136,.3)",
+              boxShadow: "0 4px 12px color-mix(in srgb, var(--color-primary) 30%, transparent)",
               fontFamily: fontFamily.body,
               flexShrink: 0,
             }}
@@ -444,12 +444,12 @@ export default function TeamDetailPage() {
           </button>
         </div>
         <textarea data-testid="team-desc-edit" value={editDesc} onChange={(e) => setEditDesc(e.target.value)} rows={1} placeholder="添加团队描述…" aria-label="团队描述" style={{ width: "100%", boxSizing: "border-box", padding: `6px ${space.sm}px`, borderRadius: radius.sm, border: "1px solid transparent", backgroundColor: "transparent", fontSize: fontSize.sm, color: neutral[500],resize: "none", lineHeight: 1.6, fontFamily: fontFamily.body }} onFocus={(e) => { e.currentTarget.style.borderColor = neutral[200]; }} onBlur={(e) => { e.currentTarget.style.borderColor = "transparent"; }} />
-        <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap", fontSize: 11, color: neutral[400] }}>
+        <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap", fontSize: 12, color: neutral[500] }}>
           <span style={{ fontFamily: fontFamily.mono, backgroundColor: neutral[50], border: `1px solid ${neutral[200]}`, borderRadius: radius.sm, padding: "1px 6px" }}>{team.id}</span>
           <span>v{team.version}</span>
           <span>{new Date(team.updatedAt).toLocaleString()}</span>
           <span style={{ color: "var(--color-accent-text)", fontWeight: 600 }}>{team.members.length} 成员</span>
-          <span style={{ color: (team.activeTaskCount ?? 0) > 0 ? "var(--color-warn-text)" : neutral[400], fontWeight: 600 }}>{team.activeTaskCount ?? 0} 进行中</span>
+          <span style={{ color: (team.activeTaskCount ?? 0) > 0 ? "var(--color-warn-text)" : neutral[500], fontWeight: 600 }}>{team.activeTaskCount ?? 0} 进行中</span>
           {hasRunningTask && (
             <span data-testid="delete-force-hint" style={{ color: "var(--color-warn-text)" }}>
               · 有执行中的任务，删除需二次确认强制删除
@@ -545,16 +545,16 @@ export default function TeamDetailPage() {
         {(() => {
           const effectiveStatus: string | null = (team as unknown as { currentTaskStatus?: string | null }).currentTaskStatus ?? null;
           let badgeLabel = "执行中";
-          let badgeStyle: CSSProperties = { color: "var(--color-accent-text)", backgroundColor: "var(--color-accent-soft)", border: "1px solid rgba(13,148,136,0.22)" };
+          let badgeStyle: CSSProperties = { color: "var(--color-accent-text)", backgroundColor: "var(--color-accent-soft)", border: "1px solid color-mix(in srgb, var(--color-primary) 22%, transparent)" };
           if (effectiveStatus === "pending") {
             badgeLabel = "待开始";
-            badgeStyle = { color: "var(--color-accent-text)", backgroundColor: "var(--color-accent-soft)", border: "1px solid rgba(13,148,136,0.22)" };
+            badgeStyle = { color: "var(--color-accent-text)", backgroundColor: "var(--color-accent-soft)", border: "1px solid color-mix(in srgb, var(--color-primary) 22%, transparent)" };
           } else if (effectiveStatus === "in_progress") {
             badgeLabel = "待开始";
-            badgeStyle = { color: "var(--color-accent-text)", backgroundColor: "var(--color-accent-soft)", border: "1px solid rgba(13,148,136,0.22)" };
+            badgeStyle = { color: "var(--color-accent-text)", backgroundColor: "var(--color-accent-soft)", border: "1px solid color-mix(in srgb, var(--color-primary) 22%, transparent)" };
           } else if (effectiveStatus === "in_progress") {
             badgeLabel = "进行中";
-            badgeStyle = { color: "var(--color-accent-text)", backgroundColor: "var(--color-accent-soft)", border: "1px solid rgba(13,148,136,0.22)" };
+            badgeStyle = { color: "var(--color-accent-text)", backgroundColor: "var(--color-accent-soft)", border: "1px solid color-mix(in srgb, var(--color-primary) 22%, transparent)" };
           } else if (effectiveStatus === "blocked") {
             badgeLabel = "阻塞中";
             badgeStyle = { color: "var(--color-danger-text)", backgroundColor: "var(--color-danger-soft)", border: "1px solid rgba(239,68,68,0.22)" };
@@ -563,7 +563,7 @@ export default function TeamDetailPage() {
             badgeStyle = { color: "var(--color-warn-text)", backgroundColor: "rgba(245,158,11,0.10)", border: "1px solid rgba(245,158,11,0.22)" };
           } else if (team.currentTaskId) {
             badgeLabel = "执行中";
-            badgeStyle = { color: "var(--color-accent-text)", backgroundColor: "var(--color-accent-soft)", border: "1px solid rgba(13,148,136,0.22)" };
+            badgeStyle = { color: "var(--color-accent-text)", backgroundColor: "var(--color-accent-soft)", border: "1px solid color-mix(in srgb, var(--color-primary) 22%, transparent)" };
           }
           return (
             <section data-testid="current-task-card" style={{ padding: space.lg, borderRadius: radius.lg, backgroundColor: "var(--color-surface)", border: `1px solid ${neutral[200]}`, boxShadow: shadow.sm, display: "flex", flexDirection: "column", gap: space.sm }}>
@@ -574,7 +574,7 @@ export default function TeamDetailPage() {
                     data-testid="current-task-status-badge"
                     data-status={effectiveStatus ?? "executing"}
                     style={{
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: 700,
                       padding: "1px 8px",
                       borderRadius: radius.pill,
@@ -590,7 +590,7 @@ export default function TeamDetailPage() {
                     data-testid="current-task-status-badge"
                     data-status="idle"
                     style={{
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: 600,
                       padding: "1px 8px",
                       borderRadius: radius.pill,
@@ -614,10 +614,10 @@ export default function TeamDetailPage() {
                   <div style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[900], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {(team as unknown as { currentTaskTitle?: string | null }).currentTaskTitle ?? "任务"}
                   </div>
-                  <div style={{ fontFamily: fontFamily.mono, fontSize: 11, color: neutral[400], marginTop: 2 }}>{team.currentTaskId}</div>
+                  <div style={{ fontFamily: fontFamily.mono, fontSize: 12, color: neutral[500], marginTop: 2 }}>{team.currentTaskId}</div>
                 </div>
               ) : (
-                <div data-testid="no-current-task" style={{ fontSize: fontSize.sm, color: neutral[400] }}>暂无进行中任务（空闲）</div>
+                <div data-testid="no-current-task" style={{ fontSize: fontSize.sm, color: neutral[500] }}>暂无进行中任务（空闲）</div>
               )}
             </section>
           );
@@ -628,9 +628,9 @@ export default function TeamDetailPage() {
       <section style={{ display: "flex", flexDirection: "column", gap: space.md }}>
         <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
           <SectionTitle>团队成员</SectionTitle>
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>{team.members.length} 位</span>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>{team.members.length} 位</span>
           {team.mainAgentMemberId && (
-            <span data-testid="main-agent-indicator" style={{ fontSize: 10, color: "var(--color-warn-text)", backgroundColor: "var(--color-warn-bg)", border: "1px solid #FCD34D", padding: "0 8px", borderRadius: radius.pill, fontWeight: 600 }}>
+            <span data-testid="main-agent-indicator" style={{ fontSize: 12, color: "var(--color-warn-text)", backgroundColor: "var(--color-warn-bg)", border: "1px solid #FCD34D", padding: "0 8px", borderRadius: radius.pill, fontWeight: 600 }}>
               ★ 主 Agent：{team.members.find((m) => m.id === team.mainAgentMemberId)?.member?.name ?? team.members.find((m) => m.id === team.mainAgentMemberId)?.alias ?? team.mainAgentMemberId}
             </span>
           )}
@@ -650,7 +650,7 @@ export default function TeamDetailPage() {
             <div style={{ display: "flex", alignItems: "flex-start", gap: space.sm }}>
               <div>
                 <div style={{ fontSize: fontSize.md, fontWeight: 700, color: neutral[900] }}>添加成员</div>
-                <div style={{ fontSize: fontSize.xs, color: neutral[400], marginTop: 2 }}>从成员库选择已有成员，或按岗位新建一个临时成员实例。</div>
+                <div style={{ fontSize: fontSize.xs, color: neutral[500], marginTop: 2 }}>从成员库选择已有成员，或按岗位新建一个临时成员实例。</div>
               </div>
               <span style={{ flex: 1 }} />
               <div style={{ display: "flex", gap: 4, padding: 3, borderRadius: radius.md, backgroundColor: neutral[100], border: `1px solid ${neutral[200]}` }}>
@@ -672,7 +672,7 @@ export default function TeamDetailPage() {
                       <option key={m.id} value={m.id}>{m.name} · {m.role?.name ?? "成员"} · 已在 {m.groupCount} 个群</option>
                     ))}
                   </select>
-                  <span style={{ fontSize: 10, color: neutral[400] }}>
+                  <span style={{ fontSize: 12, color: neutral[500] }}>
                     成员已在群内的会自动过滤；<a href="/members?new=1" target="_blank" rel="noreferrer" style={{ color: "var(--color-accent-text)", textDecoration: "none" }}>去成员库新建 →</a>
                   </span>
                 </label>
@@ -698,7 +698,7 @@ export default function TeamDetailPage() {
             </div>
 
             <div style={{ display: "flex", alignItems: "center", gap: space.sm, borderTop: `1px solid ${neutral[100]}`, paddingTop: space.md }}>
-              <span style={{ fontSize: 10, color: neutral[400] }}>
+              <span style={{ fontSize: 12, color: neutral[500] }}>
                 {addMode === "members" ? "从成员库选择：复用平台成员配置；群内别名/工作目录可单独覆盖。" : "按岗位新建：创建新的成员实例（旧兼容形状）。"}
               </span>
               <span style={{ flex: 1 }} />

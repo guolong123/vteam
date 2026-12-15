@@ -440,7 +440,7 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
       </div>
 
       {teamName && (
-        <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+        <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
           「{teamName}」的 Token 用量与费用累计：全员可见，纯只读，统计自用量开始累积起算（不回填历史）。
         </div>
       )}
@@ -462,7 +462,7 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
       )}
 
       {!errorText && query.isLoading && (
-        <div data-testid="team-stats-loading" style={{ fontSize: fontSize.sm, color: neutral[400] }}>
+        <div data-testid="team-stats-loading" style={{ fontSize: fontSize.sm, color: neutral[500] }}>
           加载中…
         </div>
       )}
@@ -498,7 +498,7 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
               >
                 {fmtInt(teamTotal.totalTokens)}
               </span>
-              <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+              <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                 输出占比 {fmtRatio(outputShare)} · {members.length} 位成员 · {modelBuckets.length} 个模型
               </span>
             </div>
@@ -515,7 +515,7 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
               >
                 {fmtInt(teamTotal.inputTokens)} / {fmtInt(teamTotal.outputTokens)}
               </span>
-              <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+              <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                 输入占比 {fmtRatio(inputShare)} · 缓存写入 {fmtInt(teamTotal.cacheWriteTokens)}
               </span>
             </div>
@@ -532,7 +532,7 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
               >
                 {fmtInt(teamTotal.cacheReadTokens)} / {fmtInt(teamTotal.cacheWriteTokens)}
               </span>
-              <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+              <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                 命中率 {fmtRatio(cacheHitRate)}（缓存读 ÷ 总数）
               </span>
             </div>
@@ -549,7 +549,7 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
               >
                 {fmtCost(teamTotal.cost)}
               </span>
-              <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+              <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                 Top{TOP_LIMIT} 合计 {fmtCost(topCost)} · 占比 {fmtRatio(ratio(topTokens, teamTotal.totalTokens))}
               </span>
             </div>
@@ -788,7 +788,7 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
                 </tfoot>
               </table>
             </div>
-            <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+            <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
               数字为累计值（Token 千分位、费用 4 位小数），不随时间切片；点击行尾「▾」展开
               {dimension === "member" ? "该成员的逐模型用量" : "该模型的逐成员用量"}。
             </div>
@@ -865,7 +865,7 @@ function StatsTableRows({ row, expanded, dimension, onToggle }: StatsTableRowsPr
                 {row.title}
               </span>
               {row.subtitle && (
-                <span style={{ display: "block", fontSize: fontSize.xs, color: neutral[400] }}>
+                <span style={{ display: "block", fontSize: fontSize.xs, color: neutral[500] }}>
                   {row.subtitle}
                 </span>
               )}
@@ -888,7 +888,7 @@ function StatsTableRows({ row, expanded, dimension, onToggle }: StatsTableRowsPr
             style={{
               border: "none",
               background: "none",
-              color: "#0D9488",
+              color: "var(--color-primary)",
               fontSize: fontSize.md,
               cursor: "pointer",
               padding: 0,
@@ -913,7 +913,7 @@ function StatsTableRows({ row, expanded, dimension, onToggle }: StatsTableRowsPr
                 {child.title}
               </span>
               {child.subtitle && (
-                <span style={{ fontSize: fontSize.xs, color: neutral[400], marginLeft: space.sm }}>
+                <span style={{ fontSize: fontSize.xs, color: neutral[500], marginLeft: space.sm }}>
                   {child.subtitle}
                 </span>
               )}

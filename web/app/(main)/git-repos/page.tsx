@@ -1,5 +1,7 @@
 "use client";
 
+import { Icon } from "@/src/components/ui/icon";
+
 import { CreateSpaceHint, SpaceBadge } from "@/src/components/ui/space-badge";
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -24,7 +26,7 @@ import type {
 const baseFont: CSSProperties = { fontFamily: fontFamily.body };
 
 const authTypeTheme = {
-  ssh_key: { label: "SSH", color: "#0D9488", bg: "var(--color-accent-soft)", border: "rgba(13,148,136,0.22)" },
+  ssh_key: { label: "SSH", color: "var(--color-primary)", bg: "var(--color-accent-soft)", border: "color-mix(in srgb, var(--color-primary) 22%, transparent)" },
   https_token: { label: "HTTPS", color: "#7C3AED", bg: "rgba(124,58,237,0.10)", border: "rgba(124,58,237,0.22)" },
 } as const;
 
@@ -125,7 +127,7 @@ function selectGrants(grants: GitGrantView[], agentId: string | null, writeOnly:
 
 function FilterChip({ active, label, count, onClick, testid }: { active: boolean; label: string; count?: number; onClick: () => void; testid?: string }) {
   return (
-    <button type="button" data-testid={testid} aria-pressed={active} onClick={onClick} style={{ display: "inline-flex", alignItems: "center", gap: space.xs, padding: "3px 10px", borderRadius: radius.pill, border: `1px solid ${active ? "rgba(13,148,136,0.28)" : neutral[200]}`, backgroundColor: active ? "var(--color-accent-soft)" : "var(--color-surface)", color: active ? "#0D9488" : neutral[500], fontSize: fontSize.xs, fontWeight: active ? 600 : 500, lineHeight: 1.6, whiteSpace: "nowrap", cursor: "pointer", ...baseFont }}>
+    <button type="button" data-testid={testid} aria-pressed={active} onClick={onClick} style={{ display: "inline-flex", alignItems: "center", gap: space.xs, padding: "3px 10px", borderRadius: radius.pill, border: `1px solid ${active ? "color-mix(in srgb, var(--color-primary) 28%, transparent)" : neutral[200]}`, backgroundColor: active ? "var(--color-accent-soft)" : "var(--color-surface)", color: active ? "var(--color-primary)" : neutral[500], fontSize: fontSize.xs, fontWeight: active ? 600 : 500, lineHeight: 1.6, whiteSpace: "nowrap", cursor: "pointer", ...baseFont }}>
       {label}
       {count !== undefined && <span style={{ fontFamily: fontFamily.mono, opacity: 0.7 }}>{count}</span>}
     </button>
@@ -226,7 +228,7 @@ function GitRepoRow({ repo, grants, isAdmin, onConfigure, onDelete }: { repo: Gi
       <span data-testid="git-repo-url" data-repo-url={repo.repoUrl} title={repo.repoUrl} style={{ ...REPO_COLS.url, display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
         <span data-testid="git-repo-name" style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[800], whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{parsed.name}</span>
         <span style={{ display: "inline-flex", alignItems: "center", gap: space.xs }}>
-          <span data-testid="git-repo-origin" style={{ fontSize: fontSize.xs, color: neutral[400], fontFamily: fontFamily.mono, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+          <span data-testid="git-repo-origin" style={{ fontSize: fontSize.xs, color: neutral[500], fontFamily: fontFamily.mono, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
             {parsed.owner ? `${parsed.owner} · ${parsed.host}` : parsed.host || repo.repoUrl}
           </span>
           <SpaceBadge workspaceId={repo.workspaceId} />
@@ -320,14 +322,14 @@ function GitRepoModal({ state, submitting, error, agents, credentials, onClose, 
         <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: space.sm }}>
           <div>
             <div style={{ fontSize: fontSize.xl, fontWeight: 600, color: neutral[900] }}>{editing ? "配置仓库授权" : "新增仓库"}</div>
-            <div style={{ fontSize: fontSize.sm, color: neutral[400], marginTop: space.xs }}>{editing ? "切换凭证或更新授权" : "选择已有凭证，凭证可在“凭证”Tab 中创建"}</div>
+            <div style={{ fontSize: fontSize.sm, color: neutral[500], marginTop: space.xs }}>{editing ? "切换凭证或更新授权" : "选择已有凭证，凭证可在“凭证”Tab 中创建"}</div>
           </div>
-          <button type="button" data-testid="git-repo-modal-cancel" aria-label="关闭" onClick={onClose} style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 26, height: 26, flexShrink: 0, borderRadius: "50%", border: "none", cursor: "pointer", backgroundColor: "transparent", color: neutral[400], fontSize: fontSize.lg, lineHeight: 1 }}>✕</button>
+          <button type="button" data-testid="git-repo-modal-cancel" aria-label="关闭" onClick={onClose} style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 26, height: 26, flexShrink: 0, borderRadius: "50%", border: "none", cursor: "pointer", backgroundColor: "transparent", color: neutral[500], fontSize: fontSize.lg, lineHeight: 1 }}>✕</button>
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
           <span style={{ fontSize: fontSize.sm, fontWeight: 500, color: neutral[600] }}>仓库地址 <span aria-hidden style={{ color: "var(--color-danger-text)" }}>*</span></span>
           <input data-testid="git-repo-modal-url" type="text" placeholder="git@gitee.com:xishuhq/repo.git" value={repoUrl} onChange={(e) => setRepoUrl(e.target.value)} disabled={submitting || !!editing} style={{ ...inputBase, fontFamily: fontFamily.mono, ...(editing ? { backgroundColor: neutral[50], color: neutral[500] } : {}) }} />
-          {editing && <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>仓库地址创建后不可修改</span>}
+          {editing && <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>仓库地址创建后不可修改</span>}
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
           <span style={{ fontSize: fontSize.sm, fontWeight: 500, color: neutral[600] }}>关联凭证 <span aria-hidden style={{ color: "var(--color-danger-text)" }}>*</span></span>
@@ -339,15 +341,15 @@ function GitRepoModal({ state, submitting, error, agents, credentials, onClose, 
         <div style={{ display: "flex", flexDirection: "column", gap: space.sm }}>
           <div style={{ display: "flex", alignItems: "center", gap: space.md }}>
             <span style={{ fontSize: fontSize.sm, fontWeight: 500, color: neutral[600] }}>授权 Agent</span>
-            <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>勾选可 clone/pull（read）；写权限额外允许 push</span>
+            <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>勾选可 clone/pull（read）；写权限额外允许 push</span>
           </div>
           <div data-testid="git-repo-modal-agents" style={{ display: "flex", flexDirection: "column", gap: space.sm, padding: space.md, borderRadius: radius.md, backgroundColor: neutral[50], border: `1px solid ${neutral[200]}` }}>
-            {agents.length === 0 ? <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>暂无 Agent</span> : agents.map((a) => {
+            {agents.length === 0 ? <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>暂无 Agent</span> : agents.map((a) => {
               const checked = selectedAgents.has(a.id);
               const write = checked && writeAgents.has(a.id);
               return (
-                <label key={a.id} data-agent-id={a.id} data-checked={checked ? "true" : "false"} style={{ display: "flex", alignItems: "center", gap: space.sm, padding: `${space.xs + 2}px ${space.md}px`, borderRadius: radius.md, backgroundColor: checked ? "var(--color-accent-soft)" : "var(--color-surface)", border: `1px solid ${checked ? "rgba(13,148,136,0.22)" : neutral[200]}`, cursor: "pointer", fontSize: fontSize.md, color: neutral[700] }}>
-                  <input type="checkbox" checked={checked} onChange={() => toggleAgent(a.id)} style={{ accentColor: "#0D9488" }} />
+                <label key={a.id} data-agent-id={a.id} data-checked={checked ? "true" : "false"} style={{ display: "flex", alignItems: "center", gap: space.sm, padding: `${space.xs + 2}px ${space.md}px`, borderRadius: radius.md, backgroundColor: checked ? "var(--color-accent-soft)" : "var(--color-surface)", border: `1px solid ${checked ? "color-mix(in srgb, var(--color-primary) 22%, transparent)" : neutral[200]}`, cursor: "pointer", fontSize: fontSize.md, color: neutral[700] }}>
+                  <input type="checkbox" checked={checked} onChange={() => toggleAgent(a.id)} style={{ accentColor: "var(--color-primary)" }} />
                   {a.name}
                   <span style={{ display: "inline-flex", alignItems: "center", gap: space.xs, marginLeft: "auto", padding: "0 6px", borderRadius: radius.sm, backgroundColor: write ? "rgba(245,158,11,0.10)" : "var(--color-surface)", border: `1px solid ${write ? "rgba(245,158,11,0.28)" : neutral[200]}`, opacity: checked ? 1 : 0.45 }}>
                     <input type="checkbox" data-testid="git-repo-modal-write" checked={write} disabled={!checked || submitting} onChange={() => toggleWrite(a.id)} style={{ accentColor: "#D97706" }} />
@@ -361,7 +363,7 @@ function GitRepoModal({ state, submitting, error, agents, credentials, onClose, 
         {error && <div data-testid="git-repo-modal-error" role="alert" style={{ fontSize: fontSize.sm, color: "var(--color-danger-text)", display: "flex", alignItems: "center", gap: space.xs }}><span aria-hidden style={{ fontWeight: 700 }}>!</span>{error}</div>}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: space.sm }}>
           <button type="button" data-testid="git-repo-modal-cancel" onClick={onClose} disabled={submitting} style={{ padding: `${space.sm + 2}px ${space.lg}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", color: neutral[600], fontSize: fontSize.md, fontWeight: 500, cursor: "pointer" }}>取消</button>
-          <button type="button" data-testid="git-repo-modal-save" disabled={!canSave} onClick={handleSave} style={{ padding: `${space.sm + 2}px ${space.lg}px`, borderRadius: radius.md, border: "none", backgroundColor: "#0D9488", color: "#FFFFFF", fontSize: fontSize.md, fontWeight: 500, cursor: canSave ? "pointer" : "default", opacity: canSave ? 1 : 0.6, boxShadow: "0 6px 16px rgba(13,148,136,.3)" }}>{submitting ? "保存中…" : editing ? "保存配置" : "创建并授权"}</button>
+          <button type="button" data-testid="git-repo-modal-save" disabled={!canSave} onClick={handleSave} style={{ padding: `${space.sm + 2}px ${space.lg}px`, borderRadius: radius.md, border: "none", backgroundColor: "var(--color-primary)", color: "#FFFFFF", fontSize: fontSize.md, fontWeight: 500, cursor: canSave ? "pointer" : "default", opacity: canSave ? 1 : 0.6, boxShadow: "0 6px 16px color-mix(in srgb, var(--color-primary) 30%, transparent)" }}>{submitting ? "保存中…" : editing ? "保存配置" : "创建并授权"}</button>
         </div>
       </div>
     </div>
@@ -401,8 +403,8 @@ function CredentialModal({ state, submitting, error, onClose, onSubmit }: Creden
       <div aria-hidden onClick={onClose} style={{ position: "absolute", inset: 0, backgroundColor: "rgba(15,23,42,.32)" }} />
       <div style={{ position: "relative", width: 520, maxWidth: "calc(100% - 48px)", maxHeight: "calc(100% - 64px)", overflowY: "auto", display: "flex", flexDirection: "column", gap: space.lg, padding: space.xl, borderRadius: radius.lg, backgroundColor: "var(--color-surface)", border: `1px solid ${neutral[200]}`, boxShadow: shadow.lg, fontFamily: fontFamily.body }}>
         <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: space.sm }}>
-          <div><div style={{ fontSize: fontSize.xl, fontWeight: 600, color: neutral[900] }}>{editing ? "编辑凭证" : "新增凭证"}</div><div style={{ fontSize: fontSize.sm, color: neutral[400], marginTop: space.xs }}>{editing ? "key 留空=保留原凭证" : "凭证创建后可被多仓库复用"}</div></div>
-          <button type="button" onClick={onClose} style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 26, height: 26, borderRadius: "50%", border: "none", backgroundColor: "transparent", color: neutral[400], fontSize: fontSize.lg }}>✕</button>
+          <div><div style={{ fontSize: fontSize.xl, fontWeight: 600, color: neutral[900] }}>{editing ? "编辑凭证" : "新增凭证"}</div><div style={{ fontSize: fontSize.sm, color: neutral[500], marginTop: space.xs }}>{editing ? "key 留空=保留原凭证" : "凭证创建后可被多仓库复用"}</div></div>
+          <button type="button" onClick={onClose} style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 26, height: 26, borderRadius: "50%", border: "none", backgroundColor: "transparent", color: neutral[500], fontSize: fontSize.lg }}>✕</button>
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
           <span style={{ fontSize: fontSize.sm, fontWeight: 500, color: neutral[600] }}>凭证名称 <span aria-hidden style={{ color: "var(--color-danger-text)" }}>*</span></span>
@@ -414,12 +416,12 @@ function CredentialModal({ state, submitting, error, onClose, onSubmit }: Creden
             <option value="ssh_key">SSH 私钥</option>
             <option value="https_token">HTTPS Token</option>
           </select>
-          {editing && <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>认证方式创建后不可修改</span>}
+          {editing && <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>认证方式创建后不可修改</span>}
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
-          <span style={{ fontSize: fontSize.sm, fontWeight: 500, color: neutral[600] }}>{authType === "ssh_key" ? "SSH 私钥" : "HTTPS Token"} {editing && <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>（留空=不更新）</span>}{!editing && <span aria-hidden style={{ color: "var(--color-danger-text)" }}>*</span>}</span>
+          <span style={{ fontSize: fontSize.sm, fontWeight: 500, color: neutral[600] }}>{authType === "ssh_key" ? "SSH 私钥" : "HTTPS Token"} {editing && <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>（留空=不更新）</span>}{!editing && <span aria-hidden style={{ color: "var(--color-danger-text)" }}>*</span>}</span>
           {authType === "ssh_key" ? <textarea data-testid="git-credential-modal-key" rows={4} placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" value={key} onChange={(e) => setKey(e.target.value)} disabled={submitting} style={{ ...inputBase, fontFamily: fontFamily.mono, resize: "vertical", minHeight: 96 }} /> : <input data-testid="git-credential-modal-key" type="password" placeholder="输入 HTTPS 访问 token" value={key} onChange={(e) => setKey(e.target.value)} disabled={submitting} style={{ ...inputBase, fontFamily: fontFamily.mono }} />}
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>明文仅提交一次，响应只返回脱敏 fingerprint</span>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>明文仅提交一次，响应只返回脱敏 fingerprint</span>
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
           <span style={{ fontSize: fontSize.sm, fontWeight: 500, color: neutral[600] }}>描述</span>
@@ -428,7 +430,7 @@ function CredentialModal({ state, submitting, error, onClose, onSubmit }: Creden
         {error && <div data-testid="git-credential-modal-error" role="alert" style={{ fontSize: fontSize.sm, color: "var(--color-danger-text)" }}>{error}</div>}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: space.sm }}>
           <button type="button" onClick={onClose} disabled={submitting} style={{ padding: `${space.sm + 2}px ${space.lg}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", color: neutral[600], fontSize: fontSize.md, fontWeight: 500, cursor: "pointer" }}>取消</button>
-          <button type="button" data-testid="git-credential-modal-save" disabled={!canSave} onClick={handleSave} style={{ padding: `${space.sm + 2}px ${space.lg}px`, borderRadius: radius.md, border: "none", backgroundColor: "#0D9488", color: "#FFFFFF", fontSize: fontSize.md, fontWeight: 500, cursor: canSave ? "pointer" : "default", opacity: canSave ? 1 : 0.6 }}> {submitting ? "保存中…" : editing ? "保存" : "创建"}</button>
+          <button type="button" data-testid="git-credential-modal-save" disabled={!canSave} onClick={handleSave} style={{ padding: `${space.sm + 2}px ${space.lg}px`, borderRadius: radius.md, border: "none", backgroundColor: "var(--color-primary)", color: "#FFFFFF", fontSize: fontSize.md, fontWeight: 500, cursor: canSave ? "pointer" : "default", opacity: canSave ? 1 : 0.6 }}> {submitting ? "保存中…" : editing ? "保存" : "创建"}</button>
         </div>
       </div>
     </div>
@@ -508,12 +510,12 @@ export default function GitReposPage() {
           <div data-testid="git-repos-toolbar" style={{ display: "flex", alignItems: "center", gap: space.lg, flexWrap: "wrap" }}>
             {/* 页内不再重复顶栏的「仓库管理」（视觉优化清单 AES-06），只留计数与说明 */}
             <span data-testid="git-repos-count" style={{ fontSize: fontSize.xs, color: neutral[500], backgroundColor: "var(--color-surface)", border: `1px solid ${neutral[200]}`, borderRadius: radius.pill, padding: "2px 10px", fontFamily: fontFamily.mono }}>{filterActive ? `${filteredRepos.length} / ${repos.length} 个仓库` : `${repos.length} 个仓库`} · {credentials.length} 个凭证 · 已授权 {grantedAgentCount} 个 Agent</span>
-            <span style={{ fontSize: fontSize.xs, color: neutral[400], marginLeft: "auto" }}>{isAdmin ? "凭证加密存储 · 按活跃 Agent 下发" : "成员只读"}</span>
+            <span style={{ fontSize: fontSize.xs, color: neutral[500], marginLeft: "auto" }}>{isAdmin ? "凭证加密存储 · 按活跃 Agent 下发" : "成员只读"}</span>
           </div>
 
           {tab === "repos" && grantAgentOptions.length > 0 && (
             <div data-testid="git-repos-filters" style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
-              <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>按 Agent 筛选</span>
+              <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>按 Agent 筛选</span>
               <FilterChip testid="git-repos-filter-all" active={!filterActive} label="全部" count={repos.length} onClick={clearFilter} />
               {grantAgentOptions.map((o) => (<FilterChip key={o.id} testid="git-repos-filter-agent" active={agentFilter === o.id} label={o.label} count={o.repos} onClick={() => { setWriteOnly(false); setAgentFilter((prev) => (prev === o.id ? null : o.id)); }} />))}
               <span aria-hidden style={{ width: 1, height: 16, backgroundColor: neutral[200], margin: "0 2px" }} />
@@ -529,8 +531,8 @@ export default function GitReposPage() {
           <div style={{ display: "flex", gap: space.sm, alignItems: "center" }}>
             <SegmentedTabs
               items={[
-                { key: "repos", label: "仓库", icon: "⌗" },
-                { key: "credentials", label: "凭证", icon: "◈" },
+                { key: "repos", label: "仓库", icon: <Icon name="git-repos" size={13} /> },
+                { key: "credentials", label: "凭证", icon: <Icon name="key" size={13} /> },
               ]}
               active={tab}
               onChange={(k) => setTab(k as "repos" | "credentials")}
@@ -543,15 +545,15 @@ export default function GitReposPage() {
           </div>
 
           {tab === "repos" ? (
-            reposQuery.isPending ? <div data-testid="git-repos-loading" style={{ fontSize: fontSize.md, color: neutral[400], padding: `${space.xxl}px 0`, textAlign: "center" }}>加载中…</div> : reposQuery.isError ? <div data-testid="git-repos-error" role="alert" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: space.md, padding: space.xl }}><div style={{ color: "var(--color-danger-text)" }}>{isApiError(reposQuery.error) ? reposQuery.error.message : "加载失败"}</div><button data-testid="git-repos-retry" onClick={() => reposQuery.refetch()} style={{ padding: `${space.sm}px ${space.lg}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)" }}>重试</button></div> : (
+            reposQuery.isPending ? <div data-testid="git-repos-loading" style={{ fontSize: fontSize.md, color: neutral[500], padding: `${space.xxl}px 0`, textAlign: "center" }}>加载中…</div> : reposQuery.isError ? <div data-testid="git-repos-error" role="alert" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: space.md, padding: space.xl }}><div style={{ color: "var(--color-danger-text)" }}>{isApiError(reposQuery.error) ? reposQuery.error.message : "加载失败"}</div><button data-testid="git-repos-retry" onClick={() => reposQuery.refetch()} style={{ padding: `${space.sm}px ${space.lg}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)" }}>重试</button></div> : (
               <div data-testid="git-repos-list" style={{ display: "flex", flexDirection: "column", gap: space.md, padding: space.md, borderRadius: radius.lg, backgroundColor: "var(--color-surface)", border: `1px solid ${neutral[200]}`, boxShadow: shadow.md, overflowX: "auto" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: space.md, padding: `${space.sm}px ${space.md}px` }}><span style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[900] }}>已配置仓库</span><span style={{ fontSize: fontSize.xs, color: neutral[400] }}>凭证按仓库粒度复用 · 授权 Agent 可 clone/pull/push</span></div>
-                <div aria-hidden style={{ display: "flex", alignItems: "center", gap: space.md, minWidth: REPO_ROW_MIN_WIDTH, padding: `${space.sm}px ${space.lg}px`, fontSize: fontSize.xs, fontWeight: 600, color: neutral[400] }}><span style={REPO_COLS.url}>仓库</span><span style={REPO_COLS.auth}>认证</span><span style={REPO_COLS.cred}>凭证</span><span style={REPO_COLS.fingerprint}>指纹</span><span style={{ flex: 1, minWidth: GRANTS_MIN_WIDTH }}>授权 Agent</span><span style={REPO_COLS.status}>状态</span><span style={{ ...REPO_COLS.actions, textAlign: "right" }}>操作</span></div>
+                <div style={{ display: "flex", alignItems: "center", gap: space.md, padding: `${space.sm}px ${space.md}px` }}><span style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[900] }}>已配置仓库</span><span style={{ fontSize: fontSize.xs, color: neutral[500] }}>凭证按仓库粒度复用 · 授权 Agent 可 clone/pull/push</span></div>
+                <div aria-hidden style={{ display: "flex", alignItems: "center", gap: space.md, minWidth: REPO_ROW_MIN_WIDTH, padding: `${space.sm}px ${space.lg}px`, fontSize: fontSize.xs, fontWeight: 600, color: neutral[500] }}><span style={REPO_COLS.url}>仓库</span><span style={REPO_COLS.auth}>认证</span><span style={REPO_COLS.cred}>凭证</span><span style={REPO_COLS.fingerprint}>指纹</span><span style={{ flex: 1, minWidth: GRANTS_MIN_WIDTH }}>授权 Agent</span><span style={REPO_COLS.status}>状态</span><span style={{ ...REPO_COLS.actions, textAlign: "right" }}>操作</span></div>
                 {filteredRepos.map((repo) => (<GitRepoRow key={repo.id} repo={repo} grants={grantsFor(repo)} isAdmin={isAdmin} onConfigure={(r) => { setModalError(null); setRepoModal({ mode: "edit", repo: r }); }} onDelete={(r) => { setModalError(null); setDeleteTarget(r); }} />))}
                 {repos.length === 0 && (
                   <EmptyState
                     testid="git-repos-empty"
-                    icon="⌗"
+                    icon={<Icon name="git-repos" size={24} strokeWidth={1.5} />}
                     title="还没有仓库"
                     description={isAdmin ? "新增仓库并选择已有凭证后即可授权 Agent 拉取代码" : "请管理员先配置仓库与凭证"}
                     action={isAdmin ? <PrimaryButton testid="git-repos-empty-add" onClick={() => { setModalError(null); setRepoModal({ mode: "create" }); }}>新增仓库</PrimaryButton> : undefined}
@@ -559,22 +561,22 @@ export default function GitReposPage() {
                 )}
                 {repos.length > 0 && filteredRepos.length === 0 && (
                   <div data-testid="git-repos-filter-empty" style={{ padding: space.xxl, textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: space.md }}>
-                    <span style={{ fontSize: fontSize.md, color: neutral[400] }}>没有匹配当前筛选的仓库</span>
+                    <span style={{ fontSize: fontSize.md, color: neutral[500] }}>没有匹配当前筛选的仓库</span>
                     <button type="button" data-testid="git-repos-filter-empty-clear" onClick={clearFilter} style={{ padding: `${space.sm}px ${space.lg}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", color: neutral[600], fontSize: fontSize.sm, fontWeight: 500, cursor: "pointer", ...baseFont }}>清除筛选</button>
                   </div>
                 )}
               </div>
             )
           ) : (
-            credsQuery.isPending ? <div data-testid="git-credentials-loading" style={{ fontSize: fontSize.md, color: neutral[400], padding: `${space.xxl}px 0`, textAlign: "center" }}>加载中…</div> : credsQuery.isError ? <div data-testid="git-credentials-error" role="alert" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: space.md, padding: space.xl }}><div style={{ color: "var(--color-danger-text)" }}>{isApiError(credsQuery.error) ? credsQuery.error.message : "加载失败"}</div><button data-testid="git-credentials-retry" onClick={() => credsQuery.refetch()} style={{ padding: `${space.sm}px ${space.lg}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}` }}>重试</button></div> : (
+            credsQuery.isPending ? <div data-testid="git-credentials-loading" style={{ fontSize: fontSize.md, color: neutral[500], padding: `${space.xxl}px 0`, textAlign: "center" }}>加载中…</div> : credsQuery.isError ? <div data-testid="git-credentials-error" role="alert" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: space.md, padding: space.xl }}><div style={{ color: "var(--color-danger-text)" }}>{isApiError(credsQuery.error) ? credsQuery.error.message : "加载失败"}</div><button data-testid="git-credentials-retry" onClick={() => credsQuery.refetch()} style={{ padding: `${space.sm}px ${space.lg}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}` }}>重试</button></div> : (
               <div data-testid="git-credentials-list" style={{ display: "flex", flexDirection: "column", gap: space.sm, padding: space.md, borderRadius: radius.lg, backgroundColor: "var(--color-surface)", border: `1px solid ${neutral[200]}`, boxShadow: shadow.md, overflowX: "auto" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: space.md, padding: `${space.sm}px ${space.md}px` }}><span style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[900] }}>凭证池</span><span style={{ fontSize: fontSize.xs, color: neutral[400] }}>一个凭证可关联多仓库 · 名称全局唯一</span></div>
-                <div aria-hidden style={{ display: "flex", alignItems: "center", gap: space.lg, minWidth: 1000, padding: `${space.sm}px ${space.xl}px`, fontSize: fontSize.xs, fontWeight: 600, color: neutral[400] }}><span style={{ width: 200, flexShrink: 0 }}>凭证名称</span><span style={{ width: 84, flexShrink: 0 }}>认证</span><span style={{ width: 160, flexShrink: 0 }}>指纹</span><span style={{ flex: 1, minWidth: 120 }}>描述</span><span style={{ width: 88, flexShrink: 0 }}>状态</span><span style={{ width: 160, flexShrink: 0, textAlign: "right" }}>操作</span></div>
+                <div style={{ display: "flex", alignItems: "center", gap: space.md, padding: `${space.sm}px ${space.md}px` }}><span style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[900] }}>凭证池</span><span style={{ fontSize: fontSize.xs, color: neutral[500] }}>一个凭证可关联多仓库 · 名称全局唯一</span></div>
+                <div aria-hidden style={{ display: "flex", alignItems: "center", gap: space.lg, minWidth: 1000, padding: `${space.sm}px ${space.xl}px`, fontSize: fontSize.xs, fontWeight: 600, color: neutral[500] }}><span style={{ width: 200, flexShrink: 0 }}>凭证名称</span><span style={{ width: 84, flexShrink: 0 }}>认证</span><span style={{ width: 160, flexShrink: 0 }}>指纹</span><span style={{ flex: 1, minWidth: 120 }}>描述</span><span style={{ width: 88, flexShrink: 0 }}>状态</span><span style={{ width: 160, flexShrink: 0, textAlign: "right" }}>操作</span></div>
                 {credentials.map((c) => (<CredentialRow key={c.id} cred={c} isAdmin={isAdmin} onEdit={(cred) => { setModalError(null); setCredModal({ mode: "edit", cred }); }} onDelete={(cred) => { setModalError(null); setDeleteCredTarget(cred); }} />))}
                 {credentials.length === 0 && (
                   <EmptyState
                     testid="git-credentials-empty"
-                    icon="◈"
+                    icon={<Icon name="key" size={24} strokeWidth={1.5} />}
                     title="还没有凭证"
                     description={isAdmin ? "先添加 SSH / Token 凭证，仓库授权时直接复用" : "请管理员先创建凭证"}
                     action={isAdmin ? <PrimaryButton testid="git-credentials-empty-add" onClick={() => { setModalError(null); setCredModal({ mode: "create" }); }}>新增凭证</PrimaryButton> : undefined}
@@ -584,8 +586,8 @@ export default function GitReposPage() {
             )
           )}
 
-          <div data-testid="git-repos-hint" style={{ display: "flex", alignItems: "center", gap: space.xs, fontSize: fontSize.xs, color: neutral[400] }}>
-            <span aria-hidden style={{ fontSize: fontSize.sm }}>◷</span>
+          <div data-testid="git-repos-hint" style={{ display: "flex", alignItems: "center", gap: space.xs, fontSize: fontSize.xs, color: neutral[500] }}>
+            <Icon name="triggers" size={13} style={{ color: neutral[500] }} />
             凭证经 AES-256-GCM 加密落库，响应仅 fingerprint · 按活跃 Agent 下发到 Worker · read=allow、write=ask
           </div>
         </div>

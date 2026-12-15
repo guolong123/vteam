@@ -138,9 +138,9 @@ function ToolBadge({ name }: { name: string }) {
         padding: "2px 10px",
         borderRadius: radius.pill,
         backgroundColor: builtin
-          ? "rgba(13,148,136,0.10)"
+          ? "color-mix(in srgb, var(--color-primary) 10%, transparent)"
           : "rgba(124,58,237,0.10)",
-        border: `1px solid ${builtin ? "rgba(13,148,136,0.22)" : "rgba(124,58,237,0.22)"}`,
+        border: `1px solid ${builtin ? "color-mix(in srgb, var(--color-primary) 22%, transparent)" : "rgba(124,58,237,0.22)"}`,
         color: builtin ? "var(--color-accent-text)" : "#7C3AED",
         fontSize: fontSize.sm,
         fontWeight: 500,
@@ -168,7 +168,7 @@ function SectionEmpty({ text }: { text: string }) {
         border: `1px dashed ${neutral[200]}`,
         backgroundColor: neutral[50],
         fontSize: fontSize.sm,
-        color: neutral[400],
+        color: neutral[500],
         textAlign: "center",
         ...baseFont,
       }}
@@ -182,7 +182,7 @@ function SectionEmpty({ text }: { text: string }) {
 function InfoRow({ label, value }: { label: string; value: string }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-      <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+      <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
         {label}
       </span>
       <span
@@ -253,7 +253,7 @@ function MaxInstancesControl({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-      <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+      <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
         并发上限
       </span>
       <div
@@ -276,7 +276,7 @@ function MaxInstancesControl({
           style={{
             fontSize: fontSize.md,
             fontWeight: 500,
-            color: valueReported ? neutral[800] : neutral[400],
+            color: valueReported ? neutral[800] : neutral[500],
           }}
         >
           {valueReported ? `${effective} 并发` : "未上报"}
@@ -521,7 +521,7 @@ export default function WorkerDetailPage() {
             Worker 详情
           </div>
           <div
-            style={{ fontSize: fontSize.sm, color: neutral[400], marginTop: 2 }}
+            style={{ fontSize: fontSize.sm, color: neutral[500], marginTop: 2 }}
           >
             注册 + 心跳快照 · skills/tools 注册或 reload 后刷新，MCP
             状态随心跳刷新
@@ -534,7 +534,7 @@ export default function WorkerDetailPage() {
           data-testid="worker-detail-loading"
           style={{
             fontSize: fontSize.md,
-            color: neutral[400],
+            color: neutral[500],
             padding: `${space.xl}px 0`,
             width: "100%",
             maxWidth: layout.narrow,
@@ -575,7 +575,7 @@ export default function WorkerDetailPage() {
             data-testid="worker-detail-error-hint"
             style={{
               fontSize: fontSize.sm,
-              color: neutral[400],
+              color: neutral[500],
               lineHeight: 1.7,
               maxWidth: 520,
             }}
@@ -688,8 +688,8 @@ export default function WorkerDetailPage() {
                     borderRadius: radius.pill,
                     backgroundColor: isDsh
                       ? "rgba(124,58,237,0.10)"
-                      : "rgba(13,148,136,0.10)",
-                    border: `1px solid ${isDsh ? "rgba(124,58,237,0.25)" : "rgba(13,148,136,0.22)"}`,
+                      : "color-mix(in srgb, var(--color-primary) 10%, transparent)",
+                    border: `1px solid ${isDsh ? "rgba(124,58,237,0.25)" : "color-mix(in srgb, var(--color-primary) 22%, transparent)"}`,
                     color: isDsh ? "#7C3AED" : "var(--color-accent-text)",
                     fontSize: fontSize.sm,
                     fontWeight: 500,
@@ -704,7 +704,7 @@ export default function WorkerDetailPage() {
             <div
               style={{
                 fontSize: fontSize.sm,
-                color: neutral[400],
+                color: neutral[500],
                 fontFamily: fontFamily.mono,
               }}
             >
@@ -850,7 +850,7 @@ export default function WorkerDetailPage() {
                       ? neutral[100]
                       : "var(--color-warning-bg)",
                     color: detailUpdateDisabled
-                      ? neutral[400]
+                      ? neutral[500]
                       : "var(--color-warning-text)",
                     fontSize: fontSize.md,
                     fontWeight: 600,
@@ -882,7 +882,7 @@ export default function WorkerDetailPage() {
                         ? neutral[100]
                         : "var(--color-danger-bg, rgba(220,38,38,0.06))",
                       color: detailUpdateDisabled
-                        ? neutral[400]
+                        ? neutral[500]
                         : "var(--color-danger-text)",
                       fontSize: fontSize.md,
                       fontWeight: 600,

@@ -49,7 +49,7 @@ import {
 const baseFont: CSSProperties = { fontFamily: fontFamily.body };
 
 /** 自定义 agent 中性主题（teal）。 */
-const CUSTOM_THEME = { color: "#0D9488", bg: "#F0FDFA", border: "#99F6E4", label: "自定义" };
+const CUSTOM_THEME = { color: "var(--color-primary)", bg: "#F0FDFA", border: "#99F6E4", label: "自定义" };
 
 /** 角色选择项。 */
 export interface AgentOption {
@@ -460,7 +460,7 @@ export function TeamMembersPanel({
                     </span>
                   )}
                 </span>
-                <span style={{ display: "block", fontSize: fontSize.xs, color: neutral[400], lineHeight: 1.4 }}>
+                <span style={{ display: "block", fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.4 }}>
                   {typeof a.seq === "number" && `#${a.seq} · `}
                   {processing && (
                     <span
@@ -470,7 +470,7 @@ export function TeamMembersPanel({
                         width: 6,
                         height: 6,
                         borderRadius: "50%",
-                        backgroundColor: "#0D9488",
+                        backgroundColor: "var(--color-primary)",
                         marginRight: space.xs - 1,
                         animation: "groupchat-pulse 1.2s ease-in-out infinite",
                       }}
@@ -484,8 +484,8 @@ export function TeamMembersPanel({
                         width: 10,
                         height: 10,
                         borderRadius: "50%",
-                        border: "2px solid rgba(13,148,136,0.22)",
-                        borderTopColor: "#0D9488",
+                        border: "2px solid color-mix(in srgb, var(--color-primary) 22%, transparent)",
+                        borderTopColor: "var(--color-primary)",
                         marginRight: space.xs,
                         verticalAlign: "-2px",
                         animation: "groupchat-spin .8s linear infinite",
@@ -500,7 +500,7 @@ export function TeamMembersPanel({
                         width: 6,
                         height: 6,
                         borderRadius: "50%",
-                        backgroundColor: neutral[400],
+                        backgroundColor: neutral[500],
                         marginRight: space.xs - 1,
                       }}
                     />
@@ -526,10 +526,10 @@ export function TeamMembersPanel({
                     gap: 4,
                     padding: "1px 6px",
                     borderRadius: radius.pill,
-                    border: a.overrideModelId ? `1px solid rgba(13,148,136,0.35)` : `1px solid ${neutral[200]}`,
-                    backgroundColor: a.overrideModelId ? "rgba(13,148,136,0.12)" : "transparent",
-                    color: a.overrideModelId ? "#0D9488" : neutral[500],
-                    fontSize: 10,
+                    border: a.overrideModelId ? `1px solid color-mix(in srgb, var(--color-primary) 35%, transparent)` : `1px solid ${neutral[200]}`,
+                    backgroundColor: a.overrideModelId ? "color-mix(in srgb, var(--color-primary) 12%, transparent)" : "transparent",
+                    color: a.overrideModelId ? "var(--color-primary)" : neutral[500],
+                    fontSize: 12,
                     maxWidth: "100%",
                     overflow: "hidden",
                     textOverflow: "ellipsis",
@@ -561,10 +561,10 @@ export function TeamMembersPanel({
                     gap: 4,
                     padding: "1px 6px",
                     borderRadius: radius.pill,
-                    border: a.preferredWorkerId ? `1px solid rgba(13,148,136,0.35)` : `1px solid ${neutral[200]}`,
-                    backgroundColor: a.preferredWorkerId ? "rgba(13,148,136,0.12)" : "transparent",
-                    color: a.preferredWorkerId ? "#0D9488" : neutral[500],
-                    fontSize: 10,
+                    border: a.preferredWorkerId ? `1px solid color-mix(in srgb, var(--color-primary) 35%, transparent)` : `1px solid ${neutral[200]}`,
+                    backgroundColor: a.preferredWorkerId ? "color-mix(in srgb, var(--color-primary) 12%, transparent)" : "transparent",
+                    color: a.preferredWorkerId ? "var(--color-primary)" : neutral[500],
+                    fontSize: 12,
                     maxWidth: "100%",
                     overflow: "hidden",
                     textOverflow: "ellipsis",
@@ -581,7 +581,7 @@ export function TeamMembersPanel({
                     style={{
                       display: "block",
                       marginTop: 2,
-                      fontSize: 10,
+                      fontSize: 12,
                       lineHeight: 1.3,
                       color: pendingWorkerId ? "#D97706" : neutral[500],
                       overflow: "hidden",
@@ -725,7 +725,7 @@ export function TeamMembersPanel({
                         background: "transparent",
                         cursor: "pointer",
                         fontSize: fontSize.sm,
-                        color: "#0D9488",
+                        color: "var(--color-primary)",
                       }}
                     >
                       模型设置…
@@ -747,14 +747,14 @@ export function TeamMembersPanel({
                         background: "transparent",
                         cursor: "pointer",
                         fontSize: fontSize.sm,
-                        color: "#0D9488",
+                        color: "var(--color-primary)",
                       }}
                     >
                       Worker 节点…
                     </button>
                   </div>
                 )}
-                <span style={{ color: "#0D9488", fontSize: fontSize.lg, lineHeight: 1 }} aria-hidden>
+                <span style={{ color: "var(--color-primary)", fontSize: fontSize.lg, lineHeight: 1 }} aria-hidden>
                   ›
                 </span>
               </span>
@@ -797,8 +797,8 @@ export function TeamMembersPanel({
                       textAlign: "left",
                       padding: `6px 8px`,
                       borderRadius: radius.sm,
-                      border: !a.overrideModelId ? `1px solid #0D9488` : `1px solid transparent`,
-                      backgroundColor: !a.overrideModelId ? "rgba(13,148,136,0.12)" : "transparent",
+                      border: !a.overrideModelId ? `1px solid var(--color-primary)` : `1px solid transparent`,
+                      backgroundColor: !a.overrideModelId ? "color-mix(in srgb, var(--color-primary) 12%, transparent)" : "transparent",
                       cursor: "pointer",
                       fontSize: fontSize.sm,
                     }}
@@ -819,8 +819,8 @@ export function TeamMembersPanel({
                           textAlign: "left",
                           padding: `6px 8px`,
                           borderRadius: radius.sm,
-                          border: a.overrideModelId === m.id ? `1px solid #0D9488` : `1px solid transparent`,
-                          backgroundColor: a.overrideModelId === m.id ? "rgba(13,148,136,0.12)" : "transparent",
+                          border: a.overrideModelId === m.id ? `1px solid var(--color-primary)` : `1px solid transparent`,
+                          backgroundColor: a.overrideModelId === m.id ? "color-mix(in srgb, var(--color-primary) 12%, transparent)" : "transparent",
                           cursor: "pointer",
                           fontSize: fontSize.sm,
                           display: "flex",
@@ -829,14 +829,14 @@ export function TeamMembersPanel({
                         }}
                       >
                         <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                          {m.name} <span style={{ color: neutral[400], fontSize: 10 }}>{m.id.includes("/") ? m.id.split("/")[0] : m.id}</span>
+                          {m.name} <span style={{ color: neutral[500], fontSize: 12 }}>{m.id.includes("/") ? m.id.split("/")[0] : m.id}</span>
                         </span>
                         {a.overrideModelId === m.id && "✓"}
                       </button>
                     ))}
-                  {modelsQuery.isPending && <span style={{ fontSize: fontSize.xs, color: neutral[400], padding: 6 }}>加载中…</span>}
+                  {modelsQuery.isPending && <span style={{ fontSize: fontSize.xs, color: neutral[500], padding: 6 }}>加载中…</span>}
                   {!modelsQuery.isPending && allModels.length === 0 && (
-                    <span style={{ fontSize: fontSize.xs, color: neutral[400], padding: 6 }}>暂无模型</span>
+                    <span style={{ fontSize: fontSize.xs, color: neutral[500], padding: 6 }}>暂无模型</span>
                   )}
                 </div>
               </div>
@@ -880,8 +880,8 @@ export function TeamMembersPanel({
                       textAlign: "left",
                       padding: `6px 8px`,
                       borderRadius: radius.sm,
-                      border: !a.preferredWorkerId ? `1px solid #0D9488` : `1px solid transparent`,
-                      backgroundColor: !a.preferredWorkerId ? "rgba(13,148,136,0.12)" : "transparent",
+                      border: !a.preferredWorkerId ? `1px solid var(--color-primary)` : `1px solid transparent`,
+                      backgroundColor: !a.preferredWorkerId ? "color-mix(in srgb, var(--color-primary) 12%, transparent)" : "transparent",
                       cursor: "pointer",
                       fontSize: fontSize.sm,
                     }}
@@ -903,8 +903,8 @@ export function TeamMembersPanel({
                           textAlign: "left",
                           padding: `6px 8px`,
                           borderRadius: radius.sm,
-                          border: a.preferredWorkerId === w.id ? `1px solid #0D9488` : `1px solid transparent`,
-                          backgroundColor: a.preferredWorkerId === w.id ? "rgba(13,148,136,0.12)" : "transparent",
+                          border: a.preferredWorkerId === w.id ? `1px solid var(--color-primary)` : `1px solid transparent`,
+                          backgroundColor: a.preferredWorkerId === w.id ? "color-mix(in srgb, var(--color-primary) 12%, transparent)" : "transparent",
                           cursor: "pointer",
                           fontSize: fontSize.sm,
                           display: "flex",
@@ -913,15 +913,15 @@ export function TeamMembersPanel({
                         }}
                       >
                         <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                          {w.name ?? w.id} <span style={{ color: neutral[400], fontSize: 10 }}>{w.id}</span>
+                          {w.name ?? w.id} <span style={{ color: neutral[500], fontSize: 12 }}>{w.id}</span>
                         </span>
-                        <span style={{ color: neutral[400], fontSize: 10, flexShrink: 0 }}>{w.status !== "offline" ? "在线" : "离线"}</span>
+                        <span style={{ color: neutral[500], fontSize: 12, flexShrink: 0 }}>{w.status !== "offline" ? "在线" : "离线"}</span>
                         {a.preferredWorkerId === w.id && "✓"}
                       </button>
                     ))}
-                  {workersQuery.isPending && <span style={{ fontSize: fontSize.xs, color: neutral[400], padding: 6 }}>加载中…</span>}
+                  {workersQuery.isPending && <span style={{ fontSize: fontSize.xs, color: neutral[500], padding: 6 }}>加载中…</span>}
                   {!workersQuery.isPending && sortedWorkers.length === 0 && (
-                    <span style={{ fontSize: fontSize.xs, color: neutral[400], padding: 6 }}>暂无节点</span>
+                    <span style={{ fontSize: fontSize.xs, color: neutral[500], padding: 6 }}>暂无节点</span>
                   )}
                 </div>
               </div>
@@ -947,7 +947,7 @@ export function TeamMembersPanel({
             borderRadius: radius.md,
             border: `1.5px dashed ${neutral[300]}`,
             backgroundColor: "color-mix(in srgb, var(--color-surface) 70%, transparent)",
-            color: "#0D9488",
+            color: "var(--color-primary)",
             fontSize: fontSize.sm,
             fontWeight: 500,
             cursor: "pointer",
@@ -979,7 +979,7 @@ export function TeamMembersPanel({
             <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>选择岗位（以岗位提交，Agent 由岗位默认绑定）</div>
             <div style={{ display: "flex", flexDirection: "column", gap: space.xs }} role="radiogroup" aria-label="选择岗位">
               {rolesQuery.isPending && (
-                <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>岗位加载中…</span>
+                <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>岗位加载中…</span>
               )}
               {roleItems.map((role) => {
                 const roleKey = toRoleKey(role.key) ?? "developer";
@@ -1020,7 +1020,7 @@ export function TeamMembersPanel({
                       <span style={{ fontSize: fontSize.md, color: neutral[700], fontWeight: selected ? 600 : 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {role.name}
                       </span>
-                      <span data-testid="add-instance-role-binding" style={{ fontSize: fontSize.xs, color: neutral[400], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      <span data-testid="add-instance-role-binding" style={{ fontSize: fontSize.xs, color: neutral[500], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {binding}
                       </span>
                     </span>
@@ -1035,7 +1035,7 @@ export function TeamMembersPanel({
                 <>
                   <div style={{ display: "flex", alignItems: "center", gap: space.sm, marginTop: space.xs, padding: `0 ${space.sm}px` }}>
                     <span style={{ flex: 1, height: 1, backgroundColor: neutral[200] }} />
-                    <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>自定义 Agent</span>
+                    <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>自定义 Agent</span>
                     <span style={{ flex: 1, height: 1, backgroundColor: neutral[200] }} />
                   </div>
                   {customAgents.map((a) => {
@@ -1071,7 +1071,7 @@ export function TeamMembersPanel({
                         <span style={{ flex: 1, minWidth: 0, fontSize: fontSize.md, color: neutral[700], fontWeight: selected ? 600 : 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                           {a.name}
                         </span>
-                        <span style={{ fontSize: fontSize.xs, color: neutral[400], flexShrink: 0 }}>{a.type}</span>
+                        <span style={{ fontSize: fontSize.xs, color: neutral[500], flexShrink: 0 }}>{a.type}</span>
                         {selected && (
                           <span aria-hidden style={{ color: CUSTOM_THEME.color, fontSize: fontSize.sm, fontWeight: 700 }}>✓</span>
                         )}
@@ -1167,7 +1167,7 @@ export function TeamMembersPanel({
                   padding: `${space.sm - 1}px ${space.md}px`,
                   borderRadius: radius.md,
                   border: "none",
-                  backgroundColor: "#0D9488",
+                  backgroundColor: "var(--color-primary)",
                   color: "#FFFFFF",
                   fontSize: fontSize.sm,
                   fontWeight: 500,
@@ -1187,7 +1187,7 @@ export function TeamMembersPanel({
           marginTop: "auto",
           padding: space.md,
           fontSize: fontSize.xs,
-          color: neutral[400],
+          color: neutral[500],
           lineHeight: 1.5,
           borderTop: `1px dashed ${neutral[200]}`,
         }}

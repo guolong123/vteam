@@ -403,7 +403,7 @@ export function createMagnify(
     pointerEvents: "none",
     whiteSpace: "pre",
     fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
-    fontSize: "10px",
+    fontSize: "12px",
     lineHeight: "1.8",
     letterSpacing: "0.14em",
     opacity: "0",

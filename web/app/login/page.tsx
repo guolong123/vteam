@@ -27,7 +27,6 @@ import {
   authSubmitStyle,
   authLabelStyle,
 } from "@/src/components/auth/BrandPanel";
-import { ThemeToggle } from "@/src/theme/theme-toggle";
 
 /** POST /auth/login 响应（Task 15：accessToken + refreshToken + user） */
 interface LoginResponse {
@@ -218,7 +217,7 @@ function LoginForm() {
         <div style={{ fontSize: fontSize.xxl, fontWeight: 700, color: neutral[900], fontFamily: fontFamily.display }}>
           {titleMap[mode]}
         </div>
-        <div style={{ fontSize: fontSize.md, color: neutral[400], marginTop: space.xs }}>
+        <div style={{ fontSize: fontSize.md, color: neutral[500], marginTop: space.xs }}>
           {subtitleMap[mode]}
         </div>
       </div>
@@ -244,7 +243,7 @@ function LoginForm() {
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 disabled={submitting}
-                style={authInputStyle}
+                className="ui-input" style={authInputStyle}
               />
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
@@ -264,7 +263,7 @@ function LoginForm() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 disabled={submitting}
-                style={authInputStyle}
+                className="ui-input" style={authInputStyle}
               />
             </div>
           </div>
@@ -294,7 +293,7 @@ function LoginForm() {
                 checked={rememberMe}
                 onChange={(e) => setRememberMe(e.target.checked)}
                 disabled={submitting}
-                style={{ width: 14, height: 14, accentColor: "#0D9488", cursor: "pointer" }}
+                style={{ width: 14, height: 14, accentColor: "var(--color-primary)", cursor: "pointer" }}
               />
               记住我（1 周内免登录）
             </label>
@@ -310,7 +309,7 @@ function LoginForm() {
                 border: "none",
                 padding: 0,
                 fontSize: fontSize.sm,
-                color: "#0D9488",
+                color: "var(--color-accent-text)",
                 fontWeight: 500,
                 cursor: "pointer",
               }}
@@ -378,6 +377,8 @@ function LoginForm() {
             type="submit"
             data-testid="login-button"
             disabled={submitting}
+            className="ui-btn"
+            data-variant="primary"
             style={{
               ...authSubmitStyle,
               cursor: submitting ? "default" : "pointer",
@@ -388,12 +389,12 @@ function LoginForm() {
           </button>
 
           {/* 注册入口（ISSUE-011：纯 span 死链 → Link /register） */}
-          <div style={{ textAlign: "center", fontSize: fontSize.md, color: neutral[400] }}>
+          <div style={{ textAlign: "center", fontSize: fontSize.md, color: neutral[500] }}>
             还没有账号？
             <Link
               href="/register"
               data-testid="register-link"
-              style={{ color: "#0D9488", fontWeight: 500, marginLeft: space.xs, textDecoration: "none" }}
+              style={{ color: "var(--color-accent-text)", fontWeight: 500, marginLeft: space.xs, textDecoration: "none" }}
             >
               立即注册
             </Link>
@@ -417,7 +418,7 @@ function LoginForm() {
               value={account}
               onChange={(e) => setAccount(e.target.value)}
               disabled={forgotSubmitting}
-              style={authInputStyle}
+              className="ui-input" style={authInputStyle}
             />
           </div>
 
@@ -442,6 +443,8 @@ function LoginForm() {
             type="submit"
             data-testid="forgot-submit"
             disabled={forgotSubmitting}
+            className="ui-btn"
+            data-variant="primary"
             style={{
               ...authSubmitStyle,
               cursor: forgotSubmitting ? "default" : "pointer",
@@ -451,7 +454,7 @@ function LoginForm() {
             {forgotSubmitting ? "获取中…" : "获取重置 token"}
           </button>
 
-          <div style={{ textAlign: "center", fontSize: fontSize.md, color: neutral[400] }}>
+          <div style={{ textAlign: "center", fontSize: fontSize.md, color: neutral[500] }}>
             <button
               type="button"
               data-testid="back-to-login"
@@ -461,7 +464,7 @@ function LoginForm() {
                 border: "none",
                 padding: 0,
                 fontSize: fontSize.md,
-                color: "#0D9488",
+                color: "var(--color-accent-text)",
                 fontWeight: 500,
                 cursor: "pointer",
               }}
@@ -488,6 +491,7 @@ function LoginForm() {
                 value={resetToken}
                 onChange={(e) => setResetToken(e.target.value)}
                 disabled={resetSubmitting}
+                className="ui-input"
                 style={{ ...authInputStyle, fontFamily: fontFamily.mono }}
               />
             </div>
@@ -505,7 +509,7 @@ function LoginForm() {
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 disabled={resetSubmitting}
-                style={authInputStyle}
+                className="ui-input" style={authInputStyle}
               />
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
@@ -522,7 +526,7 @@ function LoginForm() {
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 disabled={resetSubmitting}
-                style={authInputStyle}
+                className="ui-input" style={authInputStyle}
               />
             </div>
           </div>
@@ -548,6 +552,8 @@ function LoginForm() {
             type="submit"
             data-testid="reset-submit"
             disabled={resetSubmitting}
+            className="ui-btn"
+            data-variant="primary"
             style={{
               ...authSubmitStyle,
               cursor: resetSubmitting ? "default" : "pointer",
@@ -557,7 +563,7 @@ function LoginForm() {
             {resetSubmitting ? "重置中…" : "重置密码"}
           </button>
 
-          <div style={{ textAlign: "center", fontSize: fontSize.md, color: neutral[400] }}>
+          <div style={{ textAlign: "center", fontSize: fontSize.md, color: neutral[500] }}>
             <button
               type="button"
               data-testid="back-to-login"
@@ -567,7 +573,7 @@ function LoginForm() {
                 border: "none",
                 padding: 0,
                 fontSize: fontSize.md,
-                color: "#0D9488",
+                color: "var(--color-accent-text)",
                 fontWeight: 500,
                 cursor: "pointer",
               }}
@@ -593,9 +599,6 @@ export default function LoginPage() {
         position: "relative",
       }}
     >
-      <div style={{ position: "absolute", top: 16, right: 16, zIndex: 10 }}>
-        <ThemeToggle />
-      </div>
       <div
         style={{
           minHeight: "100vh",

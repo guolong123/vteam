@@ -320,7 +320,7 @@ export function AgentRolesTab({
           <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[600] }}>
             岗位列表
           </span>
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
             {rolesQuery.isPending ? "…" : `${roles.length} 个`}
           </span>
         </div>
@@ -347,7 +347,7 @@ export function AgentRolesTab({
         )}
 
         {rolesQuery.isPending ? (
-          <div data-testid="agent-roles-loading" style={{ fontSize: fontSize.md, color: neutral[400], padding: `${space.xl}px 0` }}>
+          <div data-testid="agent-roles-loading" style={{ fontSize: fontSize.md, color: neutral[500], padding: `${space.xl}px 0` }}>
             加载中…
           </div>
         ) : rolesQuery.isError ? (
@@ -447,13 +447,13 @@ export function AgentRolesTab({
                   <span style={{ display: "block", fontSize: fontSize.sm, color: neutral[500], marginTop: 2 }}>
                     {role.description || "无描述"}
                   </span>
-                  <span style={{ display: "block", fontSize: fontSize.xs, color: neutral[400], marginTop: space.xs }}>
+                  <span style={{ display: "block", fontSize: fontSize.xs, color: neutral[500], marginTop: space.xs }}>
                     默认 Agent：{describeDefaultSlot(role)}
                   </span>
                   <span
                     data-testid="role-item-capabilities"
                     data-source={normalizeCapabilities(role.capabilities).fromFactory ? "factory-default" : "stored"}
-                    style={{ display: "block", fontSize: fontSize.xs, color: neutral[400], marginTop: 2 }}
+                    style={{ display: "block", fontSize: fontSize.xs, color: neutral[500], marginTop: 2 }}
                   >
                     {(() => {
                       const caps = normalizeCapabilities(role.capabilities);
@@ -483,7 +483,7 @@ export function AgentRolesTab({
         }}
       >
         {!creating && !selected ? (
-          <div data-testid="role-detail-empty" style={{ fontSize: fontSize.md, color: neutral[400], padding: `${space.xxl}px 0`, textAlign: "center" }}>
+          <div data-testid="role-detail-empty" style={{ fontSize: fontSize.md, color: neutral[500], padding: `${space.xxl}px 0`, textAlign: "center" }}>
             {rolesQuery.isPending ? "加载中…" : "请选择左侧角色查看详情"}
           </div>
         ) : (
@@ -630,7 +630,7 @@ export function AgentRolesTab({
               </select>
               <span
                 data-testid="role-default-agent-note"
-                style={{ fontSize: fontSize.xs, color: neutral[400], lineHeight: 1.5, marginTop: space.xs }}
+                style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.5, marginTop: space.xs }}
               >
                 只选本平台 Agent：执行身份与权限由平台 Agent + 岗位能力点共同决定。
               </span>
@@ -675,7 +675,7 @@ export function AgentRolesTab({
                 </button>
               </div>
               {draft.disciplineRules.length === 0 && (
-                <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                   未配置。每条可单独设置注入频率。
                 </span>
               )}
@@ -761,13 +761,13 @@ export function AgentRolesTab({
                       <option value={5}>每 5 条</option>
                       <option value={10}>每 10 条</option>
                     </select>
-                    <span style={{ fontSize: fontSize.xs, color: neutral[400], lineHeight: 1.5 }}>
+                    <span style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.5 }}>
                       每条独立计数。
                     </span>
                   </div>
                 </div>
               ))}
-              <span style={{ fontSize: fontSize.xs, color: neutral[400], lineHeight: 1.5 }}>
+              <span style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.5 }}>
                 只算真实用户消息，Agent 互派不计数；提示只前置到模型看到的消息，群里不可见。
               </span>
             </div>
@@ -794,7 +794,7 @@ export function AgentRolesTab({
               <span
                 style={{
                   fontSize: fontSize.xs,
-                  color: neutral[400],
+                  color: neutral[500],
                   lineHeight: 1.5,
                   flex: 1,
                 }}
@@ -814,7 +814,7 @@ export function AgentRolesTab({
                     padding: `${space.sm}px ${space.lg}px`,
                     borderRadius: radius.md,
                     border: "none",
-                    backgroundColor: "#0D9488",
+                    backgroundColor: "var(--color-primary)",
                     color: "#FFFFFF",
                     fontSize: fontSize.md,
                     fontWeight: 500,
@@ -837,7 +837,7 @@ export function AgentRolesTab({
                     padding: `${space.sm}px ${space.lg}px`,
                     borderRadius: radius.md,
                     border: "none",
-                    backgroundColor: "#0D9488",
+                    backgroundColor: "var(--color-primary)",
                     color: "#FFFFFF",
                     fontSize: fontSize.md,
                     fontWeight: 500,
@@ -860,7 +860,7 @@ export function AgentRolesTab({
                     padding: `${space.sm}px ${space.lg}px`,
                     borderRadius: radius.md,
                     border: "none",
-                    backgroundColor: "#0D9488",
+                    backgroundColor: "var(--color-primary)",
                     color: "#FFFFFF",
                     fontSize: fontSize.md,
                     fontWeight: 500,

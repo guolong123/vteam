@@ -48,7 +48,7 @@ const baseFont: CSSProperties = { fontFamily: fontFamily.body };
  * 与 Agent 角色色，遵循"扩展 token"范式在页面内定义具名常量并注释原因，不扩散共享层。
  */
 const roleTheme = {
-  管理员: { color: "var(--color-accent-text)", bg: "var(--color-accent-soft)", border: "rgba(13,148,136,0.22)", mark: "◈" },
+  管理员: { color: "var(--color-accent-text)", bg: "var(--color-accent-soft)", border: "color-mix(in srgb, var(--color-primary) 22%, transparent)", mark: "◈" },
   成员: { color: "var(--color-success-text)", bg: "rgba(16,185,129,0.10)", border: "rgba(16,185,129,0.28)", mark: "●" },
 } as const;
 
@@ -275,12 +275,12 @@ function UserRow({
             </span>
             <RoleBadge label={roleLabelOf} />
           </div>
-          <div style={{ fontSize: fontSize.sm, color: neutral[400], marginTop: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          <div style={{ fontSize: fontSize.sm, color: neutral[500], marginTop: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {user.email || user.displayName}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: space.xs, marginTop: 2 }}>
             <SpaceBadge workspaceId={user.lastWorkspaceId ?? undefined} />
-            <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+            <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
               {user.workspaceMembers?.length ?? 0} 个空间
             </span>
           </div>
@@ -290,7 +290,7 @@ function UserRow({
       {/* 所属团队数（GET /users _count.teamUserMembers 真实计数，MOCK-05） */}
       <div style={{ flex: 1, minWidth: 0, textAlign: "right" }}>
         <div style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[700], fontVariantNumeric: "tabular-nums" }}>{user._count?.teamUserMembers ?? 0}</div>
-        <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>所属团队</div>
+        <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>所属团队</div>
       </div>
 
       {/* 状态 */}
@@ -467,7 +467,7 @@ function UserFormModal({ open, roles, workspaces, submitting, error, onClose, on
             <div style={{ fontSize: fontSize.xl, fontWeight: 600, color: neutral[900], lineHeight: 1.3 }}>
               新增用户
             </div>
-            <div style={{ fontSize: fontSize.sm, color: neutral[400], marginTop: 2 }}>
+            <div style={{ fontSize: fontSize.sm, color: neutral[500], marginTop: 2 }}>
               创建平台账号并分配角色（角色数据来自 GET /roles）
             </div>
           </div>
@@ -484,7 +484,7 @@ function UserFormModal({ open, roles, workspaces, submitting, error, onClose, on
               border: "none",
               cursor: "pointer",
               backgroundColor: "transparent",
-              color: neutral[400],
+              color: neutral[500],
               fontSize: fontSize.lg,
               lineHeight: 1,
             }}
@@ -542,7 +542,7 @@ function UserFormModal({ open, roles, workspaces, submitting, error, onClose, on
           <span style={{ fontSize: fontSize.sm, fontWeight: 500, color: neutral[600] }}>角色</span>
           <div data-testid="user-role-select" style={{ display: "flex", gap: space.sm, flexWrap: "wrap" }}>
             {roles.length === 0 ? (
-              <span style={{ fontSize: fontSize.sm, color: neutral[400] }}>角色加载中…</span>
+              <span style={{ fontSize: fontSize.sm, color: neutral[500] }}>角色加载中…</span>
             ) : (
               roles.map((r) => {
                 const label = roleLabel(r.name);
@@ -580,7 +580,7 @@ function UserFormModal({ open, roles, workspaces, submitting, error, onClose, on
               })
             )}
           </div>
-          <span style={{ fontSize: fontSize.xs, color: neutral[400], marginTop: 2 }}>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500], marginTop: 2 }}>
             平台管理员可管理账号 / 角色模板 / 全局策略与跨空间；平台成员在所属空间/团队内协作（空间管理员由空间 owner 授予，仅限本空间）
           </span>
         </div>
@@ -633,8 +633,8 @@ function UserFormModal({ open, roles, workspaces, submitting, error, onClose, on
                       style={{
                         padding: `${space.xs + 2}px ${space.md}px`,
                         borderRadius: radius.pill,
-                        border: `1px solid ${active ? "#0D9488" : neutral[200]}`,
-                        backgroundColor: active ? "rgba(13,148,136,.10)" : "var(--color-surface)",
+                        border: `1px solid ${active ? "var(--color-primary)" : neutral[200]}`,
+                        backgroundColor: active ? "color-mix(in srgb, var(--color-primary) 10%, transparent)" : "var(--color-surface)",
                         color: active ? "#0F766E" : neutral[600],
                         fontSize: fontSize.sm,
                         fontWeight: active ? 600 : 500,
@@ -649,7 +649,7 @@ function UserFormModal({ open, roles, workspaces, submitting, error, onClose, on
               </div>
             </div>
           ) : null}
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
             选择空间后，该账号创建完成即可直接进入该空间（成员只能看到空间内数据；空间管理员可管理该空间成员）
           </span>
         </div>
@@ -703,7 +703,7 @@ function UserFormModal({ open, roles, workspaces, submitting, error, onClose, on
               fontWeight: 500,
               cursor: submitting ? "default" : "pointer",
               opacity: submitting || !username.trim() || !password || !roleId ? 0.6 : 1,
-              boxShadow: "0 6px 16px rgba(13,148,136,.3)",
+              boxShadow: "0 6px 16px color-mix(in srgb, var(--color-primary) 30%, transparent)",
               fontFamily: fontFamily.body,
             }}
           >
@@ -805,7 +805,7 @@ function ResetPasswordModal({ open, target, submitting, error, onClose, onSubmit
             <div style={{ fontSize: fontSize.xl, fontWeight: 600, color: neutral[900], lineHeight: 1.3 }}>
               重置密码
             </div>
-            <div style={{ fontSize: fontSize.sm, color: neutral[400], marginTop: 2 }}>
+            <div style={{ fontSize: fontSize.sm, color: neutral[500], marginTop: 2 }}>
               为账号「{target.username}」设置新密码（重置后原密码立即失效）
             </div>
           </div>
@@ -821,7 +821,7 @@ function ResetPasswordModal({ open, target, submitting, error, onClose, onSubmit
               border: "none",
               cursor: "pointer",
               backgroundColor: "transparent",
-              color: neutral[400],
+              color: neutral[500],
               fontSize: fontSize.lg,
               lineHeight: 1,
             }}
@@ -893,7 +893,7 @@ function ResetPasswordModal({ open, target, submitting, error, onClose, onSubmit
               fontWeight: 500,
               cursor: submitting ? "default" : "pointer",
               opacity: submitting || !newPassword ? 0.6 : 1,
-              boxShadow: "0 6px 16px rgba(13,148,136,.3)",
+              boxShadow: "0 6px 16px color-mix(in srgb, var(--color-primary) 30%, transparent)",
               fontFamily: fontFamily.body,
             }}
           >
@@ -1022,7 +1022,7 @@ function EditUserModal({ open, target, roles, workspaces, submitting, error, onC
             <div style={{ fontSize: fontSize.xl, fontWeight: 600, color: neutral[900], lineHeight: 1.3 }}>
               编辑用户
             </div>
-            <div style={{ fontSize: fontSize.sm, color: neutral[400], marginTop: 2 }}>
+            <div style={{ fontSize: fontSize.sm, color: neutral[500], marginTop: 2 }}>
               修改账号「{target.username}」的信息（保存后立即生效）
             </div>
           </div>
@@ -1039,7 +1039,7 @@ function EditUserModal({ open, target, roles, workspaces, submitting, error, onC
               border: "none",
               cursor: "pointer",
               backgroundColor: "transparent",
-              color: neutral[400],
+              color: neutral[500],
               fontSize: fontSize.lg,
               lineHeight: 1,
             }}
@@ -1079,7 +1079,7 @@ function EditUserModal({ open, target, roles, workspaces, submitting, error, onC
           <span style={{ fontSize: fontSize.sm, fontWeight: 500, color: neutral[600] }}>角色</span>
           <div data-testid="edit-user-role-select" style={{ display: "flex", gap: space.sm, flexWrap: "wrap" }}>
             {roles.length === 0 ? (
-              <span style={{ fontSize: fontSize.sm, color: neutral[400] }}>角色加载中…</span>
+              <span style={{ fontSize: fontSize.sm, color: neutral[500] }}>角色加载中…</span>
             ) : (
               roles.map((r) => {
                 const label = roleLabel(r.name);
@@ -1154,7 +1154,7 @@ function EditUserModal({ open, target, roles, workspaces, submitting, error, onC
                       }}
                     />
                     <span style={{ color: neutral[700] }}>{w.name}</span>
-                    <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>{w.id}</span>
+                    <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>{w.id}</span>
                   </label>
                 );
               })}
@@ -1176,7 +1176,7 @@ function EditUserModal({ open, target, roles, workspaces, submitting, error, onC
               ))}
             </select>
           </div>
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
             owner 空间不能直接移除；修改后用户下次登录会进入「当前空间」
           </span>
         </div>
@@ -1230,7 +1230,7 @@ function EditUserModal({ open, target, roles, workspaces, submitting, error, onC
               fontWeight: 500,
               cursor: submitting ? "default" : "pointer",
               opacity: submitting || !username.trim() || !roleId ? 0.6 : 1,
-              boxShadow: "0 6px 16px rgba(13,148,136,.3)",
+              boxShadow: "0 6px 16px color-mix(in srgb, var(--color-primary) 30%, transparent)",
               fontFamily: fontFamily.body,
             }}
           >
@@ -1365,7 +1365,7 @@ export default function UsersPage() {
 
   /* 统计条（对齐原型 4 卡；管理员/成员按角色名分组，已禁用按 enabled=false） */
   const stats = [
-    { label: "总用户", value: data?.total ?? items.length, theme: { color: "var(--color-accent-text)", bg: "var(--color-accent-soft)", border: "rgba(13,148,136,0.22)" } },
+    { label: "总用户", value: data?.total ?? items.length, theme: { color: "var(--color-accent-text)", bg: "var(--color-accent-soft)", border: "color-mix(in srgb, var(--color-primary) 22%, transparent)" } },
     { label: "管理员", value: items.filter((u) => resolveRoleLabel(u.roleId, roles) === "管理员").length, theme: roleTheme["管理员"] },
     { label: "成员", value: items.filter((u) => resolveRoleLabel(u.roleId, roles) === "成员").length, theme: roleTheme["成员"] },
     { label: "已禁用", value: items.filter((u) => !u.enabled).length, theme: statusTheme["禁用"] },
@@ -1405,7 +1405,7 @@ export default function UsersPage() {
       <div style={{ display: "flex", alignItems: "center", gap: space.lg, marginBottom: space.lg }}>
         <div>
           <div style={{ fontSize: fontSize.lg, fontWeight: 600, color: neutral[800] }}>账号列表</div>
-          <div style={{ fontSize: fontSize.sm, color: neutral[400], marginTop: 2 }}>
+          <div style={{ fontSize: fontSize.sm, color: neutral[500], marginTop: 2 }}>
             {data?.total ?? items.length} 个账号 · 平台内置账号体系 · 成员在所属团队内协作
           </div>
         </div>
@@ -1427,7 +1427,7 @@ export default function UsersPage() {
             marginLeft: "auto",
           }}
         >
-          <span aria-hidden style={{ fontSize: fontSize.lg, color: neutral[400], lineHeight: 1 }}>
+          <span aria-hidden style={{ fontSize: fontSize.lg, color: neutral[500], lineHeight: 1 }}>
             ⌕
           </span>
           <input
@@ -1477,7 +1477,7 @@ export default function UsersPage() {
 
       {/* 用户列表卡片 */}
       {isPending ? (
-        <div data-testid="users-loading" style={{ fontSize: fontSize.md, color: neutral[400], padding: `${space.xl}px 0` }}>
+        <div data-testid="users-loading" style={{ fontSize: fontSize.md, color: neutral[500], padding: `${space.xl}px 0` }}>
           加载中…
         </div>
       ) : isError ? (
@@ -1587,7 +1587,7 @@ export default function UsersPage() {
           backgroundColor: "var(--color-surface)",
           border: `1px dashed ${neutral[200]}`,
           fontSize: fontSize.sm,
-          color: neutral[400],
+          color: neutral[500],
           lineHeight: 1.7,
           ...baseFont,
         }}

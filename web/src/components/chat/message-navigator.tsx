@@ -309,7 +309,7 @@ export function MessageNavigator({
             position: "absolute",
             top: -22,
             right: 0,
-            fontSize: 10,
+            fontSize: 12,
             color: "var(--color-accent-text)",
             whiteSpace: "nowrap",
             pointerEvents: "none",
@@ -344,8 +344,8 @@ export function MessageNavigator({
             top: Math.min(brush.start, brush.end) * gap - 4,
             height: Math.abs(brush.start - brush.end) * gap + 18,
             borderRadius: 4,
-            backgroundColor: "rgba(13,148,136,0.18)",
-            border: "1px solid rgba(13,148,136,0.55)",
+            backgroundColor: "color-mix(in srgb, var(--color-primary) 18%, transparent)",
+            border: "1px solid color-mix(in srgb, var(--color-primary) 55%, transparent)",
             pointerEvents: "none",
           }}
         />
@@ -438,7 +438,7 @@ export function MessageNavigator({
             pointerEvents: "none",
           }}
         >
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
             {hovered.author || "我"}
           </span>
           <span

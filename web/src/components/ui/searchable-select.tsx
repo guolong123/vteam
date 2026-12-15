@@ -85,9 +85,9 @@ export function SearchableSelect({
           gap: 6,
           padding: "5px 8px",
           borderRadius: radius.md,
-          border: `1px solid ${open ? "#0D9488" : neutral[200]}`,
+          border: `1px solid ${open ? "var(--color-primary)" : neutral[200]}`,
           backgroundColor: "var(--color-surface)",
-          color: current ? neutral[700] : neutral[400],
+          color: current ? neutral[700] : neutral[500],
           fontSize: fontSize.xs,
           fontFamily: fontFamily.body,
           cursor: disabled ? "default" : "pointer",
@@ -97,7 +97,7 @@ export function SearchableSelect({
         <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           {current?.label ?? placeholder}
         </span>
-        <span aria-hidden style={{ color: neutral[400], fontSize: 10 }}>▾</span>
+        <span aria-hidden style={{ color: neutral[500], fontSize: 12 }}>▾</span>
       </button>
 
       {open && (
@@ -139,7 +139,7 @@ export function SearchableSelect({
           </div>
           <div style={{ maxHeight: 260, overflow: "auto", padding: 4 }}>
             {filtered.length === 0 ? (
-              <div style={{ padding: space.sm, fontSize: fontSize.xs, color: neutral[400] }}>没有匹配项</div>
+              <div style={{ padding: space.sm, fontSize: fontSize.xs, color: neutral[500] }}>没有匹配项</div>
             ) : (
               filtered.map((opt) => {
                 const active = opt.value === value;
@@ -156,7 +156,7 @@ export function SearchableSelect({
                       textAlign: "left",
                       border: "none",
                       borderRadius: radius.sm,
-                      backgroundColor: active ? "rgba(13,148,136,0.10)" : "transparent",
+                      backgroundColor: active ? "color-mix(in srgb, var(--color-primary) 10%, transparent)" : "transparent",
                       color: active ? "var(--color-accent-text)" : neutral[700],
                       padding: "6px 8px",
                       fontSize: fontSize.xs,

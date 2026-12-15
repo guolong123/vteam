@@ -43,7 +43,7 @@ function useWorkspaceMap(): Map<string, WorkspaceOption> {
 
 const pill = (tone: "current" | "system" | "other"): CSSProperties => {
   const palette = {
-    current: { bg: "rgba(13,148,136,.10)", fg: "#0F766E", bd: "rgba(13,148,136,.25)" },
+    current: { bg: "color-mix(in srgb, var(--color-primary) 10%, transparent)", fg: "#0F766E", bd: "color-mix(in srgb, var(--color-primary) 25%, transparent)" },
     system: { bg: "rgba(217,119,6,.10)", fg: "#B45309", bd: "rgba(217,119,6,.25)" },
     other: { bg: neutral[100], fg: neutral[600], bd: neutral[200] },
   }[tone];

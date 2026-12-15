@@ -145,7 +145,7 @@ export function ChatBubble({
   // 非法/未知值（脏数据）回落 developer —— 与 AgentAvatar 的 `roles[safeRole] ?? roles.developer`
   // 同口径，否则出现「头像开发者色、旁边无角色标签」且 roleText[非法] 取到 undefined。
   const roleTheme = role ? (roles[role] ?? roles.developer) : null;
-  const roleColor = role ? (roleText[role] ?? roleText.developer) : neutral[400];
+  const roleColor = role ? (roleText[role] ?? roleText.developer) : neutral[500];
   /**
    * B5：身份行主文本 + 并列角色标签（author 已由容器解析，裸 id 不在本组件职责内）。
    *
@@ -218,7 +218,7 @@ export function ChatBubble({
                 display: "block",
                 marginTop: space.xs,
                 fontSize: messageFontSize.meta,
-                color: neutral[400],
+                color: neutral[500],
                 lineHeight: 1.4,
                 ...baseFont,
               }}
@@ -257,7 +257,18 @@ export function ChatBubble({
       }}
     >
       {!isUser && showIdentity && (
-        <AgentAvatar role={role ?? "developer"} initials={initials} size="sm" dot={false} style={{ marginTop: 2 }} />
+        <AgentAvatar
+          role={role ?? "developer"}
+          initials={initials}
+          size="sm"
+          dot={false}
+          style={{
+            marginTop: 2,
+            boxShadow: roleTheme
+              ? `0 0 0 3px color-mix(in srgb, ${roleColor} 16%, transparent)`
+              : undefined,
+          }}
+        />
       )}
       <div
         style={{
@@ -318,7 +329,7 @@ export function ChatBubble({
                     backgroundColor: neutral[100],
                     border: `1px solid ${neutral[200]}`,
                     color: neutral[500],
-                    fontSize: 10,
+                    fontSize: 12,
                     fontWeight: 600,
                     lineHeight: 1.4,
                     whiteSpace: "nowrap",
@@ -350,7 +361,7 @@ export function ChatBubble({
               display: "inline-flex",
               alignItems: "center",
               gap: 4,
-              fontSize: 10,
+              fontSize: 12,
               color: mention.text,
               backgroundColor: mention.bg,
               border: `1px solid ${mention.border}`,
@@ -368,7 +379,7 @@ export function ChatBubble({
               isUser
                 ? {
                     ...bubbleBase,
-                    backgroundColor: "#0D9488",
+                    backgroundColor: "var(--color-primary)",
                     color: "#FFFFFF",
                     borderTopRightRadius: radius.sm,
                     boxShadow: shadow.sm,
@@ -380,9 +391,13 @@ export function ChatBubble({
                     backgroundColor: isMentionMe ? mention.bg : "var(--color-surface)",
                     color: neutral[800],
                     border: isMentionMe ? `1px solid ${mention.border}` : `1px solid ${neutral[200]}`,
-                    borderLeft: isMentionMe ? `3px solid ${mention.accent}` : `1px solid ${neutral[200]}`,
+                    // 角色色语义（P2-3）：Agent 消息左缘用角色色细条标识发言者身份，
+                    // 长内容/滚动时即使头像与作者行在视口外也能分辨是谁在说话。
+                    borderLeft: isMentionMe
+                      ? `3px solid ${mention.accent}`
+                      : `3px solid ${roleColor}`,
                     borderTopLeftRadius: radius.sm,
-                    boxShadow: isMentionMe ? `0 0 0 1px rgba(13,148,136,0.15)` : shadow.sm,
+                    boxShadow: isMentionMe ? `0 0 0 1px color-mix(in srgb, var(--color-primary) 15%, transparent)` : shadow.sm,
                     overflow: "hidden",
                     maxWidth: hasAttachments ? 520 : "100%",
                   }
@@ -471,7 +486,7 @@ export function ChatBubble({
               fontSize: messageFontSize.meta,
               lineHeight: 1.4,
               // tokens.ts 无 danger/error 语义色：沿用仓库既有错误红 #DC2626（发送失败/加载失败同色）
-              color: statusMarker.key === "failed" ? "var(--color-danger-text)" : neutral[400],
+              color: statusMarker.key === "failed" ? "var(--color-danger-text)" : neutral[500],
               ...baseFont,
             }}
           >
@@ -530,8 +545,8 @@ export function AttachmentCard({
         width: 28,
         height: 28,
         borderRadius: radius.sm,
-        backgroundColor: isUser ? "rgba(255,255,255,0.2)" : "rgba(13,148,136,0.18)",
-        color: "#0D9488",
+        backgroundColor: isUser ? "rgba(255,255,255,0.2)" : "color-mix(in srgb, var(--color-primary) 18%, transparent)",
+        color: "var(--color-primary)",
         fontSize: fontSize.xs,
         fontWeight: 600,
       }}
@@ -558,7 +573,7 @@ export function AttachmentCard({
           style={{
             display: "block",
             fontSize: fontSize.xs,
-            color: isUser ? "rgba(255,255,255,0.75)" : neutral[400],
+            color: isUser ? "rgba(255,255,255,0.75)" : neutral[500],
             lineHeight: 1.4,
           }}
         >
@@ -579,7 +594,7 @@ export function AttachmentCard({
         padding: 0,
         border: "none",
         background: "none",
-        color: isUser ? "#FFFFFF" : "#0D9488",
+        color: isUser ? "#FFFFFF" : "var(--color-primary)",
         fontSize: fontSize.xs,
         fontWeight: 500,
         cursor: "pointer",
@@ -644,7 +659,7 @@ export function AttachmentCard({
         alignItems: "center",
         gap: space.sm,
         padding: `${space.sm}px ${space.md}px`,
-        color: isUser ? "#FFFFFF" : "#0D9488",
+        color: isUser ? "#FFFFFF" : "var(--color-primary)",
         fontSize: fontSize.sm,
         fontWeight: 500,
         textDecoration: "none",
@@ -685,7 +700,7 @@ export function AttachmentCard({
           fontSize: fontSize.sm,
           fontWeight: 500,
           lineHeight: 1.4,
-          color: isUser ? "#FFFFFF" : "#0D9488",
+          color: isUser ? "#FFFFFF" : "var(--color-primary)",
           wordBreak: "break-all",
         }}
       >
@@ -696,7 +711,7 @@ export function AttachmentCard({
           style={{
             flexShrink: 0,
             fontSize: fontSize.xs,
-            color: isUser ? "rgba(255,255,255,0.75)" : neutral[400],
+            color: isUser ? "rgba(255,255,255,0.75)" : neutral[500],
           }}
         >
           {formatFileSize(attachment.size)}

@@ -41,7 +41,7 @@ export default function GlobalSettingsPage() {
     <div data-testid="global-settings-root" style={{ padding: space.xl, display: "flex", flexDirection: "column", gap: space.lg, fontFamily: fontFamily.body }}>
       <div>
         <div style={{ fontSize: fontSize.lg, fontWeight: 700, color: neutral[900] }}>全局设置</div>
-        <div style={{ marginTop: 4, fontSize: fontSize.xs, color: neutral[400] }}>
+        <div style={{ marginTop: 4, fontSize: fontSize.xs, color: neutral[500] }}>
           流式样式与页面特效仅影响当前浏览器；会话压缩为平台配置，对所有会话生效。
         </div>
       </div>
@@ -62,7 +62,7 @@ export default function GlobalSettingsPage() {
       >
         <div>
           <div style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[800] }}>流式输出样式</div>
-          <div style={{ marginTop: 4, fontSize: fontSize.xs, color: neutral[400] }}>
+          <div style={{ marginTop: 4, fontSize: fontSize.xs, color: neutral[500] }}>
             选择私聊消息的渲染风格，切换后重新打开会话生效。
           </div>
         </div>
@@ -80,7 +80,7 @@ export default function GlobalSettingsPage() {
                   padding: `${space.md}px ${space.lg}px`,
                   borderRadius: radius.md,
                   border: `1px solid ${active ? "var(--color-accent-text)" : neutral[200]}`,
-                  backgroundColor: active ? "rgba(13,148,136,0.06)" : "transparent",
+                  backgroundColor: active ? "color-mix(in srgb, var(--color-primary) 6%, transparent)" : "transparent",
                   cursor: "pointer",
                 }}
               >
@@ -120,7 +120,7 @@ export default function GlobalSettingsPage() {
       >
         <div>
           <div style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[800] }}>页面特效</div>
-          <div style={{ marginTop: 4, fontSize: fontSize.xs, color: neutral[400] }}>
+          <div style={{ marginTop: 4, fontSize: fontSize.xs, color: neutral[500] }}>
             在全站内容区叠加视觉效果，仅影响当前浏览器。特效会降低信息密度页面的可读性，
             建议按需开启、用完关闭。
           </div>

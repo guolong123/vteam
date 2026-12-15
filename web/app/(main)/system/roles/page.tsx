@@ -58,7 +58,7 @@ type Perm = keyof typeof permCellTheme;
 
 /** 角色主题色（管理员蓝 / 成员绿 / 自定义紫），深色下用半透明以跟随 surface */
 const roleThemes = {
-  admin: { color: "var(--color-accent-text)", bg: "rgba(13,148,136,0.10)", border: "rgba(13,148,136,0.22)", icon: "◈" },
+  admin: { color: "var(--color-accent-text)", bg: "color-mix(in srgb, var(--color-primary) 10%, transparent)", border: "color-mix(in srgb, var(--color-primary) 22%, transparent)", icon: "◈" },
   member: { color: "var(--color-success-text)", bg: "rgba(16,185,129,0.10)", border: "rgba(16,185,129,0.22)", icon: "●" },
   custom: { color: "#7C3AED", bg: "rgba(124,58,237,0.10)", border: "rgba(124,58,237,0.22)", icon: "✦" },
 } as const;
@@ -303,7 +303,7 @@ function PermissionMatrix({
                   borderBottom: `1px solid ${neutral[100]}`,
                 }}
               >
-                <span aria-hidden style={{ marginRight: space.sm, color: neutral[400] }}>{r.icon}</span>
+                <span aria-hidden style={{ marginRight: space.sm, color: neutral[500] }}>{r.icon}</span>
                 {r.label}
                 {!rowHasImplemented(r.key) && (
                   <span
@@ -314,7 +314,7 @@ function PermissionMatrix({
                       borderRadius: radius.pill,
                       fontSize: fontSize.xs,
                       fontWeight: 600,
-                      color: neutral[400],
+                      color: neutral[500],
                       backgroundColor: neutral[100],
                       border: `1px solid ${neutral[200]}`,
                       verticalAlign: "middle",
@@ -438,7 +438,7 @@ function PermissionScope({
         >
           {value.global ? "全局（所有团队）" : "非全局（存量范围透传保留）"}
         </span>
-        <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+        <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
           {value.global
             ? "全局角色对所有团队生效（如平台管理员）"
             : "该角色含存量非全局范围（scopes.projects 透传保留，后端契约未变，不可编辑）"}
@@ -613,7 +613,7 @@ function CreateRoleModal({
         <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: space.sm }}>
           <div>
             <div style={{ fontSize: fontSize.xl, fontWeight: 600, color: neutral[900] }}>新建角色</div>
-            <div style={{ fontSize: fontSize.sm, color: neutral[400], marginTop: space.xs }}>
+            <div style={{ fontSize: fontSize.sm, color: neutral[500], marginTop: space.xs }}>
               按需组合资源权限，创建岗位化自定义角色（如「验收员」「运维专员」）
             </div>
           </div>
@@ -633,7 +633,7 @@ function CreateRoleModal({
               border: "none",
               cursor: "pointer",
               backgroundColor: "transparent",
-              color: neutral[400],
+              color: neutral[500],
               fontSize: fontSize.lg,
               lineHeight: 1,
             }}
@@ -678,7 +678,7 @@ function CreateRoleModal({
             <PermLegend />
           </div>
           <PermissionMatrix matrix={matrix} editable onToggle={toggle} />
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
             点击格子切换 允许 / 禁止；灰色「—」格为后端未启用的权限点，勾选不生效；未允许的操作将对该角色禁止
           </span>
         </div>
@@ -730,7 +730,7 @@ function CreateRoleModal({
               fontWeight: 500,
               cursor: submitting || !name.trim() ? "default" : "pointer",
               opacity: submitting || !name.trim() ? 0.6 : 1,
-              boxShadow: "0 6px 16px rgba(13,148,136,.3)",
+              boxShadow: "0 6px 16px color-mix(in srgb, var(--color-primary) 30%, transparent)",
               fontFamily: fontFamily.body,
             }}
           >
@@ -885,7 +885,7 @@ export default function RolePermissionPage() {
       style={{ ...baseFont }}
     >
       {isPending ? (
-        <div data-testid="roles-loading" style={{ fontSize: fontSize.md, color: neutral[400], padding: `${space.xl}px 0` }}>
+        <div data-testid="roles-loading" style={{ fontSize: fontSize.md, color: neutral[500], padding: `${space.xl}px 0` }}>
           加载中…
         </div>
       ) : isError ? (
@@ -945,7 +945,7 @@ export default function RolePermissionPage() {
                 fontSize: fontSize.md,
                 fontWeight: 500,
                 cursor: "pointer",
-                boxShadow: "0 6px 16px rgba(13,148,136,.3)",
+                boxShadow: "0 6px 16px color-mix(in srgb, var(--color-primary) 30%, transparent)",
                 fontFamily: fontFamily.body,
               }}
             >
@@ -1019,7 +1019,7 @@ export default function RolePermissionPage() {
                     <span style={{ display: "block", fontSize: fontSize.md, fontWeight: active ? 600 : 500, color: active ? t.color : neutral[700] }}>
                       {roleLabel(r)}
                     </span>
-                    <span style={{ display: "block", fontSize: fontSize.xs, color: neutral[400], marginTop: 1 }}>
+                    <span style={{ display: "block", fontSize: fontSize.xs, color: neutral[500], marginTop: 1 }}>
                       {allowCount} 项允许 · {r.isBuiltin ? "内置角色 · 只读" : "自定义角色"}
                     </span>
                   </span>
@@ -1094,7 +1094,7 @@ export default function RolePermissionPage() {
                       </span>
                     )}
                   </div>
-                  <div style={{ fontSize: fontSize.sm, color: neutral[400], marginTop: 2 }}>{roleDesc(activeRole)}</div>
+                  <div style={{ fontSize: fontSize.sm, color: neutral[500], marginTop: 2 }}>{roleDesc(activeRole)}</div>
                 </div>
               </div>
 
@@ -1109,7 +1109,7 @@ export default function RolePermissionPage() {
                   editable={!activeRole.isBuiltin}
                   onToggle={handleToggle}
                 />
-                <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                   行 = 资源（对齐平台业务域：任务 / 群聊 / 产出物 / Agent 配置 / Worker 节点 / 技能工具 /
                   用户管理 / 权限配置）；列 = 操作（查看 / 创建 / 编辑 / 删除 / 验收 / 管理）
                   {!activeRole.isBuiltin && "；点击格子切换 允许 / 禁止"}
@@ -1189,7 +1189,7 @@ export default function RolePermissionPage() {
                       fontWeight: 500,
                       cursor: !dirty || updateMutation.isPending ? "default" : "pointer",
                       opacity: !dirty || updateMutation.isPending ? 0.6 : 1,
-                      boxShadow: dirty ? "0 6px 16px rgba(13,148,136,.3)" : undefined,
+                      boxShadow: dirty ? "0 6px 16px color-mix(in srgb, var(--color-primary) 30%, transparent)" : undefined,
                       fontFamily: fontFamily.body,
                     }}
                   >
@@ -1227,8 +1227,8 @@ export default function RolePermissionPage() {
                 style={{
                   padding: `${space.md}px ${space.lg}px`,
                   borderRadius: radius.md,
-                  backgroundColor: "rgba(13,148,136,0.10)",
-                  border: `1px solid rgba(13,148,136,0.22)`,
+                  backgroundColor: "color-mix(in srgb, var(--color-primary) 10%, transparent)",
+                  border: `1px solid color-mix(in srgb, var(--color-primary) 22%, transparent)`,
                   fontSize: fontSize.sm,
                   color: "#1D4ED8",
                   lineHeight: 1.7,

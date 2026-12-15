@@ -15,7 +15,18 @@ import {
   radius,
   fontSize,
   fontFamily,
+  roles,
 } from "@/src/theme/tokens";
+import { ThemeToggle } from "@/src/theme/theme-toggle";
+import { Icon, type IconName } from "@/src/components/ui/icon";
+
+/** 桌面端 4 条核心能力（与应用内图标/Card 语言一致的精简卡片，替代长特性清单） */
+const CAPABILITIES: { icon: IconName; title: string; desc: string }[] = [
+  { icon: "teams", title: "需求即组队", desc: "提交任务，自动组建产品 / 架构 / 开发 / 测试" },
+  { icon: "chat", title: "@ 定向响应", desc: "群里 @ 谁，谁才处理，减少无关噪音" },
+  { icon: "file-text", title: "产出物沉淀", desc: "文档与原型归档到团队文档站，全程可追溯" },
+  { icon: "stats", title: "看板实时流转", desc: "任务状态变更即时同步，协作透明" },
+];
 
 /** 页面级渐变背景（跟随主题：浅色白→灰→蓝，深色深灰→墨蓝） */
 export const pageBg =
@@ -27,14 +38,14 @@ const brandBg =
 
 /** 品牌区文字/边框（跟随主题，浅底深字→深底浅字） */
 const brandOnDark = {
-  glow: "radial-gradient(70% 55% at 15% 85%, rgba(13,148,136,.1), transparent 70%)",
+  glow: "radial-gradient(70% 55% at 15% 85%, color-mix(in srgb, var(--color-primary) 10%, transparent), transparent 70%)",
   text: "var(--color-neutral-900)",
   textStrong: "var(--color-neutral-800)",
   textSub: "var(--color-neutral-500)",
-  textMuted: "var(--color-neutral-400)",
+  textMuted: "var(--color-neutral-500)",
   textList: "var(--color-neutral-600)",
   border: "var(--color-neutral-200)",
-  accent: "#0D9488",
+  accent: "var(--color-primary)",
 } as const;
 
 /** 移动端检测：< breakpoint 视为 mobile（品牌区折叠为顶栏） */
@@ -78,67 +89,84 @@ export function BrandPanel({ compact }: { compact: boolean }) {
             }),
       }}
     >
-      {/* Logo 占位 + 产品名 */}
-      <div style={{ display: "flex", alignItems: "center", gap: space.md }}>
-        <span
-          aria-hidden
-          style={{
-            width: compact ? 34 : 40,
-            height: compact ? 34 : 40,
-            borderRadius: radius.md,
-            backgroundColor: "#0D9488",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            color: "#FFFFFF",
-            fontWeight: 700,
-            fontSize: compact ? fontSize.lg : fontSize.xl,
-            boxShadow: "0 8px 24px rgba(13,148,136,.35)",
-          }}
-        >
-          A
-        </span>
-        <div style={{ lineHeight: 1.2 }}>
-          <div
+      {/* 头部：Logo + 产品名 + 主题切换（根布局内流式排布，避免绝对定位遮挡标题） */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: space.md,
+          width: "100%",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: space.md }}>
+            <span
+            aria-hidden
             style={{
-              fontSize: compact ? fontSize.lg : fontSize.xxl,
+              width: compact ? 34 : 40,
+              height: compact ? 34 : 40,
+              borderRadius: radius.md,
+              backgroundColor: "var(--color-primary)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              color: "#FFFFFF",
               fontWeight: 700,
-              color: brandOnDark.text,
-              fontFamily: fontFamily.display,
+              fontSize: compact ? fontSize.lg : fontSize.xl,
+              boxShadow: "0 8px 24px color-mix(in srgb, var(--color-primary) 35%, transparent)",
             }}
           >
-            Agent 协作平台
-          </div>
-          {!compact && (
+            A
+          </span>
+          <div style={{ lineHeight: 1.2 }}>
             <div
               style={{
-                fontSize: fontSize.xs,
-                color: brandOnDark.textSub,
-                marginTop: space.xs,
+                fontSize: compact ? fontSize.lg : fontSize.xxl,
+                fontWeight: 700,
+                color: brandOnDark.text,
+                fontFamily: fontFamily.display,
+                whiteSpace: "nowrap",
               }}
             >
-              让 AI 智能体像真实团队一样协同工作
+              Agent 协作平台
             </div>
-          )}
+            {!compact && (
+              <div
+                style={{
+                  fontSize: fontSize.xs,
+                  color: brandOnDark.textSub,
+                  marginTop: space.xs,
+                }}
+              >
+                让 AI 智能体像真实团队一样协同工作
+              </div>
+            )}
+          </div>
+        </div>
+        <div style={{ marginLeft: "auto", flexShrink: 0 }}>
+          <ThemeToggle />
         </div>
       </div>
 
-      {/* 桌面端价值主张区 */}
+      {/* 桌面端价值主张区：一句话主张 + 四张紧凑能力卡（对齐应用内 Card/Icon 语言） */}
       {!compact && (
         <div
           style={{
             display: "flex",
             flexDirection: "column",
-            gap: space.xl * 2,
+            gap: space.xl,
           }}
         >
           <div>
             <div
               style={{
-                fontSize: fontSize.xl,
-                fontWeight: 600,
-                lineHeight: 1.5,
-                color: brandOnDark.textStrong,
+                fontFamily: fontFamily.display,
+                fontSize: 26,
+                fontWeight: 700,
+                lineHeight: 1.35,
+                letterSpacing: "-.015em",
+                color: brandOnDark.text,
               }}
             >
               组建虚拟 AI 团队，
@@ -149,59 +177,75 @@ export function BrandPanel({ compact }: { compact: boolean }) {
               style={{
                 marginTop: space.md,
                 fontSize: fontSize.md,
-                lineHeight: 1.8,
+                lineHeight: 1.7,
                 color: brandOnDark.textSub,
+                maxWidth: 420,
               }}
             >
-              Agent 协作平台让 AI 智能体以真实团队的组织方式协同工作：提交一个任务，平台
-              自动按需组建产品、架构、开发、测试四位虚拟成员；任务状态实时流转，群聊中通过
-              @ 定向指派，每个 Agent 只响应被指派的工作，产出物沉淀为可追溯的项目文档。
+              提交一个任务，平台按需组建产品、架构、开发、测试四位虚拟成员，协作过程与产出全程可追溯。
             </p>
           </div>
 
-          <div>
-            <div
-              style={{
-                fontSize: fontSize.md,
-                fontWeight: 600,
-                color: brandOnDark.textStrong,
-              }}
-            >
-              核心特性
-            </div>
-            <ul
-              style={{
-                marginTop: space.md,
-                display: "flex",
-                flexDirection: "column",
-                gap: space.sm,
-                listStyle: "none",
-                padding: 0,
-                fontSize: fontSize.md,
-                color: brandOnDark.textList,
-              }}
-            >
-              {[
-                "任务提交一键组队：需求即入口，团队自动组建",
-                "仅被 @ 的 Agent 响应：消息精准定向，避免噪音",
-                "产出物沉淀为项目文档：交付全程可追溯",
-                "任务看板实时流转：状态变更全局广播，协作透明",
-                "群聊 + 私聊双通道：团队协作与一对一沟通并重",
-              ].map((t) => (
-                <li
-                  key={t}
-                  style={{ display: "flex", alignItems: "flex-start", gap: space.sm }}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+              gap: space.sm,
+            }}
+          >
+            {CAPABILITIES.map((cap) => (
+              <div
+                key={cap.title}
+                style={{
+                  display: "flex",
+                  alignItems: "flex-start",
+                  gap: space.sm,
+                  padding: `${space.md}px`,
+                  borderRadius: radius.md,
+                  border: `1px solid color-mix(in srgb, ${brandOnDark.border} 85%, transparent)`,
+                  backgroundColor: "color-mix(in srgb, var(--color-surface) 72%, transparent)",
+                }}
+              >
+                <span
+                  aria-hidden
+                  style={{
+                    width: 28,
+                    height: 28,
+                    borderRadius: radius.sm,
+                    backgroundColor: "var(--color-accent-soft)",
+                    color: brandOnDark.accent,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flexShrink: 0,
+                  }}
                 >
-                  <span
-                    aria-hidden
-                    style={{ color: brandOnDark.accent, fontWeight: 700, lineHeight: 1.7 }}
+                  <Icon name={cap.icon} size={15} />
+                </span>
+                <div style={{ minWidth: 0 }}>
+                  <div
+                    style={{
+                      fontSize: fontSize.sm,
+                      fontWeight: 600,
+                      color: brandOnDark.text,
+                      lineHeight: 1.4,
+                    }}
                   >
-                    ✓
-                  </span>
-                  <span style={{ lineHeight: 1.7 }}>{t}</span>
-                </li>
-              ))}
-            </ul>
+                    {cap.title}
+                  </div>
+                  <div
+                    style={{
+                      marginTop: 2,
+                      fontSize: fontSize.xs,
+                      color: brandOnDark.textSub,
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    {cap.desc}
+                  </div>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       )}
@@ -219,7 +263,12 @@ export function BrandPanel({ compact }: { compact: boolean }) {
           }}
         >
           <span>团队角色</span>
-          {(["#0D9488", "#0284C7", "#7C3AED", "#D97706"] as const).map((c) => (
+          {([
+            roles.product.color,
+            roles.architect.color,
+            roles.developer.color,
+            roles.tester.color,
+          ] as const).map((c) => (
             <span
               key={c}
               aria-hidden
@@ -250,27 +299,28 @@ export const authCardStyle: CSSProperties = {
 export const authInputStyle: CSSProperties = {
   width: "100%",
   boxSizing: "border-box",
-  padding: `${space.md}px ${space.lg}px`,
+  height: 42,
+  padding: "0 14px",
   borderRadius: radius.md,
-  border: `1px solid ${neutral[200]}`,
-  backgroundColor: "var(--color-surface)",
   fontSize: fontSize.md,
-  color: neutral[800],
   fontFamily: fontFamily.body,
 };
 
 /** 认证主按钮样式（登录/注册共用：品牌蓝 + 投影） */
 export const authSubmitStyle: CSSProperties = {
   width: "100%",
-  padding: `${space.md + 2}px ${space.lg}px`,
+  height: 44,
+  padding: "0 16px",
   borderRadius: radius.md,
-  border: "none",
-  backgroundColor: "#0D9488",
+  border: "1px solid transparent",
+  backgroundColor: "var(--color-primary)",
   color: "#FFFFFF",
   fontSize: fontSize.lg,
   fontWeight: 600,
-  cursor: "pointer",
-  boxShadow: "0 6px 16px rgba(13,148,136,.3)",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  boxShadow: "0 6px 16px color-mix(in srgb, var(--color-primary) 30%, transparent)",
   fontFamily: fontFamily.body,
 };
 

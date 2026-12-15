@@ -200,7 +200,7 @@ export function TaskInfoEditModal({
           <div style={{ fontSize: fontSize.xl, fontWeight: 600, color: neutral[900], lineHeight: 1.3 }}>
             编辑任务信息
           </div>
-          <div style={{ fontSize: fontSize.sm, color: neutral[400], marginTop: space.xs }}>
+          <div style={{ fontSize: fontSize.sm, color: neutral[500], marginTop: space.xs }}>
             修改任务标题 / 描述 / 背景文档 / 长期值班标记，保存后任务详情即时刷新
           </div>
         </div>
@@ -248,13 +248,13 @@ export function TaskInfoEditModal({
             data-testid="task-edit-long-running-toggle"
             checked={longRunning}
             onChange={(e) => setLongRunning(e.target.checked)}
-            style={{ width: 16, height: 16, accentColor: "#0D9488" }}
+            style={{ width: 16, height: 16, accentColor: "var(--color-primary)" }}
           />
           <span style={{ display: "flex", flexDirection: "column" }}>
             <span style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[800] }}>
               长期值班任务
             </span>
-            <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+            <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
               常驻进行中、无终态：不被进度巡检判停，Agent 不可提交验收；人工完成与删除不受影响
             </span>
           </span>
@@ -286,7 +286,7 @@ export function TaskInfoEditModal({
                       width: 8,
                       height: 8,
                       borderRadius: 2,
-                      backgroundColor: "#0D9488",
+                      backgroundColor: "var(--color-primary)",
                       flexShrink: 0,
                     }}
                   />
@@ -310,7 +310,7 @@ export function TaskInfoEditModal({
                     onClick={() => setDocs((prev) => prev.filter((d) => d.url !== doc.url))}
                     style={{
                       fontSize: fontSize.sm,
-                      color: neutral[400],
+                      color: neutral[500],
                       cursor: "pointer",
                       padding: space.xs,
                       flexShrink: 0,
@@ -348,7 +348,7 @@ export function TaskInfoEditModal({
               fontFamily: fontFamily.body,
             }}
           >
-            <span aria-hidden style={{ color: "#0D9488" }}>↑</span>
+            <span aria-hidden style={{ color: "var(--color-primary)" }}>↑</span>
             {uploadMutation.isPending ? "上传中…" : "上传背景文档"}
           </button>
           <input
@@ -407,13 +407,13 @@ export function TaskInfoEditModal({
               padding: `${space.sm + 1}px ${space.lg}px`,
               borderRadius: radius.pill,
               border: "none",
-              backgroundColor: "#0D9488",
+              backgroundColor: "var(--color-primary)",
               color: "#FFFFFF",
               fontSize: fontSize.md,
               fontWeight: 500,
               cursor: saveMutation.isPending ? "default" : "pointer",
               opacity: saveMutation.isPending ? 0.6 : 1,
-              boxShadow: "0 6px 16px rgba(13,148,136,.3)",
+              boxShadow: "0 6px 16px color-mix(in srgb, var(--color-primary) 30%, transparent)",
               fontFamily: fontFamily.body,
             }}
           >

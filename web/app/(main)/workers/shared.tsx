@@ -191,7 +191,7 @@ export const MCP_STATUS_THEME: Record<
   { label: string; mark: string; color: string; bg: string; border: string }
 > = {
   connected: { label: "已连接", mark: "●", color: "var(--color-success-text)", bg: "rgba(16,185,129,0.10)", border: "rgba(16,185,129,0.28)" },
-  pending: { label: "连接中", mark: "◐", color: "var(--color-accent-text)", bg: "rgba(13,148,136,0.10)", border: "rgba(13,148,136,0.22)" },
+  pending: { label: "连接中", mark: "◐", color: "var(--color-accent-text)", bg: "color-mix(in srgb, var(--color-primary) 10%, transparent)", border: "color-mix(in srgb, var(--color-primary) 22%, transparent)" },
   disabled: { label: "已停用", mark: "○", color: "var(--color-neutral-500)", bg: "var(--color-neutral-100)", border: "var(--color-neutral-200)" },
   failed: { label: "连接失败", mark: "✗", color: "var(--color-danger-text)", bg: "rgba(239,68,68,0.10)", border: "rgba(239,68,68,0.22)" },
   needs_auth: { label: "待授权", mark: "🔑", color: "var(--color-warn-text)", bg: "rgba(245,158,11,0.10)", border: "rgba(245,158,11,0.28)" },
@@ -296,7 +296,7 @@ export function SectionHeader({
         paddingBottom: space.sm,
       }}
     >
-      <span aria-hidden style={{ fontSize: fontSize.lg, lineHeight: 1, color: neutral[400] }}>
+      <span aria-hidden style={{ fontSize: fontSize.lg, lineHeight: 1, color: neutral[500] }}>
         {icon}
       </span>
       <span style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[800] }}>{title}</span>

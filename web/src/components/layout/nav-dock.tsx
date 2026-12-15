@@ -14,12 +14,13 @@
  */
 import type { CSSProperties, ReactNode } from "react";
 import { neutral, space, radius, fontSize, fontFamily, shadow } from "@/src/theme/tokens";
+import { Icon, type IconName } from "@/src/components/ui/icon";
 
 const baseFont: CSSProperties = { fontFamily: fontFamily.body };
 
 /* ------------------------------ 导航语义常量 ------------------------------ */
 /** 导航高亮青蓝（与 styles.roles.product.color 一致） */
-const NAV_ACTIVE = "#0D9488";
+const NAV_ACTIVE = "var(--color-primary)";
 /** 高亮深一档（用于文字 / 选中态底色） */
 const NAV_ACTIVE_DEEP = "var(--color-accent-text)";
 
@@ -32,24 +33,24 @@ const PANEL_W = RAIL_OPEN_W - RAIL_W;
 export interface NavItem {
   key: string;
   label: string;
-  icon: string;
+  icon: IconName;
 }
 
 export const NAV_ITEMS: NavItem[] = [
-  { key: "teams", label: "团队与成员", icon: "▣" },
-  { key: "chat", label: "会话", icon: "▤" },
-  { key: "agents", label: "Agent 管理", icon: "◉" },
-  { key: "workers", label: "Worker 节点", icon: "⚙" },
-  { key: "models", label: "模型管理", icon: "◇" },
-  { key: "git-repos", label: "仓库管理", icon: "⌗" },
-  { key: "skills", label: "技能与工具", icon: "◫" },
-  { key: "plugins", label: "插件管理", icon: "◈" },
-  { key: "integrations", label: "集成渠道", icon: "⇄" },
+  { key: "teams", label: "团队与成员", icon: "teams" },
+  { key: "chat", label: "会话", icon: "chat" },
+  { key: "agents", label: "Agent 管理", icon: "agents" },
+  { key: "workers", label: "Worker 节点", icon: "workers" },
+  { key: "models", label: "模型管理", icon: "models" },
+  { key: "git-repos", label: "仓库管理", icon: "git-repos" },
+  { key: "skills", label: "技能与工具", icon: "skills" },
+  { key: "plugins", label: "插件管理", icon: "plugins" },
+  { key: "integrations", label: "集成渠道", icon: "integrations" },
   // 统计看板：跨团队经营数据（管理员视角）。放在「系统管理」之前——它是日常运营
   // 要看的东西，不是配置项。
-  { key: "stats", label: "统计看板", icon: "▦" },
-  { key: "workspaces", label: "工作空间", icon: "⧉" },
-  { key: "system", label: "系统管理", icon: "⛭" },
+  { key: "stats", label: "统计看板", icon: "stats" },
+  { key: "workspaces", label: "工作空间", icon: "workspaces" },
+  { key: "system", label: "系统管理", icon: "system" },
 ];
 
 /* ------------------------------ scoped 动画与样式 ------------------------------ */
@@ -134,8 +135,10 @@ const dockCss = navAnimStyle + `
   font-family: ${fontFamily.body};
   transition: background-color .15s ease, color .15s ease, transform .15s ease;
 }
-.navdock-icon:hover { background: rgba(13,148,136,.1); color: ${NAV_ACTIVE_DEEP}; transform: translateY(-1px); }
-.navdock-icon[data-active="true"] { background: rgba(13,148,136,.12); color: ${NAV_ACTIVE}; }
+.navdock-icon:hover { background: color-mix(in srgb, var(--color-primary) 10%, transparent); color: ${NAV_ACTIVE_DEEP}; transform: translateY(-1px); }
+.navdock-icon[data-active="true"] { background: color-mix(in srgb, var(--color-primary) 12%, transparent); color: ${NAV_ACTIVE}; }
+.navdock-icon svg { width: 20px; height: 20px; }
+.navdock-icon[data-active="true"] svg { stroke-width: 2; }
 /* Activity Bar 指示条 */
 .navdock-icon[data-active="true"]::before {
   content: "";
@@ -183,8 +186,8 @@ const dockCss = navAnimStyle + `
   box-shadow: ${shadow.sm};
 }
 .navdock-product-name { font-size: ${fontSize.md}px; font-weight: 600; color: ${neutral[900]}; line-height: 1.3; }
-.navdock-product-sub { font-size: ${fontSize.xs}px; color: ${neutral[400]}; margin-top: 1px; }
-.navdock-section-label { font-size: ${fontSize.xs}px; font-weight: 600; color: ${neutral[400]}; letter-spacing: .04em; }
+.navdock-product-sub { font-size: ${fontSize.xs}px; color: ${neutral[500]}; margin-top: 1px; }
+.navdock-section-label { font-size: ${fontSize.xs}px; font-weight: 600; color: ${neutral[500]}; letter-spacing: .04em; }
 .navdock-nav { display: flex; flex-direction: column; gap: 2px; }
 .navdock-nav-item {
   display: flex; align-items: center; gap: ${space.sm + 2}px;
@@ -195,8 +198,8 @@ const dockCss = navAnimStyle + `
   transition: background-color .15s ease, color .15s ease;
 }
 .navdock-nav-item:hover { background: rgba(15,23,42,.05); color: ${neutral[900]}; }
-.navdock-nav-item[data-active="true"] { background: rgba(13,148,136,.1); color: ${NAV_ACTIVE_DEEP}; font-weight: 600; }
-.navdock-nav-item-icon { font-size: ${fontSize.md}px; line-height: 1; width: 18px; text-align: center; opacity: .9; }
+.navdock-nav-item[data-active="true"] { background: color-mix(in srgb, var(--color-primary) 10%, transparent); color: ${NAV_ACTIVE_DEEP}; font-weight: 600; }
+.navdock-nav-item-icon { display: inline-flex; align-items: center; justify-content: center; font-size: ${fontSize.md}px; line-height: 1; width: 18px; height: 18px; flex-shrink: 0; opacity: .9; }
 .navdock-nav-item[data-active="true"] .navdock-nav-item-icon { opacity: 1; }
 .navdock-extra {
   margin-top: auto;
@@ -248,7 +251,7 @@ export function NavDock({
               className="navdock-icon"
               onClick={onNavClick ? () => onNavClick(item.key) : undefined}
             >
-              <span aria-hidden>{item.icon}</span>
+              <Icon name={item.icon} size={20} strokeWidth={1.7} />
             </button>
           ))}
         </div>
@@ -286,7 +289,7 @@ export function NavDock({
                     onClick={onNavClick ? () => onNavClick(item.key) : undefined}
                   >
                     <span className="navdock-nav-item-icon" aria-hidden>
-                      {item.icon}
+                      <Icon name={item.icon} size={16} />
                     </span>
                     {item.label}
                   </button>

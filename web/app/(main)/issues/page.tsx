@@ -48,7 +48,7 @@ const baseFont: CSSProperties = { fontFamily: fontFamily.body };
 /** Issue 状态五色：open=灰蓝 / in_progress=蓝 / resolved=绿 / closed=灰 / rejected=红（独立于任务态语义）。 */
 const ISSUE_STATUS_THEME: Record<IssueStatus, { label: string; color: string; bg: string; border: string }> = {
   open: { label: "待处理", color: "var(--color-neutral-600)", bg: "var(--color-neutral-50)", border: "var(--color-neutral-300)" },
-  in_progress: { label: "进行中", color: "#0D9488", bg: "rgba(13,148,136,0.10)", border: "rgba(13,148,136,0.22)" },
+  in_progress: { label: "进行中", color: "var(--color-primary)", bg: "color-mix(in srgb, var(--color-primary) 10%, transparent)", border: "color-mix(in srgb, var(--color-primary) 22%, transparent)" },
   resolved: { label: "已解决", color: "#059669", bg: "rgba(16,185,129,0.10)", border: "rgba(16,185,129,0.28)" },
   closed: { label: "已关闭", color: "var(--color-neutral-500)", bg: "var(--color-neutral-100)", border: "var(--color-neutral-200)" },
   rejected: { label: "已拒绝", color: "#DC2626", bg: "rgba(239,68,68,0.10)", border: "rgba(239,68,68,0.22)" },
@@ -56,12 +56,12 @@ const ISSUE_STATUS_THEME: Record<IssueStatus, { label: string; color: string; bg
 
 /** tags 标签徽章多彩循环色板（需求/缺陷/优化 等自由标签按 index 循环取色）。 */
 const TAG_THEMES: { color: string; bg: string; border: string }[] = [
-  { color: "#0D9488", bg: "rgba(13,148,136,0.10)", border: "rgba(13,148,136,0.22)" },
+  { color: "var(--color-primary)", bg: "color-mix(in srgb, var(--color-primary) 10%, transparent)", border: "color-mix(in srgb, var(--color-primary) 22%, transparent)" },
   { color: "#7C3AED", bg: "rgba(124,58,237,0.10)", border: "rgba(124,58,237,0.22)" },
   { color: "#059669", bg: "rgba(16,185,129,0.10)", border: "rgba(16,185,129,0.28)" },
   { color: "#D97706", bg: "rgba(245,158,11,0.10)", border: "rgba(245,158,11,0.28)" },
   { color: "#DC2626", bg: "rgba(239,68,68,0.10)", border: "rgba(239,68,68,0.22)" },
-  { color: "#0D9488", bg: "#F0FDFA", border: "#99F6E4" },
+  { color: "var(--color-primary)", bg: "#F0FDFA", border: "#99F6E4" },
 ];
 
 /* ------------------------------ 子组件 ------------------------------ */
@@ -254,7 +254,7 @@ function IssueFormModal({ open, editing, taskId, agents, submitting, error, onCl
           <div style={{ fontSize: fontSize.xl, fontWeight: 600, color: neutral[900], lineHeight: 1.3 }}>
             {editing ? "编辑 Issue" : "新建 Issue"}
           </div>
-          <div style={{ fontSize: fontSize.sm, color: neutral[400], marginTop: space.xs }}>
+          <div style={{ fontSize: fontSize.sm, color: neutral[500], marginTop: space.xs }}>
             {editing ? "修改标题 / 描述 / 标签 / 指派（变更指派会重新校验任务团队）" : "在任务内创建 issue，指派任务团队成员处理"}
           </div>
         </div>
@@ -311,7 +311,7 @@ function IssueFormModal({ open, editing, taskId, agents, submitting, error, onCl
 
         <label style={{ display: "flex", flexDirection: "column", gap: space.sm }}>
           <span style={{ fontSize: fontSize.md, fontWeight: 500, color: neutral[700] }}>
-            标签 <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>（逗号分隔，如 需求,缺陷）</span>
+            标签 <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>（逗号分隔，如 需求,缺陷）</span>
           </span>
           <input
             data-testid="issue-tags-input"
@@ -396,13 +396,13 @@ function IssueFormModal({ open, editing, taskId, agents, submitting, error, onCl
               padding: `${space.sm + 1}px ${space.lg}px`,
               borderRadius: radius.pill,
               border: "none",
-              backgroundColor: "#0D9488",
+              backgroundColor: "var(--color-primary)",
               color: "#FFFFFF",
               fontSize: fontSize.md,
               fontWeight: 500,
               cursor: submitting ? "default" : "pointer",
               opacity: submitting ? 0.6 : 1,
-              boxShadow: "0 6px 16px rgba(13,148,136,.3)",
+              boxShadow: "0 6px 16px color-mix(in srgb, var(--color-primary) 30%, transparent)",
               fontFamily: fontFamily.body,
             }}
           >
@@ -499,7 +499,7 @@ function IssueRow({ issue, agents, onEdit, onDelete, onOpenDetail }: IssueRowPro
           <span
             style={{
               fontSize: fontSize.xs,
-              color: neutral[400],
+              color: neutral[500],
               fontFamily: fontFamily.mono,
             }}
           >
@@ -788,7 +788,7 @@ export default function IssuesPage() {
       }}
     >
       {redirecting && (
-        <div data-testid="team-redirect-hint" style={{ padding: `${space.md}px ${space.xl}px`, backgroundColor: "rgba(13,148,136,0.08)", color: "#0D9488", fontSize: fontSize.sm }}>
+        <div data-testid="team-redirect-hint" style={{ padding: `${space.md}px ${space.xl}px`, backgroundColor: "color-mix(in srgb, var(--color-primary) 8%, transparent)", color: "var(--color-primary)", fontSize: fontSize.sm }}>
           未指定团队，正在返回团队列表，请从团队进入 Issue 列表…
         </div>
       )}
@@ -817,7 +817,7 @@ export default function IssuesPage() {
                 boxShadow: shadow.sm,
               }}
             >
-              <span aria-hidden style={{ fontSize: fontSize.md, color: neutral[400], lineHeight: 1 }}>▤</span>
+              <span aria-hidden style={{ fontSize: fontSize.md, color: neutral[500], lineHeight: 1 }}>▤</span>
               <select
                 data-testid="issue-task-select"
                 value={taskId}
@@ -855,7 +855,7 @@ export default function IssuesPage() {
                 boxShadow: shadow.sm,
               }}
             >
-              <span aria-hidden style={{ fontSize: fontSize.md, color: neutral[400], lineHeight: 1 }}>◔</span>
+              <span aria-hidden style={{ fontSize: fontSize.md, color: neutral[500], lineHeight: 1 }}>◔</span>
               <select
                 data-testid="issue-status-select"
                 value={statusFilter}
@@ -896,12 +896,12 @@ export default function IssuesPage() {
                   padding: `${space.sm}px ${space.lg}px`,
                   borderRadius: radius.pill,
                   border: "none",
-                  backgroundColor: "#0D9488",
+                  backgroundColor: "var(--color-primary)",
                   color: "#FFFFFF",
                   fontSize: fontSize.md,
                   fontWeight: 500,
                   cursor: "pointer",
-                  boxShadow: "0 6px 16px rgba(13,148,136,.3)",
+                  boxShadow: "0 6px 16px color-mix(in srgb, var(--color-primary) 30%, transparent)",
                   fontFamily: fontFamily.body,
                 }}
               >
@@ -931,14 +931,14 @@ export default function IssuesPage() {
             >
               <span aria-hidden style={{ fontSize: 26, color: neutral[300] }}>☰</span>
               <div style={{ fontSize: fontSize.lg, fontWeight: 600, color: neutral[700] }}>请先选择团队</div>
-              <div style={{ fontSize: fontSize.md, color: neutral[400] }}>
+              <div style={{ fontSize: fontSize.md, color: neutral[500] }}>
                 从团队进入 Issue 管理，即可查看与管理该团队所有任务的 issue
               </div>
             </div>
           ) : issuesQuery.isPending ? (
             <div
               data-testid="issues-loading"
-              style={{ fontSize: fontSize.md, color: neutral[400], padding: `${space.xxl}px 0`, textAlign: "center" }}
+              style={{ fontSize: fontSize.md, color: neutral[500], padding: `${space.xxl}px 0`, textAlign: "center" }}
             >
               加载中…
             </div>
@@ -1015,7 +1015,7 @@ export default function IssuesPage() {
                 >
                   {issuesQuery.data?.total ?? 0} 个 issue
                 </span>
-                <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                   {taskId ? (tasks.find((t) => t.id === taskId)?.title ?? taskId) : "全部任务"}
                 </span>
               </div>

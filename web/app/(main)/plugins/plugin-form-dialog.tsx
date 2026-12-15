@@ -451,7 +451,7 @@ export function PluginFormDialog({
               data-testid="plugin-form-enabled"
               checked={enabled}
               onChange={(event) => setEnabled(event.target.checked)}
-              style={{ width: 16, height: 16, accentColor: "#0D9488" }}
+              style={{ width: 16, height: 16, accentColor: "var(--color-primary)" }}
             />
             {editing ? "启用插件" : "创建后立即启用"}
           </label>

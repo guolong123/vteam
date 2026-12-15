@@ -1,5 +1,7 @@
 "use client";
 
+import { Icon } from "@/src/components/ui/icon";
+
 /**
  * 统计看板图表原语（web 生产版）
  * =====================================================================
@@ -9,7 +11,8 @@
  * 1. **配色改用 CSS 变量 token**（`neutral[i]` = `var(--color-neutral-i)`）：原型是固定
  *    浅色站，生产站是 light/dark 双主题，写死十六进制色在暗色主题下会「白卡片上贴灰字」。
  *    唯一的例外是 `CHART_COLORS` —— 它是**语义色板**（同一系列在所有图里必须同色），
- *    从 `src/theme/tokens.ts` 的 roles 色板取值，本身也是 CSS 变量。
+ *    P3-2 起主序列锚定品牌青 `--color-chart-primary`，辅助序列用绿/紫/蓝/琥珀等 token，
+ *    暗色下由 `.dark` 统一提亮。
  * 2. **不依赖任何图表库**：保持零第三方依赖（与原型的取舍一致），几何全用 SVG + HTML 层
  *    绝对定位，避免引入 recharts/echarts 的体积与暗色主题适配成本。
  *
@@ -20,7 +23,7 @@
  * - 根节点带 `data-testid` + `role="img"` + `aria-label`。
  */
 import type { CSSProperties, ReactNode } from "react";
-import { neutral, space, radius, fontSize, fontFamily, shadow, roles } from "@/src/theme/tokens";
+import { neutral, space, radius, fontSize, fontFamily, shadow } from "@/src/theme/tokens";
 
 const baseFont: CSSProperties = { fontFamily: fontFamily.body };
 
@@ -76,35 +79,35 @@ export function fmtHours(h: number | null | undefined): string {
  * ============================================================ */
 
 export const CHART_COLORS = {
-  /** 任务相关：蓝（= 产品经理角色色） */
-  tasksCreated: roles.product.color,
-  /** 完成相关：绿（= 开发者角色色） */
-  tasksCompleted: roles.developer.color,
-  /** 产出物：紫（= 架构师角色色） */
-  artifacts: roles.architect.color,
-  artifactVersions: "#A78BFA",
-  input: roles.product.color,
-  output: roles.developer.color,
-  reasoning: roles.tester.color,
-  cacheRead: "#0EA5E9",
+  /** 主序列（新建任务 / 输入 token）：品牌青，与全站主色同源 */
+  tasksCreated: "var(--color-chart-primary)",
+  /** 完成相关：绿 */
+  tasksCompleted: "var(--color-chart-success)",
+  /** 产出物：紫 */
+  artifacts: "var(--color-chart-accent)",
+  artifactVersions: "var(--color-chart-accent)",
+  input: "var(--color-chart-primary)",
+  output: "var(--color-chart-success)",
+  reasoning: "var(--color-chart-warn)",
+  cacheRead: "var(--color-chart-info)",
   cacheWrite: "var(--color-neutral-400)",
   /** 成本：红——它是「要盯住」的那条线 */
-  cost: "#EF4444",
-  messages: "#6366F1",
-  review: roles.tester.color,
-  rework: "#EF4444",
+  cost: "var(--color-chart-danger)",
+  messages: "var(--color-chart-violet)",
+  review: "var(--color-chart-warn)",
+  rework: "var(--color-chart-danger)",
 } as const;
 
-/** 分类色板（RankBar / Donut 按索引取色）。 */
+/** 分类色板（RankBar / Donut 按索引取色；品牌青领衔，其余为可区分的辅助色）。 */
 export const PALETTE: readonly string[] = [
   CHART_COLORS.tasksCreated,
-  CHART_COLORS.tasksCompleted,
   CHART_COLORS.artifacts,
+  CHART_COLORS.tasksCompleted,
   CHART_COLORS.reasoning,
   CHART_COLORS.cacheRead,
   CHART_COLORS.messages,
-  "#EC4899",
-  "#14B8A6",
+  "var(--color-chart-pink)",
+  "var(--color-chart-cyan)",
 ];
 
 /* ============================================================
@@ -167,7 +170,7 @@ export function Panel({
             {title}
           </div>
           {subtitle && (
-            <div style={{ fontSize: fontSize.xs, color: neutral[400], marginTop: 2, lineHeight: 1.4 }}>
+            <div style={{ fontSize: fontSize.xs, color: neutral[500], marginTop: 2, lineHeight: 1.4 }}>
               {subtitle}
             </div>
           )}
@@ -218,7 +221,7 @@ export function MetricCard({
   const valueColor = tone === "danger" ? "var(--color-danger-text)" : tone === "warn" ? "var(--color-warn-text)" : neutral[900];
   const deltaColor =
     delta === null || delta === undefined
-      ? neutral[400]
+      ? neutral[500]
       : deltaTone === "neutral"
         ? neutral[600]
         : deltaTone === "up-good"
@@ -310,7 +313,7 @@ export function MetricCard({
         >
           {value}
         </span>
-        {/* 单位：11px/500 neutral[500]（原 neutral[400] 对比仅 2.45:1，见视觉走查 VIS-15） */}
+        {/* 单位：11px/500 neutral[500]（原 neutral[500] 对比仅 2.45:1，见视觉走查 VIS-15） */}
         {unit && <span style={{ fontSize: fontSize.xs, fontWeight: 500, color: neutral[500] }}>{unit}</span>}
       </div>
 
@@ -329,14 +332,14 @@ export function MetricCard({
           >
             {delta === null || delta === undefined ? "—" : `${arrow} ${fmtSignedPct(delta)}`}
           </span>
-          {deltaHint && <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>{deltaHint}</span>}
+          {deltaHint && <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>{deltaHint}</span>}
         </div>
       )}
 
       {spark}
 
       {hint && (
-        <div style={{ fontSize: fontSize.xs, color: neutral[400], lineHeight: 1.45, marginTop: "auto" }}>{hint}</div>
+        <div style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.45, marginTop: "auto" }}>{hint}</div>
       )}
     </div>
   );
@@ -352,10 +355,10 @@ export function UnknownTag({ title = "上游未上报成本（未知 ≠ 0）" }
         alignItems: "center",
         padding: "1px 5px",
         borderRadius: radius.sm,
-        backgroundColor: "#FFFBEB",
-        border: "1px solid #FDE68A",
+        backgroundColor: "var(--color-warn-bg)",
+        border: "1px solid var(--color-warn-border)",
         color: "var(--color-warn-text)",
-        fontSize: 10,
+        fontSize: 12,
         fontWeight: 600,
         lineHeight: 1.5,
         whiteSpace: "nowrap",
@@ -393,11 +396,9 @@ export function EmptyChart({
         ...baseFont,
       }}
     >
-      <span aria-hidden style={{ fontSize: 22, color: neutral[400], lineHeight: 1 }}>
-        ◌
-      </span>
+      <Icon name="inbox" size={22} style={{ color: neutral[500] }} />
       <div style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[500] }}>{title}</div>
-      <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>{description}</div>
+      <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>{description}</div>
     </div>
   );
 }
@@ -467,11 +468,11 @@ export function LineChart({
           ...baseFont,
         }}
       >
-        <span style={{ fontSize: 20, color: neutral[400], lineHeight: 1 }}>◷</span>
+        <Icon name="triggers" size={20} style={{ color: neutral[500] }} />
         <div style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[500] }}>
           区间内只有 1 个「{labels[0]}」桶
         </div>
-        <div style={{ fontSize: fontSize.xs, color: neutral[400], textAlign: "center", padding: "0 12px" }}>
+        <div style={{ fontSize: fontSize.xs, color: neutral[500], textAlign: "center", padding: "0 12px" }}>
           当前粒度大于所选区间，趋势不可读。请把区间调长或把粒度调细。
           {v !== null && v !== undefined ? `（本例值 ${format(v)}）` : ""}
         </div>
@@ -522,7 +523,7 @@ export function LineChart({
                 top: -8,
                 width: L_PAD - 6,
                 fontSize: fontSize.xs,
-                color: neutral[400],
+                color: neutral[500],
                 textAlign: "right",
                 fontVariantNumeric: "tabular-nums",
               }}
@@ -621,7 +622,7 @@ export function LineChart({
                 left: isLast ? "100%" : i === 0 ? "0%" : `${xAt(i)}%`,
                 transform: isLast ? "translateX(-100%)" : i === 0 ? "none" : "translateX(-50%)",
                 fontSize: fontSize.xs,
-                color: neutral[400],
+                color: neutral[500],
                 whiteSpace: "nowrap",
               }}
             >
@@ -750,7 +751,7 @@ export function BarChart({
                       bottom: `calc(${(total / max) * 100}% + 2px)`,
                       left: "50%",
                       transform: "translateX(-50%)",
-                      fontSize: 9,
+                      fontSize: 12,
                       color: neutral[500],
                       whiteSpace: "nowrap",
                       fontVariantNumeric: "tabular-nums",
@@ -815,7 +816,7 @@ export function BarChart({
                 left: isLast ? "100%" : i === 0 ? "0%" : `${pct}%`,
                 transform: isLast ? "translateX(-100%)" : i === 0 ? "none" : "translateX(-50%)",
                 fontSize: fontSize.xs,
-                color: neutral[400],
+                color: neutral[500],
                 whiteSpace: "nowrap",
               }}
             >
@@ -927,7 +928,7 @@ export function DonutChart({
           >
             {centerValue ?? format(total)}
           </span>
-          {centerLabel && <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>{centerLabel}</span>}
+          {centerLabel && <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>{centerLabel}</span>}
         </div>
       </div>
 
@@ -965,7 +966,7 @@ export function DonutChart({
               <span
                 style={{
                   fontSize: fontSize.xs,
-                  color: neutral[400],
+                  color: neutral[500],
                   width: 38,
                   textAlign: "right",
                   fontVariantNumeric: "tabular-nums",
@@ -1055,7 +1056,7 @@ export function RankBar({
                 style={{
                   fontSize: fontSize.xs,
                   fontWeight: 700,
-                  color: i < 3 ? color : neutral[400],
+                  color: i < 3 ? color : neutral[500],
                   width: 12,
                   flexShrink: 0,
                   fontVariantNumeric: "tabular-nums",
@@ -1102,7 +1103,7 @@ export function RankBar({
                 />
               </div>
               {it.meta && (
-                <span style={{ fontSize: fontSize.xs, color: neutral[400], whiteSpace: "nowrap", flexShrink: 0 }}>
+                <span style={{ fontSize: fontSize.xs, color: neutral[500], whiteSpace: "nowrap", flexShrink: 0 }}>
                   {it.meta}
                 </span>
               )}
@@ -1249,7 +1250,7 @@ export function Heatmap({
         <div style={{ width: labelWidth, flexShrink: 0 }} />
         <div style={{ display: "flex", gap: 2, flexShrink: 0 }}>
           {columns.map((c, i) => (
-            <div key={c} style={{ width: cell, fontSize: 9, color: neutral[400], whiteSpace: "nowrap", overflow: "visible" }}>
+            <div key={c} style={{ width: cell, fontSize: 12, color: neutral[500], whiteSpace: "nowrap", overflow: "visible" }}>
               {i % columnLabelStep === 0 ? c.slice(5) : ""}
             </div>
           ))}
@@ -1321,7 +1322,7 @@ export function Funnel({
                 flexShrink: 0,
                 textAlign: "right",
                 fontSize: fontSize.xs,
-                color: neutral[400],
+                color: neutral[500],
                 fontVariantNumeric: "tabular-nums",
                 paddingRight: 2,
               }}

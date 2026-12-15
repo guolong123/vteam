@@ -1,10 +1,12 @@
 "use client";
 
+import { Icon } from "@/src/components/ui/icon";
+
 /**
  * 工作空间管理页（M3，按现有页面设计语言重做）。
  *
  * 结构对齐 teams/agents/system 等资源页：PageWindow + 分区卡片
- * （surface / neutral[200] 边框 / shadow.sm / radius.lg / 主色 #0D9488）。
+ * （surface / neutral[200] 边框 / shadow.sm / radius.lg / 主色 var(--color-primary)）。
  *
  * 能力：
  * - 我的工作空间列表（当前空间高亮、角色/平台只读徽章、切换/管理员只读查看）
@@ -138,7 +140,7 @@ const primaryButton: CSSProperties = {
   padding: `${space.sm}px ${space.lg}px`,
   borderRadius: radius.md,
   border: "none",
-  backgroundColor: "#0D9488",
+  backgroundColor: "var(--color-primary)",
   color: "#FFFFFF",
   fontSize: fontSize.md,
   fontWeight: 600,
@@ -170,7 +172,7 @@ const mono: CSSProperties = {
   fontFamily:
     "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
   fontSize: fontSize.xs,
-  color: neutral[400],
+  color: neutral[500],
 };
 
 function Badge({
@@ -182,7 +184,7 @@ function Badge({
 }) {
   const palette = {
     neutral: { bg: neutral[100], fg: neutral[600], bd: neutral[200] },
-    teal: { bg: "rgba(13,148,136,.10)", fg: "#0F766E", bd: "rgba(13,148,136,.25)" },
+    teal: { bg: "color-mix(in srgb, var(--color-primary) 10%, transparent)", fg: "#0F766E", bd: "color-mix(in srgb, var(--color-primary) 25%, transparent)" },
     amber: { bg: "rgba(217,119,6,.10)", fg: "#B45309", bd: "rgba(217,119,6,.25)" },
   }[tone];
   return (
@@ -222,7 +224,7 @@ function WorkspaceAvatar({ name, system }: { name: string; system: boolean }) {
         fontSize: fontSize.lg,
         fontWeight: 700,
         color: "#FFFFFF",
-        backgroundColor: system ? "#64748B" : "#0D9488",
+        backgroundColor: system ? "#64748B" : "var(--color-primary)",
         ...baseFont,
       }}
     >
@@ -510,10 +512,10 @@ export default function WorkspacesPage() {
                     padding: `${space.md}px ${space.lg}px`,
                     borderRadius: radius.md,
                     border: `1px solid ${
-                      isCurrent ? "rgba(13,148,136,.45)" : neutral[200]
+                      isCurrent ? "color-mix(in srgb, var(--color-primary) 45%, transparent)" : neutral[200]
                     }`,
                     backgroundColor: isSelected
-                      ? "rgba(13,148,136,.06)"
+                      ? "color-mix(in srgb, var(--color-primary) 6%, transparent)"
                       : "var(--color-surface)",
                     cursor: "pointer",
                     flexWrap: "wrap",
@@ -774,7 +776,7 @@ export default function WorkspacesPage() {
             <EmptyState
               title="还没有成员"
               description="邀请同事加入该空间后，即可协作处理团队与任务。"
-              icon={<span aria-hidden>◉</span>}
+              icon={<Icon name="workspaces" size={24} strokeWidth={1.5} />}
             />
           ) : (
             <div
@@ -938,7 +940,7 @@ export default function WorkspacesPage() {
                     {r.fromWorkspaceId} → <strong>{r.toWorkspaceId}</strong>
                   </span>
                   {r.reason ? (
-                    <span style={{ ...muted, fontSize: fontSize.xs, color: neutral[400] }}>
+                    <span style={{ ...muted, fontSize: fontSize.xs, color: neutral[500] }}>
                       （{r.reason}）
                     </span>
                   ) : null}
