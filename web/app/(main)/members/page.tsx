@@ -17,6 +17,7 @@ import { isApiError } from "@/lib/errors";
 import { hasPermission } from "@/lib/permissions";
 import { useAuthStore } from "@/lib/stores/authStore";
 import { AgentAvatar, ConfirmDialog, EmptyState, MetricCard, PageWindow, PrimaryButton, RowAction, RowActions, SearchableSelect } from "@/src/components/ui";
+import { useConfirmDialog } from "@/src/hooks/use-confirm-dialog";
 import { NAV_TOPBAR_HEIGHT } from "@/src/components/layout";
 import { agentRolesApi, type AgentRoleDto } from "@/src/api/agent-roles";
 import { fetchAllAvailableModels } from "@/src/api/models";
@@ -102,8 +103,10 @@ export default function MembersPage() {
   const canEdit = hasPermission(perms, "members", "edit");
   const canDelete = hasPermission(perms, "members", "delete");
   const queryClient = useQueryClient();
+  const confirmAction = useConfirmDialog();
 
   const [keyword, setKeyword] = useState("");
+  const [debouncedKeyword, setDebouncedKeyword] = useState("");
   const [roleFilter, setRoleFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<
     "" | "active" | "disabled"
@@ -125,11 +128,30 @@ export default function MembersPage() {
   const [page, setPage] = useState(1);
   const pageSize = 20;
 
+  // 搜索防抖 300ms：避免每敲一个字符就发一次列表请求
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedKeyword(keyword.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [keyword]);
+
+  const filterActive =
+    debouncedKeyword !== "" || roleFilter !== "" || statusFilter !== "";
+  const resetFilters = () => {
+    setKeyword("");
+    setDebouncedKeyword("");
+    setRoleFilter("");
+    setStatusFilter("");
+    setPage(1);
+  };
+
   const membersQuery = useQuery({
-    queryKey: ["members", { keyword, roleFilter, statusFilter, page }],
+    queryKey: ["members", { keyword: debouncedKeyword, roleFilter, statusFilter, page }],
     queryFn: () =>
       membersApi.list({
-        keyword: keyword.trim() || undefined,
+        keyword: debouncedKeyword || undefined,
         roleId: roleFilter || undefined,
         status: statusFilter || undefined,
         page,
@@ -421,9 +443,14 @@ export default function MembersPage() {
           });
         } catch (err) {
           if (isApiError(err) && err.code === "CHANNEL_ALREADY_BOUND") {
-            const transfer = window.confirm(
-              "部分消息渠道已被其他团队或成员占用，是否转移归属到该成员？（转移后该渠道消息将直达该成员私聊，不再进群聊）",
-            );
+            const transfer = await confirmAction.confirm({
+              testid: "confirm-transfer-message-channels",
+              title: "转移消息渠道归属",
+              description:
+                "部分消息渠道已被其他团队或成员占用，是否转移归属到该成员？转移后该渠道消息将直达该成员私聊，不再进群聊。",
+              confirmLabel: "转移归属",
+              danger: false,
+            });
             if (transfer) {
               await membersApi.bindMemberMessageChannels(editing.id, {
                 messageChannelIds,
@@ -441,9 +468,14 @@ export default function MembersPage() {
         } catch (err) {
           // 渠道已被其他团队/成员占用 → 询问是否转移归属
           if (isApiError(err) && err.code === "CHANNEL_ALREADY_BOUND") {
-            const transfer = window.confirm(
-              "部分通知渠道已被其他团队或成员占用，是否转移归属到该成员？",
-            );
+            const transfer = await confirmAction.confirm({
+              testid: "confirm-transfer-notification-channels",
+              title: "转移通知渠道归属",
+              description:
+                "部分通知渠道已被其他团队或成员占用，是否转移归属到该成员？",
+              confirmLabel: "转移归属",
+              danger: false,
+            });
             if (transfer) {
               await membersApi.bindNotificationChannels(editing.id, {
                 notificationChannelIds: channelIds,
@@ -553,7 +585,15 @@ export default function MembersPage() {
         {membersQuery.isPending ? (
           <div style={{ padding: space.xl, textAlign: "center", color: neutral[500], fontSize: fontSize.sm }}>加载中…</div>
         ) : items.length === 0 ? (
-          <EmptyState title="还没有成员" description="先新建成员，再在创建群聊时从成员库中选择" />
+          filterActive ? (
+            <EmptyState
+              title="没有匹配的成员"
+              description="当前搜索或筛选条件下没有成员，换个条件再试试"
+              action={<PrimaryButton variant="outline" onClick={resetFilters}>清除筛选</PrimaryButton>}
+            />
+          ) : (
+            <EmptyState title="还没有成员" description="先新建成员，再在创建群聊时从成员库中选择" />
+          )
         ) : (
           items.map((member) => {
             const roleKey = toRoleKey(member.role?.key);
@@ -807,8 +847,16 @@ export default function MembersPage() {
                   <button
                     type="button"
                     disabled={resetSessionMutation.isPending}
-                    onClick={() => {
-                      if (window.confirm(`确认重置成员「${editing.name}」的全局会话？消息/记忆不受影响。`)) resetSessionMutation.mutate(editing);
+                    onClick={async () => {
+                      if (
+                        await confirmAction.confirm({
+                          testid: "confirm-reset-member-global-session",
+                          title: "重置全局会话",
+                          description: `确认重置成员「${editing.name}」的全局会话？消息/记忆不受影响。`,
+                          confirmLabel: "重置",
+                        })
+                      )
+                        resetSessionMutation.mutate(editing);
                     }}
                     style={{ alignSelf: "flex-start", padding: "4px 12px", borderRadius: radius.md, border: "1px solid rgba(220,38,38,0.45)", backgroundColor: "var(--color-surface)", color: "var(--color-danger-text)", fontSize: fontSize.xs, fontWeight: 600, cursor: "pointer", fontFamily: fontFamily.body }}
                   >
@@ -970,6 +1018,8 @@ export default function MembersPage() {
           </form>
         </div>
       )}
+
+      {confirmAction.dialog}
 
       {resetTarget && (
         <ConfirmDialog

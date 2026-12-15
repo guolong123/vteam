@@ -1,3 +1,5 @@
+"use client";
+
 /**
  * NavTopBar：浅色顶栏（面包屑 + 居中 Cmd+K 触发框 + 右用户头像）
  *
@@ -5,7 +7,7 @@
  * 结构 / 样式 / data-testid 与原型一致；token 引用统一走 src/theme/tokens.ts。
  * 处于文档流（非浮层），height 60 固定。
  */
-import type { CSSProperties, ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { neutral, space, radius, fontSize, fontFamily, shadow } from "@/src/theme/tokens";
 import { Icon } from "@/src/components/ui/icon";
 
@@ -48,6 +50,11 @@ export function NavTopBar({
 }: NavTopBarProps) {
   const hasBreadcrumb = !!breadcrumb && breadcrumb.length > 0;
   const initials = userName.slice(0, 1);
+  const [isMac, setIsMac] = useState(false);
+  useEffect(() => {
+    setIsMac(/Mac|iPhone|iPad/.test(navigator.platform || ""));
+  }, []);
+  const shortcutLabel = isMac ? "⌘K" : "Ctrl K";
   return (
     <header
       data-testid="topbar"
@@ -127,7 +134,7 @@ export function NavTopBar({
       <button
         type="button"
         data-testid="cmdk-trigger"
-        aria-label="打开命令面板（⌘K）"
+        aria-label={`打开命令面板（${shortcutLabel}）`}
         onClick={onCmdKClick}
         style={{
           display: "flex",
@@ -155,7 +162,7 @@ export function NavTopBar({
             textOverflow: "ellipsis",
           }}
         >
-          搜索或输入命令…
+          输入命令或页面名…
         </span>
         <span
            aria-hidden
@@ -169,7 +176,7 @@ export function NavTopBar({
              borderRadius: radius.sm,
            }}
          >
-           ⌘K
+           {shortcutLabel}
          </span>
       </button>
 

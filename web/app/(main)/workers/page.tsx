@@ -178,6 +178,7 @@ function WorkerCard({
   const updateEntryVisible = worker.updateAvailable;
   /* 更新策略菜单：空闲更新 / 强制更新（强制跳过空闲判定，可能中断会话） */
   const [updateMenuOpen, setUpdateMenuOpen] = useState(false);
+  const [forceConfirmOpen, setForceConfirmOpen] = useState(false);
   const updateEntryDisabled = canSelfUpdate
     ? opsDisabled || dispatched
     : !canEdit;
@@ -204,6 +205,7 @@ function WorkerCard({
   };
 
   return (
+    <>
     <section
       data-testid="worker-card"
       data-worker-id={worker.id}
@@ -768,13 +770,7 @@ function WorkerCard({
               data-testid="worker-update-force"
               onClick={() => {
                 setUpdateMenuOpen(false);
-                if (
-                  window.confirm(
-                    "强制更新会立即下载并重启 worker，可能中断正在执行的会话。确定继续？",
-                  )
-                ) {
-                  onUpdate(worker.id, true);
-                }
+                setForceConfirmOpen(true);
               }}
               style={{
                 textAlign: "left",
@@ -870,6 +866,21 @@ function WorkerCard({
         )}
       </div>
     </section>
+    <ConfirmDialog
+      open={forceConfirmOpen}
+      testid="confirm-worker-force-update"
+      title="强制更新 Worker"
+      description={`将立即下载新版本并重启节点「${worker.name || worker.id}」，可能中断正在执行的会话。确定继续？`}
+      confirmLabel="强制更新"
+      pendingLabel="下发中…"
+      submitting={isBusy}
+      onClose={() => setForceConfirmOpen(false)}
+      onConfirm={() => {
+        setForceConfirmOpen(false);
+        onUpdate(worker.id, true);
+      }}
+    />
+    </>
   );
 }
 

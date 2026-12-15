@@ -114,7 +114,7 @@ function RoleInstanceCard({
           {/* ROLE-first：岗位绑定（与 AgentRolesTab.describeDefaultSlot 同约定：外部如实显示；data-role-id 供 e2e 断言 role-only 提交） */}
           <div data-testid="role-binding" data-role-id={role.id} style={{ fontSize: fontSize.xs, color: neutral[500], marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>绑定：{bindingLabel}</div>
         </div>
-        <span role="checkbox" aria-checked={enabled} data-testid="role-toggle" onClick={() => onToggleRole(role)} style={{ width: 20, height: 20, borderRadius: radius.sm, border: `1.5px solid ${enabled ? palette.color : neutral[300]}`, backgroundColor: enabled ? palette.color : "var(--color-surface)", display: "inline-flex", alignItems: "center", justifyContent: "center", color: "#FFF", fontSize: fontSize.sm, fontWeight: 700, flexShrink: 0, cursor: "pointer" }}>{enabled ? "✓" : ""}</span>
+        <span role="checkbox" aria-checked={enabled} data-testid="role-toggle" tabIndex={0} aria-label={`启用${label}`} onClick={() => onToggleRole(role)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onToggleRole(role); } }} style={{ width: 20, height: 20, borderRadius: radius.sm, border: `1.5px solid ${enabled ? palette.color : neutral[300]}`, backgroundColor: enabled ? palette.color : "var(--color-surface)", display: "inline-flex", alignItems: "center", justifyContent: "center", color: "#FFF", fontSize: fontSize.sm, fontWeight: 700, flexShrink: 0, cursor: "pointer" }}>{enabled ? "✓" : ""}</span>
       </div>
       {enabled && (
         <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
@@ -292,7 +292,7 @@ export default function TeamNewPage() {
             <textarea id="team-desc" data-testid="team-desc-input" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="团队职责与协作范围（可选）" style={{ ...inputBase, resize: "none", lineHeight: 1.6 }} />
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: space.md }}>
-            <span role="switch" aria-checked={reuseSession} data-testid="reuse-session-toggle" onClick={() => setReuseSession(!reuseSession)} style={{ width: 40, height: 22, borderRadius: 11, border: "none", backgroundColor: reuseSession ? "var(--color-accent-text)" : neutral[300], position: "relative", flexShrink: 0, cursor: "pointer", transition: "background-color .2s" }}>
+            <span role="switch" aria-checked={reuseSession} data-testid="reuse-session-toggle" tabIndex={0} aria-label="会话复用" onClick={() => setReuseSession(!reuseSession)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setReuseSession(!reuseSession); } }} style={{ width: 40, height: 22, borderRadius: 11, border: "none", backgroundColor: reuseSession ? "var(--color-accent-text)" : neutral[300], position: "relative", flexShrink: 0, cursor: "pointer", transition: "background-color .2s" }}>
               <span style={{ position: "absolute", top: 2, left: reuseSession ? 20 : 2, width: 18, height: 18, borderRadius: "50%", backgroundColor: "var(--color-surface)", transition: "left .2s", boxShadow: shadow.sm }} />
             </span>
             <div style={{ display: "flex", flexDirection: "column" }}>

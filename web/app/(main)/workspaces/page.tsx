@@ -26,7 +26,7 @@ import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/lib/stores/authStore";
 import { isPlatformAdmin } from "@/lib/permissions";
-import { PageWindow, EmptyState } from "@/src/components/ui";
+import { ConfirmDialog, EmptyState, PageWindow } from "@/src/components/ui";
 import {
   neutral,
   radius,
@@ -256,6 +256,7 @@ export default function WorkspacesPage() {
   const [inviteUserId, setInviteUserId] = useState("");
   const [inviteRole, setInviteRole] = useState("member");
   const [busy, setBusy] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState<{ userId: string; name: string } | null>(null);
   // 操作反馈：固定右下角浮层（跨卡片操作也能立刻看到）
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(
     null,
@@ -872,7 +873,12 @@ export default function WorkspacesPage() {
                       type="button"
                       style={{ ...secondaryButton, color: "#B91C1C" }}
                       disabled={busy}
-                      onClick={() => handleRemove(m.userId)}
+                      onClick={() =>
+                        setRemoveTarget({
+                          userId: m.userId,
+                          name: m.user.displayName || m.user.username || m.userId,
+                        })
+                      }
                     >
                       移除
                     </button>
@@ -1002,6 +1008,24 @@ export default function WorkspacesPage() {
           技能 / 工具 / 模型目录在每个空间都可见且只读。
         </p>
       ) : null}
+
+      <ConfirmDialog
+        open={!!removeTarget}
+        testid="confirm-remove-workspace-member"
+        title="移除空间成员"
+        description={`确认将「${removeTarget?.name ?? ""}」移出当前工作空间？移除后该成员将无法访问本空间的团队、任务与产出物。`}
+        confirmLabel="移除"
+        pendingLabel="移除中…"
+        submitting={busy}
+        onClose={() => {
+          if (!busy) setRemoveTarget(null);
+        }}
+        onConfirm={async () => {
+          if (!removeTarget) return;
+          await handleRemove(removeTarget.userId);
+          setRemoveTarget(null);
+        }}
+      />
 
       {/* 操作反馈浮层：跨卡片操作（切换/邀请/迁移）都能立刻看到结果 */}
       {toast ? (

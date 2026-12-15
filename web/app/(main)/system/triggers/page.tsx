@@ -138,6 +138,20 @@ function recipientTextOf(item: TriggerItem): string {
   return item.display?.recipientLabel ?? ownerTextOf(item);
 }
 
+/** 触发器接口错误 → 面向用户的中文文案（不直接暴露内部错误码）。 */
+function triggerApiErrorText(err: unknown, fallback: string): string {
+  if (!isApiError(err)) return fallback;
+  const friendly: Record<string, string> = {
+    TRIGGER_SYSTEM_READONLY: "系统内置触发器不可取消",
+    TRIGGER_FORBIDDEN: "当前账号没有权限执行该操作",
+    TRIGGER_NOT_FOUND: "触发器不存在或已被删除，请刷新列表后重试",
+    TRIGGER_TEAM_SCOPE_REQUIRED: "请先选择团队范围后再操作",
+    TRIGGER_INVALID_STATE: "当前状态不支持该操作，请刷新列表后重试",
+    TRIGGER_ALREADY_TERMINAL: "触发器已结束，无需再次取消",
+  };
+  return friendly[err.code] ?? err.message ?? fallback;
+}
+
 /** GET /triggers 分页响应。 */
 interface TriggersResponse {
   items: TriggerItem[];
@@ -599,7 +613,7 @@ function TriggerDetailDrawer({
   );
 }
 
-/* ------------------------------ 新建定时任务对话框 ------------------------------ */
+/* ------------------------------ 新建触发器对话框 ------------------------------ */
 
 type RepeatMode = "once" | "daily" | "weekly" | "hours" | "minutes";
 
@@ -723,9 +737,7 @@ function CreateScheduleDialog({
       onCreated(hook);
     },
     onError: (err) => {
-      setError(
-        isApiError(err) ? `${err.code}：${err.message}` : "创建失败，请重试",
-      );
+      setError(triggerApiErrorText(err, "创建失败，请稍后重试"));
     },
   });
 
@@ -768,7 +780,7 @@ function CreateScheduleDialog({
               flex: 1,
             }}
           >
-            新建定时任务
+            新建触发器
           </span>
           <button
             type="button"
@@ -972,7 +984,7 @@ function CreateScheduleDialog({
                   : 1,
             }}
           >
-            {mutation.isPending ? "创建中…" : "创建定时任务"}
+            {mutation.isPending ? "创建中…" : "创建触发器"}
           </button>
         </div>
       </div>
@@ -1151,7 +1163,7 @@ export default function TriggersPage() {
     setPage(1);
   }, [kindTab, sourceFilter, teamId]);
 
-  /* ---------- 新建定时任务对话框 ---------- */
+  /* ---------- 新建触发器对话框 ---------- */
   const [createOpen, setCreateOpen] = useState(false);
 
   /* ---------- 客户端过滤模式：机制分类 / 来源 / 关键字跨 kind，取回全量再过滤 ---------- */
@@ -1184,14 +1196,34 @@ export default function TriggersPage() {
         page: clientFilterActive ? 1 : page,
       },
     ],
-    queryFn: () =>
-      api.get<TriggersResponse>("/triggers", {
-        query: {
-          ...(teamId ? { teamId } : {}),
-          page: clientFilterActive ? 1 : page,
-          pageSize: clientFilterActive ? FETCH_ALL_SIZE : PAGE_SIZE,
-        },
-      }),
+    queryFn: async () => {
+      const scope = teamId ? { teamId } : {};
+      if (!clientFilterActive) {
+        return api.get<TriggersResponse>("/triggers", {
+          query: { ...scope, page, pageSize: PAGE_SIZE },
+        });
+      }
+      // 客户端过滤需要全量数据：按页拉全（单页上限 100），避免只过滤前 100 条造成漏项和错误总数。
+      const first = await api.get<TriggersResponse>("/triggers", {
+        query: { ...scope, page: 1, pageSize: FETCH_ALL_SIZE },
+      });
+      const total = first.total ?? first.items.length;
+      if (first.items.length >= total) {
+        return { ...first, items: first.items, total: first.items.length, page: 1 };
+      }
+      let items = [...first.items];
+      let pageNo = 2;
+      while (items.length < total && pageNo <= 50) {
+        const next = await api.get<TriggersResponse>("/triggers", {
+          query: { ...scope, page: pageNo, pageSize: FETCH_ALL_SIZE },
+        });
+        const chunk = next.items ?? [];
+        if (chunk.length === 0) break;
+        items = items.concat(chunk);
+        pageNo += 1;
+      }
+      return { ...first, items, total: items.length, page: 1 };
+    },
     enabled: !!token && !isEventTab && !needsTeamScope,
     refetchInterval: POLL_INTERVAL_MS,
   });
@@ -1281,11 +1313,6 @@ export default function TriggersPage() {
   /* ---------- 取消 ---------- */
   const [cancelTarget, setCancelTarget] = useState<TriggerItem | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
-  useEffect(() => {
-    if (!cancelError) return;
-    const timer = setTimeout(() => setCancelError(null), 5000);
-    return () => clearTimeout(timer);
-  }, [cancelError]);
 
   const cancelMutation = useMutation({
     mutationFn: (id: string) => api.delete<TriggerItem>(`/triggers/${id}`),
@@ -1295,10 +1322,7 @@ export default function TriggersPage() {
       setCancelError(null);
     },
     onError: (err) => {
-      // 服务端错误码/文案原样展示（如 TRIGGER_SYSTEM_READONLY / TRIGGER_FORBIDDEN / TRIGGER_NOT_FOUND）
-      setCancelError(
-        isApiError(err) ? `${err.code}：${err.message}` : "取消失败，请重试",
-      );
+      setCancelError(triggerApiErrorText(err, "取消失败，请稍后重试"));
     },
   });
 
@@ -1347,7 +1371,7 @@ export default function TriggersPage() {
             testid="trigger-create-open"
             onClick={() => setCreateOpen(true)}
           >
-            ＋ 新建定时任务
+            ＋ 新建触发器
           </Button>
           <div
             style={{
@@ -1473,9 +1497,7 @@ export default function TriggersPage() {
           >
             {isScopeError
               ? "当前账号需要按团队范围查看，请在上方选择团队后再试。"
-              : isApiError(triggersQuery.error)
-                ? `${triggersQuery.error.code}：${triggersQuery.error.message}`
-                : "加载触发器列表失败"}
+              : triggerApiErrorText(triggersQuery.error, "加载触发器列表失败")}
           </div>
           <button
             type="button"
@@ -1739,7 +1761,7 @@ export default function TriggersPage() {
         </>
       )}
 
-      {/* 取消失败提示（服务端错误码原样展示） */}
+      {/* 取消失败提示（保持可见直到用户关闭，不自动消失） */}
       {cancelError && (
         <div
           data-testid="trigger-cancel-error"
@@ -1759,7 +1781,24 @@ export default function TriggersPage() {
           <span aria-hidden style={{ fontWeight: 700 }}>
             !
           </span>
-          {cancelError}
+          <span style={{ flex: 1 }}>{cancelError}</span>
+          <button
+            type="button"
+            data-testid="trigger-cancel-error-close"
+            aria-label="关闭错误提示"
+            onClick={() => setCancelError(null)}
+            style={{
+              border: "none",
+              background: "transparent",
+              color: "inherit",
+              cursor: "pointer",
+              fontSize: fontSize.md,
+              lineHeight: 1,
+              padding: 0,
+            }}
+          >
+            ×
+          </button>
         </div>
       )}
 

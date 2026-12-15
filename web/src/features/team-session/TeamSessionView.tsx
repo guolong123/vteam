@@ -54,7 +54,7 @@ import type {
   RealtimeQuestionEvent,
   SessionUpdatedEvent,
 } from "@/hooks/use-realtime";
-import { AgentAvatar, ChatBubble, MessageInput } from "@/src/components/ui";
+import { AgentAvatar, ChatBubble, ConfirmDialog, MessageInput } from "@/src/components/ui";
 import type { MessageInputHandle } from "@/src/components/ui/message-input";
 import { useFileDrop } from "@/hooks/use-file-drop";
 import type {
@@ -552,12 +552,14 @@ export function TeamSessionView({
   const organizing = organizeMode ?? false;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [organizeError, setOrganizeError] = useState<string | null>(null);
-  const [clearAllChecked, setClearAllChecked] = useState(false);
+  const [confirmDeleteSelected, setConfirmDeleteSelected] = useState(false);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
   useEffect(() => {
     if (!organizing) {
       setSelectedIds(new Set());
       setOrganizeError(null);
-      setClearAllChecked(false);
+      setConfirmDeleteSelected(false);
+      setConfirmClearAll(false);
     }
   }, [organizing]);
 
@@ -580,13 +582,16 @@ export function TeamSessionView({
       dropMessagesFromCache(selectedIds);
       setSelectedIds(new Set());
       setOrganizeError(null);
+      setConfirmDeleteSelected(false);
       setNotice({ kind: "success", text: `已删除 ${res.deleted} 条消息` });
       void queryClient.invalidateQueries({
         queryKey: ["channel", channelId, "messages"],
       });
     },
-    onError: (err) =>
-      setOrganizeError(isApiError(err) ? err.message : "删除失败"),
+    onError: (err) => {
+      setConfirmDeleteSelected(false);
+      setOrganizeError(isApiError(err) ? err.message : "删除失败");
+    },
   });
 
   /** 清空整个群聊历史：消息 + 该团队各 Agent 在 vteam 的会话（只删不建、不动私聊）。 */
@@ -594,7 +599,7 @@ export function TeamSessionView({
     mutationFn: () => messagesApi.clearAll(channelId),
     onSuccess: (res) => {
       setSelectedIds(new Set());
-      setClearAllChecked(false);
+      setConfirmClearAll(false);
       setOrganizeError(null);
       setNotice({
         kind: "success",
@@ -618,8 +623,8 @@ export function TeamSessionView({
       onOrganizeModeChange?.(false);
     },
     onError: (err) => {
+      setConfirmClearAll(false);
       setOrganizeError(isApiError(err) ? err.message : "清空失败");
-      setClearAllChecked(false);
     },
   });
 
@@ -3111,15 +3116,7 @@ export function TeamSessionView({
                   disabled={
                     selectedIds.size === 0 || deleteSelectedMut.isPending
                   }
-                  onClick={() => {
-                    if (
-                      !window.confirm(
-                        `确定物理删除选中的 ${selectedIds.size} 条消息？此操作不可恢复。`,
-                      )
-                    )
-                      return;
-                    deleteSelectedMut.mutate();
-                  }}
+                  onClick={() => setConfirmDeleteSelected(true)}
                   style={{
                     padding: `${space.xs}px ${space.md}px`,
                     borderRadius: radius.pill,
@@ -3136,50 +3133,28 @@ export function TeamSessionView({
                 >
                   删除选中
                 </button>
-                <label
+                <button
+                  type="button"
+                  data-testid="session-organize-clear-all"
+                  disabled={clearAllMut.isPending}
+                  onClick={() => setConfirmClearAll(true)}
                   style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 4,
-                    fontSize: fontSize.xs,
+                    padding: `${space.xs}px ${space.md}px`,
+                    borderRadius: radius.pill,
+                    border: "1px solid color-mix(in srgb, var(--color-danger-text) 35%, transparent)",
+                    backgroundColor: "transparent",
                     color: "var(--color-danger-text)",
-                    whiteSpace: "nowrap",
                     cursor: clearAllMut.isPending ? "default" : "pointer",
+                    fontSize: fontSize.xs,
+                    fontWeight: 500,
+                    fontFamily: fontFamily.body,
+                    whiteSpace: "nowrap",
                   }}
                 >
-                  <input
-                    type="checkbox"
-                    data-testid="session-organize-clear-all"
-                    checked={clearAllChecked}
-                    disabled={clearAllMut.isPending}
-                    onChange={(e) => {
-                      if (!e.target.checked) {
-                        setClearAllChecked(false);
-                        return;
-                      }
-                      const ok = window.confirm(
-                        [
-                          "确认清空整个群聊历史？",
-                          "",
-                          "• 删除该群全部消息（物理删除，不可恢复）",
-                          "• 删除该团队各 Agent 在 vteam 的会话记录（轮次一并删除，只删不建）",
-                          "• 不影响成员私聊，也不删除 opencode 侧会话",
-                          "",
-                          "此操作不可撤销。",
-                        ].join("\n"),
-                      );
-                      if (!ok) {
-                        setClearAllChecked(false);
-                        return;
-                      }
-                      setClearAllChecked(true);
-                      clearAllMut.mutate();
-                    }}
-                  />
                   {clearAllMut.isPending
                     ? "清空中…"
                     : "清理所有（群聊 + 各 Agent 会话）"}
-                </label>
+                </button>
                 <span
                   style={{
                     fontSize: fontSize.xs,
@@ -4020,6 +3995,33 @@ export function TeamSessionView({
             );
           }}
           onSubmit={handleQuestionSubmit}
+        />
+
+        <ConfirmDialog
+          open={confirmDeleteSelected}
+          testid="confirm-delete-selected-messages"
+          title="删除选中消息"
+          description={`确认物理删除选中的 ${selectedIds.size} 条消息？此操作不可恢复。`}
+          confirmLabel="删除选中"
+          pendingLabel="删除中…"
+          submitting={deleteSelectedMut.isPending}
+          onClose={() => {
+            if (!deleteSelectedMut.isPending) setConfirmDeleteSelected(false);
+          }}
+          onConfirm={() => deleteSelectedMut.mutate()}
+        />
+        <ConfirmDialog
+          open={confirmClearAll}
+          testid="confirm-clear-all-messages"
+          title="清理所有群聊消息"
+          description="将物理删除该群全部消息，并删除该团队各 Agent 在 vteam 的会话记录（轮次一并删除，只删不建）；不影响成员私聊，也不删除 opencode 侧会话。此操作不可恢复。"
+          confirmLabel="清理所有"
+          pendingLabel="清空中…"
+          submitting={clearAllMut.isPending}
+          onClose={() => {
+            if (!clearAllMut.isPending) setConfirmClearAll(false);
+          }}
+          onConfirm={() => clearAllMut.mutate()}
         />
 
         {/* 拖入文件提示层：仅文件拖拽时出现，pointerEvents=none 不挡住 drop 命中测试 */}

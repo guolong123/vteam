@@ -467,7 +467,7 @@ export default function TeamDetailPage() {
           <span data-testid="reuse-desc" style={{ fontSize: fontSize.xs, color: neutral[500], flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {team.reuseSession ? "默认保留：会话跨任务延续，适合连续迭代" : "每任务新会话：历史隔离，适合强隔离场景"}
           </span>
-          <span role="switch" aria-checked={team.reuseSession} data-testid="reuse-toggle" onClick={handleToggleReuse} style={{ width: 36, height: 20, borderRadius: 10, backgroundColor: team.reuseSession ? "var(--color-accent-text)" : neutral[300], position: "relative", cursor: "pointer", flexShrink: 0 }}>
+          <span role="switch" aria-checked={team.reuseSession} data-testid="reuse-toggle" tabIndex={0} aria-label="会话复用（记忆开关）" onClick={handleToggleReuse} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handleToggleReuse(); } }} style={{ width: 36, height: 20, borderRadius: 10, backgroundColor: team.reuseSession ? "var(--color-accent-text)" : neutral[300], position: "relative", cursor: "pointer", flexShrink: 0 }}>
             <span style={{ position: "absolute", top: 2, left: team.reuseSession ? 18 : 2, width: 16, height: 16, borderRadius: "50%", backgroundColor: "#FFF", transition: "left .2s" }} />
           </span>
         </div>

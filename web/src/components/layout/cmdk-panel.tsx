@@ -290,8 +290,8 @@ export function CmdKPanel({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="搜索或输入命令…"
-            aria-label="搜索命令"
+            placeholder="输入命令或页面名…"
+            aria-label="筛选命令或页面"
             style={{
               flex: 1,
               minWidth: 0,
@@ -354,7 +354,7 @@ export function CmdKPanel({
                 textAlign: "center",
               }}
             >
-              无匹配命令
+              没有匹配的命令或页面
             </div>
           ) : (
             groups.map((g) => (

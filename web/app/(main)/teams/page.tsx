@@ -4,7 +4,7 @@
  * 团队与成员 · 团队 Tab（列表 + 右侧详情/编辑抽屉）
  * 与成员库共用同一入口：顶部 Tab 切换「团队 / 成员」，团队用列表展示。
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { teamsApi, type TeamDto } from "@/src/api/teams";
@@ -54,6 +54,7 @@ export default function TeamsPage() {
   const readOnlyView = useReadOnlyView();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<TeamDto | null>(null);
   const [form, setForm] = useState({ name: "", description: "", reuseSession: true, mainAgentMemberId: "" });
@@ -63,9 +64,18 @@ export default function TeamsPage() {
   /** 有执行中任务 → 二次确认强制删除的目标团队。 */
   const [forceTarget, setForceTarget] = useState<TeamDto | null>(null);
 
+  // 搜索防抖 300ms：避免每敲一个字符就发一次列表请求
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
   const teamsQuery = useQuery({
-    queryKey: ["teams", "list", page, search],
-    queryFn: () => teamsApi.list({ page, pageSize: PAGE_SIZE, name: search.trim() || undefined }),
+    queryKey: ["teams", "list", page, debouncedSearch],
+    queryFn: () => teamsApi.list({ page, pageSize: PAGE_SIZE, name: debouncedSearch || undefined }),
   });
   const items = teamsQuery.data?.items ?? [];
   const total = teamsQuery.data?.total ?? 0;
@@ -165,22 +175,35 @@ export default function TeamsPage() {
         {teamsQuery.isPending ? (
           <div style={{ padding: space.xl, textAlign: "center", color: neutral[500], fontSize: fontSize.sm }}>加载中…</div>
         ) : items.length === 0 ? (
-          <EmptyState
-            title="还没有团队"
-            description={
-              readOnlyView
-                ? `当前为管理员只读视图「${readOnlyView.name}」，不可创建团队`
-                : "创建第一个团队，邀请成员与 Agent 开始协作"
-            }
-            icon={<Icon name="teams" size={24} strokeWidth={1.5} />}
-            action={
-              readOnlyView ? undefined : (
-                <PrimaryButton onClick={() => router.push("/teams/new")}>
-                  ＋ 新建团队
+          debouncedSearch ? (
+            <EmptyState
+              title="没有匹配的团队"
+              description={`未找到名称包含「${debouncedSearch}」的团队，换个关键词试试`}
+              icon={<Icon name="teams" size={24} strokeWidth={1.5} />}
+              action={
+                <PrimaryButton variant="outline" onClick={() => setSearch("")}>
+                  清除搜索
                 </PrimaryButton>
-              )
-            }
-          />
+              }
+            />
+          ) : (
+            <EmptyState
+              title="还没有团队"
+              description={
+                readOnlyView
+                  ? `当前为管理员只读视图「${readOnlyView.name}」，不可创建团队`
+                  : "创建第一个团队，邀请成员与 Agent 开始协作"
+              }
+              icon={<Icon name="teams" size={24} strokeWidth={1.5} />}
+              action={
+                readOnlyView ? undefined : (
+                  <PrimaryButton onClick={() => router.push("/teams/new")}>
+                    ＋ 新建团队
+                  </PrimaryButton>
+                )
+              }
+            />
+          )
         ) : (
           <div style={{ minHeight: 0, overflowY: "auto" }}>
           {items.map((team) => {
