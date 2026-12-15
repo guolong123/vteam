@@ -337,7 +337,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       style={{ height: "100vh", display: "flex", flexDirection: "column", position: "relative", backgroundColor: neutral[50], ...baseFont }}
     >
       {/* 跳转链接：键盘用户跳到主内容区 */}
-      <a href="#app-main-content" className="skip-link" style={{ position: "absolute", left: -9999, top: 0, zIndex: 100, padding: "8px 16px", background: "#0D9488", color: "#fff", fontSize: 14, fontWeight: 500, borderRadius: "0 0 8px 0", textDecoration: "none" }} onFocus={(e) => { (e.currentTarget as HTMLElement).style.left = "0"; }} onBlur={(e) => { (e.currentTarget as HTMLElement).style.left = "-9999px"; }}>跳到主内容</a>
+      <a href="#app-main-content" className="skip-link" style={{ position: "absolute", left: -9999, top: 0, zIndex: 100, padding: "8px 16px", background: "var(--color-primary)", color: "#fff", fontSize: 14, fontWeight: 500, borderRadius: "0 0 8px 0", textDecoration: "none" }} onFocus={(e) => { (e.currentTarget as HTMLElement).style.left = "0"; }} onBlur={(e) => { (e.currentTarget as HTMLElement).style.left = "-9999px"; }}>跳到主内容</a>
 
       {/* 顶栏（文档流顶部） */}
       <NavTopBar

@@ -172,10 +172,10 @@ export function ExternalUserConversation({ userId }: { userId: string }) {
             <span
               style={{
                 flexShrink: 0,
-                fontSize: 10,
+                fontSize: 12,
                 color: "var(--color-accent-text)",
-                backgroundColor: "rgba(13,148,136,0.10)",
-                border: "1px solid rgba(13,148,136,0.22)",
+                backgroundColor: "color-mix(in srgb, var(--color-primary) 10%, transparent)",
+                border: "1px solid color-mix(in srgb, var(--color-primary) 22%, transparent)",
                 borderRadius: radius.pill,
                 padding: "1px 8px",
               }}
@@ -196,7 +196,7 @@ export function ExternalUserConversation({ userId }: { userId: string }) {
           </div>
         </div>
         <span style={{ flex: 1 }} />
-        <span style={{ fontSize: fontSize.xs, color: neutral[400], whiteSpace: "nowrap" }}>
+        <span style={{ fontSize: fontSize.xs, color: neutral[500], whiteSpace: "nowrap" }}>
           {detail?.messageCount ?? 0} 条消息
           {detail && detail.groupCount > 0 ? ` · ${detail.groupCount} 个群聊` : ""}
         </span>
@@ -230,11 +230,11 @@ export function ExternalUserConversation({ userId }: { userId: string }) {
         }}
       >
         {messagesQuery.isPending ? (
-          <div style={{ color: neutral[400], fontSize: fontSize.sm }}>
+          <div style={{ color: neutral[500], fontSize: fontSize.sm }}>
             加载消息中…
           </div>
         ) : messages.length === 0 ? (
-          <div style={{ margin: "auto", color: neutral[400], fontSize: fontSize.sm }}>
+          <div style={{ margin: "auto", color: neutral[500], fontSize: fontSize.sm }}>
             {messagesQuery.isError
               ? `消息加载失败：${errorText(messagesQuery.error)}`
               : "该外部用户还没有可回看的消息"}
@@ -281,8 +281,8 @@ export function ExternalUserConversation({ userId }: { userId: string }) {
               >
                 <span
                   style={{
-                    fontSize: 10,
-                    color: neutral[400],
+                    fontSize: 12,
+                    color: neutral[500],
                     paddingLeft: 2,
                     fontFamily: fontFamily.body,
                   }}

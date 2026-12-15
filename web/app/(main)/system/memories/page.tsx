@@ -142,9 +142,9 @@ const LEVEL_META: Record<
   },
   role: {
     label: "角色",
-    color: "#0D9488",
+    color: "var(--color-primary)",
     bg: "var(--color-accent-soft)",
-    border: "rgba(13,148,136,0.26)",
+    border: "color-mix(in srgb, var(--color-primary) 26%, transparent)",
   },
   global: {
     label: "全局",
@@ -219,9 +219,9 @@ const DRAWER_BODY_MAX_H = 420;
 /** 单卡片主题标签最多渲染个数，超出折叠为 +N。 */
 const MAX_TOPIC_TAGS = 6;
 /** 自动注入开关主色（与 LEVEL_META.role 同源的品牌青）。 */
-const INJECT_ON = "#0D9488";
+const INJECT_ON = "var(--color-primary)";
 /** 自动注入开关「关」态轨道（同色 0.22 透明度）。 */
-const INJECT_OFF_TRACK = "rgba(13,148,136,0.22)";
+const INJECT_OFF_TRACK = "color-mix(in srgb, var(--color-primary) 22%, transparent)";
 /** 行内操作按钮（恢复 / 归档 / 永久删除）：中性描边小号胶囊。 */
 const ACTION_BTN: CSSProperties = {
   padding: `2px ${space.sm + 2}px`,
@@ -334,7 +334,7 @@ function lastUsedText(memory: MemoryItem): string | null {
 const cardCss = `
 .mem-card { transition: box-shadow .15s ease, border-color .15s ease, transform .15s ease; }
 .mem-card:hover { box-shadow: ${shadow.md}; transform: translateY(-2px); }
-.mem-open:focus-visible { box-shadow: inset 0 0 0 2px ${neutral[400]}; }
+.mem-open:focus-visible { box-shadow: inset 0 0 0 2px ${neutral[500]}; }
 `;
 
 /* ================================ 通用小组件 ================================ */
@@ -483,8 +483,8 @@ function RefCountBadge({ memory }: { memory: MemoryItem }) {
         padding: `${space.xs}px ${space.sm}px`,
         borderRadius: radius.pill,
         backgroundColor: hot ? "var(--color-accent-soft)" : neutral[100],
-        border: `1px solid ${hot ? "rgba(13,148,136,0.22)" : neutral[200]}`,
-        color: hot ? INJECT_ON : neutral[400],
+        border: `1px solid ${hot ? "color-mix(in srgb, var(--color-primary) 22%, transparent)" : neutral[200]}`,
+        color: hot ? INJECT_ON : neutral[500],
         fontSize: fontSize.xs,
         fontWeight: 500,
         lineHeight: 1.4,
@@ -606,9 +606,9 @@ function AutoInjectSwitch({
     >
       <span
         style={{
-          fontSize: 10,
+          fontSize: 12,
           fontWeight: 500,
-          color: on ? INJECT_ON : neutral[400],
+          color: on ? INJECT_ON : neutral[500],
           whiteSpace: "nowrap",
         }}
       >
@@ -897,7 +897,7 @@ function MemoryCard({
             gap: space.xs,
             flexWrap: "wrap",
             fontSize: fontSize.xs,
-            color: neutral[400],
+            color: neutral[500],
             lineHeight: 1.6,
           }}
         >
@@ -1005,7 +1005,7 @@ function MemoryDetailDrawer({
     gap: space.xs,
     wordBreak: "break-word",
   };
-  const metaKey: CSSProperties = { color: neutral[400], flexShrink: 0 };
+  const metaKey: CSSProperties = { color: neutral[500], flexShrink: 0 };
   const merged = !!memory.mergedIntoId;
 
   return (
@@ -1061,7 +1061,7 @@ function MemoryDetailDrawer({
             <div
               style={{
                 fontSize: fontSize.xs,
-                color: neutral[400],
+                color: neutral[500],
                 fontFamily: fontFamily.mono,
               }}
             >
@@ -1217,7 +1217,7 @@ function MemoryDetailDrawer({
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
-            <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+            <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
               级别/范围
             </span>
             <LevelBadge level={memory.level} />
@@ -1267,7 +1267,7 @@ function MemoryDetailDrawer({
           }}
         >
           {archived ? (
-            <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+            <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
               该记忆已归档，不参与注入与检索
             </span>
           ) : (
@@ -1420,7 +1420,7 @@ function ScopeEditDialog({
     fontSize: fontSize.md,
     fontFamily: fontFamily.body,
   };
-  const fieldLabel: CSSProperties = { fontSize: fontSize.xs, color: neutral[400] };
+  const fieldLabel: CSSProperties = { fontSize: fontSize.xs, color: neutral[500] };
   const dialogError: CSSProperties = {
     fontSize: fontSize.sm,
     color: "var(--color-danger-text)",
@@ -1601,13 +1601,13 @@ function ScopeEditDialog({
               padding: `${space.sm + 1}px ${space.lg}px`,
               borderRadius: radius.pill,
               border: "none",
-              backgroundColor: "#0D9488",
+              backgroundColor: "var(--color-primary)",
               color: "#FFFFFF",
               fontSize: fontSize.md,
               fontWeight: 500,
               cursor: submitting || !valid || !changed ? "default" : "pointer",
               opacity: submitting || !valid || !changed ? 0.6 : 1,
-              boxShadow: "0 6px 16px rgba(13,148,136,.3)",
+              boxShadow: "0 6px 16px color-mix(in srgb, var(--color-primary) 30%, transparent)",
               fontFamily: fontFamily.body,
             }}
           >
@@ -1858,7 +1858,7 @@ export default function MemoriesPage() {
     padding: `${space.sm}px ${space.md}px`,
     borderRadius: radius.md,
     backgroundColor: "var(--color-accent-soft)",
-    border: `1px solid rgba(13,148,136,0.22)`,
+    border: `1px solid color-mix(in srgb, var(--color-primary) 22%, transparent)`,
   };
 
   /* 宿主结构照 board 页（TaskDetailDrawer 同款）：外层 flex:1 + minHeight:0 + position:relative
@@ -1947,7 +1947,7 @@ export default function MemoriesPage() {
                 aria-hidden
                 style={{
                   fontSize: fontSize.lg,
-                  color: neutral[400],
+                  color: neutral[500],
                   lineHeight: 1,
                 }}
               >
@@ -1978,7 +1978,7 @@ export default function MemoriesPage() {
               data-testid="memories-loading"
               style={{
                 fontSize: fontSize.md,
-                color: neutral[400],
+                color: neutral[500],
                 padding: `${space.xxl}px 0`,
                 textAlign: "center",
               }}
@@ -2047,7 +2047,7 @@ export default function MemoriesPage() {
               {/* 计数 */}
               <div
                 data-testid="memories-count"
-                style={{ fontSize: fontSize.sm, color: neutral[400] }}
+                style={{ fontSize: fontSize.sm, color: neutral[500] }}
               >
                 共 {total} 条{archived ? "已归档" : "活跃"}记忆
               </div>

@@ -1,5 +1,7 @@
 "use client";
 
+import { Icon } from "@/src/components/ui/icon";
+
 /**
  * OpenCode 插件管理页。
  * GET /plugins 与写接口均要求平台管理员/当前空间管理员；导航与 AppShell
@@ -106,7 +108,7 @@ const workerStatusTheme: Record<
     mark: "◐",
     color: "var(--color-accent-text)",
     bg: "var(--color-accent-soft)",
-    border: "rgba(13,148,136,0.22)",
+    border: "color-mix(in srgb, var(--color-primary) 22%, transparent)",
   },
   active: {
     label: "已激活",
@@ -140,7 +142,7 @@ const workerStatusTheme: Record<
 
 const rowCss = `
   .plugin-row { transition: border-color .15s ease, box-shadow .15s ease; }
-  .plugin-row:hover { border-color: rgba(13,148,136,0.28); box-shadow: ${shadow.md}; }
+  .plugin-row:hover { border-color: color-mix(in srgb, var(--color-primary) 28%, transparent); box-shadow: ${shadow.md}; }
   @keyframes plugin-status-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 `;
 
@@ -186,7 +188,7 @@ function SourceBadge({ sourceType }: { sourceType: PluginSourceType }) {
         alignItems: "center",
         padding: `2px ${space.sm}px`,
         borderRadius: radius.pill,
-        border: "1px solid rgba(13,148,136,0.22)",
+        border: "1px solid color-mix(in srgb, var(--color-primary) 22%, transparent)",
         backgroundColor: "var(--color-accent-soft)",
         color: "var(--color-accent-text)",
         fontSize: fontSize.xs,
@@ -284,7 +286,7 @@ function WorkerStateCard({ state }: { state: PluginWorkerState }) {
         >
           {workerLabel}
         </span>
-        <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+        <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
           节点{state.workerStatus === "online" ? "在线" : state.workerStatus === "offline" ? "离线" : `：${state.workerStatus}`}
         </span>
         <span style={{ marginLeft: "auto" }}><WorkerStatusBadge status={state.status} /></span>
@@ -315,7 +317,7 @@ function WorkerStateCard({ state }: { state: PluginWorkerState }) {
         </div>
       )}
 
-      <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+      <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
         最后同步：{formatTime(state.lastSyncAt)}
       </div>
     </div>
@@ -386,7 +388,7 @@ function PluginRow({
             fontSize: fontSize.xl,
           }}
         >
-          ◈
+          <Icon name="plugins" size={20} />
         </span>
 
         <div style={{ flex: 1, minWidth: 220, display: "flex", flexDirection: "column", gap: space.xs }}>
@@ -452,7 +454,7 @@ function PluginRow({
       <div style={{ borderTop: `1px solid ${neutral[100]}`, paddingTop: space.md }}>
         <div style={{ display: "flex", alignItems: "center", gap: space.sm, marginBottom: space.sm }}>
           <span style={{ fontSize: fontSize.xs, fontWeight: 600, color: neutral[500] }}>Worker 状态</span>
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>{plugin.workerStates.length} 个节点</span>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>{plugin.workerStates.length} 个节点</span>
         </div>
         {plugin.workerStates.length > 0 ? (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: space.sm }}>
@@ -461,7 +463,7 @@ function PluginRow({
             ))}
           </div>
         ) : (
-          <div data-testid="plugin-worker-empty" style={{ padding: space.md, borderRadius: radius.md, backgroundColor: neutral[50], color: neutral[400], fontSize: fontSize.sm, textAlign: "center" }}>
+          <div data-testid="plugin-worker-empty" style={{ padding: space.md, borderRadius: radius.md, backgroundColor: neutral[50], color: neutral[500], fontSize: fontSize.sm, textAlign: "center" }}>
             暂无 Worker 状态，等待节点同步
           </div>
         )}
@@ -600,7 +602,7 @@ export default function PluginsPage() {
           <span data-testid="plugins-count" style={{ fontSize: fontSize.xs, color: neutral[500], backgroundColor: "var(--color-surface)", border: `1px solid ${neutral[200]}`, borderRadius: radius.pill, padding: "2px 10px", fontFamily: fontFamily.mono }}>
             {total} 个插件
           </span>
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
             {viewWorkspace ? "跨空间只读视图 · 管理操作已隐藏" : "按当前工作空间隔离 · 仅支持插件同步的新 OpenCode Worker"}
           </span>
           {canManage && (
@@ -619,7 +621,7 @@ export default function PluginsPage() {
           style={{
             padding: `${space.sm}px ${space.md}px`,
             borderRadius: radius.md,
-            border: `1px solid ${notice.kind === "error" ? "rgba(239,68,68,0.22)" : notice.kind === "success" ? "rgba(16,185,129,0.28)" : "rgba(13,148,136,0.22)"}`,
+            border: `1px solid ${notice.kind === "error" ? "rgba(239,68,68,0.22)" : notice.kind === "success" ? "rgba(16,185,129,0.28)" : "color-mix(in srgb, var(--color-primary) 22%, transparent)"}`,
             backgroundColor: notice.kind === "error" ? "var(--color-danger-soft)" : notice.kind === "success" ? "rgba(16,185,129,0.10)" : "var(--color-accent-soft)",
             color: notice.kind === "error" ? "var(--color-danger-text)" : notice.kind === "success" ? "#065F46" : "var(--color-accent-text)",
             fontSize: fontSize.sm,
@@ -726,7 +728,7 @@ export default function PluginsPage() {
           ) : items.length === 0 ? (
             <EmptyState
               testid="plugins-empty"
-              icon="◈"
+              icon={<Icon name="plugins" size={24} strokeWidth={1.5} />}
               title={filterActive ? "没有匹配的插件" : "还没有插件"}
               description={filterActive ? "请调整名称、来源或启停状态筛选条件" : "新建文件、npm 或 Git 来源的 OpenCode 插件"}
               action={filterActive
@@ -738,7 +740,7 @@ export default function PluginsPage() {
           ) : (
             <div data-testid="plugins-list" style={{ display: "flex", flexDirection: "column", gap: space.md }}>
               {pluginsQuery.isFetching && transientCount > 0 && (
-                <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>正在刷新 Worker 状态…</span>
+                <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>正在刷新 Worker 状态…</span>
               )}
               {items.map((plugin) => (
                 <PluginRow
@@ -759,7 +761,7 @@ export default function PluginsPage() {
 
           {!pluginsQuery.isPending && pluginsQuery.data && (
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: space.md, flexWrap: "wrap" }}>
-              <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+              <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                 第 {page} 页 · 共 {total} 个插件
               </span>
               <Pagination page={page} totalPages={totalPages} onPageChange={setPage} dataTestId="plugins-pagination" />

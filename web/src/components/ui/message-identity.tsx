@@ -61,7 +61,7 @@ export function MessageIdentity({
   //   头像，若这里不回落就会出现「头像是开发者色、旁边却没有角色标签」的割裂，
   //   且 `roleText[role]` 会取到 undefined（颜色不属于任何主题）。
   const roleTheme = role ? (roles[role] ?? roles.developer) : null;
-  const roleColor = role ? (roleText[role] ?? roleText.developer) : neutral[400];
+  const roleColor = role ? (roleText[role] ?? roleText.developer) : neutral[500];
   const display = authorRoleDisplay(author, roleTheme ? roleTheme.label : "");
   return (
     <div
@@ -76,7 +76,18 @@ export function MessageIdentity({
         ...style,
       }}
     >
-      <AgentAvatar role={role ?? "developer"} initials={initials} size="sm" dot={false} style={{ marginTop: 2 }} />
+      <AgentAvatar
+        role={role ?? "developer"}
+        initials={initials}
+        size="sm"
+        dot={false}
+        style={{
+          marginTop: 2,
+          boxShadow: roleTheme
+            ? `0 0 0 3px color-mix(in srgb, ${roleColor} 16%, transparent)`
+            : undefined,
+        }}
+      />
       <span
         style={{
           display: "inline-flex",
@@ -126,7 +137,7 @@ export function MessageIdentity({
                 backgroundColor: neutral[100],
                 border: `1px solid ${neutral[200]}`,
                 color: neutral[500],
-                fontSize: 10,
+                fontSize: 12,
                 fontWeight: 600,
                 lineHeight: 1.4,
                 whiteSpace: "nowrap",

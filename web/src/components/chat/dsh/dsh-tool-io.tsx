@@ -206,7 +206,7 @@ export function DshToolIO({ toolName, input, output }: DshToolIOProps) {
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       {command !== null ? (
         <div data-testid="dsh-tool-input">
-          <div style={{ opacity: 0.6, fontSize: 11, marginBottom: 2 }}>输入</div>
+          <div style={{ opacity: 0.6, fontSize: 12, marginBottom: 2 }}>输入</div>
           <div
             data-testid="dsh-tool-command"
             style={{
@@ -224,7 +224,7 @@ export function DshToolIO({ toolName, input, output }: DshToolIOProps) {
         </div>
       ) : inputEntries.length > 0 ? (
         <div data-testid="dsh-tool-input">
-          <div style={{ opacity: 0.6, fontSize: 11, marginBottom: 2 }}>输入</div>
+          <div style={{ opacity: 0.6, fontSize: 12, marginBottom: 2 }}>输入</div>
           <div
             style={{
               display: "flex",
@@ -252,7 +252,7 @@ export function DshToolIO({ toolName, input, output }: DshToolIOProps) {
 
       {outputView.kind === "image" ? (
         <div data-testid="dsh-tool-output">
-          <div style={{ opacity: 0.6, fontSize: 11, marginBottom: 2 }}>
+          <div style={{ opacity: 0.6, fontSize: 12, marginBottom: 2 }}>
             输出{outputView.meta.length > 0 ? ` · ${outputView.meta}` : ""}
           </div>
           <button
@@ -312,7 +312,7 @@ export function DshToolIO({ toolName, input, output }: DshToolIOProps) {
         </div>
       ) : outputView.text.length > 0 ? (
         <div data-testid="dsh-tool-output">
-          <div style={{ opacity: 0.6, fontSize: 11, margin: "0 0 2px" }}>输出</div>
+          <div style={{ opacity: 0.6, fontSize: 12, margin: "0 0 2px" }}>输出</div>
           {/* 专用视图（read/grep/bash/diff），解析不出来自动回退文本代码块 */}
           {/* 传**原始** output：专用视图要自己认 <type>file</type> 外壳 */}
           <DshToolBlocks name={toolName} input={input} output={output} />

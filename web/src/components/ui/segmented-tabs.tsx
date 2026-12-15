@@ -92,8 +92,8 @@ export function SegmentedTabs({
                 aria-hidden
                 style={{
                   fontSize: fontSize.xs,
-                  color: isActive ? "#0D9488" : neutral[400],
-                  backgroundColor: isActive ? "rgba(13,148,136,0.10)" : neutral[100],
+                  color: isActive ? "var(--color-primary)" : neutral[500],
+                  backgroundColor: isActive ? "color-mix(in srgb, var(--color-primary) 10%, transparent)" : neutral[100],
                   padding: "0 7px",
                   borderRadius: radius.pill,
                   lineHeight: "16px",

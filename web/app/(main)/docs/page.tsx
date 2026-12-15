@@ -50,6 +50,7 @@ import { useDeleteArtifact } from "@/src/features/docs-site/hooks";
 import { FilePreview, extractExtFromUrl } from "@/src/features/docs-site/file-preview";
 import { DocExportButtons } from "@/src/features/docs-site/doc-export-buttons";
 import { EmptyState, PageWindow } from "@/src/components/ui";
+import { Icon } from "@/src/components/ui/icon";
 import { ResizeHandle } from "@/src/components/teams/ResizeHandle";
 import { useResizableWidth } from "@/src/hooks/use-resizable";
 import {
@@ -67,10 +68,19 @@ import { formatDateTime } from "@/lib/datetime-format";
 
 const baseFont: CSSProperties = { fontFamily: fontFamily.body };
 
+/** 文档站团队选择页（无 teamId）交互样式 */
+const PICKER_CSS = `
+.docs-team-card { transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease; }
+.docs-team-card:hover { border-color: color-mix(in srgb, var(--color-primary) 38%, var(--color-border)); box-shadow: ${shadow.md}; transform: translateY(-1px); }
+.docs-team-card:hover .docs-team-chevron { color: var(--color-accent-text); transform: translateX(2px); }
+.docs-team-chevron { color: var(--color-neutral-500); transition: color .15s ease, transform .15s ease; }
+.docs-back-btn:hover { background: var(--color-neutral-50); color: var(--color-neutral-900); }
+`;
+
 /* ------------------------------ 原型面板（T14：旧任务页同款 dynamic ssr:false，首屏不进包） ------------------------------ */
 const PrototypePanel = dynamic(
   () => import("@/src/features/docs-site/prototype-panel").then((m) => m.PrototypePanel),
-  { ssr: false, loading: () => <div style={{ padding: space.xl, fontSize: fontSize.md, color: neutral[400], fontFamily: fontFamily.body }}>加载原型…</div> },
+  { ssr: false, loading: () => <div style={{ padding: space.xl, fontSize: fontSize.md, color: neutral[500], fontFamily: fontFamily.body }}>加载原型…</div> },
 );
 
 /* ------------------------------ 页面内扩展 token（不动 tokens.ts 基线） ------------------------------ */
@@ -85,7 +95,7 @@ const ARTIFACT_TYPE_THEME: Record<
   { color: string; bg: string; border: string }
 > = {
   text: { color: "#7C3AED", bg: "rgba(124,58,237,0.10)", border: "rgba(124,58,237,0.22)" },
-  doc: { color: "var(--color-accent-text)", bg: "rgba(13,148,136,0.10)", border: "rgba(13,148,136,0.22)" },
+  doc: { color: "var(--color-accent-text)", bg: "color-mix(in srgb, var(--color-primary) 10%, transparent)", border: "color-mix(in srgb, var(--color-primary) 22%, transparent)" },
   file: { color: "var(--color-success-text)", bg: "rgba(16,185,129,0.10)", border: "rgba(16,185,129,0.28)" },
 };
 
@@ -251,8 +261,8 @@ function CategoryBadge({ category }: { category: string | null }) {
         alignItems: "center",
         padding: `2px ${space.sm}px`,
         borderRadius: radius.sm,
-        backgroundColor: classified ? "rgba(13,148,136,0.10)" : neutral[100],
-        border: `1px solid ${classified ? "rgba(13,148,136,0.22)" : neutral[200]}`,
+        backgroundColor: classified ? "color-mix(in srgb, var(--color-primary) 10%, transparent)" : neutral[100],
+        border: `1px solid ${classified ? "color-mix(in srgb, var(--color-primary) 22%, transparent)" : neutral[200]}`,
         color: classified ? "var(--color-accent-text)" : neutral[500],
         fontSize: fontSize.xs,
         fontWeight: 500,
@@ -420,7 +430,7 @@ function VersionViewer({ artifactId, type, title, onClose }: VersionViewerProps)
           >
             <span aria-hidden style={{ color: neutral[300] }}>‹</span>
             {versions.length === 0 ? (
-              <span style={{ color: neutral[400] }}>…</span>
+              <span style={{ color: neutral[500] }}>…</span>
             ) : (
               versions.map((v) => {
                 const isActive = v.version === current;
@@ -492,7 +502,7 @@ function VersionViewer({ artifactId, type, title, onClose }: VersionViewerProps)
             {isApiError(detailError) ? detailError.message : "加载版本内容失败"}
           </div>
         ) : versionQuery.isPending ? (
-          <span style={{ color: neutral[400] }}>加载中…</span>
+          <span style={{ color: neutral[500] }}>加载中…</span>
         ) : versionQuery.data ? (
           <div
             ref={captureRef}
@@ -531,7 +541,7 @@ function VersionViewer({ artifactId, type, title, onClose }: VersionViewerProps)
           padding: `${space.md}px ${space.xl}px`,
           borderTop: `1px dashed ${neutral[200]}`,
           fontSize: fontSize.xs,
-          color: neutral[400],
+          color: neutral[500],
         }}
       >
         <span>
@@ -589,7 +599,7 @@ function DocTreeRow({ item, docSlug, active, onSelect, onDeleted }: DocTreeRowPr
         gap: space.sm,
         borderRadius: radius.md,
         border: `1px solid ${active ? roleText.product : neutral[200]}`,
-        backgroundColor: active ? "rgba(13,148,136,0.08)" : "var(--color-surface)",
+        backgroundColor: active ? "color-mix(in srgb, var(--color-primary) 8%, transparent)" : "var(--color-surface)",
         padding: `${space.sm}px ${space.md}px`,
         ...baseFont,
       }}
@@ -641,7 +651,7 @@ function DocTreeRow({ item, docSlug, active, onSelect, onDeleted }: DocTreeRowPr
               textOverflow: "ellipsis",
               whiteSpace: "nowrap",
               fontSize: fontSize.xs,
-              color: neutral[400],
+              color: neutral[500],
             }}
           >
             {item.taskName ?? ""}
@@ -1010,12 +1020,14 @@ export default function DocsUnifiedPage() {
       fill
       gap={space.sm}
       style={{
-        backgroundColor: neutral[100],
+        backgroundColor: teamId ? neutral[100] : "var(--color-bg)",
         padding: `${space.md}px ${space.lg}px`,
         ...baseFont,
       }}
     >
-      {/* 头部：团队名/文档站标题 + 内容页签 + 返回（页签内联，省掉一整行高度） */}
+      <style>{PICKER_CSS}</style>
+      {/* 头部（团队文档站视图）：团队名/文档站标题 + 内容页签 + 返回（页签内联，省掉一整行高度） */}
+      {teamId && (
       <div
         data-testid="docs-title"
         style={{
@@ -1050,7 +1062,7 @@ export default function DocsUnifiedPage() {
               </button>
               <button type="button" role="tab" aria-selected={tab === "protos"} data-testid="docs-tab-protos" data-active={tab === "protos" ? "true" : "false"} onClick={handleTabProtos} style={{ display: "flex", alignItems: "center", gap: 5, borderRadius: radius.sm, padding: "3px 10px", fontSize: fontSize.sm, fontWeight: 500, border: "none", fontFamily: fontFamily.body, transition: "background .15s, color .15s", cursor: "pointer", ...(tab === "protos" ? { backgroundColor: surface, color: neutral[900], boxShadow: "0 1px 2px rgba(15,23,42,.06)" } : { backgroundColor: "transparent", color: neutral[500] }) }}>
                 <svg viewBox="0 0 24 24" style={{ width: 13, height: 13 }} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>原型
-                {typeof protoCount === "number" && protoCount > 0 && <span style={{ borderRadius: radius.pill, backgroundColor: neutral[200], padding: "0 5px", fontSize: 10, fontWeight: 600, lineHeight: "14px", color: neutral[600] }}>{protoCount}</span>}
+                {typeof protoCount === "number" && protoCount > 0 && <span style={{ borderRadius: radius.pill, backgroundColor: neutral[200], padding: "0 5px", fontSize: 12, fontWeight: 600, lineHeight: "14px", color: neutral[600] }}>{protoCount}</span>}
               </button>
             </div>
           )}
@@ -1079,29 +1091,101 @@ export default function DocsUnifiedPage() {
           ← 返回
         </button>
       </div>
+      )}
 
       {/* 无 teamId → 团队选择器（不强制跳 /teams） */}
       {!urlReady || !userId ? (
-        <div data-testid="docs-loading" style={{ fontSize: fontSize.md, color: neutral[400], padding: `${space.xl}px 0` }}>
+        <div data-testid="docs-loading" style={{ fontSize: fontSize.md, color: neutral[500], padding: `${space.xl}px 0` }}>
           加载中…
         </div>
       ) : !teamId ? (
-        <div data-testid="docs-team-picker" style={{ display: "flex", flexDirection: "column", gap: space.md }}>
-          <div style={{ fontSize: fontSize.md, color: neutral[600] }}>选择一个团队查看其文档站</div>
+        <div style={{ width: "100%", maxWidth: 920, margin: "0 auto", display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
+          <div style={{ display: "flex", justifyContent: "flex-end" }}>
+            <button
+              type="button"
+              data-testid="docs-back"
+              onClick={handleDocsBack}
+              title="返回上一页"
+              className="docs-back-btn"
+              style={{
+                flexShrink: 0,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: space.xs,
+                padding: `${space.xs}px ${space.md}px`,
+                borderRadius: radius.md,
+                border: `1px solid ${neutral[200]}`,
+                backgroundColor: "var(--color-surface)",
+                color: neutral[700],
+                fontSize: fontSize.sm,
+                cursor: "pointer",
+                fontFamily: fontFamily.body,
+                whiteSpace: "nowrap",
+                transition: "background-color .15s ease, color .15s ease",
+              }}
+            >
+              <Icon name="arrow-left" size={14} />
+              返回
+            </button>
+          </div>
+
+          {/* 选择页头：图标 + 标题 + 说明（此前只有一行 13px 文案，缺乏页面主次） */}
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", padding: `${space.lg}px ${space.md}px ${space.xxl}px` }}>
+            <div
+              aria-hidden
+              style={{
+                width: 52,
+                height: 52,
+                borderRadius: radius.lg,
+                backgroundColor: "color-mix(in srgb, var(--color-primary) 8%, var(--color-surface))",
+                border: "1px solid color-mix(in srgb, var(--color-primary) 16%, transparent)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                color: "var(--color-accent-text)",
+              }}
+            >
+              <Icon name="file-text" size={24} strokeWidth={1.6} />
+            </div>
+            <div
+              data-testid="docs-title"
+              style={{
+                marginTop: space.lg,
+                fontFamily: fontFamily.display,
+                fontSize: 24,
+                fontWeight: 700,
+                color: neutral[900],
+                letterSpacing: "-.01em",
+              }}
+            >
+              文档站
+            </div>
+            <div style={{ marginTop: space.sm, fontSize: fontSize.md, color: neutral[500], lineHeight: 1.6 }}>
+              选择一个团队，查看其产出物文档与原型预览
+            </div>
+          </div>
+
           {teamsQuery.isPending ? (
-            <div style={{ fontSize: fontSize.md, color: neutral[400] }}>加载团队中…</div>
+            <div style={{ fontSize: fontSize.md, color: neutral[500], textAlign: "center" }}>加载团队中…</div>
           ) : teamsQuery.isError ? (
-            <div data-testid="docs-error" role="alert" style={{ fontSize: fontSize.md, color: "var(--color-danger-text)" }}>
+            <div data-testid="docs-error" role="alert" style={{ fontSize: fontSize.md, color: "var(--color-danger-text)", textAlign: "center" }}>
               {isApiError(teamsQuery.error) ? teamsQuery.error.message : "加载团队失败"}
             </div>
           ) : teams.length === 0 ? (
             <EmptyState
               title="暂无团队"
               description="你还没有加入任何团队，先创建或加入团队后再查看文档"
-              icon={<span aria-hidden>▤</span>}
+              icon={<Icon name="file-text" size={24} strokeWidth={1.5} />}
             />
           ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: space.sm }}>
+            <div
+              data-testid="docs-team-picker"
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))",
+                gap: space.md,
+              }}
+            >
               {teams.map((t) => (
                 <button
                   key={t.id}
@@ -1109,22 +1193,53 @@ export default function DocsUnifiedPage() {
                   data-testid="docs-team-option"
                   data-team-id={t.id}
                   onClick={() => handleTeamChange(t.id)}
+                  className="docs-team-card"
                   style={{
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
                     gap: space.md,
-                    padding: `${space.md}px ${space.lg}px`,
-                    borderRadius: radius.md,
+                    padding: `${space.lg}px`,
+                    borderRadius: radius.lg,
                     border: `1px solid ${neutral[200]}`,
                     backgroundColor: "var(--color-surface)",
+                    boxShadow: shadow.sm,
                     cursor: "pointer",
                     fontFamily: fontFamily.body,
                     textAlign: "left",
                   }}
                 >
-                  <span style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[800] }}>{t.name}</span>
-                  <span aria-hidden style={{ color: neutral[300] }}>▸</span>
+                  <span style={{ display: "flex", alignItems: "center", gap: space.md, minWidth: 0 }}>
+                    <span
+                      aria-hidden
+                      style={{
+                        width: 40,
+                        height: 40,
+                        borderRadius: radius.md,
+                        backgroundImage: "linear-gradient(135deg, var(--color-brand-fill-hover), var(--color-brand-fill))",
+                        color: "#FFFFFF",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        fontSize: fontSize.lg,
+                        fontWeight: 700,
+                        flexShrink: 0,
+                      }}
+                    >
+                      {t.name.slice(0, 1)}
+                    </span>
+                    <span style={{ minWidth: 0 }}>
+                      <span style={{ display: "block", fontSize: fontSize.lg, fontWeight: 600, color: neutral[800], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {t.name}
+                      </span>
+                      <span style={{ display: "block", marginTop: 2, fontSize: fontSize.sm, color: neutral[500] }}>
+                        查看文档与原型预览
+                      </span>
+                    </span>
+                  </span>
+                  <span className="docs-team-chevron" style={{ display: "inline-flex", flexShrink: 0 }}>
+                    <Icon name="chevron-right" size={18} />
+                  </span>
                 </button>
               ))}
             </div>
@@ -1333,7 +1448,7 @@ export default function DocsUnifiedPage() {
                   </button>
                 </div>
               {isPending ? (
-                <div data-testid="docs-loading" style={{ fontSize: fontSize.md, color: neutral[400], padding: `${space.xl}px 0` }}>
+                <div data-testid="docs-loading" style={{ fontSize: fontSize.md, color: neutral[500], padding: `${space.xl}px 0` }}>
                   加载中…
                 </div>
               ) : isError ? (
@@ -1375,13 +1490,13 @@ export default function DocsUnifiedPage() {
                 <EmptyState
                   title="暂无任务"
                   description="该团队下还没有任务，创建任务后即可产出文档"
-                  icon={<span aria-hidden>▤</span>}
+                  icon={<Icon name="file-text" size={24} strokeWidth={1.5} />}
                 />
               ) : items.length === 0 ? (
                 <EmptyState
                   title="暂无产出物"
                   description="当前筛选条件下没有文档，调整筛选或等待 Agent 产出"
-                  icon={<span aria-hidden>◌</span>}
+                  icon={<Icon name="inbox" size={24} strokeWidth={1.5} />}
                 />
               ) : (
                 items.map((item) => {
@@ -1418,7 +1533,7 @@ export default function DocsUnifiedPage() {
                   <EmptyState
                     title="未找到文档"
                     description={`链接中的文档标识「${docSlug}」在当前筛选中不存在，可能已被删除或筛选条件已变化`}
-                    icon={<span aria-hidden>◌</span>}
+                    icon={<Icon name="inbox" size={24} strokeWidth={1.5} />}
                   />
                 </div>
               ) : !selected ? (
@@ -1426,7 +1541,7 @@ export default function DocsUnifiedPage() {
                   <EmptyState
                     title="选择一篇文档"
                     description="从左侧文档树选择一篇文档查看内容与版本历史"
-                    icon={<span aria-hidden>▤</span>}
+                    icon={<Icon name="file-text" size={24} strokeWidth={1.5} />}
                   />
                 </div>
               ) : (

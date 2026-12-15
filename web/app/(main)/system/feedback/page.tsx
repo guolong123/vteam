@@ -67,7 +67,7 @@ const SEVERITY_META: Record<
 > = {
   blocker: { label: "阻塞", color: "#DC2626", bg: "rgba(220,38,38,0.10)" },
   major: { label: "严重", color: "#EA580C", bg: "rgba(234,88,12,0.10)" },
-  minor: { label: "一般", color: "#0D9488", bg: "rgba(13,148,136,0.10)" },
+  minor: { label: "一般", color: "var(--color-primary)", bg: "color-mix(in srgb, var(--color-primary) 10%, transparent)" },
   suggestion: { label: "建议", color: "#7C3AED", bg: "rgba(124,58,237,0.10)" },
 };
 
@@ -76,7 +76,7 @@ const STATUS_META: Record<
   { label: string; color: string; bg: string }
 > = {
   new: { label: "新上报", color: "#2563EB", bg: "rgba(37,99,235,0.10)" },
-  triaged: { label: "已查看", color: "#0D9488", bg: "rgba(13,148,136,0.10)" },
+  triaged: { label: "已查看", color: "var(--color-primary)", bg: "color-mix(in srgb, var(--color-primary) 10%, transparent)" },
   accepted: { label: "已接受", color: "#7C3AED", bg: "rgba(124,58,237,0.10)" },
   rejected: { label: "不处理", color: "#6B7280", bg: "rgba(107,114,128,0.10)" },
   duplicate: { label: "重复", color: "#9333EA", bg: "rgba(147,51,234,0.10)" },
@@ -433,7 +433,7 @@ export default function FeedbackPage() {
             >
               <span
                 aria-hidden
-                style={{ fontSize: fontSize.lg, color: neutral[400], lineHeight: 1 }}
+                style={{ fontSize: fontSize.lg, color: neutral[500], lineHeight: 1 }}
               >
                 ⌕
               </span>
@@ -483,7 +483,7 @@ export default function FeedbackPage() {
           ) : listQuery.isLoading ? (
             <div
               data-testid="feedback-loading"
-              style={{ fontSize: fontSize.sm, color: neutral[400] }}
+              style={{ fontSize: fontSize.sm, color: neutral[500] }}
             >
               加载中…
             </div>
@@ -505,7 +505,7 @@ export default function FeedbackPage() {
             <>
               <div
                 data-testid="feedback-count"
-                style={{ fontSize: fontSize.sm, color: neutral[400] }}
+                style={{ fontSize: fontSize.sm, color: neutral[500] }}
               >
                 共 {total} 条{deleted ? "已删除" : ""}反馈
               </div>
@@ -571,7 +571,7 @@ export default function FeedbackPage() {
                             alignItems: "center",
                             gap: space.sm,
                             fontSize: fontSize.xs,
-                            color: neutral[400],
+                            color: neutral[500],
                           }}
                         >
                           <span>{CATEGORY_LABELS[item.category] ?? item.category}</span>
@@ -717,7 +717,7 @@ export default function FeedbackPage() {
                   border: "none",
                   background: "transparent",
                   fontSize: fontSize.xl,
-                  color: neutral[400],
+                  color: neutral[500],
                   cursor: "pointer",
                   lineHeight: 1,
                 }}
@@ -757,7 +757,7 @@ export default function FeedbackPage() {
                   color={neutral[600]}
                   bg={neutral[100]}
                 />
-                <code style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                <code style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                   {selected.id}
                 </code>
               </div>
@@ -887,7 +887,7 @@ export default function FeedbackPage() {
                       color: neutral[700],
                       padding: space.md,
                       borderRadius: radius.md,
-                      backgroundColor: "var(--color-accent-soft, rgba(13,148,136,0.06))",
+                      backgroundColor: "var(--color-accent-soft, color-mix(in srgb, var(--color-primary) 6%, transparent))",
                     }}
                   >
                     {selected.reviewNote}
@@ -989,7 +989,7 @@ export default function FeedbackPage() {
                         padding: `${space.sm}px ${space.lg}px`,
                         borderRadius: radius.md,
                         border: "none",
-                        backgroundColor: "var(--color-accent, #0D9488)",
+                        backgroundColor: "var(--color-accent, var(--color-primary))",
                         color: "#fff",
                         fontSize: fontSize.sm,
                         fontWeight: 600,
@@ -1029,7 +1029,7 @@ export default function FeedbackPage() {
                 <div
                   style={{
                     fontSize: fontSize.sm,
-                    color: neutral[400],
+                    color: neutral[500],
                     paddingTop: space.md,
                     borderTop: `1px solid ${neutral[100]}`,
                   }}
@@ -1062,14 +1062,14 @@ export default function FeedbackPage() {
 const sectionLabelStyle: CSSProperties = {
   fontSize: fontSize.xs,
   fontWeight: 700,
-  color: neutral[400],
+  color: neutral[500],
   textTransform: "uppercase",
   letterSpacing: "0.04em",
   marginBottom: space.sm,
 };
 
 const dtStyle: CSSProperties = {
-  color: neutral[400],
+  color: neutral[500],
   fontWeight: 600,
   whiteSpace: "nowrap",
 };

@@ -10,6 +10,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { teamsApi, type TeamDto } from "@/src/api/teams";
 import { isApiError } from "@/lib/errors";
 import { AgentAvatar, ConfirmDialog, EmptyState, PageWindow, Pagination, PrimaryButton, RowAction } from "@/src/components/ui";
+import { Icon } from "@/src/components/ui/icon";
 import { useReadOnlyView } from "@/hooks/use-read-only-view";
 import {
   type RoleKey,
@@ -152,7 +153,7 @@ export default function TeamsPage() {
 
       <div style={{ display: "flex", gap: space.sm, alignItems: "center" }}>
         <input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder="搜索团队名" style={{ width: 280, padding: `${space.sm}px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", fontSize: fontSize.sm, color: neutral[800], fontFamily: fontFamily.body, outline: "none" }} />
-        <span style={{ marginLeft: "auto", fontSize: fontSize.xs, color: neutral[400] }}>搜索按团队名过滤</span>
+        <span style={{ marginLeft: "auto", fontSize: fontSize.xs, color: neutral[500] }}>搜索按团队名过滤</span>
       </div>
 
       {/* 列表卡：flex:1 撑满可用高度 + 表体独立滚动（视觉优化清单 AES-03）
@@ -162,14 +163,22 @@ export default function TeamsPage() {
           <span>团队</span><span style={{ textAlign: "right" }}>成员</span><span>主 Agent</span><span style={{ textAlign: "right" }}>活跃任务</span><span style={{ textAlign: "center" }}>会话复用</span><span>更新时间</span><span style={{ textAlign: "right" }}>操作</span>
         </div>
         {teamsQuery.isPending ? (
-          <div style={{ padding: space.xl, textAlign: "center", color: neutral[400], fontSize: fontSize.sm }}>加载中…</div>
+          <div style={{ padding: space.xl, textAlign: "center", color: neutral[500], fontSize: fontSize.sm }}>加载中…</div>
         ) : items.length === 0 ? (
           <EmptyState
             title="还没有团队"
             description={
               readOnlyView
                 ? `当前为管理员只读视图「${readOnlyView.name}」，不可创建团队`
-                : "点击右上角「新建团队」创建第一个团队"
+                : "创建第一个团队，邀请成员与 Agent 开始协作"
+            }
+            icon={<Icon name="teams" size={24} strokeWidth={1.5} />}
+            action={
+              readOnlyView ? undefined : (
+                <PrimaryButton onClick={() => router.push("/teams/new")}>
+                  ＋ 新建团队
+                </PrimaryButton>
+              )
             }
           />
         ) : (
@@ -182,14 +191,14 @@ export default function TeamsPage() {
                   <AgentAvatar role="product" size="md" shape="square" dot={false} initials={team.name.slice(0, 1)} style={{ backgroundImage: "linear-gradient(135deg, var(--color-brand-fill-hover), var(--color-brand-fill))", color: "#FFF", border: "none" }} />
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{team.name}</div>
-                    <div style={{ fontSize: 10, color: neutral[400], fontFamily: fontFamily.mono }}>{team.id}</div>
+                    <div style={{ fontSize: 12, color: neutral[500], fontFamily: fontFamily.mono }}>{team.id}</div>
                   </div>
                 </div>
                 <span style={{ textAlign: "right", fontSize: fontSize.sm, color: neutral[700], fontVariantNumeric: "tabular-nums" }}>{team.members.length}</span>
                 <span style={{ fontSize: fontSize.xs, color: neutral[700], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{mainSeat?.member?.name ?? mainSeat?.alias ?? "—"}</span>
-                <span style={{ textAlign: "right", fontSize: fontSize.sm, color: team.activeTaskCount ? "var(--color-accent-text)" : neutral[400], fontVariantNumeric: "tabular-nums" }}>{team.activeTaskCount ?? 0}</span>
-                <span style={{ textAlign: "center", fontSize: fontSize.xs, color: team.reuseSession ? "var(--color-success-text)" : neutral[400] }}>{team.reuseSession ? "开启" : "关闭"}</span>
-                <span style={{ fontSize: 10, color: neutral[400] }}>{new Date(team.updatedAt).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
+                <span style={{ textAlign: "right", fontSize: fontSize.sm, color: team.activeTaskCount ? "var(--color-accent-text)" : neutral[500], fontVariantNumeric: "tabular-nums" }}>{team.activeTaskCount ?? 0}</span>
+                <span style={{ textAlign: "center", fontSize: fontSize.xs, color: team.reuseSession ? "var(--color-success-text)" : neutral[500] }}>{team.reuseSession ? "开启" : "关闭"}</span>
+                <span style={{ fontSize: 12, color: neutral[500] }}>{new Date(team.updatedAt).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
                 <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", alignItems: "center" }}>
                   <RowAction
                     tone="accent"
@@ -261,7 +270,7 @@ export default function TeamsPage() {
                 <div style={{ fontSize: fontSize.xs, color: neutral[500], marginTop: 4 }}>{selected.id} · v{selected.version}</div>
               </div>
               <span style={{ flex: 1 }} />
-              <button type="button" onClick={() => setSelected(null)} style={{ border: "none", background: "none", fontSize: 20, color: neutral[400], cursor: "pointer" }}>×</button>
+              <button type="button" onClick={() => setSelected(null)} style={{ border: "none", background: "none", fontSize: 20, color: neutral[500], cursor: "pointer" }}>×</button>
             </div>
             <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: space.xl, display: "flex", flexDirection: "column", gap: space.lg }}>
               <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -289,18 +298,18 @@ export default function TeamsPage() {
                   <div key={m.id} style={{ display: "flex", alignItems: "center", gap: space.sm, padding: `${space.sm}px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}` }}>
                     <AgentAvatar role={toAvatarRole(m.member?.defaultRoleId ? null : null)} size="sm" />
                     <span style={{ flex: 1, fontSize: fontSize.sm, color: neutral[700] }}>{m.member?.name ?? m.alias}</span>
-                    <span style={{ fontSize: 10, color: neutral[400] }}>#{m.seq}</span>
+                    <span style={{ fontSize: 12, color: neutral[500] }}>#{m.seq}</span>
                   </div>
                 ))}
               </div>
-              <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>当前状态：{statusLabel(selected.currentTaskStatus)} · 活跃任务 {selected.activeTaskCount ?? 0}</div>
+              <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>当前状态：{statusLabel(selected.currentTaskStatus)} · 活跃任务 {selected.activeTaskCount ?? 0}</div>
               {error && <div style={{ fontSize: fontSize.xs, color: "var(--color-danger-text)" }}>{error}</div>}
             </div>
             <div style={{ padding: `${space.md}px ${space.xl}px`, borderTop: `1px solid ${neutral[100]}`, display: "flex", alignItems: "center", gap: space.sm }}>
               <button type="button" onClick={() => router.push(`/teams/${selected.id}`)} style={{ border: "none", background: "none", color: "var(--color-accent-text)", fontSize: fontSize.xs, cursor: "pointer", fontFamily: fontFamily.body }}>完整管理 →</button>
               <span style={{ flex: 1 }} />
               <button type="button" onClick={() => setSelected(null)} style={{ padding: `${space.sm}px ${space.lg}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", color: neutral[600], fontSize: fontSize.sm, cursor: "pointer", fontFamily: fontFamily.body }}>取消</button>
-              <button type="button" disabled={updateMutation.isPending} onClick={() => updateMutation.mutate()} style={{ padding: `${space.sm}px ${space.lg}px`, borderRadius: radius.md, border: "none", backgroundColor: "#0D9488", color: "#FFF", fontSize: fontSize.sm, fontWeight: 600, cursor: "pointer", fontFamily: fontFamily.body }}>{updateMutation.isPending ? "保存中…" : "保存修改"}</button>
+              <button type="button" disabled={updateMutation.isPending} onClick={() => updateMutation.mutate()} style={{ padding: `${space.sm}px ${space.lg}px`, borderRadius: radius.md, border: "none", backgroundColor: "var(--color-primary)", color: "#FFF", fontSize: fontSize.sm, fontWeight: 600, cursor: "pointer", fontFamily: fontFamily.body }}>{updateMutation.isPending ? "保存中…" : "保存修改"}</button>
             </div>
           </div>
         </div>

@@ -104,7 +104,7 @@ function UserMemberRow({
       </span>
       <span
         data-testid="user-member-joined"
-        style={{ fontSize: 10, color: neutral[400], whiteSpace: "nowrap", flexShrink: 0 }}
+        style={{ fontSize: 12, color: neutral[500], whiteSpace: "nowrap", flexShrink: 0 }}
       >
         {new Date(member.joinedAt).toLocaleString("zh-CN", {
           month: "2-digit",
@@ -214,7 +214,7 @@ export function UserMembersSection({
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <div style={{ fontSize: fontSize.md, fontWeight: 700, color: neutral[800] }}>
           用户成员{" "}
-          <span style={{ fontSize: fontSize.xs, fontWeight: 400, color: neutral[400] }}>
+          <span style={{ fontSize: fontSize.xs, fontWeight: 400, color: neutral[500] }}>
             {members.length} 人
           </span>
         </div>
@@ -351,7 +351,7 @@ export function UserMembersSection({
             border: `1px dashed ${neutral[300]}`,
             textAlign: "center",
             fontSize: fontSize.sm,
-            color: neutral[400],
+            color: neutral[500],
           }}
         >
           暂无用户成员，请添加

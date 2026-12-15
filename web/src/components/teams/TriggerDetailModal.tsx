@@ -94,7 +94,7 @@ function DetailRow({
         fontSize: fontSize.sm,
       }}
     >
-      <span style={{ flexShrink: 0, width: 72, color: neutral[400] }}>
+      <span style={{ flexShrink: 0, width: 72, color: neutral[500] }}>
         {label}
       </span>
       <span
@@ -222,7 +222,7 @@ export function TriggerDetailModal({
           <summary
             style={{
               cursor: "pointer",
-              color: neutral[400],
+              color: neutral[500],
               fontFamily: fontFamily.body,
             }}
           >

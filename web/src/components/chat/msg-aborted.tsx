@@ -63,7 +63,7 @@ export function MsgAborted({ detail, style, className }: MsgAbortedProps) {
         >
           ▮▮ 已中断
         </span>
-        <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+        <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
           {overlong ? "处理被用户中断" : `处理被用户中断 — ${detail}`}
         </span>
         {overlong && (
@@ -94,7 +94,7 @@ export function MsgAborted({ detail, style, className }: MsgAbortedProps) {
           style={{
             maxWidth: "100%",
             fontSize: fontSize.xs,
-            color: neutral[400],
+            color: neutral[500],
             lineHeight: 1.6,
             whiteSpace: "pre-wrap",
             wordBreak: "break-word",

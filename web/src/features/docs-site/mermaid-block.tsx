@@ -69,7 +69,7 @@ export function MermaidBlock({ code }: { code: string }) {
   }
   if (!svg) {
     return (
-      <div data-testid="docs-mermaid-loading" style={{ margin: `${space.md}px 0`, height: 96, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: neutral[50], color: neutral[400], fontSize: fontSize.sm }}>
+      <div data-testid="docs-mermaid-loading" style={{ margin: `${space.md}px 0`, height: 96, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: neutral[50], color: neutral[500], fontSize: fontSize.sm }}>
         渲染图中…
       </div>
     );

@@ -43,7 +43,7 @@ const metaRowStyle = {
   wordBreak: "break-word",
 } as const;
 
-const metaKeyStyle = { color: neutral[400], flexShrink: 0 } as const;
+const metaKeyStyle = { color: neutral[500], flexShrink: 0 } as const;
 
 const actionButtonStyle = {
   padding: `${space.xs}px ${space.sm + 2}px`,

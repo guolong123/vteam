@@ -132,13 +132,13 @@ export function SessionCompactConfigPanel() {
         <div style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[800] }}>
           会话上下文压缩
         </div>
-        <div style={{ marginTop: 4, fontSize: fontSize.xs, color: neutral[400] }}>
+        <div style={{ marginTop: 4, fontSize: fontSize.xs, color: neutral[500] }}>
           长期不活跃的会话，在用户下一次发消息前先压缩上下文再投递。仅管理员可修改，保存后对所有会话立即生效。
         </div>
       </div>
 
       {query.isLoading && (
-        <div style={{ fontSize: fontSize.sm, color: neutral[400] }}>加载中…</div>
+        <div style={{ fontSize: fontSize.sm, color: neutral[500] }}>加载中…</div>
       )}
       {query.isError && (
         <div style={{ fontSize: fontSize.sm, color: "#dc2626" }}>
@@ -180,7 +180,7 @@ export function SessionCompactConfigPanel() {
                     maxWidth: 320,
                   }}
                 />
-                <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                   {field.hint}
                 </span>
               </label>
@@ -197,7 +197,7 @@ export function SessionCompactConfigPanel() {
                 padding: `${space.sm}px ${space.lg}px`,
                 borderRadius: radius.sm,
                 border: "none",
-                backgroundColor: saveMutation.isPending ? neutral[300] : "#0D9488",
+                backgroundColor: saveMutation.isPending ? neutral[300] : "var(--color-primary)",
                 color: "#fff",
                 cursor: saveMutation.isPending ? "not-allowed" : "pointer",
                 fontWeight: 600,
@@ -207,7 +207,7 @@ export function SessionCompactConfigPanel() {
               {saveMutation.isPending ? "保存中…" : "保存"}
             </button>
             {notice && (
-              <span style={{ fontSize: fontSize.sm, color: "#0D9488" }}>{notice}</span>
+              <span style={{ fontSize: fontSize.sm, color: "var(--color-primary)" }}>{notice}</span>
             )}
             {error && (
               <span style={{ fontSize: fontSize.sm, color: "#dc2626" }}>{error}</span>

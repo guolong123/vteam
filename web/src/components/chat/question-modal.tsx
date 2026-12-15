@@ -338,8 +338,8 @@ export function QuestionModal({
                             textAlign: "left",
                             padding: `${space.sm + 1}px ${space.md}px`,
                             borderRadius: radius.md,
-                            border: `1px solid ${isSelected ? "#0D9488" : neutral[200]}`,
-                            backgroundColor: isSelected ? "rgba(13,148,136,0.10)" : "var(--color-surface)",
+                            border: `1px solid ${isSelected ? "var(--color-primary)" : neutral[200]}`,
+                            backgroundColor: isSelected ? "color-mix(in srgb, var(--color-primary) 10%, transparent)" : "var(--color-surface)",
                             color: neutral[800],
                             fontSize: fontSize.md,
                             cursor: "pointer",
@@ -349,7 +349,7 @@ export function QuestionModal({
                             fontFamily: fontFamily.body,
                           }}
                         >
-                          <span style={{ color: isSelected ? "#0D9488" : neutral[400], fontWeight: 600, flexShrink: 0 }}>
+                          <span style={{ color: isSelected ? "var(--color-primary)" : neutral[500], fontWeight: 600, flexShrink: 0 }}>
                             {q.multiple ? (isSelected ? "☑" : "☐") : isSelected ? "◉" : "○"}
                           </span>
                           <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
@@ -504,7 +504,7 @@ export function QuestionModal({
                   padding: `${space.sm + 1}px ${space.lg}px`,
                   borderRadius: radius.pill,
                   border: "none",
-                  backgroundColor: "#0D9488",
+                  backgroundColor: "var(--color-primary)",
                   color: "#FFFFFF",
                   fontSize: fontSize.md,
                   fontWeight: 500,
@@ -548,7 +548,7 @@ export function QuestionModal({
                     borderRadius: radius.pill,
                     border: "none",
                     backgroundColor:
-                      action.value === "reject" ? "var(--color-danger-text)" : action.value === "always" ? "var(--color-success-text)" : "#0D9488",
+                      action.value === "reject" ? "var(--color-danger-text)" : action.value === "always" ? "var(--color-success-text)" : "var(--color-primary)",
                     color: "#FFFFFF",
                     fontSize: fontSize.md,
                     fontWeight: 500,
@@ -590,7 +590,7 @@ export function QuestionModal({
                   padding: `${space.sm + 1}px ${space.lg}px`,
                   borderRadius: radius.pill,
                   border: "none",
-                  backgroundColor: "#0D9488",
+                  backgroundColor: "var(--color-primary)",
                   color: "#FFFFFF",
                   fontSize: fontSize.md,
                   fontWeight: 500,

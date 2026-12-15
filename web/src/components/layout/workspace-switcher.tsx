@@ -136,7 +136,7 @@ export function WorkspaceSwitcher({
           gap: 6,
           padding: "6px 10px",
           borderRadius: radius.md,
-          border: `1px solid ${open ? "rgba(13,148,136,.45)" : neutral[200]}`,
+          border: `1px solid ${open ? "color-mix(in srgb, var(--color-primary) 45%, transparent)" : neutral[200]}`,
           backgroundColor: "var(--color-surface)",
           cursor: switching ? "wait" : "pointer",
           maxWidth: 280,
@@ -224,7 +224,7 @@ export function WorkspaceSwitcher({
                     padding: `${space.sm}px`,
                     borderRadius: radius.sm,
                     border: "none",
-                    backgroundColor: isCurrent ? "rgba(13,148,136,.08)" : "transparent",
+                    backgroundColor: isCurrent ? "color-mix(in srgb, var(--color-primary) 8%, transparent)" : "transparent",
                     cursor: "pointer",
                     textAlign: "left",
                     fontFamily: fontFamily.body,
@@ -236,7 +236,7 @@ export function WorkspaceSwitcher({
                       height: 24,
                       flexShrink: 0,
                       borderRadius: radius.sm,
-                      backgroundColor: "#0D9488",
+                      backgroundColor: "var(--color-primary)",
                       color: "#FFFFFF",
                       fontSize: fontSize.xs,
                       fontWeight: 700,
@@ -261,7 +261,7 @@ export function WorkspaceSwitcher({
                     >
                       {w.name}
                     </span>
-                    <span style={{ ...labelStyle, fontSize: 10 }}>
+                    <span style={{ ...labelStyle, fontSize: 12 }}>
                       {w.id}
                     </span>
                   </span>
@@ -282,8 +282,8 @@ export function WorkspaceSwitcher({
               data-testid="workspace-system-hint"
               style={{
                 ...labelStyle,
-                fontSize: 10,
-                color: neutral[400],
+                fontSize: 12,
+                color: neutral[500],
                 borderTop: `1px solid ${neutral[100]}`,
                 paddingTop: space.xs,
               }}

@@ -62,7 +62,7 @@
     22px var(--dsw-font-family);
   --dsw-font-markdown-code: var(--dsh-code-font-size) / 19px
     var(--ds-font-family-code);
-  --dsw-font-markdown-code-block: 11px / 19px var(--ds-font-family-code);
+  --dsw-font-markdown-code-block: 12px / 20px var(--ds-font-family-code);
   --dsw-font-xs-13: 13px / 20px var(--dsw-font-family);
 
   /* ---------- 圆角（DSH 官方 4/8/12/16/28） ---------- */

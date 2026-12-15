@@ -17,7 +17,7 @@
  * - 实时：useRealtimeEvents + 15s refetchInterval 兜底。
  * - 铁律（T15）：无 fixed / 100vh / 100vw；PageWindow flex 容器。
  */
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { isApiError } from "@/lib/errors";
@@ -26,12 +26,18 @@ import { useRealtimeEvents } from "@/hooks/use-realtime";
 import { teamsApi, type TeamDto, type TeamMemberDto } from "@/src/api/teams";
 import { hooksApi, type CreatedHook } from "@/src/api/hooks";
 import {
+  Badge,
+  Button,
+  Card,
   ConfirmDialog,
   EmptyState,
+  Input,
   PageWindow,
   Pagination,
   SegmentedTabs,
+  type BadgeTone,
 } from "@/src/components/ui";
+import { Icon } from "@/src/components/ui/icon";
 import {
   neutral,
   space,
@@ -145,22 +151,22 @@ interface TriggersResponse {
 /** 机制 Tab：按人话分类，不再暴露 hook_fire / hook_poll 等内部 kind。 */
 type KindTab = "" | Mechanism | "event";
 
-const MECHANISM_TABS: { key: KindTab; label: string; icon: string }[] = [
-  { key: "", label: "全部", icon: "◷" },
-  { key: "once", label: "一次性定时", icon: "◔" },
-  { key: "repeat", label: "周期定时", icon: "↻" },
-  { key: "condition", label: "条件触发", icon: "◑" },
-  { key: "system", label: "系统自动", icon: "⬡" },
-  { key: "event", label: "事件（预留）", icon: "◈" },
+const MECHANISM_TABS: { key: KindTab; label: string; icon: ReactNode }[] = [
+  { key: "", label: "全部", icon: <Icon name="inbox" size={13} /> },
+  { key: "once", label: "一次性定时", icon: <Icon name="triggers" size={13} /> },
+  { key: "repeat", label: "周期定时", icon: <Icon name="refresh" size={13} /> },
+  { key: "condition", label: "条件触发", icon: <Icon name="filter" size={13} /> },
+  { key: "system", label: "系统自动", icon: <Icon name="roles" size={13} /> },
+  { key: "event", label: "事件（预留）", icon: <Icon name="sparkles" size={13} /> },
 ];
 
 /** source 筛选：后端无 source 参数，system/agent 走客户端过滤（见文件头）。 */
 type SourceFilter = "" | "system" | "agent";
 
-const SOURCE_TABS: { key: SourceFilter; label: string; icon: string }[] = [
-  { key: "", label: "全部", icon: "◎" },
-  { key: "system", label: "系统", icon: "⬡" },
-  { key: "agent", label: "Agent", icon: "○" },
+const SOURCE_TABS: { key: SourceFilter; label: string; icon: ReactNode }[] = [
+  { key: "", label: "全部", icon: <Icon name="inbox" size={13} /> },
+  { key: "system", label: "系统", icon: <Icon name="roles" size={13} /> },
+  { key: "agent", label: "Agent", icon: <Icon name="agents" size={13} /> },
 ];
 
 /** kind → 中文标签（未知 kind 原样展示，不崩）。 */
@@ -174,121 +180,43 @@ const KIND_LABEL: Record<string, string> = {
   memory_maintenance: "记忆整理",
 };
 
-/** kind → 徽章配色（对齐 tokens 语义色系；字面量与 memories 页 LEVEL_META 同式）。 */
-const KIND_META: Record<string, { color: string; bg: string; border: string }> =
-  {
-    receipt_nudge: {
-      color: "#0D9488",
-      bg: "var(--color-accent-soft)",
-      border: "rgba(13,148,136,0.22)",
-    },
-    review_round_timeout: {
-      color: "#7C3AED",
-      bg: "rgba(124,58,237,0.10)",
-      border: "rgba(124,58,237,0.22)",
-    },
-    progression_patrol: {
-      color: "#0284C7",
-      bg: "rgba(2,132,199,0.10)",
-      border: "rgba(2,132,199,0.22)",
-    },
-    session_idle_scan: {
-      color: "#D97706",
-      bg: "rgba(251,191,36,0.12)",
-      border: "rgba(251,191,36,0.32)",
-    },
-    hook_fire: {
-      color: "var(--color-success-text)",
-      bg: "rgba(16,185,129,0.10)",
-      border: "rgba(16,185,129,0.28)",
-    },
-    hook_poll: {
-      color: "#6D28D9",
-      bg: "rgba(124,58,237,0.10)",
-      border: "rgba(124,58,237,0.22)",
-    },
-    memory_maintenance: {
-      color: "var(--color-warn-text)",
-      bg: "rgba(217,119,6,0.10)",
-      border: "rgba(217,119,6,0.22)",
-    },
-  };
-
-const KIND_META_FALLBACK = {
-  color: neutral[500],
-  bg: neutral[100],
-  border: neutral[200],
+/** kind → 统一 Badge 语义 tone（未知 kind 回落 neutral）。 */
+const KIND_TONE: Record<string, BadgeTone> = {
+  receipt_nudge: "brand",
+  review_round_timeout: "purple",
+  progression_patrol: "info",
+  session_idle_scan: "orange",
+  hook_fire: "success",
+  hook_poll: "violet",
+  memory_maintenance: "warning",
 };
 
-/** 行标题：display.description（人话，单行省略）；description 缺失回退「范围 — 类型标签」。永不以 id 为标题。 */
-/**
- * 行标题：`<归属/范围> · <类型>` 的一行摘要。
- *
- * 修复（视觉优化清单 AES-15）：此前直接返回 `display.description`，而卡片下方
- * 「描述」位又渲染同一个字段 —— 同一段话在同一张卡里出现两次，每卡多占 20px，
- * 看起来像渲染 bug。现在标题只用结构化摘要（范围 + 类型 + 归属），长描述只留在描述位。
- */
+/** 行标题：`<何时> · <发给谁>` 的一行摘要（长描述只留在描述位，避免同卡重复）。 */
 function rowTitleOf(item: TriggerItem): string {
-  // 机制已由左侧徽章表达，标题聚焦「何时 → 谁」，避免同一词出现两遍。
   const when = item.display?.scheduleText ?? formatDue(item, Date.now());
   const who = recipientTextOf(item);
   return [when, who].filter(Boolean).join(" · ");
 }
 
-/** status → 中文 + 配色（共享 StatusBadge 只支持任务四态，故本页用同式本地徽章）。 */
+/** status → 中文 + Badge tone。 */
 const STATUS_META: Record<
   TriggerItem["status"],
-  { label: string; color: string; bg: string; border: string }
+  { label: string; tone: BadgeTone }
 > = {
-  pending: {
-    label: "待触发",
-    color: "#0D9488",
-    bg: "var(--color-accent-soft)",
-    border: "rgba(13,148,136,0.22)",
-  },
-  firing: {
-    label: "触发中",
-    color: "#0284C7",
-    bg: "rgba(2,132,199,0.10)",
-    border: "rgba(2,132,199,0.22)",
-  },
-  fired: {
-    label: "已触发",
-    color: "var(--color-success-text)",
-    bg: "rgba(16,185,129,0.10)",
-    border: "rgba(16,185,129,0.28)",
-  },
-  cancelled: {
-    label: "已取消",
-    color: neutral[500],
-    bg: neutral[100],
-    border: neutral[200],
-  },
-  failed: {
-    label: "失败",
-    color: "var(--color-danger-text)",
-    bg: "var(--color-danger-soft)",
-    border: "rgba(239,68,68,0.22)",
-  },
+  pending: { label: "待触发", tone: "brand" },
+  firing: { label: "触发中", tone: "info" },
+  fired: { label: "已触发", tone: "success" },
+  cancelled: { label: "已取消", tone: "neutral" },
+  failed: { label: "失败", tone: "danger" },
 };
 
-/** source → 中文 + 配色（服务端派生值，本页只读展示）。 */
+/** source → 中文 + Badge tone（服务端派生值，本页只读展示）。 */
 const SOURCE_META: Record<
   TriggerItem["source"],
-  { label: string; color: string; bg: string; border: string }
+  { label: string; tone: BadgeTone }
 > = {
-  system: {
-    label: "系统",
-    color: "#7C3AED",
-    bg: "rgba(124,58,237,0.10)",
-    border: "rgba(124,58,237,0.22)",
-  },
-  agent: {
-    label: "Agent",
-    color: "#0D9488",
-    bg: "var(--color-accent-soft)",
-    border: "rgba(13,148,136,0.22)",
-  },
+  system: { label: "系统", tone: "purple" },
+  agent: { label: "Agent", tone: "brand" },
 };
 
 /* ------------------------------ 时间展示 ------------------------------ */
@@ -380,7 +308,7 @@ function TriggerDetailDrawer({
   onClose: () => void;
 }) {
   const [showRaw, setShowRaw] = useState(false);
-  const kindMeta = KIND_META[item.kind] ?? KIND_META_FALLBACK;
+  const kindTone = KIND_TONE[item.kind] ?? "neutral";
   const statusMeta = STATUS_META[item.status];
   const sourceMeta = SOURCE_META[item.source];
   const mech = mechanismLabelOf(item);
@@ -389,12 +317,12 @@ function TriggerDetailDrawer({
 
   const blocks: {
     title: string;
-    icon: string;
+    icon: ReactNode;
     rows: { label: string; value: string; testid?: string }[];
   }[] = [
     {
       title: "怎么触发的",
-      icon: "◷",
+      icon: <Icon name="triggers" size={15} />,
       rows: [
         { label: "触发方式", value: mech },
         { label: "触发时间", value: schedule, testid: "trigger-detail-when" },
@@ -411,7 +339,7 @@ function TriggerDetailDrawer({
     },
     {
       title: "谁设置的",
-      icon: "◎",
+      icon: <Icon name="users" size={15} />,
       rows: [
         {
           label: "创建者",
@@ -423,7 +351,7 @@ function TriggerDetailDrawer({
     },
     {
       title: "发给谁",
-      icon: "➤",
+      icon: <Icon name="agents" size={15} />,
       rows: [
         {
           label: "目标席位",
@@ -439,7 +367,7 @@ function TriggerDetailDrawer({
     },
     {
       title: "做什么",
-      icon: "✎",
+      icon: <Icon name="feedback" size={15} />,
       rows: [
         {
           label: "内容",
@@ -451,7 +379,7 @@ function TriggerDetailDrawer({
     },
     {
       title: "执行情况",
-      icon: "◈",
+      icon: <Icon name="stats" size={15} />,
       rows: [
         {
           label: "当前状态",
@@ -567,7 +495,7 @@ function TriggerDetailDrawer({
               padding: `${space.md}px ${space.lg}px`,
               borderRadius: radius.lg,
               backgroundColor: "var(--color-accent-soft)",
-              border: "1px solid rgba(13,148,136,0.22)",
+              border: "1px solid color-mix(in srgb, var(--color-primary) 22%, transparent)",
               color: neutral[900],
               fontSize: fontSize.md,
               fontWeight: 600,
@@ -580,51 +508,9 @@ function TriggerDetailDrawer({
           </div>
 
           <div style={{ display: "flex", gap: space.sm, flexWrap: "wrap" }}>
-            <span
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                padding: `${space.xs}px ${space.sm + 2}px`,
-                borderRadius: radius.pill,
-                backgroundColor: kindMeta.bg,
-                border: `1px solid ${kindMeta.border}`,
-                color: kindMeta.color,
-                fontSize: fontSize.sm,
-                fontWeight: 500,
-              }}
-            >
-              {mechanismLabelOf(item)}
-            </span>
-            <span
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                padding: `${space.xs}px ${space.sm + 2}px`,
-                borderRadius: radius.pill,
-                backgroundColor: statusMeta.bg,
-                border: `1px solid ${statusMeta.border}`,
-                color: statusMeta.color,
-                fontSize: fontSize.sm,
-                fontWeight: 500,
-              }}
-            >
-              {statusMeta.label}
-            </span>
-            <span
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                padding: `${space.xs}px ${space.sm + 2}px`,
-                borderRadius: radius.pill,
-                backgroundColor: sourceMeta.bg,
-                border: `1px solid ${sourceMeta.border}`,
-                color: sourceMeta.color,
-                fontSize: fontSize.sm,
-                fontWeight: 500,
-              }}
-            >
-              {sourceMeta.label}
-            </span>
+            <Badge tone={kindTone}>{mechanismLabelOf(item)}</Badge>
+            <Badge tone={statusMeta.tone} dot>{statusMeta.label}</Badge>
+            <Badge tone={sourceMeta.tone}>{sourceMeta.label}</Badge>
           </div>
 
           {blocks.map((b) => (
@@ -648,7 +534,7 @@ function TriggerDetailDrawer({
                   borderTop: `1px solid ${neutral[200]}`,
                 }}
               >
-                <span aria-hidden style={{ color: "#0D9488" }}>
+                <span aria-hidden style={{ color: "var(--color-primary)" }}>
                   {b.icon}
                 </span>
                 {b.title}
@@ -1069,9 +955,9 @@ function CreateScheduleDialog({
             style={{
               padding: `${space.sm}px ${space.lg}px`,
               borderRadius: radius.md,
-              border: "1px solid rgba(13,148,136,0.28)",
+              border: "1px solid color-mix(in srgb, var(--color-primary) 28%, transparent)",
               backgroundColor: "var(--color-accent-soft)",
-              color: "#0D9488",
+              color: "var(--color-primary)",
               fontSize: fontSize.md,
               fontWeight: 600,
               cursor: "pointer",
@@ -1098,31 +984,31 @@ function CreateScheduleDialog({
 
 const MECHANISM_HELP: {
   key: Mechanism;
-  icon: string;
+  icon: ReactNode;
   label: string;
   desc: string;
 }[] = [
   {
     key: "once",
-    icon: "◔",
+    icon: <Icon name="triggers" size={14} />,
     label: "一次性定时",
     desc: "到点唤醒某个 Agent 一次，例如「30 分钟后提醒我复核」。到期即结束。",
   },
   {
     key: "repeat",
-    icon: "↻",
+    icon: <Icon name="refresh" size={14} />,
     label: "周期定时",
     desc: "每天 / 每周 / 每 N 小时重复唤醒同一个 Agent，适合每日巡检、定时汇总。可设次数上限。",
   },
   {
     key: "condition",
-    icon: "◑",
+    icon: <Icon name="filter" size={14} />,
     label: "条件触发",
     desc: "满足条件才唤醒，例如团队静默、会话空闲；系统持续评估，不设固定时刻。",
   },
   {
     key: "system",
-    icon: "⬡",
+    icon: <Icon name="roles" size={14} />,
     label: "系统自动",
     desc: "平台内置的催办、评审超时、进度巡检、记忆整理等。由系统排期，成员只读。",
   },
@@ -1160,11 +1046,11 @@ function MechanismHelp() {
           fontFamily: fontFamily.body,
         }}
       >
-        <span aria-hidden style={{ color: "#0D9488" }}>
-          ◷
+        <span aria-hidden style={{ color: "var(--color-primary)", display: "inline-flex" }}>
+          <Icon name="triggers" size={15} />
         </span>
         看不懂触发方式？点这里看懂四种机制
-        <span style={{ color: neutral[400], fontSize: fontSize.sm }}>
+        <span style={{ color: neutral[500], fontSize: fontSize.sm }}>
           {open ? "收起" : "展开"}
         </span>
       </button>
@@ -1198,7 +1084,7 @@ function MechanismHelp() {
                   color: neutral[800],
                 }}
               >
-                <span aria-hidden style={{ color: "#0D9488" }}>
+                <span aria-hidden style={{ color: "var(--color-primary)" }}>
                   {m.icon}
                 </span>
                 {m.label}
@@ -1456,66 +1342,43 @@ export default function TriggersPage() {
             active={kindTab}
             onChange={(k) => setKindTab(k as KindTab)}
           />
-          <button
-            type="button"
-            data-testid="trigger-create-open"
+          <Button
+            variant="subtle"
+            testid="trigger-create-open"
             onClick={() => setCreateOpen(true)}
-            style={{
-              padding: `${space.sm}px ${space.lg}px`,
-              borderRadius: radius.md,
-              border: "1px solid rgba(13,148,136,0.28)",
-              backgroundColor: "var(--color-accent-soft)",
-              color: "#0D9488",
-              fontSize: fontSize.md,
-              fontWeight: 600,
-              cursor: "pointer",
-              fontFamily: fontFamily.body,
-              whiteSpace: "nowrap",
-            }}
           >
             ＋ 新建定时任务
-          </button>
+          </Button>
           <div
             style={{
-              display: "flex",
-              alignItems: "center",
-              gap: space.sm,
+              position: "relative",
               flex: 1,
               minWidth: 200,
               maxWidth: 300,
-              padding: `${space.sm}px ${space.md}px`,
-              borderRadius: radius.md,
-              backgroundColor: "var(--color-surface)",
-              border: `1px solid ${neutral[200]}`,
-              boxShadow: shadow.sm,
               marginLeft: "auto",
             }}
           >
             <span
               aria-hidden
               style={{
-                fontSize: fontSize.lg,
-                color: neutral[400],
-                lineHeight: 1,
+                position: "absolute",
+                left: 10,
+                top: "50%",
+                transform: "translateY(-50%)",
+                color: neutral[500],
+                display: "inline-flex",
+                pointerEvents: "none",
               }}
             >
-              ⌕
+              <Icon name="search" size={14} />
             </span>
-            <input
-              data-testid="trigger-search"
+            <Input
+              testid="trigger-search"
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
               placeholder="搜索名称 / 内容 / 机制 / 创建者…"
               aria-label="搜索触发器"
-              style={{
-                flex: 1,
-                minWidth: 0,
-                border: "none",
-                background: "transparent",
-                fontSize: fontSize.md,
-                color: neutral[800],
-                fontFamily: fontFamily.body,
-              }}
+              style={{ paddingLeft: 32 }}
             />
           </div>
         </div>
@@ -1571,21 +1434,21 @@ export default function TriggersPage() {
         <EmptyState
           title="暂无事件触发器"
           description="事件触发器为预留类型，当前版本尚未接入。一次性定时、周期定时、条件触发、系统自动四类请切换上方 Tab 查看。"
-          icon="◈"
+          icon={<Icon name="sparkles" size={24} strokeWidth={1.5} />}
         />
       ) : needsTeamScope ? (
         /* ③ 成员未选团队范围：明确提示而非 raw 403 */
         <EmptyState
           title="请选择团队范围"
           description="成员查看触发器列表需要按团队过滤（全局列表仅管理员可见），请在上方选择团队后再查看。"
-          icon="⬡"
+          icon={<Icon name="roles" size={24} strokeWidth={1.5} />}
         />
       ) : triggersQuery.isPending ? (
         <div
           data-testid="triggers-loading"
           style={{
             fontSize: fontSize.md,
-            color: neutral[400],
+            color: neutral[500],
             padding: `${space.xxl}px 0`,
             textAlign: "center",
           }}
@@ -1641,14 +1504,14 @@ export default function TriggersPage() {
               ? "当前筛选条件下没有匹配的触发器，换个条件试试。"
               : "当前还没有触发器，Agent 运行时创建后会显示在这里。"
           }
-          icon="◷"
+          icon={<Icon name="triggers" size={24} strokeWidth={1.5} />}
         />
       ) : (
         <>
           {/* 计数 */}
           <div
             data-testid="triggers-count"
-            style={{ fontSize: fontSize.sm, color: neutral[400] }}
+            style={{ fontSize: fontSize.sm, color: neutral[500] }}
           >
             共 {displayTotal} 个触发器
           </div>
@@ -1659,52 +1522,38 @@ export default function TriggersPage() {
             style={{ display: "flex", flexDirection: "column", gap: space.sm }}
           >
             {displayItems.map((item) => {
-              const kindMeta = KIND_META[item.kind] ?? KIND_META_FALLBACK;
+              const kindTone = KIND_TONE[item.kind] ?? "neutral";
               const statusMeta = STATUS_META[item.status];
               const sourceMeta = SOURCE_META[item.source];
               const scopeText = scopeTextOf(item);
               return (
-                <div
+                <Card
                   key={item.id}
-                  data-testid="trigger-row"
-                  data-trigger-id={item.id}
-                  data-kind={item.kind}
-                  data-status={item.status}
-                  data-source={item.source}
+                  testid="trigger-row"
+                  interactive
+                  dataAttrs={{
+                    "data-trigger-id": item.id,
+                    "data-kind": item.kind,
+                    "data-status": item.status,
+                    "data-source": item.source,
+                  }}
                   className="trig-row"
                   style={{
                     display: "flex",
                     alignItems: "flex-start",
                     gap: space.md,
                     padding: `${space.md}px ${space.lg}px`,
-                    borderRadius: radius.lg,
-                    backgroundColor: "var(--color-surface)",
-                    border: `1px solid ${neutral[200]}`,
-                    boxShadow: shadow.sm,
                     ...baseFont,
                   }}
                 >
                   {/* 类型徽章 */}
-                  <span
-                    data-testid="trigger-kind"
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      padding: `${space.xs}px ${space.sm + 2}px`,
-                      borderRadius: radius.pill,
-                      backgroundColor: kindMeta.bg,
-                      border: `1px solid ${kindMeta.border}`,
-                      color: kindMeta.color,
-                      fontSize: fontSize.xs,
-                      fontWeight: 500,
-                      lineHeight: 1.4,
-                      whiteSpace: "nowrap",
-                      flexShrink: 0,
-                      marginTop: 2,
-                    }}
+                  <Badge
+                    testid="trigger-kind"
+                    tone={kindTone}
+                    style={{ flexShrink: 0, marginTop: 2 }}
                   >
                     {mechanismLabelOf(item)}
-                  </span>
+                  </Badge>
 
                   {/* 主体 */}
                   <div style={{ flex: 1, minWidth: 0 }}>
@@ -1732,57 +1581,23 @@ export default function TriggersPage() {
                       >
                         {rowTitleOf(item)}
                       </span>
-                      {/* 状态徽章（同 StatusBadge 视觉式；共享组件仅支持任务四态） */}
-                      <span
-                        data-testid="trigger-status"
-                        data-status={item.status}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: space.xs,
-                          padding: `${space.xs}px ${space.sm + 2}px`,
-                          borderRadius: radius.pill,
-                          backgroundColor: statusMeta.bg,
-                          border: `1px solid ${statusMeta.border}`,
-                          color: statusMeta.color,
-                          fontSize: fontSize.xs,
-                          fontWeight: 500,
-                          lineHeight: 1.4,
-                          whiteSpace: "nowrap",
-                        }}
+                      {/* 状态徽章（统一 Badge 基元） */}
+                      <Badge
+                        testid="trigger-status"
+                        tone={statusMeta.tone}
+                        dot
+                        dataAttrs={{ "data-status": item.status }}
                       >
-                        <span
-                          aria-hidden
-                          style={{
-                            width: 7,
-                            height: 7,
-                            borderRadius: "50%",
-                            backgroundColor: statusMeta.color,
-                            flexShrink: 0,
-                          }}
-                        />
                         {statusMeta.label}
-                      </span>
+                      </Badge>
                       {/* 来源徽章（服务端派生值） */}
-                      <span
-                        data-testid="trigger-source"
-                        data-source={item.source}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          padding: `${space.xs}px ${space.sm + 2}px`,
-                          borderRadius: radius.pill,
-                          backgroundColor: sourceMeta.bg,
-                          border: `1px solid ${sourceMeta.border}`,
-                          color: sourceMeta.color,
-                          fontSize: fontSize.xs,
-                          fontWeight: 500,
-                          lineHeight: 1.4,
-                          whiteSpace: "nowrap",
-                        }}
+                      <Badge
+                        testid="trigger-source"
+                        tone={sourceMeta.tone}
+                        dataAttrs={{ "data-source": item.source }}
                       >
                         {sourceMeta.label}
-                      </span>
+                      </Badge>
                     </div>
                     <div
                       style={{
@@ -1827,35 +1642,45 @@ export default function TriggersPage() {
                         </div>
                       )}
                     {/* skipReason：回答「为什么没醒」；已取消行则回答「为什么取消」。
-                        只有真实原因才高亮；「未记录」的历史行走低调样式，避免暗色下满屏黄条。 */}
-                    {(item.skipReason || item.status === "cancelled") && (
-                      <div
-                        data-testid="trigger-skip-reason"
-                        style={{
-                          marginTop: space.xs,
-                          fontSize: fontSize.sm,
-                          color: item.skipReason
-                            ? "var(--color-warn-text)"
-                            : neutral[400],
-                          backgroundColor: item.skipReason
-                            ? "var(--color-warn-bg)"
-                            : "transparent",
-                          border: item.skipReason
-                            ? "1px solid var(--color-warn-border)"
-                            : `1px dashed ${neutral[300]}`,
-                          padding: `${space.xs}px ${space.sm + 2}px`,
-                          borderRadius: radius.md,
-                          wordBreak: "break-word",
-                        }}
-                      >
-                        {item.status === "cancelled"
-                          ? "取消原因"
-                          : "未触发原因"}
-                        ：
-                        {item.skipReason ??
-                          "未记录（历史数据，当时未写入取消原因）"}
-                      </div>
-                    )}
+                        降噪（P2-1）：已取消是常规终态，原因默认收敛为一行低对比文字（完整内容见详情），
+                        不再每行挂高饱和黄色条；只有「未触发但未取消」的真实异常原因才用警示色块。 */}
+                    {(item.skipReason || item.status === "cancelled") && (() => {
+                      const isCancelled = item.status === "cancelled";
+                      const warn = !isCancelled && !!item.skipReason;
+                      const reasonText =
+                        item.skipReason ??
+                        "未记录（历史数据，当时未写入取消原因）";
+                      return (
+                        <div
+                          data-testid="trigger-skip-reason"
+                          title={isCancelled ? `取消原因：${reasonText}` : undefined}
+                          style={{
+                            marginTop: space.xs,
+                            fontSize: isCancelled ? fontSize.xs : fontSize.sm,
+                            color: warn ? "var(--color-warn-text)" : neutral[500],
+                            backgroundColor: warn
+                              ? "var(--color-warn-bg)"
+                              : "transparent",
+                            border: warn
+                              ? "1px solid var(--color-warn-border)"
+                              : "none",
+                            padding: warn
+                              ? `${space.xs}px ${space.sm + 2}px`
+                              : 0,
+                            borderRadius: radius.md,
+                            ...(isCancelled
+                              ? {
+                                  whiteSpace: "nowrap" as const,
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                }
+                              : { wordBreak: "break-word" as const }),
+                          }}
+                        >
+                          {isCancelled ? "取消原因" : "未触发原因"}：{reasonText}
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {/* 操作区 */}
@@ -1867,49 +1692,31 @@ export default function TriggersPage() {
                       marginTop: 2,
                     }}
                   >
-                    <button
-                      type="button"
-                      data-testid="trigger-detail"
-                      data-trigger-id={item.id}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      testid="trigger-detail"
+                      dataAttrs={{ "data-trigger-id": item.id }}
                       onClick={() => setDetailItem(item)}
-                      style={{
-                        padding: `${space.xs}px ${space.md}px`,
-                        borderRadius: radius.md,
-                        border: `1px solid ${neutral[200]}`,
-                        backgroundColor: "var(--color-surface)",
-                        color: neutral[600],
-                        fontSize: fontSize.sm,
-                        cursor: "pointer",
-                        fontFamily: fontFamily.body,
-                      }}
                     >
                       详情
-                    </button>
+                    </Button>
                     {canShowCancel(item) && (
-                      <button
-                        type="button"
-                        data-testid="trigger-cancel"
-                        data-trigger-id={item.id}
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        testid="trigger-cancel"
+                        dataAttrs={{ "data-trigger-id": item.id }}
                         onClick={() => {
                           setCancelError(null);
                           setCancelTarget(item);
                         }}
-                        style={{
-                          padding: `${space.xs}px ${space.md}px`,
-                          borderRadius: radius.md,
-                          border: "1px solid rgba(239,68,68,0.22)",
-                          backgroundColor: "var(--color-surface)",
-                          color: "var(--color-danger-text)",
-                          fontSize: fontSize.sm,
-                          cursor: "pointer",
-                          fontFamily: fontFamily.body,
-                        }}
                       >
                         取消
-                      </button>
+                      </Button>
                     )}
                   </div>
-                </div>
+                </Card>
               );
             })}
           </div>

@@ -84,7 +84,7 @@ export function ResizeHandle({
           width: 3,
           height: "100%",
           borderRadius: 2,
-          backgroundColor: active ? "rgba(13,148,136,0.42)" : "transparent",
+          backgroundColor: active ? "color-mix(in srgb, var(--color-primary) 42%, transparent)" : "transparent",
           transition: "background-color .15s ease",
         }}
       />

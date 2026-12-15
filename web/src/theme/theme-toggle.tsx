@@ -3,11 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useThemeStore, type ThemePreference } from "./theme-store";
 import { neutral, radius, fontSize, fontFamily } from "./tokens";
+import { Icon, type IconName } from "@/src/components/ui/icon";
 
-const OPTIONS: { value: ThemePreference; label: string; icon: string }[] = [
-  { value: "light", label: "浅色", icon: "☀" },
-  { value: "dark", label: "深色", icon: "☾" },
-  { value: "system", label: "跟随系统", icon: "◐" },
+const OPTIONS: { value: ThemePreference; label: string; icon: IconName }[] = [
+  { value: "light", label: "浅色", icon: "sun" },
+  { value: "dark", label: "深色", icon: "moon" },
+  { value: "system", label: "跟随系统", icon: "contrast" },
 ];
 
 export function ThemeToggle() {
@@ -51,11 +52,11 @@ export function ThemeToggle() {
           whiteSpace: "nowrap",
         }}
       >
-        <span aria-hidden style={{ fontSize: fontSize.md, lineHeight: 1 }}>
-          {current.icon}
+        <span aria-hidden style={{ display: "inline-flex", alignItems: "center", lineHeight: 1 }}>
+          <Icon name={current.icon} size={14} strokeWidth={1.8} />
         </span>
         {current.label}
-        <span aria-hidden style={{ fontSize: 10, opacity: 0.6 }}>
+        <span aria-hidden style={{ fontSize: 12, opacity: 0.6 }}>
           ▾
         </span>
       </button>
@@ -98,8 +99,8 @@ export function ThemeToggle() {
                   padding: "7px 10px",
                   borderRadius: radius.sm,
                   border: "none",
-                  backgroundColor: active ? "rgba(13,148,136,.10)" : "transparent",
-                  color: active ? "#0D9488" : neutral[700],
+                  backgroundColor: active ? "color-mix(in srgb, var(--color-primary) 10%, transparent)" : "transparent",
+                  color: active ? "var(--color-primary)" : neutral[700],
                   fontSize: fontSize.sm,
                   fontWeight: active ? 600 : 400,
                   cursor: "pointer",
@@ -107,8 +108,8 @@ export function ThemeToggle() {
                   textAlign: "left",
                 }}
               >
-                <span aria-hidden style={{ width: 16, textAlign: "center" }}>
-                  {opt.icon}
+                <span aria-hidden style={{ width: 16, display: "inline-flex", justifyContent: "center" }}>
+                  <Icon name={opt.icon} size={14} strokeWidth={1.8} />
                 </span>
                 {opt.label}
                 {active && (

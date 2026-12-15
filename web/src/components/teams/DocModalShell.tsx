@@ -105,7 +105,7 @@ export function DocModalShell({
           {subtitle !== undefined && (
             <span
               data-testid={subtitleTestid}
-              style={{ flexShrink: 0, fontSize: fontSize.xs, color: neutral[400] }}
+              style={{ flexShrink: 0, fontSize: fontSize.xs, color: neutral[500] }}
             >
               {subtitle}
             </span>
@@ -119,7 +119,7 @@ export function DocModalShell({
             style={{
               border: "none",
               background: "transparent",
-              color: neutral[400],
+              color: neutral[500],
               cursor: "pointer",
               fontSize: fontSize.md,
               lineHeight: 1,

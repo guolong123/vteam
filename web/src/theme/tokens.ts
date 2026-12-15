@@ -108,11 +108,13 @@ export const layout = {
 } as const;
 
 /* ---------------------------------- 圆角 ---------------------------------- */
+/** 圆角单一刻度（与 globals.css @theme 的 --radius-control/card/frame 对齐：6 / 14 / 10） */
 export const radius = { sm: 6, md: 10, lg: 14, pill: 999 } as const;
 
 /* ---------------------------------- 字号 ---------------------------------- */
 export const fontSize = {
-  xs: 11,
+  /** 中文字号下限 12px（P2-4）：原 xs=11 与正文下方小字收口到 12，保证中文可读性 */
+  xs: 12,
   sm: 12,
   md: 13,
   lg: 15,
@@ -128,7 +130,7 @@ export const fontSize = {
 export const messageFontSize = {
   body: 14,
   identity: 12,
-  meta: 11,
+  meta: 12,
 } as const;
 
 /** 消息身份名字重：semibold（正文与元信息为 400，形成 400/600/400 层级） */
@@ -137,10 +139,16 @@ export const messageFontWeight = {
 } as const;
 
 /* ---------------------------------- 字体 ---------------------------------- */
+/**
+ * 字体栈统一走 globals.css `:root` 的 `--font-family-*`（单一来源）：
+ * - sans：中文优先的系统字体栈，body 全局生效
+ * - display：Sora（latin 自托管）+ 系统 CJK 回退，用于品牌/标题
+ * - mono：JetBrains Mono（latin 自托管）+ 系统等宽回退
+ */
 export const fontFamily = {
-  body: `"PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", -apple-system, "Segoe UI", sans-serif`,
-  display: `Sora, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", sans-serif`,
-  mono: `"JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace`,
+  body: "var(--font-family-sans)",
+  display: "var(--font-family-display)",
+  mono: "var(--font-family-mono)",
 } as const;
 
 /* ---------------------------------- 阴影 ---------------------------------- */

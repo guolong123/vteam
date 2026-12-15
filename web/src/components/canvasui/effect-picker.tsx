@@ -121,7 +121,7 @@ export function CanvasUIEffectPicker() {
         </select>
         <span
           data-testid="canvasui-current"
-          style={{ fontSize: fontSize.xs, color: neutral[400] }}
+          style={{ fontSize: fontSize.xs, color: neutral[500] }}
         >
           当前：{canvasuiEffectLabel(effect)}
         </span>

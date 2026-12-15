@@ -505,7 +505,7 @@ export default function MembersPage() {
       </div>
 
       {notice && (
-        <div data-testid="members-notice" style={{ padding: `${space.sm}px ${space.md}px`, borderRadius: radius.md, backgroundColor: "var(--color-accent-soft)", border: "1px solid rgba(13,148,136,0.30)", color: "var(--color-accent-text)", fontSize: fontSize.sm }}>
+        <div data-testid="members-notice" style={{ padding: `${space.sm}px ${space.md}px`, borderRadius: radius.md, backgroundColor: "var(--color-accent-soft)", border: "1px solid color-mix(in srgb, var(--color-primary) 30%, transparent)", color: "var(--color-accent-text)", fontSize: fontSize.sm }}>
           {notice}
         </div>
       )}
@@ -537,7 +537,7 @@ export default function MembersPage() {
           <option value="active">启用中</option>
           <option value="disabled">已停用</option>
         </select>
-        <span style={{ marginLeft: "auto", fontSize: fontSize.xs, color: neutral[400] }}>共 {total} 位成员</span>
+        <span style={{ marginLeft: "auto", fontSize: fontSize.xs, color: neutral[500] }}>共 {total} 位成员</span>
       </div>
 
       <div style={{ border: `1px solid ${neutral[200]}`, borderRadius: radius.lg, overflow: "hidden", backgroundColor: "var(--color-surface)" }}>
@@ -551,7 +551,7 @@ export default function MembersPage() {
           <span style={{ textAlign: "right" }}>操作</span>
         </div>
         {membersQuery.isPending ? (
-          <div style={{ padding: space.xl, textAlign: "center", color: neutral[400], fontSize: fontSize.sm }}>加载中…</div>
+          <div style={{ padding: space.xl, textAlign: "center", color: neutral[500], fontSize: fontSize.sm }}>加载中…</div>
         ) : items.length === 0 ? (
           <EmptyState title="还没有成员" description="先新建成员，再在创建群聊时从成员库中选择" />
         ) : (
@@ -570,7 +570,7 @@ export default function MembersPage() {
                   <AgentAvatar role={roleKey} size="md" />
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{member.name}</div>
-                    <div style={{ fontSize: 10, color: neutral[400], fontFamily: fontFamily.mono, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{member.id}</div>
+                    <div style={{ fontSize: 12, color: neutral[500], fontFamily: fontFamily.mono, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{member.id}</div>
                   </div>
                 </div>
                 <span style={{ fontSize: fontSize.xs, color: theme.color, backgroundColor: theme.bg, border: `1px solid ${theme.border}`, padding: "1px 6px", borderRadius: radius.pill, justifySelf: "start" }}>
@@ -578,28 +578,28 @@ export default function MembersPage() {
                 </span>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: fontSize.xs, color: neutral[700], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{member.agent?.name ?? member.agentId}</div>
-                  <div style={{ fontSize: 10, color: neutral[400], fontFamily: fontFamily.mono }}>{member.agent?.agentKey ?? ""}</div>
+                  <div style={{ fontSize: 12, color: neutral[500], fontFamily: fontFamily.mono }}>{member.agent?.agentKey ?? ""}</div>
                 </div>
                 <div style={{ minWidth: 0 }}>
-                  <div title={member.privateWorkDir ?? ""} style={{ fontSize: fontSize.xs, color: member.privateWorkDir ? neutral[700] : neutral[400], fontFamily: fontFamily.mono, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  <div title={member.privateWorkDir ?? ""} style={{ fontSize: fontSize.xs, color: member.privateWorkDir ? neutral[700] : neutral[500], fontFamily: fontFamily.mono, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {member.privateWorkDir ?? "默认目录（未设置）"}
                   </div>
-                  <div style={{ fontSize: 10, color: neutral[400] }}>{member.defaultModel?.name ?? "默认模型未指定"}</div>
+                  <div style={{ fontSize: 12, color: neutral[500] }}>{member.defaultModel?.name ?? "默认模型未指定"}</div>
                 </div>
-                <span style={{ textAlign: "right", fontSize: fontSize.sm, color: member.groupCount > 0 ? "var(--color-accent-text)" : neutral[400], fontVariantNumeric: "tabular-nums" }}>{member.groupCount}</span>
+                <span style={{ textAlign: "right", fontSize: fontSize.sm, color: member.groupCount > 0 ? "var(--color-accent-text)" : neutral[500], fontVariantNumeric: "tabular-nums" }}>{member.groupCount}</span>
                 <div style={{ textAlign: "center", display: "flex", flexDirection: "column", gap: 2, alignItems: "center" }}>
-                  <span style={{ fontSize: fontSize.xs, color: member.status === "active" ? "var(--color-accent-text)" : neutral[400] }}>
+                  <span style={{ fontSize: fontSize.xs, color: member.status === "active" ? "var(--color-accent-text)" : neutral[500] }}>
                     {STATUS_LABEL[member.status] ?? member.status}
                   </span>
                   <span
                     data-testid="member-session-state"
                     style={{
-                      fontSize: 10,
+                      fontSize: 12,
                       color:
                         member.session?.busyState === "running"
                           ? "var(--color-warn-text)"
                           : member.session
-                            ? neutral[400]
+                            ? neutral[500]
                             : neutral[300],
                     }}
                   >
@@ -685,7 +685,7 @@ export default function MembersPage() {
                   <div style={{ fontSize: fontSize.xs, color: neutral[500], marginTop: 4, lineHeight: 1.6 }}>成员属于平台，创建后可在任意群聊中被勾选；一个成员可加入多个群聊。</div>
                 </div>
                 <span style={{ flex: 1 }} />
-                <button type="button" onClick={closeForm} style={{ border: "none", background: "none", fontSize: 20, lineHeight: 1, color: neutral[400], cursor: "pointer" }}>×</button>
+                <button type="button" onClick={closeForm} style={{ border: "none", background: "none", fontSize: 20, lineHeight: 1, color: neutral[500], cursor: "pointer" }}>×</button>
               </div>
             </div>
 
@@ -697,7 +697,7 @@ export default function MembersPage() {
 
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>角色 / 岗位</span>
-                <span style={{ fontSize: fontSize.xs, color: neutral[400], marginTop: -4 }}>决定头像色与默认 Agent 策略</span>
+                <span style={{ fontSize: fontSize.xs, color: neutral[500], marginTop: -4 }}>决定头像色与默认 Agent 策略</span>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                   {roleOptions.filter((role) => role.type === "builtin").map((role) => {
                     const active = form.roleId === role.id;
@@ -719,7 +719,7 @@ export default function MembersPage() {
               {/* 性格配置（成员级：同一岗位的不同成员可有不同表达/协作风格） */}
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>性格配置</span>
-                <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>影响该成员表达与协作风格（成员级，优先于 Agent 配置）</span>
+                <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>影响该成员表达与协作风格（成员级，优先于 Agent 配置）</span>
                 <select
                   data-testid="member-persona-select"
                   value={form.persona}
@@ -744,7 +744,7 @@ export default function MembersPage() {
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: space.sm }}>
                   <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>提示词配置</span>
-                  <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>成员级 · 与 Agent 岗位职责组合生效</span>
+                  <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>成员级 · 与 Agent 岗位职责组合生效</span>
                 </div>
                 <div style={{ display: "flex", gap: 4, padding: 3, borderRadius: radius.md, backgroundColor: neutral[100], border: `1px solid ${neutral[200]}` }}>
                   {([
@@ -774,7 +774,7 @@ export default function MembersPage() {
                   placeholder="例如：你只负责登录与鉴权模块，接口按 REST 规范输出。"
                   style={{ ...inputStyle, resize: "vertical", lineHeight: 1.6 }}
                 />
-                <span style={{ fontSize: 10, color: neutral[400], lineHeight: 1.7 }}>
+                <span style={{ fontSize: 12, color: neutral[500], lineHeight: 1.7 }}>
                   Agent 提示词描述岗位职责范围；成员提示词用于该成员的特殊行为要求（同岗位多个成员分工不同时使用）。追加=在岗位职责后补充；覆盖=用成员提示词替代 Agent 提示词（岗位职责【岗位职责】不受影响）。
                   <br />
                   提示词在建立会话时注入并锁定：保存后需在下方「全局会话」处重置该成员会话，才对下一轮生效。
@@ -785,25 +785,25 @@ export default function MembersPage() {
                 <div style={{ padding: space.md, borderRadius: radius.lg, border: `1px solid ${neutral[200]}`, backgroundColor: neutral[50], display: "flex", flexDirection: "column", gap: 8 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     <span style={{ fontSize: fontSize.sm, fontWeight: 700, color: neutral[800] }}>全局会话</span>
-                    <span style={{ fontSize: 10, color: neutral[400] }}>成员唯一 · 跨群共享上下文</span>
+                    <span style={{ fontSize: 12, color: neutral[500] }}>成员唯一 · 跨群共享上下文</span>
                   </div>
                   <div style={{ display: "grid", gridTemplateColumns: "72px 1fr 72px 1fr", gap: "6px 8px", fontSize: fontSize.xs }}>
-                    <span style={{ color: neutral[400] }}>会话 ID</span>
+                    <span style={{ color: neutral[500] }}>会话 ID</span>
                     <span style={{ color: neutral[700], fontFamily: fontFamily.mono, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{memberDetailQuery.data?.session?.id ?? "—"}</span>
-                    <span style={{ color: neutral[400] }}>状态</span>
+                    <span style={{ color: neutral[500] }}>状态</span>
                     <span style={{ color: memberDetailQuery.data?.session?.busyState === "running" ? "var(--color-warn-text)" : "var(--color-accent-text)" }}>
                       {memberDetailQuery.data?.session ? (memberDetailQuery.data.session.busyState === "running" ? "处理中" : "空闲") : "未建立"}
                     </span>
-                    <span style={{ color: neutral[400] }}>上下文</span>
+                    <span style={{ color: neutral[500] }}>上下文</span>
                     <span style={{ color: neutral[700] }}>{memberDetailQuery.data?.session ? `${memberDetailQuery.data.session.turnSeq} 轮` : "—"}</span>
-                    <span style={{ color: neutral[400] }}>最近活跃</span>
+                    <span style={{ color: neutral[500] }}>最近活跃</span>
                     <span style={{ color: neutral[700] }}>
                       {memberDetailQuery.data?.groups?.find(
                         (g) => g.teamId === memberDetailQuery.data?.session?.currentTeamId,
                       )?.teamName ?? memberDetailQuery.data?.groups?.[0]?.teamName ?? "—"}
                     </span>
                   </div>
-                  <div style={{ fontSize: 10, color: neutral[400], lineHeight: 1.6 }}>会话全局唯一：不随群聊变化，重置会清空该成员所有群聊的上下文。</div>
+                  <div style={{ fontSize: 12, color: neutral[500], lineHeight: 1.6 }}>会话全局唯一：不随群聊变化，重置会清空该成员所有群聊的上下文。</div>
                   <button
                     type="button"
                     disabled={resetSessionMutation.isPending}
@@ -856,11 +856,11 @@ export default function MembersPage() {
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>私有工作目录</span>
                 <input value={form.privateWorkDir} onChange={(e) => setForm({ ...form, privateWorkDir: e.target.value })} placeholder="~/work/<成员名>" style={{ ...inputStyle, fontFamily: fontFamily.mono }} />
-                <span style={{ fontSize: 10, color: neutral[400] }}>默认工作目录（会话默认 cwd）：个人工作台。</span>
+                <span style={{ fontSize: 12, color: neutral[500] }}>默认工作目录（会话默认 cwd）：个人工作台。</span>
               </div>
 
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>团队工作目录 <span style={{ fontSize: 10, color: neutral[400], fontWeight: 400 }}>可选 / 可切换（需授权）</span></span>
+                <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>团队工作目录 <span style={{ fontSize: 12, color: neutral[500], fontWeight: 400 }}>可选 / 可切换（需授权）</span></span>
                 <input
                   value={
                     memberDetailQuery.data?.groups?.find(
@@ -874,11 +874,11 @@ export default function MembersPage() {
                   placeholder="由群聊席位决定"
                   style={{ ...inputStyle, fontFamily: fontFamily.mono, backgroundColor: neutral[50], color: neutral[500] }}
                 />
-                <span style={{ fontSize: 10, color: neutral[400] }}>仅可切换目标；模型按需切换，服务端按本轮席位授权后生效。</span>
+                <span style={{ fontSize: 12, color: neutral[500] }}>仅可切换目标；模型按需切换，服务端按本轮席位授权后生效。</span>
               </div>
 
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>备注 <span style={{ fontSize: 10, color: neutral[400], fontWeight: 400 }}>可选</span></span>
+                <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>备注 <span style={{ fontSize: 12, color: neutral[500], fontWeight: 400 }}>可选</span></span>
                 <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={3} style={{ ...inputStyle, resize: "vertical" }} />
               </div>
 
@@ -886,13 +886,13 @@ export default function MembersPage() {
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                   <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>
                     消息渠道（入站）{" "}
-                    <span style={{ fontSize: 10, color: neutral[400], fontWeight: 400 }}>可选</span>
+                    <span style={{ fontSize: 12, color: neutral[500], fontWeight: 400 }}>可选</span>
                   </span>
-                  <span style={{ fontSize: 10, color: neutral[400] }}>
+                  <span style={{ fontSize: 12, color: neutral[500] }}>
                     绑定后企微等渠道的消息<b>直达该成员私聊</b>（与团队无关，不进群聊）
                   </span>
                   {messageChannelsQuery.isPending ? (
-                    <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>渠道加载中…</span>
+                    <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>渠道加载中…</span>
                   ) : (
                     <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 150, overflow: "auto", border: `1px solid ${neutral[200]}`, borderRadius: radius.md, padding: space.sm }}>
                       {messageChannels.length === 0 && (
@@ -906,23 +906,23 @@ export default function MembersPage() {
                         </div>
                       )}
                       {messageChannels.map((channel) => (
-                        <label key={channel.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: fontSize.xs, color: channel.enabled ? neutral[700] : neutral[400] }}>
+                        <label key={channel.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: fontSize.xs, color: channel.enabled ? neutral[700] : neutral[500] }}>
                           <input type="checkbox" checked={messageChannelIds.includes(channel.id)} onChange={(e) => setMessageChannelIds((prev) => e.target.checked ? [...prev, channel.id] : prev.filter((id) => id !== channel.id))} />
                           {channel.name}
-                          <span style={{ color: neutral[400] }}>({channel.type})</span>
+                          <span style={{ color: neutral[500] }}>({channel.type})</span>
                         </label>
                       ))}
                     </div>
                   )}
-                  <span style={{ fontSize: 10, color: neutral[400] }}>一个渠道只能归属一个团队或成员；绑定到成员后该渠道消息不再进群聊。</span>
+                  <span style={{ fontSize: 12, color: neutral[500] }}>一个渠道只能归属一个团队或成员；绑定到成员后该渠道消息不再进群聊。</span>
                 </div>
               )}
 
               {editing !== "new" && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>通知渠道 <span style={{ fontSize: 10, color: neutral[400], fontWeight: 400 }}>可选</span></span>
+                  <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>通知渠道 <span style={{ fontSize: 12, color: neutral[500], fontWeight: 400 }}>可选</span></span>
                   {notificationChannelsQuery.isPending ? (
-                    <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>渠道加载中…</span>
+                    <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>渠道加载中…</span>
                   ) : (
                     <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 150, overflow: "auto", border: `1px solid ${neutral[200]}`, borderRadius: radius.md, padding: space.sm }}>
                       {/*
@@ -944,15 +944,15 @@ export default function MembersPage() {
                         </div>
                       )}
                       {notificationChannels.map((channel) => (
-                        <label key={channel.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: fontSize.xs, color: channel.enabled ? neutral[700] : neutral[400] }}>
+                        <label key={channel.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: fontSize.xs, color: channel.enabled ? neutral[700] : neutral[500] }}>
                           <input type="checkbox" checked={channelIds.includes(channel.id)} onChange={(e) => setChannelIds((prev) => e.target.checked ? [...prev, channel.id] : prev.filter((id) => id !== channel.id))} />
                           {channel.name}
-                          <span style={{ color: neutral[400] }}>({channel.type})</span>
+                          <span style={{ color: neutral[500] }}>({channel.type})</span>
                         </label>
                       ))}
                     </div>
                   )}
-                  <span style={{ fontSize: 10, color: neutral[400] }}>一个渠道只能归属一个团队或成员。</span>
+                  <span style={{ fontSize: 12, color: neutral[500] }}>一个渠道只能归属一个团队或成员。</span>
                 </div>
               )}
 
@@ -960,7 +960,7 @@ export default function MembersPage() {
             </div>
 
             <div style={{ flexShrink: 0, padding: `${space.md}px ${space.xl}px`, borderTop: `1px solid ${neutral[100]}`, display: "flex", alignItems: "center", gap: space.sm }}>
-              <span style={{ fontSize: 10, color: neutral[400] }}>{editing === "new" ? "创建后不会自动加入任何群聊，需在群聊中勾选" : "修改配置对所有已加入的群聊生效"}</span>
+              <span style={{ fontSize: 12, color: neutral[500] }}>{editing === "new" ? "创建后不会自动加入任何群聊，需在群聊中勾选" : "修改配置对所有已加入的群聊生效"}</span>
               <span style={{ flex: 1 }} />
               <button type="button" onClick={closeForm} style={secondaryButtonStyle}>取消</button>
               <PrimaryButton type="submit" disabled={createMutation.isPending || updateMutation.isPending}>

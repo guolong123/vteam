@@ -197,7 +197,7 @@ export function ExternalUserProfilePanel({
         data-testid="external-user-profile-panel"
         style={panelStyle}
       >
-        <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+        <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
           加载资料中…
         </div>
       </aside>
@@ -262,11 +262,11 @@ export function ExternalUserProfilePanel({
           gap: 6,
         }}
       >
-        <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>渠道信息（只读）</div>
+        <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>渠道信息（只读）</div>
         <div style={readonlyRowStyle}>
-          <span style={{ color: neutral[400] }}>来源渠道</span>
+          <span style={{ color: neutral[500] }}>来源渠道</span>
           <span style={{ color: neutral[700] }}>{sourceLabel(detail.source)}</span>
-          <span style={{ color: neutral[400] }}>外部标识</span>
+          <span style={{ color: neutral[500] }}>外部标识</span>
           <span
             style={{
               color: neutral[700],
@@ -276,19 +276,19 @@ export function ExternalUserProfilePanel({
           >
             {externalIdLabel(detail.externalId)}
           </span>
-          <span style={{ color: neutral[400] }}>首次发言</span>
+          <span style={{ color: neutral[500] }}>首次发言</span>
           <span style={{ color: neutral[700] }}>
             {detail.firstMessageAt
               ? new Date(detail.firstMessageAt).toLocaleString("zh-CN")
               : "—"}
           </span>
-          <span style={{ color: neutral[400] }}>最近发言</span>
+          <span style={{ color: neutral[500] }}>最近发言</span>
           <span style={{ color: neutral[700] }}>
             {detail.lastMessageAt
               ? new Date(detail.lastMessageAt).toLocaleString("zh-CN")
               : "—"}
           </span>
-          <span style={{ color: neutral[400] }}>消息数</span>
+          <span style={{ color: neutral[500] }}>消息数</span>
           <span style={{ color: neutral[700] }}>
             {detail.messageCount} 条 · {detail.groupCount} 个群聊
           </span>
@@ -309,7 +309,7 @@ export function ExternalUserProfilePanel({
           资料维护
         </div>
         <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-          <span style={{ fontSize: 10, color: neutral[400] }}>姓名</span>
+          <span style={{ fontSize: 12, color: neutral[500] }}>姓名</span>
           <input
             data-testid="external-user-name"
             value={name}
@@ -320,7 +320,7 @@ export function ExternalUserProfilePanel({
           />
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-          <span style={{ fontSize: 10, color: neutral[400] }}>岗位</span>
+          <span style={{ fontSize: 12, color: neutral[500] }}>岗位</span>
           <input
             data-testid="external-user-position"
             value={position}
@@ -331,7 +331,7 @@ export function ExternalUserProfilePanel({
           />
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-          <span style={{ fontSize: 10, color: neutral[400] }}>所属公司</span>
+          <span style={{ fontSize: 12, color: neutral[500] }}>所属公司</span>
           <input
             data-testid="external-user-company"
             value={company}
@@ -342,7 +342,7 @@ export function ExternalUserProfilePanel({
           />
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-          <span style={{ fontSize: 10, color: neutral[400] }}>联系方式</span>
+          <span style={{ fontSize: 12, color: neutral[500] }}>联系方式</span>
           <input
             data-testid="external-user-contact"
             value={contact}
@@ -362,7 +362,7 @@ export function ExternalUserProfilePanel({
               padding: `6px ${space.lg}px`,
               borderRadius: radius.md,
               border: "none",
-              backgroundColor: saveMutation.isPending ? neutral[200] : "#0D9488",
+              backgroundColor: saveMutation.isPending ? neutral[200] : "var(--color-primary)",
               color: "#FFF",
               fontSize: fontSize.sm,
               fontWeight: 600,
@@ -399,11 +399,11 @@ export function ExternalUserProfilePanel({
           gap: 6,
         }}
       >
-        <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+        <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
           所在群聊 · {detail.groups.length}
         </div>
         {detail.groups.length === 0 ? (
-          <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+          <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
             暂无可见群聊
           </div>
         ) : (
@@ -422,7 +422,7 @@ export function ExternalUserProfilePanel({
                 color: "var(--color-accent-text)",
                 padding: "4px 8px",
                 borderRadius: radius.sm,
-                backgroundColor: "rgba(13,148,136,0.06)",
+                backgroundColor: "color-mix(in srgb, var(--color-primary) 6%, transparent)",
               }}
             >
               <span
@@ -434,7 +434,7 @@ export function ExternalUserProfilePanel({
               >
                 {group.teamName ?? group.teamId}
               </span>
-              <span style={{ flexShrink: 0, color: neutral[400] }}>
+              <span style={{ flexShrink: 0, color: neutral[500] }}>
                 {group.messageCount} 条
                 {group.lastMessageAt
                   ? ` · ${formatExternalUserTime(group.lastMessageAt)}`
@@ -450,8 +450,8 @@ export function ExternalUserProfilePanel({
           marginTop: "auto",
           borderTop: `1px solid ${neutral[100]}`,
           paddingTop: space.sm,
-          fontSize: 10,
-          color: neutral[400],
+          fontSize: 12,
+          color: neutral[500],
           lineHeight: 1.6,
         }}
       >

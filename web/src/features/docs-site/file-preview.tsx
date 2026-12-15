@@ -360,7 +360,7 @@ function DownloadCard({
             display: "inline-flex",
             alignItems: "center",
             gap: space.xs,
-            color: "#0D9488",
+            color: "var(--color-primary)",
             fontSize: fontSize.sm,
             fontWeight: 500,
             textDecoration: "none",
@@ -378,9 +378,9 @@ function DownloadCard({
               alignItems: "center",
               padding: `1px ${space.sm}px`,
               borderRadius: radius.sm,
-              backgroundColor: "rgba(13,148,136,0.10)",
-              border: "1px solid rgba(13,148,136,0.22)",
-              color: "#0D9488",
+              backgroundColor: "color-mix(in srgb, var(--color-primary) 10%, transparent)",
+              border: "1px solid color-mix(in srgb, var(--color-primary) 22%, transparent)",
+              color: "var(--color-primary)",
               fontSize: fontSize.xs,
               fontWeight: 500,
               fontFamily: fontFamily.body,
@@ -419,7 +419,7 @@ function DownloadCard({
             padding: `3px ${space.md}px`,
             borderRadius: radius.sm,
             border: "none",
-            backgroundColor: "#0D9488",
+            backgroundColor: "var(--color-primary)",
             color: "#FFFFFF",
             fontSize: fontSize.sm,
             fontWeight: 500,
@@ -433,7 +433,7 @@ function DownloadCard({
         </a>
       </div>
       {version.sha256 && (
-        <span style={{ fontSize: fontSize.xs, color: neutral[400], fontFamily: fontFamily.mono }}>
+        <span style={{ fontSize: fontSize.xs, color: neutral[500], fontFamily: fontFamily.mono }}>
           sha256: {version.sha256.slice(0, 16)}…
         </span>
       )}
@@ -451,7 +451,7 @@ function InaccessibleRef({ version }: { version: FilePreviewVersion }) {
         文件引用：{version.filePath ?? version.contentRef}
       </span>
       {version.sha256 && (
-        <span style={{ fontSize: fontSize.xs, color: neutral[400], fontFamily: fontFamily.mono }}>
+        <span style={{ fontSize: fontSize.xs, color: neutral[500], fontFamily: fontFamily.mono }}>
           sha256: {version.sha256.slice(0, 16)}…
         </span>
       )}
@@ -498,7 +498,7 @@ function MdFilePreview({
   }
   if (state.status === "loading") {
     return (
-      <div data-testid="docs-content-view" data-render="md-file" style={{ fontSize: fontSize.md, color: neutral[400], ...baseFont }}>
+      <div data-testid="docs-content-view" data-render="md-file" style={{ fontSize: fontSize.md, color: neutral[500], ...baseFont }}>
         加载中…
       </div>
     );
@@ -549,7 +549,7 @@ function TextFilePreview({
   }
   if (state.status === "loading") {
     return (
-      <div data-testid="docs-content-view" data-render="text-preview" style={{ fontSize: fontSize.md, color: neutral[400], ...baseFont }}>
+      <div data-testid="docs-content-view" data-render="text-preview" style={{ fontSize: fontSize.md, color: neutral[500], ...baseFont }}>
         加载中…
       </div>
     );
@@ -587,7 +587,7 @@ function TextFilePreview({
         {...(fileUrl.startsWith("/uploads/") ? { download: displayName || true } : {})}
         target="_blank"
         rel="noopener noreferrer"
-        style={{ alignSelf: "flex-start", color: "#0D9488", fontSize: fontSize.sm, fontWeight: 500, textDecoration: "none", fontFamily: fontFamily.body }}
+        style={{ alignSelf: "flex-start", color: "var(--color-primary)", fontSize: fontSize.sm, fontWeight: 500, textDecoration: "none", fontFamily: fontFamily.body }}
       >
         ↓ 下载{ext ? ` ${ext.toUpperCase()}` : ""}全文
       </a>
@@ -707,7 +707,7 @@ function OfficeShell({
             borderRadius: radius.sm,
             border: `1px solid ${neutral[200]}`,
             backgroundColor: surface,
-            color: "#0D9488",
+            color: "var(--color-primary)",
             fontSize: fontSize.sm,
             fontWeight: 500,
             textDecoration: "none",
@@ -972,10 +972,10 @@ function SheetFilePreview({
               style={{
                 padding: `2px ${space.sm}px`,
                 borderRadius: radius.sm,
-                border: `1px solid ${index === active ? "#0D9488" : neutral[200]}`,
+                border: `1px solid ${index === active ? "var(--color-primary)" : neutral[200]}`,
                 // 用主题变量而不是 "#FFF"：深色主题下白底会把文字顶掉（用户实测看不清）
-                backgroundColor: index === active ? "rgba(13,148,136,0.10)" : surface,
-                color: index === active ? "#0D9488" : neutral[600],
+                backgroundColor: index === active ? "color-mix(in srgb, var(--color-primary) 10%, transparent)" : surface,
+                color: index === active ? "var(--color-primary)" : neutral[600],
                 fontSize: fontSize.xs,
                 fontFamily: fontFamily.body,
                 cursor: "pointer",
@@ -1059,7 +1059,7 @@ function CsvFilePreview({
   }
   if (state.status === "loading") {
     return (
-      <div data-testid="docs-content-view" data-render="csv" style={{ fontSize: fontSize.md, color: neutral[400], ...baseFont }}>
+      <div data-testid="docs-content-view" data-render="csv" style={{ fontSize: fontSize.md, color: neutral[500], ...baseFont }}>
         加载中…
       </div>
     );
@@ -1080,7 +1080,7 @@ function CsvFilePreview({
         {...(fileUrl.startsWith("/uploads/") ? { download: displayName || true } : {})}
         target="_blank"
         rel="noopener noreferrer"
-        style={{ alignSelf: "flex-start", color: "#0D9488", fontSize: fontSize.sm, fontWeight: 500, textDecoration: "none", fontFamily: fontFamily.body }}
+        style={{ alignSelf: "flex-start", color: "var(--color-primary)", fontSize: fontSize.sm, fontWeight: 500, textDecoration: "none", fontFamily: fontFamily.body }}
       >
         ↓ 下载{ext ? ` ${ext.toUpperCase()}` : ""}全文
       </a>
@@ -1311,7 +1311,7 @@ function CodeFilePreview({
             borderRadius: radius.sm,
             border: `1px solid ${neutral[200]}`,
             backgroundColor: surface,
-            color: "#0D9488",
+            color: "var(--color-primary)",
             fontSize: fontSize.sm,
             fontWeight: 500,
             textDecoration: "none",
@@ -1325,9 +1325,9 @@ function CodeFilePreview({
           style={{
             padding: `1px ${space.sm}px`,
             borderRadius: radius.sm,
-            backgroundColor: "rgba(13,148,136,0.10)",
-            border: "1px solid rgba(13,148,136,0.22)",
-            color: "#0D9488",
+            backgroundColor: "color-mix(in srgb, var(--color-primary) 10%, transparent)",
+            border: "1px solid color-mix(in srgb, var(--color-primary) 22%, transparent)",
+            color: "var(--color-primary)",
             fontSize: fontSize.xs,
             fontWeight: 500,
             fontFamily: fontFamily.mono,
@@ -1352,7 +1352,7 @@ function CodeFilePreview({
                 borderRadius: radius.sm,
                 border: `1px solid ${neutral[200]}`,
                 backgroundColor: surface,
-                color: "#0D9488",
+                color: "var(--color-primary)",
                 fontSize: fontSize.sm,
                 fontWeight: 500,
                 cursor: "pointer",
@@ -1396,7 +1396,7 @@ function CodeFilePreview({
                 alignItems: "center",
                 justifyContent: "center",
                 fontSize: fontSize.sm,
-                color: neutral[400],
+                color: neutral[500],
                 ...baseFont,
               }}
             >
@@ -1559,7 +1559,7 @@ function CodeFilePreview({
             }}
           >
             {text === null ? (
-              <span style={{ fontSize: fontSize.sm, color: neutral[400] }}>正在编译原型…</span>
+              <span style={{ fontSize: fontSize.sm, color: neutral[500] }}>正在编译原型…</span>
             ) : (
               /* bare：全屏只显示原型本身，不要窗口装饰（圆点/地址栏/灵动岛/状态栏） */
               <DeviceFrame device={device} label={displayName || fileUrl} bare>

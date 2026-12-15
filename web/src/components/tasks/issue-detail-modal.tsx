@@ -29,7 +29,7 @@ const baseFont: CSSProperties = { fontFamily: fontFamily.body };
 /** Issue 状态徽章（对齐 issues 页 ISSUE_STATUS_THEME；is_0000000013 增 rejected 主题）。 */
 const ISSUE_STATUS_THEME: Record<IssueStatus, { label: string; color: string; bg: string; border: string }> = {
   open: { label: "待处理", color: "var(--color-neutral-600)", bg: "var(--color-neutral-50)", border: "var(--color-neutral-300)" },
-  in_progress: { label: "进行中", color: "#0D9488", bg: "rgba(13,148,136,0.10)", border: "rgba(13,148,136,0.22)" },
+  in_progress: { label: "进行中", color: "var(--color-primary)", bg: "color-mix(in srgb, var(--color-primary) 10%, transparent)", border: "color-mix(in srgb, var(--color-primary) 22%, transparent)" },
   resolved: { label: "已解决", color: "var(--color-success-text)", bg: "rgba(16,185,129,0.10)", border: "rgba(16,185,129,0.28)" },
   closed: { label: "已关闭", color: "var(--color-neutral-500)", bg: "var(--color-neutral-100)", border: "var(--color-neutral-200)" },
   rejected: { label: "已拒绝", color: "var(--color-danger-text)", bg: "rgba(239,68,68,0.10)", border: "rgba(239,68,68,0.22)" },
@@ -87,12 +87,12 @@ function IssueStatusBadge({ status }: { status: IssueStatus }) {
 
 /** tags 标签徽章（多彩，按 index 循环取色，对齐 issues 页 TAG_THEMES）。 */
 const TAG_THEMES: { color: string; bg: string; border: string }[] = [
-  { color: "#0D9488", bg: "rgba(13,148,136,0.10)", border: "rgba(13,148,136,0.22)" },
+  { color: "var(--color-primary)", bg: "color-mix(in srgb, var(--color-primary) 10%, transparent)", border: "color-mix(in srgb, var(--color-primary) 22%, transparent)" },
   { color: "#7C3AED", bg: "rgba(124,58,237,0.10)", border: "rgba(124,58,237,0.22)" },
   { color: "var(--color-success-text)", bg: "rgba(16,185,129,0.10)", border: "rgba(16,185,129,0.28)" },
   { color: "#D97706", bg: "rgba(245,158,11,0.10)", border: "rgba(245,158,11,0.28)" },
   { color: "var(--color-danger-text)", bg: "rgba(239,68,68,0.10)", border: "rgba(239,68,68,0.22)" },
-  { color: "#0D9488", bg: "#F0FDFA", border: "#99F6E4" },
+  { color: "var(--color-primary)", bg: "#F0FDFA", border: "#99F6E4" },
 ];
 
 function TagBadge({ tag, idx }: { tag: string; idx: number }) {
@@ -263,7 +263,7 @@ export function IssueDetailModal({ issueId, open, onClose, agents, onChanged }: 
         }}
       >
         {detailQuery.isPending ? (
-          <div style={{ fontSize: fontSize.md, color: neutral[400], padding: `${space.xl}px 0`, textAlign: "center" }}>
+          <div style={{ fontSize: fontSize.md, color: neutral[500], padding: `${space.xl}px 0`, textAlign: "center" }}>
             加载中…
           </div>
         ) : detailQuery.isError || !issue ? (
@@ -299,7 +299,7 @@ export function IssueDetailModal({ issueId, open, onClose, agents, onChanged }: 
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: space.sm, marginTop: space.sm, flexWrap: "wrap" }}>
                   <IssueStatusBadge status={issue.status} />
-                  <span style={{ fontSize: fontSize.xs, color: neutral[400], fontFamily: fontFamily.mono }}>{issue.id}</span>
+                  <span style={{ fontSize: fontSize.xs, color: neutral[500], fontFamily: fontFamily.mono }}>{issue.id}</span>
                 </div>
               </div>
               <button
@@ -311,7 +311,7 @@ export function IssueDetailModal({ issueId, open, onClose, agents, onChanged }: 
                   border: "none",
                   background: "none",
                   fontSize: fontSize.lg,
-                  color: neutral[400],
+                  color: neutral[500],
                   cursor: "pointer",
                   padding: space.xs,
                   flexShrink: 0,
@@ -359,7 +359,7 @@ export function IssueDetailModal({ issueId, open, onClose, agents, onChanged }: 
                     minHeight: 48,
                   }}
                 >
-                  {issue.description || <span style={{ color: neutral[400] }}>暂无描述</span>}
+                  {issue.description || <span style={{ color: neutral[500] }}>暂无描述</span>}
                 </div>
               )}
             </div>
@@ -368,7 +368,7 @@ export function IssueDetailModal({ issueId, open, onClose, agents, onChanged }: 
             {editing && (
               <label style={{ display: "flex", flexDirection: "column", gap: space.sm }}>
                 <span style={{ fontSize: fontSize.md, fontWeight: 500, color: neutral[700] }}>
-                  标签 <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>（逗号分隔，如 需求,缺陷）</span>
+                  标签 <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>（逗号分隔，如 需求,缺陷）</span>
                 </span>
                 <input
                   data-testid="issue-detail-tags-input"
@@ -441,7 +441,7 @@ export function IssueDetailModal({ issueId, open, onClose, agents, onChanged }: 
                   拒绝原因
                 </div>
                 <div style={{ fontSize: fontSize.md, color: neutral[700], whiteSpace: "pre-wrap", wordBreak: "break-word", lineHeight: 1.6 }}>
-                  {issue.rejectReason || <span style={{ color: neutral[400] }}>—</span>}
+                  {issue.rejectReason || <span style={{ color: neutral[500] }}>—</span>}
                 </div>
                 <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                   {formatDateTime(issue.rejectedAt)}
@@ -480,7 +480,7 @@ export function IssueDetailModal({ issueId, open, onClose, agents, onChanged }: 
                           borderRadius: "50%",
                           backgroundColor:
                             act.action === "transition"
-                              ? "#0D9488"
+                              ? "var(--color-primary)"
                               : act.action === "update"
                                 ? "#D97706"
                                 : "var(--color-success-text)",
@@ -491,13 +491,13 @@ export function IssueDetailModal({ issueId, open, onClose, agents, onChanged }: 
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap", color: neutral[700] }}>
                           <span style={{ fontWeight: 600 }}>{act.actorName || act.actorId || "—"}</span>
-                          <span style={{ color: neutral[400] }}>{ACTIVITY_ACTION_LABEL[act.action] ?? act.action}</span>
+                          <span style={{ color: neutral[500] }}>{ACTIVITY_ACTION_LABEL[act.action] ?? act.action}</span>
                           {act.action === "transition" && (
                             <span style={{ color: neutral[500] }}>
                               {statusLabel(act.fromStatus)} → {statusLabel(act.toStatus)}
                             </span>
                           )}
-                          <span style={{ color: neutral[400], marginLeft: "auto" }}>{formatDateTime(act.createdAt)}</span>
+                          <span style={{ color: neutral[500], marginLeft: "auto" }}>{formatDateTime(act.createdAt)}</span>
                         </div>
                         {act.action === "transition" && act.metadata && typeof act.metadata.reason === "string" && (
                           <div style={{ color: neutral[500], marginTop: 2, lineHeight: 1.5 }}>
@@ -509,7 +509,7 @@ export function IssueDetailModal({ issueId, open, onClose, agents, onChanged }: 
                   ))}
                 </div>
               ) : (
-                <div style={{ fontSize: fontSize.sm, color: neutral[400] }}>暂无操作记录</div>
+                <div style={{ fontSize: fontSize.sm, color: neutral[500] }}>暂无操作记录</div>
               )}
             </div>
 
@@ -569,13 +569,13 @@ export function IssueDetailModal({ issueId, open, onClose, agents, onChanged }: 
                       padding: `${space.sm + 1}px ${space.lg}px`,
                       borderRadius: radius.pill,
                       border: "none",
-                      backgroundColor: "#0D9488",
+                      backgroundColor: "var(--color-primary)",
                       color: "#FFFFFF",
                       fontSize: fontSize.md,
                       fontWeight: 500,
                       cursor: updateMutation.isPending ? "default" : "pointer",
                       opacity: updateMutation.isPending ? 0.6 : 1,
-                      boxShadow: "0 6px 16px rgba(13,148,136,.3)",
+                      boxShadow: "0 6px 16px color-mix(in srgb, var(--color-primary) 30%, transparent)",
                       fontFamily: fontFamily.body,
                     }}
                   >

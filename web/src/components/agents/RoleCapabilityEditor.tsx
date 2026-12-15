@@ -104,7 +104,7 @@ function CapabilityRow({
         <span style={{ fontFamily: fontFamily.mono, fontSize: fontSize.xs, color: neutral[500], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           {capability.key}
           {capability.tools.length > 0 && (
-            <span style={{ color: neutral[400] }}> · {capability.tools.join(" / ")}</span>
+            <span style={{ color: neutral[500] }}> · {capability.tools.join(" / ")}</span>
           )}
         </span>
       </span>
@@ -195,7 +195,7 @@ export function RoleCapabilityEditor({
     >
       <span
         data-testid="role-capability-source-note"
-        style={{ fontSize: fontSize.xs, color: neutral[400], lineHeight: 1.5 }}
+        style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.5 }}
       >
         {sourceNote}
       </span>
@@ -277,17 +277,17 @@ export function RoleCapabilityEditor({
                       textAlign: "left",
                     }}
                   >
-                    <span style={{ width: 12, color: neutral[400] }}>
+                    <span style={{ width: 12, color: neutral[500] }}>
                       {open ? "▾" : "▸"}
                     </span>
                     <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[600] }}>
                       {group.label}
                     </span>
-                    <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                    <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                       {group.caps.length} 项
                       {(group as { extraNote?: string }).extraNote ?? ""}
                     </span>
-                    <span style={{ marginLeft: "auto", fontSize: fontSize.xs, color: neutral[400] }}>
+                    <span style={{ marginLeft: "auto", fontSize: fontSize.xs, color: neutral[500] }}>
                       <span style={{ color: ALLOWED_COLOR }}>允许 {allowedCount}</span>
                       {" / "}
                       <span style={{ color: DENIED_COLOR }}>拒绝 {deniedCount}</span>
@@ -312,7 +312,7 @@ export function RoleCapabilityEditor({
         );
       })()}
 
-      <span style={{ fontSize: fontSize.xs, color: neutral[400], lineHeight: 1.5 }}>
+      <span style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.5 }}>
         缺省允许：未保存/未列出的能力点按允许处理；出厂预设拒绝的敏感点以「拒绝」档位显示，放开需手动切换。
       </span>
     </div>

@@ -106,7 +106,7 @@ function GroupRows({ group, index, groupCount }: { group: EditDiffGroup; index: 
             borderBottom: `1px solid ${COLORS.border}`,
             color: COLORS.muted,
             fontFamily: fontFamily.mono,
-            fontSize: 11,
+            fontSize: 12,
           }}
         >
           {group.path || `片段 ${index + 1}`}
@@ -221,7 +221,7 @@ export function EditDiffView({ hunks, style, className }: EditDiffViewProps) {
         <span
           data-testid="edit-diff-totals"
           aria-label={`新增 ${totals.added} 行，删除 ${totals.removed} 行`}
-          style={{ display: "inline-flex", gap: 8, flexShrink: 0, fontFamily: fontFamily.mono, fontSize: 11 }}
+          style={{ display: "inline-flex", gap: 8, flexShrink: 0, fontFamily: fontFamily.mono, fontSize: 12 }}
         >
           <span data-testid="edit-diff-added" style={{ color: COLORS.addText }}>
             +{totals.added}

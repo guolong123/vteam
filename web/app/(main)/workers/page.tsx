@@ -335,7 +335,7 @@ function WorkerCard({
           title={`主机名：${worker.name ?? "未上报"}（仅展示标识，非详情路由主键——路由请用节点 ID ${worker.id}）`}
           style={{
             fontSize: fontSize.sm,
-            color: neutral[400],
+            color: neutral[500],
             fontFamily: fontFamily.mono,
           }}
         >
@@ -401,7 +401,7 @@ function WorkerCard({
           data-testid="worker-update-state"
           style={{
             fontSize: fontSize.xs,
-            color: neutral[400],
+            color: neutral[500],
             display: "flex",
             gap: space.xs,
             alignItems: "center",
@@ -442,7 +442,7 @@ function WorkerCard({
             border: `1px solid ${neutral[100]}`,
           }}
         >
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
             并发上限
           </span>
           <span
@@ -456,7 +456,7 @@ function WorkerCard({
             style={{
               fontSize: fontSize.lg,
               fontWeight: 600,
-              color: capsReported ? neutral[800] : neutral[400],
+              color: capsReported ? neutral[800] : neutral[500],
             }}
           >
             {capsReported ? maxInstances : "未上报"}
@@ -465,7 +465,7 @@ function WorkerCard({
                 style={{
                   fontSize: fontSize.xs,
                   fontWeight: 400,
-                  color: neutral[400],
+                  color: neutral[500],
                   marginLeft: 2,
                 }}
               >
@@ -486,7 +486,7 @@ function WorkerCard({
             border: `1px solid ${neutral[100]}`,
           }}
         >
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
             可用能力
           </span>
           <span
@@ -500,7 +500,7 @@ function WorkerCard({
             style={{
               fontSize: fontSize.lg,
               fontWeight: 600,
-              color: capsReported ? neutral[800] : neutral[400],
+              color: capsReported ? neutral[800] : neutral[500],
             }}
           >
             {capsReported ? (
@@ -510,7 +510,7 @@ function WorkerCard({
                   style={{
                     fontSize: fontSize.xs,
                     fontWeight: 400,
-                    color: neutral[400],
+                    color: neutral[500],
                     marginLeft: 2,
                   }}
                 >
@@ -531,7 +531,7 @@ function WorkerCard({
                   style={{
                     fontSize: fontSize.xs,
                     fontWeight: 400,
-                    color: neutral[400],
+                    color: neutral[500],
                     marginLeft: 2,
                   }}
                 >
@@ -569,7 +569,7 @@ function WorkerCard({
             style={{
               fontSize: fontSize.sm,
               fontWeight: 600,
-              color: capsReported ? loadColor(loadPct) : neutral[400],
+              color: capsReported ? loadColor(loadPct) : neutral[500],
             }}
             title={capsReported ? undefined : "并发上限未上报，无法计算占用率"}
           >
@@ -607,7 +607,7 @@ function WorkerCard({
           alignItems: "center",
           gap: space.xs,
           fontSize: fontSize.sm,
-          color: isOnline ? neutral[500] : neutral[400],
+          color: isOnline ? neutral[500] : neutral[500],
         }}
       >
         <span
@@ -624,7 +624,7 @@ function WorkerCard({
           }}
         />
         上次心跳 {formatRelativeTime(worker.lastHeartbeatAt, now)}
-        <span style={{ marginLeft: "auto", color: neutral[400] }}>
+        <span style={{ marginLeft: "auto", color: neutral[500] }}>
           ● {isOnline ? "活跃" : "失联"}
         </span>
       </div>
@@ -704,7 +704,7 @@ function WorkerCard({
                 ? neutral[100]
                 : "var(--color-warning-bg)",
               color: updateEntryDisabled
-                ? neutral[400]
+                ? neutral[500]
                 : "var(--color-warning-text)",
               fontSize: fontSize.md,
               cursor: updateEntryDisabled ? "not-allowed" : "pointer",
@@ -807,7 +807,7 @@ function WorkerCard({
             backgroundColor: opsDisabled
               ? neutral[100]
               : "var(--color-surface)",
-            color: opsDisabled ? neutral[400] : neutral[700],
+            color: opsDisabled ? neutral[500] : neutral[700],
             fontSize: fontSize.md,
             cursor: opsDisabled ? "not-allowed" : "pointer",
             fontFamily: fontFamily.body,
@@ -830,7 +830,7 @@ function WorkerCard({
             backgroundColor: opsDisabled
               ? neutral[100]
               : "rgba(239,68,68,0.10)",
-            color: opsDisabled ? neutral[400] : "#DC2626",
+            color: opsDisabled ? neutral[500] : "#DC2626",
             fontSize: fontSize.md,
             cursor: opsDisabled ? "not-allowed" : "pointer",
             fontFamily: fontFamily.body,
@@ -859,7 +859,7 @@ function WorkerCard({
               borderRadius: radius.md,
               border: "none",
               backgroundColor: !canDelete || isBusy ? neutral[100] : "#DC2626",
-              color: !canDelete || isBusy ? neutral[400] : "#FFFFFF",
+              color: !canDelete || isBusy ? neutral[500] : "#FFFFFF",
               fontSize: fontSize.md,
               cursor: !canDelete || isBusy ? "not-allowed" : "pointer",
               fontFamily: fontFamily.body,
@@ -1043,9 +1043,9 @@ export default function WorkersPage() {
       label: "节点总数",
       value: items.length,
       theme: {
-        color: "#0D9488",
-        bg: "rgba(13,148,136,0.10)",
-        border: "rgba(13,148,136,0.22)",
+        color: "var(--color-primary)",
+        bg: "color-mix(in srgb, var(--color-primary) 10%, transparent)",
+        border: "color-mix(in srgb, var(--color-primary) 22%, transparent)",
       },
       pulse: false,
     },
@@ -1118,7 +1118,7 @@ export default function WorkersPage() {
               flexShrink: 0,
               border: "none",
               background: "transparent",
-              color: neutral[400],
+              color: neutral[500],
               fontSize: fontSize.sm,
               cursor: "pointer",
               fontFamily: fontFamily.body,
@@ -1175,7 +1175,7 @@ export default function WorkersPage() {
           data-testid="workers-loading"
           style={{
             fontSize: fontSize.md,
-            color: neutral[400],
+            color: neutral[500],
             padding: `${space.xl}px 0`,
           }}
         >
@@ -1267,7 +1267,7 @@ export default function WorkersPage() {
           backgroundColor: "var(--color-surface)",
           border: `1px dashed ${neutral[200]}`,
           fontSize: fontSize.sm,
-          color: neutral[400],
+          color: neutral[500],
           lineHeight: 1.7,
           ...baseFont,
         }}

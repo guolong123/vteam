@@ -203,7 +203,7 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
       >
         <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: space.sm }}>
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: fontSize.xs, color: neutral[400], fontFamily: fontFamily.mono }}>{taskId}</div>
+            <div style={{ fontSize: fontSize.xs, color: neutral[500], fontFamily: fontFamily.mono }}>{taskId}</div>
             <div style={{ fontSize: fontSize.xl, fontWeight: 600, color: neutral[900], marginTop: space.xs }}>
               {taskQuery.isPending ? "加载中…" : (task?.title ?? "任务不存在")}
             </div>
@@ -288,15 +288,15 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
             <div style={{ display: "flex", flexDirection: "column", gap: space.sm }}>
               <SectionTitle>产出物（{artifactsQuery.data?.total ?? artifacts.length}）</SectionTitle>
               {artifactsQuery.isPending ? (
-                <div style={{ fontSize: fontSize.sm, color: neutral[400] }}>加载中…</div>
+                <div style={{ fontSize: fontSize.sm, color: neutral[500] }}>加载中…</div>
               ) : artifacts.length === 0 ? (
-                <div data-testid="task-drawer-artifacts-empty" style={{ fontSize: fontSize.sm, color: neutral[400] }}>暂无产出物</div>
+                <div data-testid="task-drawer-artifacts-empty" style={{ fontSize: fontSize.sm, color: neutral[500] }}>暂无产出物</div>
               ) : (
                 <ul data-testid="task-drawer-artifacts" style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: space.xs }}>
                   {artifacts.map((a) => (
                     <li key={a.id} style={{ fontSize: fontSize.sm, color: neutral[800], display: "flex", justifyContent: "space-between", gap: space.sm }}>
                       <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.title}</span>
-                      <span style={{ color: neutral[400], flexShrink: 0 }}>v{a.currentVersion}{a.acceptedFlag ? " · 已验收" : ""}</span>
+                      <span style={{ color: neutral[500], flexShrink: 0 }}>v{a.currentVersion}{a.acceptedFlag ? " · 已验收" : ""}</span>
                     </li>
                   ))}
                 </ul>
@@ -306,15 +306,15 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
             <div style={{ display: "flex", flexDirection: "column", gap: space.sm }}>
               <SectionTitle>Issue（{issuesQuery.data?.total ?? issues.length}）</SectionTitle>
               {issuesQuery.isPending ? (
-                <div style={{ fontSize: fontSize.sm, color: neutral[400] }}>加载中…</div>
+                <div style={{ fontSize: fontSize.sm, color: neutral[500] }}>加载中…</div>
               ) : issues.length === 0 ? (
-                <div data-testid="task-drawer-issues-empty" style={{ fontSize: fontSize.sm, color: neutral[400] }}>暂无 Issue</div>
+                <div data-testid="task-drawer-issues-empty" style={{ fontSize: fontSize.sm, color: neutral[500] }}>暂无 Issue</div>
               ) : (
                 <ul data-testid="task-drawer-issues" style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: space.xs }}>
                   {issues.slice(0, 10).map((i) => (
                     <li key={i.id} style={{ fontSize: fontSize.sm, color: neutral[800], display: "flex", justifyContent: "space-between", gap: space.sm }}>
                       <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{i.title}</span>
-                      <span style={{ color: neutral[400], flexShrink: 0 }}>{ISSUE_LABEL[i.status]}</span>
+                      <span style={{ color: neutral[500], flexShrink: 0 }}>{ISSUE_LABEL[i.status]}</span>
                     </li>
                   ))}
                 </ul>
@@ -338,7 +338,7 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
                   padding: `${space.sm}px ${space.md}px`,
                   borderRadius: radius.md,
                   border: "none",
-                  backgroundColor: "#0D9488",
+                  backgroundColor: "var(--color-primary)",
                   color: "#FFFFFF",
                   fontSize: fontSize.md,
                   fontWeight: 600,
@@ -349,7 +349,7 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
                 进入团队会话 →
               </button>
             ) : (
-              <div style={{ fontSize: fontSize.sm, color: neutral[400] }}>该任务尚未指派团队</div>
+              <div style={{ fontSize: fontSize.sm, color: neutral[500] }}>该任务尚未指派团队</div>
             )}
           </>
         ) : null}

@@ -106,7 +106,7 @@ export function TeamSwitcher({
         <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           {currentTeamName}
         </span>
-        <span aria-hidden style={{ flexShrink: 0, fontSize: 10, opacity: 0.6 }}>
+        <span aria-hidden style={{ flexShrink: 0, fontSize: 12, opacity: 0.6 }}>
           ▾
         </span>
       </button>
@@ -131,11 +131,11 @@ export function TeamSwitcher({
           }}
         >
           {isPending ? (
-            <div style={{ padding: "6px 10px", fontSize: fontSize.md, color: neutral[400], fontFamily: fontFamily.body }}>
+            <div style={{ padding: "6px 10px", fontSize: fontSize.md, color: neutral[500], fontFamily: fontFamily.body }}>
               加载中…
             </div>
           ) : isError ? (
-            <div style={{ padding: "6px 10px", fontSize: fontSize.md, color: neutral[400], fontFamily: fontFamily.body }}>
+            <div style={{ padding: "6px 10px", fontSize: fontSize.md, color: neutral[500], fontFamily: fontFamily.body }}>
               团队列表加载失败
             </div>
           ) : (
@@ -162,7 +162,7 @@ export function TeamSwitcher({
                     padding: "6px 10px",
                     borderRadius: radius.sm,
                     border: "none",
-                    backgroundColor: active ? "rgba(13,148,136,.10)" : "transparent",
+                    backgroundColor: active ? "color-mix(in srgb, var(--color-primary) 10%, transparent)" : "transparent",
                     cursor: "pointer",
                     fontFamily: fontFamily.body,
                   }}
@@ -173,7 +173,7 @@ export function TeamSwitcher({
                         display: "block",
                         fontSize: fontSize.md,
                         fontWeight: active ? 600 : 500,
-                        color: active ? "#0D9488" : neutral[700],
+                        color: active ? "var(--color-primary)" : neutral[700],
                         overflow: "hidden",
                         textOverflow: "ellipsis",
                         whiteSpace: "nowrap",
@@ -181,12 +181,12 @@ export function TeamSwitcher({
                     >
                       {t.name}
                     </span>
-                    <span style={{ display: "block", marginTop: 2, fontSize: fontSize.xs, color: neutral[400] }}>
+                    <span style={{ display: "block", marginTop: 2, fontSize: fontSize.xs, color: neutral[500] }}>
                       {`${(t.members ?? []).length} 成员 · ${(t.activeTaskCount ?? 0) > 0 ? "忙碌中" : "空闲"}`}
                     </span>
                   </span>
                   {active && (
-                    <span aria-hidden style={{ fontSize: 12, color: "#0D9488" }}>
+                    <span aria-hidden style={{ fontSize: 12, color: "var(--color-primary)" }}>
                       ✓
                     </span>
                   )}

@@ -9,7 +9,7 @@
  * - 与过程行同款外观（虚线中性描边、小字号、可点击、左对齐）。
  *
  * tone 决定文字层级（同一形状，只差颜色 / 字形）：
- * - `thinking` → 更暗的中性色（neutral[400]）+ 斜体（对齐既有思考行观感）；
+ * - `thinking` → 更暗的中性色（neutral[500]）+ 斜体（对齐既有思考行观感）；
  * - `body`     → 更亮的中性色（neutral[700]）。
  *
  * data-testid=msg-line-box（根，带 data-tone / data-state）；折叠开关
@@ -27,7 +27,7 @@ export type MsgLineBoxTone = "thinking" | "body";
 
 /** tone → 文字色 / 字形：thinking 更暗且斜体，body 更亮常规。 */
 const toneStyle: Record<MsgLineBoxTone, CSSProperties> = {
-  thinking: { color: neutral[400], fontStyle: "italic" },
+  thinking: { color: neutral[500], fontStyle: "italic" },
   body: { color: neutral[700] },
 };
 

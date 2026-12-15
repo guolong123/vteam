@@ -27,7 +27,6 @@ import {
   authSubmitStyle,
   authLabelStyle,
 } from "@/src/components/auth/BrandPanel";
-import { ThemeToggle } from "@/src/theme/theme-toggle";
 
 /** 简单邮箱格式校验（对齐后端 RegisterDto @IsEmail，前端即时反馈） */
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -113,7 +112,7 @@ function RegisterForm() {
         <div style={{ fontSize: fontSize.xxl, fontWeight: 700, color: neutral[900], fontFamily: fontFamily.display }}>
           创建账号
         </div>
-        <div style={{ fontSize: fontSize.md, color: neutral[400], marginTop: space.xs }}>
+        <div style={{ fontSize: fontSize.md, color: neutral[500], marginTop: space.xs }}>
           注册后即可进入你的 AI 协作工作区
         </div>
       </div>
@@ -134,7 +133,7 @@ function RegisterForm() {
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             disabled={submitting}
-            style={authInputStyle}
+            className="ui-input" style={authInputStyle}
           />
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
@@ -151,7 +150,7 @@ function RegisterForm() {
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
             disabled={submitting}
-            style={authInputStyle}
+            className="ui-input" style={authInputStyle}
           />
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
@@ -168,7 +167,7 @@ function RegisterForm() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             disabled={submitting}
-            style={authInputStyle}
+            className="ui-input" style={authInputStyle}
           />
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
@@ -185,7 +184,7 @@ function RegisterForm() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             disabled={submitting}
-            style={authInputStyle}
+            className="ui-input" style={authInputStyle}
           />
         </div>
       </div>
@@ -213,6 +212,8 @@ function RegisterForm() {
         type="submit"
         data-testid="register-submit"
         disabled={submitting}
+        className="ui-btn"
+        data-variant="primary"
         style={{
           ...authSubmitStyle,
           cursor: submitting ? "default" : "pointer",
@@ -223,12 +224,12 @@ function RegisterForm() {
       </button>
 
       {/* 登录入口 */}
-      <div style={{ textAlign: "center", fontSize: fontSize.md, color: neutral[400] }}>
+      <div style={{ textAlign: "center", fontSize: fontSize.md, color: neutral[500] }}>
         已有账号？
         <Link
           href="/login"
           data-testid="register-login-link"
-          style={{ color: "#0D9488", fontWeight: 500, marginLeft: space.xs, textDecoration: "none" }}
+          style={{ color: "var(--color-accent-text)", fontWeight: 500, marginLeft: space.xs, textDecoration: "none" }}
         >
           去登录
         </Link>
@@ -249,9 +250,6 @@ export default function RegisterPage() {
         position: "relative",
       }}
     >
-      <div style={{ position: "absolute", top: 16, right: 16, zIndex: 10 }}>
-        <ThemeToggle />
-      </div>
       <div
         style={{
           minHeight: "100vh",

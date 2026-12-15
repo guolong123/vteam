@@ -12,9 +12,9 @@ import { neutral, surface, border, space, radius, fontSize, fontFamily } from "@
 const baseFont: CSSProperties = { fontFamily: fontFamily.body };
 
 /* 品牌蓝（对齐 roleText.product / ui-markdown 链接色，双主题下保持可读） */
-const ACCENT = "#0D9488";
-const ACCENT_BG = "rgba(13,148,136,0.10)";
-const ACCENT_BORDER = "rgba(13,148,136,0.22)";
+const ACCENT = "var(--color-primary)";
+const ACCENT_BG = "color-mix(in srgb, var(--color-primary) 10%, transparent)";
+const ACCENT_BORDER = "color-mix(in srgb, var(--color-primary) 22%, transparent)";
 
 function textOf(node: ReactNode): string {
   if (node == null) return "";
@@ -104,14 +104,14 @@ export function DocsMarkdown({ markdown, prototypes = [], taskId, urlTransform }
             href={href}
             target="_blank"
             rel="noreferrer"
-            style={{ color: ACCENT, textDecoration: "underline", textUnderlineOffset: 2, textDecorationColor: "rgba(13,148,136,0.35)" }}
+            style={{ color: ACCENT, textDecoration: "underline", textUnderlineOffset: 2, textDecorationColor: "color-mix(in srgb, var(--color-primary) 35%, transparent)" }}
           >
             {children}
           </a>
         ),
         strong: ({ children }: any) => <strong style={{ fontWeight: 600, color: neutral[900] }}>{children}</strong>,
         em: ({ children }: any) => <em style={{ fontStyle: "italic" }}>{children}</em>,
-        del: ({ children }: any) => <del style={{ color: neutral[400] }}>{children}</del>,
+        del: ({ children }: any) => <del style={{ color: neutral[500] }}>{children}</del>,
         code: ({ className, children }: any) => {
           const isBlock = typeof className === "string" && className.includes("language-");
           if (isBlock) {

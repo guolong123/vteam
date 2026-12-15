@@ -215,7 +215,7 @@ export function TeamMembersTab({
           <div style={{ fontSize: fontSize.sm, fontWeight: 700, color: neutral[800] }}>
             成员 · {seats.length}
           </div>
-          <div style={{ fontSize: 10, color: neutral[400], lineHeight: 1.5 }}>
+          <div style={{ fontSize: 12, color: neutral[500], lineHeight: 1.5 }}>
             模型 / 节点按席位生效，空白 = 跟随团队默认
           </div>
         </div>
@@ -232,7 +232,7 @@ export function TeamMembersTab({
             padding: `5px ${space.md}px`,
             borderRadius: radius.md,
             border: "none",
-            backgroundColor: "#0D9488",
+            backgroundColor: "var(--color-primary)",
             color: "#FFF",
             fontSize: fontSize.xs,
             fontWeight: 600,
@@ -271,7 +271,7 @@ export function TeamMembersTab({
             border: `1px dashed ${neutral[300]}`,
             textAlign: "center",
             fontSize: fontSize.xs,
-            color: neutral[400],
+            color: neutral[500],
             lineHeight: 1.7,
           }}
         >
@@ -475,7 +475,7 @@ function SeatCard({
                   onPatch({ alias: alias.trim() || undefined });
                   setEditingAlias(false);
                 }}
-                style={miniBtn("#0D9488")}
+                style={miniBtn("var(--color-primary)")}
               >
                 保存
               </button>
@@ -524,8 +524,8 @@ function SeatCard({
               {seat.alias && seat.member?.name && seat.alias !== seat.member.name && (
                 <span
                   style={{
-                    fontSize: 10,
-                    color: neutral[400],
+                    fontSize: 12,
+                    color: neutral[500],
                     maxWidth: "100%",
                     overflow: "hidden",
                     textOverflow: "ellipsis",
@@ -539,7 +539,7 @@ function SeatCard({
               <span
                 style={{
                   flexShrink: 0,
-                  fontSize: 10,
+                  fontSize: 12,
                   color: theme.color,
                   backgroundColor: theme.bg,
                   border: `1px solid ${theme.border}`,
@@ -554,7 +554,7 @@ function SeatCard({
                   data-testid="members-tab-main-badge"
                   style={{
                     flexShrink: 0,
-                    fontSize: 10,
+                    fontSize: 12,
                     fontWeight: 700,
                     color: "#FFF",
                     backgroundColor: "#F59E0B",
@@ -569,8 +569,8 @@ function SeatCard({
           )}
           <div
             style={{
-              fontSize: 10,
-              color: presence.tone === "idle" ? neutral[400] : PRESENCE_COLOR[presence.tone],
+              fontSize: 12,
+              color: presence.tone === "idle" ? neutral[500] : PRESENCE_COLOR[presence.tone],
               marginTop: 1,
               overflow: "hidden",
               textOverflow: "ellipsis",
@@ -620,7 +620,7 @@ function SeatCard({
       {/* 第 2 行：模型 / 节点（就地可改，空白=跟随团队） */}
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: space.sm }}>
         <label style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-          <span style={{ fontSize: 10, color: neutral[400] }}>模型</span>
+          <span style={{ fontSize: 12, color: neutral[500] }}>模型</span>
           <SearchableSelect
             testId={`members-tab-model-${seat.id}`}
             value={seat.overrideModelId ?? ""}
@@ -633,7 +633,7 @@ function SeatCard({
           />
         </label>
         <label style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-          <span style={{ fontSize: 10, color: neutral[400] }}>节点</span>
+          <span style={{ fontSize: 12, color: neutral[500] }}>节点</span>
           <SearchableSelect
             testId={`members-tab-worker-${seat.id}`}
             value={seat.preferredWorkerId ?? ""}
@@ -650,7 +650,7 @@ function SeatCard({
       {seat.currentWorkerId &&
         seat.preferredWorkerId &&
         seat.currentWorkerId !== seat.preferredWorkerId && (
-          <div style={{ fontSize: 10, color: "var(--color-warn-text)", lineHeight: 1.4 }}>
+          <div style={{ fontSize: 12, color: "var(--color-warn-text)", lineHeight: 1.4 }}>
             当前运行在 {workerLabelOf(workers, seat.currentWorkerId)}，下次派发时切到{" "}
             {workerLabelOf(workers, seat.preferredWorkerId)}
           </div>
@@ -723,7 +723,7 @@ function AddMemberPanel({
           ×
         </button>
       </div>
-      <div style={{ fontSize: 10, color: neutral[400], lineHeight: 1.5 }}>
+      <div style={{ fontSize: 12, color: neutral[500], lineHeight: 1.5 }}>
         从平台成员库选择（已在团队里的不再列出）。加入即建席位与会话绑定。
       </div>
       <input
@@ -743,11 +743,11 @@ function AddMemberPanel({
         }}
       >
         {candidatesQuery.isPending ? (
-          <span style={{ fontSize: fontSize.xs, color: neutral[400], padding: 6 }}>加载中…</span>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500], padding: 6 }}>加载中…</span>
         ) : candidates.length === 0 ? (
           <span
             data-testid="members-tab-add-empty"
-            style={{ fontSize: fontSize.xs, color: neutral[400], padding: 6, lineHeight: 1.6 }}
+            style={{ fontSize: fontSize.xs, color: neutral[500], padding: 6, lineHeight: 1.6 }}
           >
             没有可添加的成员（成员库为空，或都已在团队里）。
           </span>
@@ -767,8 +767,8 @@ function AddMemberPanel({
                   gap: space.sm,
                   padding: `${space.xs + 2}px ${space.sm}px`,
                   borderRadius: radius.sm,
-                  border: `1px solid ${active ? "#0D9488" : "transparent"}`,
-                  backgroundColor: active ? "rgba(13,148,136,0.10)" : "transparent",
+                  border: `1px solid ${active ? "var(--color-primary)" : "transparent"}`,
+                  backgroundColor: active ? "color-mix(in srgb, var(--color-primary) 10%, transparent)" : "transparent",
                   cursor: "pointer",
                   textAlign: "left",
                   fontFamily: fontFamily.body,
@@ -779,11 +779,11 @@ function AddMemberPanel({
                   <span style={{ display: "block", fontSize: fontSize.sm, color: neutral[700], fontWeight: active ? 600 : 500 }}>
                     {m.name}
                   </span>
-                  <span style={{ display: "block", fontSize: 10, color: neutral[400] }}>
+                  <span style={{ display: "block", fontSize: 12, color: neutral[500] }}>
                     {m.role?.name ?? "成员"} · 已在 {m.groupCount} 个群
                   </span>
                 </span>
-                {active && <span aria-hidden style={{ color: "#0D9488", fontWeight: 700 }}>✓</span>}
+                {active && <span aria-hidden style={{ color: "var(--color-primary)", fontWeight: 700 }}>✓</span>}
               </button>
             );
           })
@@ -797,7 +797,7 @@ function AddMemberPanel({
         style={inputStyle}
       />
       <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
-        <span style={{ fontSize: 10, color: neutral[400] }}>
+        <span style={{ fontSize: 12, color: neutral[500] }}>
           {selectedId ? "已选择成员" : "请选择一位成员"}
         </span>
         <span style={{ flex: 1 }} />
@@ -826,7 +826,7 @@ function AddMemberPanel({
             padding: `5px ${space.md}px`,
             borderRadius: radius.md,
             border: "none",
-            backgroundColor: selectedId ? "#0D9488" : neutral[200],
+            backgroundColor: selectedId ? "var(--color-primary)" : neutral[200],
             color: "#FFF",
             fontSize: fontSize.xs,
             fontWeight: 600,
@@ -872,7 +872,7 @@ function miniBtn(color: string): React.CSSProperties {
     border: "none",
     backgroundColor: "transparent",
     color,
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: 600,
     cursor: "pointer",
     fontFamily: fontFamily.body,

@@ -79,10 +79,10 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 const STATUS_COLOR: Record<string, string> = {
-  queued: "#64748B",
+  queued: "var(--color-neutral-500)",
   pending: "var(--color-neutral-500)",
   in_progress: CHART_COLORS.tasksCreated,
-  blocked: "#EF4444",
+  blocked: "var(--color-chart-danger)",
   pending_review: CHART_COLORS.reasoning,
   completed: CHART_COLORS.tasksCompleted,
   archived: neutral[300],
@@ -190,7 +190,7 @@ export default function TeamStatsPage() {
   if (detail.isLoading || !data) {
     return (
       <main data-testid="team-stats" style={{ flex: 1, padding: space.xl, backgroundColor: "var(--color-bg)" }}>
-        <div style={{ padding: space.xxl, textAlign: "center", fontSize: fontSize.md, color: neutral[400] }}>
+        <div style={{ padding: space.xxl, textAlign: "center", fontSize: fontSize.md, color: neutral[500] }}>
           正在加载团队统计…
         </div>
       </main>
@@ -256,13 +256,13 @@ export default function TeamStatsPage() {
         </button>
         <span style={{ fontSize: fontSize.lg, fontWeight: 600, color: neutral[900] }}>{data.teamName}</span>
         {data.description && (
-          <span style={{ fontSize: fontSize.xs, color: neutral[400], maxWidth: 420, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500], maxWidth: 420, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {data.description}
           </span>
         )}
 
         <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: space.md, flexWrap: "wrap" }}>
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>粒度</span>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>粒度</span>
           <SegmentedTabs
             items={GRA_OPTIONS}
             active={granularity}
@@ -270,7 +270,7 @@ export default function TeamStatsPage() {
             testId="granularity-tab"
             optionTestId="granularity-tab-option"
           />
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>区间</span>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>区间</span>
           <SegmentedTabs
             items={RANGE_OPTIONS.map((r) => ({ key: String(r.key), label: r.label }))}
             active={String(days)}
@@ -385,7 +385,7 @@ export default function TeamStatsPage() {
                     }))}
                 />
               </div>
-              <div style={{ marginTop: space.md, paddingTop: space.sm, borderTop: `1px solid ${neutral[100]}`, fontSize: fontSize.xs, color: neutral[400], lineHeight: 1.55 }}>
+              <div style={{ marginTop: space.md, paddingTop: space.sm, borderTop: `1px solid ${neutral[100]}`, fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.55 }}>
                 口径：这是**当前状态快照**（团队盘子里各状态有多少任务），不是区间内「进入各阶段」的计数。
                 区间维度的阶段流转需按 `task_events.to_status` 去重统计，本轮未接入。
               </div>
@@ -414,7 +414,7 @@ export default function TeamStatsPage() {
                   format={(v) => `${v.toFixed(0)}h`}
                 />
               </div>
-              <div style={{ marginTop: space.sm, fontSize: fontSize.xs, color: neutral[400], lineHeight: 1.55 }}>
+              <div style={{ marginTop: space.sm, fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.55 }}>
                 均值 {fmtHours(data.avgCycleHours)}（无样本显示「—」）· P90 {fmtHours(data.cycleHoursP90)}。
                 周期 = completedAt − startedAt，仅统计两者都存在的任务。
               </div>
@@ -425,7 +425,7 @@ export default function TeamStatsPage() {
               testId="artifact-panel"
               title="产出物构成"
               subtitle="按类型拆分（去重口径）；版本数是另一个口径，不可相加"
-              action={<span style={{ fontSize: fontSize.xs, color: neutral[400] }}>版本 {fmtInt(totals.artifactVersions)}</span>}
+              action={<span style={{ fontSize: fontSize.xs, color: neutral[500] }}>版本 {fmtInt(totals.artifactVersions)}</span>}
             >
               <div data-testid="artifact-donut">
                 <DonutChart
@@ -513,12 +513,12 @@ export default function TeamStatsPage() {
                     marginTop: space.sm,
                     padding: `${space.sm}px ${space.md}px`,
                     borderRadius: radius.md,
-                    backgroundColor: "#FFFBEB",
-                    border: "1px solid #FDE68A",
+                    backgroundColor: "var(--color-warn-bg)",
+                    border: "1px solid var(--color-warn-border)",
                   }}
                 >
                   <UnknownTag />
-                  <span style={{ fontSize: fontSize.xs, color: "#92400E", lineHeight: 1.5 }}>
+                  <span style={{ fontSize: fontSize.xs, color: "var(--color-warn-text)", lineHeight: 1.5 }}>
                     整个窗口没有费用上报，成本曲线为空、成本类指标显示「—」；这不是「花了 0 元」。
                   </span>
                 </div>
@@ -547,9 +547,9 @@ export default function TeamStatsPage() {
                     ]}
                   />
                   <div style={{ display: "flex", gap: space.md, marginTop: 5, flexWrap: "wrap" }}>
-                    <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>缓存读 {fmtCompact(totals.cacheReadTokens)}</span>
-                    <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>缓存写 {fmtCompact(totals.cacheWriteTokens)}</span>
-                    <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>输入 {fmtCompact(totals.inputTokens)}</span>
+                    <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>缓存读 {fmtCompact(totals.cacheReadTokens)}</span>
+                    <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>缓存写 {fmtCompact(totals.cacheWriteTokens)}</span>
+                    <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>输入 {fmtCompact(totals.inputTokens)}</span>
                   </div>
                 </div>
 
@@ -565,7 +565,7 @@ export default function TeamStatsPage() {
                   format={(v) => `${Math.round(v)}%`}
                 />
               </div>
-              <div style={{ fontSize: fontSize.xs, color: neutral[400], lineHeight: 1.55, marginTop: space.sm }}>
+              <div style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.55, marginTop: space.sm }}>
                 命中率 = 缓存读 /（输入 + 缓存读）。分母不含缓存写：写缓存是成本项，计入会虚高。
               </div>
             </Panel>
@@ -604,7 +604,7 @@ export default function TeamStatsPage() {
                     value: fmtInt(totals.tasksBlocked),
                     desc: "阻塞进入次数",
                     spark: data.buckets.map(() => 0),
-                    color: "#EF4444",
+                    color: CHART_COLORS.cost,
                   },
                 ].map((q) => (
                   <div
@@ -624,7 +624,7 @@ export default function TeamStatsPage() {
                       {q.value}
                     </div>
                     <Sparkline values={q.spark} color={q.color} height={22} />
-                    <div style={{ fontSize: 10, color: neutral[400], marginTop: 2 }}>{q.desc}</div>
+                    <div style={{ fontSize: 12, color: neutral[500], marginTop: 2 }}>{q.desc}</div>
                   </div>
                 ))}
               </div>
@@ -663,7 +663,7 @@ export default function TeamStatsPage() {
                   <tbody>
                     {memberRows.length === 0 ? (
                       <tr>
-                        <td colSpan={7} style={{ padding: space.xl, textAlign: "center", fontSize: fontSize.md, color: neutral[400] }}>
+                        <td colSpan={7} style={{ padding: space.xl, textAlign: "center", fontSize: fontSize.md, color: neutral[500] }}>
                           该区间内没有成员产出
                         </td>
                       </tr>
@@ -720,7 +720,7 @@ export default function TeamStatsPage() {
                   </span>
                 ))}
                 {statusSegments.length === 0 && (
-                  <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>该团队还没有任务</span>
+                  <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>该团队还没有任务</span>
                 )}
               </div>
             </div>
@@ -793,7 +793,7 @@ function ClickableMemberRow({
       style={{
         borderBottom: `1px solid ${neutral[100]}`,
         cursor: "pointer",
-        backgroundColor: hover ? "#EFF6FF" : "transparent",
+        backgroundColor: hover ? "var(--color-accent-soft)" : "transparent",
         transition: "background-color .12s ease",
         outline: "none",
       }}
@@ -838,7 +838,7 @@ function NumCell({ children, muted }: { children: React.ReactNode; muted?: boole
         padding: `${space.sm}px ${space.md}px`,
         textAlign: "right",
         fontSize: fontSize.sm,
-        color: muted ? neutral[400] : neutral[700],
+        color: muted ? neutral[500] : neutral[700],
         fontVariantNumeric: "tabular-nums",
         whiteSpace: "nowrap",
       }}

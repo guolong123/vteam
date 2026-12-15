@@ -174,7 +174,7 @@ export function MsgError({ kind, detail, attempt, time, style, className }: MsgE
           </div>
         )}
         {time && (
-          <div style={{ fontSize: fontSize.xs, color: neutral[400], marginTop: space.sm }}>· {time}</div>
+          <div style={{ fontSize: fontSize.xs, color: neutral[500], marginTop: space.sm }}>· {time}</div>
         )}
       </div>
     </div>

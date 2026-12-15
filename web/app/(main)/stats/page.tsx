@@ -238,7 +238,7 @@ export default function StatsDashboardPage() {
         </div>
 
         <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: space.md, flexWrap: "wrap" }}>
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>粒度</span>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>粒度</span>
           <SegmentedTabs
             items={GRA_OPTIONS}
             active={granularity}
@@ -246,7 +246,7 @@ export default function StatsDashboardPage() {
             testId="granularity-tab"
             optionTestId="granularity-tab-option"
           />
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>区间</span>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>区间</span>
           <SegmentedTabs
             items={RANGE_OPTIONS.map((r) => ({ key: String(r.key), label: r.label }))}
             active={String(days)}
@@ -260,7 +260,7 @@ export default function StatsDashboardPage() {
       {/* ── 滚动主体 ── */}
       <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: space.xl }}>
         {overview.isLoading || !data || !totals ? (
-          <div style={{ padding: space.xxl, textAlign: "center", fontSize: fontSize.md, color: neutral[400] }}>
+          <div style={{ padding: space.xxl, textAlign: "center", fontSize: fontSize.md, color: neutral[500] }}>
             正在加载统计…
           </div>
         ) : (
@@ -382,7 +382,7 @@ export default function StatsDashboardPage() {
                       showLastValue
                     />
                   </div>
-                  <div style={{ marginTop: space.sm, fontSize: fontSize.xs, color: neutral[400], lineHeight: 1.5 }}>
+                  <div style={{ marginTop: space.sm, fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.5 }}>
                     切线说明：新建与完成**不构成因果对**（完成回填的是更早期新建的任务），完成率只在足够长的区间才有意义。
                   </div>
                 </Panel>
@@ -476,14 +476,14 @@ export default function StatsDashboardPage() {
                     <div style={{ display: "flex", flexDirection: "column", gap: space.xs, minWidth: 0, flex: "1 1 220px" }}>
                       <div style={{ fontSize: fontSize.sm, color: neutral[700], fontWeight: 600 }}>
                         缓存命中率 {fmtPct(totals.cacheHitRate, 1)}
-                        <span style={{ fontWeight: 400, color: neutral[400], marginLeft: space.sm, fontSize: fontSize.xs }}>
+                        <span style={{ fontWeight: 400, color: neutral[500], marginLeft: space.sm, fontSize: fontSize.xs }}>
                           缓存读 /（输入 + 缓存读）
                         </span>
                       </div>
                       {totals.costUnknownRatio > 0 && (
                         <div style={{ display: "inline-flex", alignItems: "center", gap: space.xs, flexWrap: "wrap" }}>
                           <UnknownTag />
-                          <span style={{ fontSize: fontSize.xs, color: neutral[400], lineHeight: 1.5 }}>
+                          <span style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.5 }}>
                             另有 {fmtPct(totals.costUnknownRatio, 0)} 的日行未上报费用（成本未知 ≠ 0）
                           </span>
                         </div>
@@ -579,7 +579,7 @@ export default function StatsDashboardPage() {
                         <div style={{ marginTop: space.sm, height: 4, borderRadius: radius.pill, backgroundColor: neutral[100], overflow: "hidden" }}>
                           <div style={{ width: `${Math.max(3, h.ratio * 100)}%`, height: "100%", backgroundColor: h.color }} />
                         </div>
-                        <div style={{ fontSize: 10, color: neutral[400], marginTop: 5 }}>{h.desc}</div>
+                        <div style={{ fontSize: 12, color: neutral[500], marginTop: 5 }}>{h.desc}</div>
                       </div>
                     ))}
                   </div>
@@ -711,7 +711,7 @@ export default function StatsDashboardPage() {
                     </tbody>
                   </table>
                 </div>
-                <div style={{ padding: `${space.sm}px ${space.md}px`, fontSize: fontSize.xs, color: neutral[400], lineHeight: 1.55, borderTop: `1px solid ${neutral[100]}` }}>
+                <div style={{ padding: `${space.sm}px ${space.md}px`, fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.55, borderTop: `1px solid ${neutral[100]}` }}>
                   合计行的成本是**已知部分之和**（有团队成本未知，故不等于真实总额）；「每任务/每产出物成本」与比率类指标不做跨团队加总（加总无意义）。
                 </div>
               </Panel>
@@ -792,7 +792,7 @@ function ClickableRow({
       style={{
         borderBottom: `1px solid ${neutral[100]}`,
         cursor: "pointer",
-        backgroundColor: hover ? "#EFF6FF" : "transparent",
+        backgroundColor: hover ? "var(--color-accent-soft)" : "transparent",
         transition: "background-color .12s ease",
         outline: "none",
       }}
@@ -828,9 +828,9 @@ function ChipButton({
         gap: 5,
         padding: `${space.xs + 2}px ${space.md}px`,
         borderRadius: radius.pill,
-        border: `1px solid ${active ? "#2563EB" : neutral[200]}`,
-        backgroundColor: active ? "#EFF6FF" : "var(--color-surface)",
-        color: active ? "#2563EB" : neutral[500],
+        border: `1px solid ${active ? "var(--color-primary)" : neutral[200]}`,
+        backgroundColor: active ? "var(--color-accent-soft)" : "var(--color-surface)",
+        color: active ? "var(--color-accent-text)" : neutral[500],
         fontSize: fontSize.sm,
         fontWeight: active ? 600 : 500,
         cursor: "pointer",
@@ -840,7 +840,7 @@ function ChipButton({
     >
       <span
         aria-hidden
-        style={{ width: 6, height: 6, borderRadius: "50%", backgroundColor: active ? "#2563EB" : neutral[300] }}
+        style={{ width: 6, height: 6, borderRadius: "50%", backgroundColor: active ? "var(--color-accent-text)" : neutral[300] }}
       />
       {label}
     </button>
@@ -854,7 +854,7 @@ function NumCell({ children, muted }: { children: React.ReactNode; muted?: boole
         padding: `${space.sm}px ${space.md}px`,
         textAlign: "right",
         fontSize: fontSize.sm,
-        color: muted ? neutral[400] : neutral[700],
+        color: muted ? neutral[500] : neutral[700],
         fontVariantNumeric: "tabular-nums",
         whiteSpace: "nowrap",
       }}

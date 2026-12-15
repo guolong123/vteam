@@ -333,7 +333,7 @@ function ProviderModels({
     return (
       <div
         data-testid="provider-models-loading"
-        style={{ fontSize: fontSize.sm, color: neutral[400], padding: `${space.sm}px 0` }}
+        style={{ fontSize: fontSize.sm, color: neutral[500], padding: `${space.sm}px 0` }}
       >
         模型加载中…
       </div>
@@ -378,7 +378,7 @@ function ProviderModels({
     return (
       <div
         data-testid="provider-models-empty"
-        style={{ fontSize: fontSize.sm, color: neutral[400], padding: `${space.sm}px 0` }}
+        style={{ fontSize: fontSize.sm, color: neutral[500], padding: `${space.sm}px 0` }}
       >
         该 Provider 下暂无模型
       </div>
@@ -489,9 +489,9 @@ function ProviderModels({
               style={{
                 flexShrink: 0,
                 fontSize: fontSize.xs,
-                color: m.enabled ? activeBlue : neutral[400],
+                color: m.enabled ? activeBlue : neutral[500],
                 backgroundColor: m.enabled ? "var(--color-accent-soft)" : neutral[100],
-                border: `1px solid ${m.enabled ? "rgba(13,148,136,0.22)" : neutral[200]}`,
+                border: `1px solid ${m.enabled ? "color-mix(in srgb, var(--color-primary) 22%, transparent)" : neutral[200]}`,
                 padding: "1px 8px",
                 borderRadius: radius.pill,
                 whiteSpace: "nowrap",
@@ -705,7 +705,7 @@ export function ConfigureModal({
             <div style={{ fontSize: fontSize.xl, fontWeight: 600, color: neutral[900] }}>
               配置 Provider 凭据
             </div>
-            <div style={{ fontSize: fontSize.sm, color: neutral[400], marginTop: space.xs }}>
+            <div style={{ fontSize: fontSize.sm, color: neutral[500], marginTop: space.xs }}>
               token 经 AES-256-GCM 加密落库，保存后下发到目标节点（C4/C5）· 可切换 Provider
             </div>
           </div>
@@ -725,7 +725,7 @@ export function ConfigureModal({
               border: "none",
               cursor: "pointer",
               backgroundColor: "transparent",
-              color: neutral[400],
+              color: neutral[500],
               fontSize: fontSize.lg,
               lineHeight: 1,
             }}
@@ -798,7 +798,7 @@ export function ConfigureModal({
                 position: "absolute",
                 right: space.lg,
                 fontSize: fontSize.xs,
-                color: neutral[400],
+                color: neutral[500],
                 pointerEvents: "none",
               }}
             >
@@ -806,7 +806,7 @@ export function ConfigureModal({
             </span>
           </div>
           {providerChoices.length > 1 && (
-            <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+            <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
               可切换 Provider（{providerChoices.length} 个可选），保存时按所选 provider 落凭据
             </span>
           )}
@@ -838,7 +838,7 @@ export function ConfigureModal({
             disabled={submitting}
             style={inputBase}
           />
-          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
             {isLocal
               ? "本地模型无鉴权，留空保存即完成配置（worker 侧自动补占位 key）"
               : `按 provider 粒度保存（当前：${selectedProviderId}），agent 选择该 provider 下模型时自动生效`}
@@ -900,7 +900,7 @@ export function ConfigureModal({
                     padding: `${space.xs + 2}px ${space.md}px`,
                     borderRadius: radius.pill,
                     backgroundColor: checked ? "var(--color-accent-soft)" : "var(--color-surface)",
-                    border: `1px solid ${checked ? "rgba(13,148,136,0.22)" : neutral[200]}`,
+                    border: `1px solid ${checked ? "color-mix(in srgb, var(--color-primary) 22%, transparent)" : neutral[200]}`,
                     cursor: "pointer",
                     fontSize: fontSize.md,
                     color: neutral[700],
@@ -924,13 +924,13 @@ export function ConfigureModal({
                     }}
                   />
                   {w.name ?? w.id}
-                  <span style={{ fontSize: fontSize.xs, color: online ? "var(--color-success-text)" : neutral[400] }}>
+                  <span style={{ fontSize: fontSize.xs, color: online ? "var(--color-success-text)" : neutral[500] }}>
                     {online ? "在线" : "离线"}
                   </span>
                 </label>
               );
             })}
-            <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+            <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
               定向下发走 enqueueCommand；未选任何 worker 时走 broadcastCommand 全量广播（C5）
             </span>
           </div>
@@ -994,7 +994,7 @@ export function ConfigureModal({
               fontWeight: 500,
               cursor: submitting || (!isLocal && !token.trim()) ? "default" : "pointer",
               opacity: submitting || (!isLocal && !token.trim()) ? 0.6 : 1,
-              boxShadow: "0 6px 16px rgba(13,148,136,.3)",
+              boxShadow: "0 6px 16px color-mix(in srgb, var(--color-primary) 30%, transparent)",
               fontFamily: fontFamily.body,
             }}
           >
@@ -1141,7 +1141,7 @@ export function AddProviderModal({
 
   const hintStyle: CSSProperties = {
     fontSize: fontSize.xs,
-    color: neutral[400],
+    color: neutral[500],
   };
 
   const toggleWorker = (id: string) => {
@@ -1264,7 +1264,7 @@ export function AddProviderModal({
             <div style={{ fontSize: fontSize.xl, fontWeight: 600, color: neutral[900] }}>
               新增 Provider
             </div>
-            <div style={{ fontSize: fontSize.sm, color: neutral[400], marginTop: space.xs }}>
+            <div style={{ fontSize: fontSize.sm, color: neutral[500], marginTop: space.xs }}>
               {isRemote
                 ? "远端 provider（opencode 集成）：选择 + API Key 直接落凭据，不建目录模型行"
                 : "创建锚点模型行使 Provider 入列，再保存凭据下发到节点（C4/C5）"}
@@ -1286,7 +1286,7 @@ export function AddProviderModal({
               border: "none",
               cursor: "pointer",
               backgroundColor: "transparent",
-              color: neutral[400],
+              color: neutral[500],
               fontSize: fontSize.lg,
               lineHeight: 1,
             }}
@@ -1556,7 +1556,7 @@ export function AddProviderModal({
                     padding: `${space.xs + 2}px ${space.md}px`,
                     borderRadius: radius.pill,
                     backgroundColor: checked ? "var(--color-accent-soft)" : "var(--color-surface)",
-                    border: `1px solid ${checked ? "rgba(13,148,136,0.22)" : neutral[200]}`,
+                    border: `1px solid ${checked ? "color-mix(in srgb, var(--color-primary) 22%, transparent)" : neutral[200]}`,
                     cursor: "pointer",
                     fontSize: fontSize.md,
                     color: neutral[700],
@@ -1580,13 +1580,13 @@ export function AddProviderModal({
                     }}
                   />
                   {w.name ?? w.id}
-                  <span style={{ fontSize: fontSize.xs, color: online ? "var(--color-success-text)" : neutral[400] }}>
+                  <span style={{ fontSize: fontSize.xs, color: online ? "var(--color-success-text)" : neutral[500] }}>
                     {online ? "在线" : "离线"}
                   </span>
                 </label>
               );
             })}
-            <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+            <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
               定向下发走 enqueueCommand；未选任何 worker 时走 broadcastCommand 全量广播（C5）
             </span>
           </div>
@@ -1663,7 +1663,7 @@ export function AddProviderModal({
               fontWeight: 500,
               cursor: submitting || !canSave ? "default" : "pointer",
               opacity: submitting || !canSave ? 0.6 : 1,
-              boxShadow: "0 6px 16px rgba(13,148,136,.3)",
+              boxShadow: "0 6px 16px color-mix(in srgb, var(--color-primary) 30%, transparent)",
               fontFamily: fontFamily.body,
             }}
           >
@@ -1747,7 +1747,7 @@ export function EditProviderModal({
 
   const hintStyle: CSSProperties = {
     fontSize: fontSize.xs,
-    color: neutral[400],
+    color: neutral[500],
   };
 
   const trimmedUrl = baseUrl.trim();
@@ -1807,7 +1807,7 @@ export function EditProviderModal({
             <div style={{ fontSize: fontSize.xl, fontWeight: 600, color: neutral[900] }}>
               编辑 Provider 配置
             </div>
-            <div style={{ fontSize: fontSize.sm, color: neutral[400], marginTop: space.xs }}>
+            <div style={{ fontSize: fontSize.sm, color: neutral[500], marginTop: space.xs }}>
               类型 / Base URL 对该 Provider 全部 {provider.modelCount} 个模型生效并下发到节点
             </div>
           </div>
@@ -1827,7 +1827,7 @@ export function EditProviderModal({
               border: "none",
               cursor: "pointer",
               backgroundColor: "transparent",
-              color: neutral[400],
+              color: neutral[500],
               fontSize: fontSize.lg,
               lineHeight: 1,
             }}
@@ -1843,7 +1843,7 @@ export function EditProviderModal({
             value={provider.providerID}
             readOnly
             disabled
-            style={{ ...inputBase, fontFamily: fontFamily.mono, color: neutral[400] }}
+            style={{ ...inputBase, fontFamily: fontFamily.mono, color: neutral[500] }}
           />
           <span style={hintStyle}>Provider ID 为身份键，不可修改</span>
         </div>
@@ -1959,7 +1959,7 @@ export function EditProviderModal({
               fontWeight: 500,
               cursor: submitting || !canSave ? "default" : "pointer",
               opacity: submitting || !canSave ? 0.6 : 1,
-              boxShadow: "0 6px 16px rgba(13,148,136,.3)",
+              boxShadow: "0 6px 16px color-mix(in srgb, var(--color-primary) 30%, transparent)",
               fontFamily: fontFamily.body,
             }}
           >
@@ -2193,7 +2193,7 @@ export function ModelCapabilitiesModal({
 
   const hintStyle: CSSProperties = {
     fontSize: fontSize.xs,
-    color: neutral[400],
+    color: neutral[500],
   };
 
   /* limit 成对校验：均正整数才可发送（半填会被后端校验丢弃） */
@@ -2362,7 +2362,7 @@ export function ModelCapabilitiesModal({
     padding: "2px 8px",
     borderRadius: radius.pill,
     backgroundColor: checked ? "var(--color-accent-soft)" : "var(--color-surface)",
-    border: `1px solid ${checked ? "rgba(13,148,136,0.22)" : neutral[200]}`,
+    border: `1px solid ${checked ? "color-mix(in srgb, var(--color-primary) 22%, transparent)" : neutral[200]}`,
     cursor: "pointer",
     fontSize: fontSize.xs,
     color: neutral[700],
@@ -2418,7 +2418,7 @@ export function ModelCapabilitiesModal({
             <div style={{ fontSize: fontSize.xl, fontWeight: 600, color: neutral[900] }}>
               配置模型能力
             </div>
-            <div style={{ fontSize: fontSize.sm, color: neutral[400], marginTop: space.xs }}>
+            <div style={{ fontSize: fontSize.sm, color: neutral[500], marginTop: space.xs }}>
               保存后原样写入 worker 的 opencode.json 并下发到节点
             </div>
           </div>
@@ -2438,7 +2438,7 @@ export function ModelCapabilitiesModal({
               border: "none",
               cursor: "pointer",
               backgroundColor: "transparent",
-              color: neutral[400],
+              color: neutral[500],
               fontSize: fontSize.lg,
               lineHeight: 1,
             }}
@@ -2477,7 +2477,7 @@ export function ModelCapabilitiesModal({
             >
               {model.providerID}/{model.modelID}
             </span>
-            <span style={{ color: neutral[400], flexShrink: 0 }}>{model.name}</span>
+            <span style={{ color: neutral[500], flexShrink: 0 }}>{model.name}</span>
           </div>
         </div>
 
@@ -2489,8 +2489,8 @@ export function ModelCapabilitiesModal({
             gap: space.xs,
             padding: space.md,
             borderRadius: radius.md,
-            backgroundColor: "rgba(13,148,136,0.05)",
-            border: "1px solid rgba(13,148,136,0.25)",
+            backgroundColor: "color-mix(in srgb, var(--color-primary) 5%, transparent)",
+            border: "1px solid color-mix(in srgb, var(--color-primary) 25%, transparent)",
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
@@ -2506,7 +2506,7 @@ export function ModelCapabilitiesModal({
                 borderRadius: radius.pill,
                 border: `1px solid ${neutral[200]}`,
                 backgroundColor: "var(--color-surface)",
-                color: probePending ? neutral[400] : activeBlue,
+                color: probePending ? neutral[500] : activeBlue,
                 fontSize: fontSize.xs,
                 cursor: probePending || !baseUrl ? "default" : "pointer",
                 opacity: probePending || !baseUrl ? 0.5 : 1,
@@ -2601,7 +2601,7 @@ export function ModelCapabilitiesModal({
                 padding: `${space.sm}px ${space.md}px`,
                 borderRadius: radius.md,
                 backgroundColor: t.checked ? "var(--color-accent-soft)" : "var(--color-surface)",
-                border: `1px solid ${t.checked ? "rgba(13,148,136,0.22)" : neutral[200]}`,
+                border: `1px solid ${t.checked ? "color-mix(in srgb, var(--color-primary) 22%, transparent)" : neutral[200]}`,
                 cursor: "pointer",
                 fontSize: fontSize.sm,
                 color: neutral[700],
@@ -2815,7 +2815,7 @@ export function ModelCapabilitiesModal({
                 fontWeight: 500,
                 cursor: canSave ? "pointer" : "default",
                 opacity: canSave ? 1 : 0.6,
-                boxShadow: "0 6px 16px rgba(13,148,136,.3)",
+                boxShadow: "0 6px 16px color-mix(in srgb, var(--color-primary) 30%, transparent)",
                 fontFamily: fontFamily.body,
               }}
             >
@@ -3282,7 +3282,7 @@ export default function ProvidersTab() {
               {allProviders.length} 个 Provider · 已配置 {configuredCount} · opencode 未填写{" "}
               {opencodeUnfilledCount}
             </span>
-            <span style={{ fontSize: fontSize.xs, color: neutral[400], marginLeft: "auto" }}>
+            <span style={{ fontSize: fontSize.xs, color: neutral[500], marginLeft: "auto" }}>
               凭证管理 · 按 Provider 粒度配置，支持同步到节点（worker）
             </span>
             {isAdmin && (
@@ -3324,7 +3324,7 @@ export default function ProvidersTab() {
                     fontSize: fontSize.md,
                     fontWeight: 500,
                     cursor: "pointer",
-                    boxShadow: "0 4px 12px rgba(13,148,136,.25)",
+                    boxShadow: "0 4px 12px color-mix(in srgb, var(--color-primary) 25%, transparent)",
                     fontFamily: fontFamily.body,
                   }}
                 >
@@ -3340,7 +3340,7 @@ export default function ProvidersTab() {
                 fontSize: fontSize.sm,
                 color: neutral[600],
                 backgroundColor: "var(--color-accent-soft)",
-                border: "1px solid rgba(13,148,136,0.15)",
+                border: "1px solid color-mix(in srgb, var(--color-primary) 15%, transparent)",
                 borderRadius: radius.md,
                 padding: `${space.sm}px ${space.md}px`,
               }}
@@ -3358,7 +3358,7 @@ export default function ProvidersTab() {
                 alignItems: "center",
                 gap: space.xs,
                 fontSize: fontSize.xs,
-                color: neutral[400],
+                color: neutral[500],
               }}
             >
               <span aria-hidden>◔</span>
@@ -3414,7 +3414,7 @@ export default function ProvidersTab() {
           {providersQuery.isPending ? (
             <div
               data-testid="providers-loading"
-              style={{ fontSize: fontSize.md, color: neutral[400], padding: `${space.xxl}px 0`, textAlign: "center" }}
+              style={{ fontSize: fontSize.md, color: neutral[500], padding: `${space.xxl}px 0`, textAlign: "center" }}
             >
               加载中…
             </div>
@@ -3497,7 +3497,7 @@ export default function ProvidersTab() {
                   border: `1px solid ${neutral[200]}`,
                 }}
               >
-                <span aria-hidden style={{ fontSize: fontSize.lg, color: neutral[400] }}>⌕</span>
+                <span aria-hidden style={{ fontSize: fontSize.lg, color: neutral[500] }}>⌕</span>
                 <input
                   data-testid="provider-search"
                   autoComplete="off"
@@ -3519,7 +3519,7 @@ export default function ProvidersTab() {
                   <span
                     style={{
                       fontSize: fontSize.xs,
-                      color: neutral[400],
+                      color: neutral[500],
                       fontFamily: fontFamily.mono,
                       whiteSpace: "nowrap",
                     }}
@@ -3539,7 +3539,7 @@ export default function ProvidersTab() {
                   padding: `${space.sm}px ${space.xl}px`,
                   fontSize: fontSize.xs,
                   fontWeight: 600,
-                  color: neutral[400],
+                  color: neutral[500],
                   letterSpacing: "0.03em",
                 }}
               >
@@ -3655,7 +3655,7 @@ export default function ProvidersTab() {
                             padding: "0 7px",
                             borderRadius: radius.pill,
                             backgroundColor: "var(--color-accent-soft)",
-                            border: "1px solid rgba(13,148,136,0.22)",
+                            border: "1px solid color-mix(in srgb, var(--color-primary) 22%, transparent)",
                             color: activeBlue,
                             fontSize: fontSize.xs,
                             fontWeight: 500,
@@ -3685,7 +3685,7 @@ export default function ProvidersTab() {
                       }}
                     >
                       {p.modelCount === null ? (
-                        <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                        <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                           未入目录
                         </span>
                       ) : (
@@ -3693,7 +3693,7 @@ export default function ProvidersTab() {
                           <span style={{ fontWeight: 600, fontFamily: fontFamily.mono }}>
                             {p.modelCount}
                           </span>
-                          <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                             模型
                           </span>
                         </>
@@ -3804,13 +3804,13 @@ export default function ProvidersTab() {
                             padding: `${space.sm}px 0`,
                           }}
                         >
-                          <span style={{ fontSize: fontSize.xs, fontWeight: 600, color: neutral[400], letterSpacing: "0.03em" }}>
+                          <span style={{ fontSize: fontSize.xs, fontWeight: 600, color: neutral[500], letterSpacing: "0.03em" }}>
                             {p.providerID} 下的模型
                           </span>
                           <span
                             style={{
                               fontSize: fontSize.xs,
-                              color: neutral[400],
+                              color: neutral[500],
                               backgroundColor: neutral[100],
                               padding: "0 7px",
                               borderRadius: radius.pill,
@@ -3848,7 +3848,7 @@ export default function ProvidersTab() {
                     padding: `${space.xxl}px`,
                     textAlign: "center",
                     fontSize: fontSize.md,
-                    color: neutral[400],
+                    color: neutral[500],
                   }}
                 >
                     {isAdmin
@@ -3863,7 +3863,7 @@ export default function ProvidersTab() {
                     padding: `${space.xxl}px`,
                     textAlign: "center",
                     fontSize: fontSize.md,
-                    color: neutral[400],
+                    color: neutral[500],
                   }}
                 >
                   无匹配的 Provider，换个关键字试试
@@ -3880,7 +3880,7 @@ export default function ProvidersTab() {
               alignItems: "center",
               gap: space.xs,
               fontSize: fontSize.xs,
-              color: neutral[400],
+              color: neutral[500],
             }}
           >
             <span aria-hidden style={{ fontSize: fontSize.sm }}>◷</span>

@@ -6,27 +6,27 @@
  * 与 NavDock 同设计家族、 mutually 独立的组件：
  * - Dock 是 floating 56→248px hover rail（position:absolute）；本侧栏是常驻 208px
  *   in-page 左侧栏，随 /system/layout.tsx 文档流排布。
- * - 选中/hover 视觉与 Dock 逐字一致（常量/色值见下方 NAV_ACTIVE 系，
- *   与 nav-dock.tsx NAV_ACTIVE / NAV_ACTIVE_DEEP 同值；CSS 由 Dock
- *   `.navdock-nav-item[data-active]` / `:hover` / `.dark .navdock-nav-item` 原样改前缀）。
+ * - 视觉层级：全局 Dock 是主导航；本侧栏是页内二级导航，刻意弱化（透明底、
+ *   更窄宽度、默认次级灰、更轻的选中态），避免与 Dock 形成双主导航的竞争。
  * - 激活项由 usePathname() 真实路由派生（pathname === href 或以 href + "/" 开头）。
  * - 窄屏（<=1023px）：侧栏变为顶部横向可滚动 pill 行，内容区不被挤压。
- * - 铁律（T15）：无 fixed / 100vh / 100vw；宽度 208px 精确值 + flex 布局。
+ * - 铁律（T15）：无 fixed / 100vh / 100vw；宽度 184px 精确值 + flex 布局。
  */
 import { usePathname, useRouter } from "next/navigation";
 import type { CSSProperties } from "react";
-import { neutral, surface, border, space, radius, fontSize, fontFamily } from "@/src/theme/tokens";
+import { neutral, border, space, radius, fontSize, fontFamily } from "@/src/theme/tokens";
+import { Icon } from "@/src/components/ui/icon";
 import { SYSTEM_NAV_ITEMS, type SystemNavItem } from "@/src/lib/system-nav";
 
 const baseFont: CSSProperties = { fontFamily: fontFamily.body };
 
 /** 导航高亮青蓝（与 nav-dock.tsx NAV_ACTIVE 一致） */
-const NAV_ACTIVE = "#0D9488";
+const NAV_ACTIVE = "var(--color-primary)";
 /** 高亮深一档，用于选中文字（与 nav-dock.tsx NAV_ACTIVE_DEEP 一致） */
 const NAV_ACTIVE_DEEP = "var(--color-accent-text)";
 
-/** /system 左侧栏宽度（精确 208px） */
-export const SYSTEM_SIDEBAR_WIDTH = 208;
+/** /system 左侧栏宽度（精确 184px；弱化后的二级导航宽度） */
+export const SYSTEM_SIDEBAR_WIDTH = 184;
 
 /** 窄屏断点：低于 1024px 侧栏收起为顶部横向 pill 行 */
 const COLLAPSE_MAX = 1023;
@@ -57,30 +57,32 @@ const sidebarCss = `
 }
 .sysnav-item {
   position: relative;
-  display: flex; align-items: center; gap: ${space.sm + 2}px;
-  min-height: 36px;
-  padding: ${space.sm}px ${space.sm + 2}px;
-  border: none; border-radius: ${radius.md}px; background: transparent;
-  color: ${neutral[600]}; font-size: ${fontSize.md}px; text-align: left;
+  display: flex; align-items: center; gap: ${space.sm + 1}px;
+  min-height: 34px;
+  padding: ${space.sm - 2}px ${space.sm + 1}px;
+  border: none; border-radius: ${radius.sm}px; background: transparent;
+  color: ${neutral[500]}; font-size: ${fontSize.sm}px; text-align: left;
   cursor: pointer; font-family: ${fontFamily.body};
   transition: background-color .15s ease, color .15s ease;
 }
-.sysnav-item:hover { background: rgba(15,23,42,.05); color: ${neutral[900]}; }
-.sysnav-item[data-active="true"] { background: rgba(13,148,136,.1); color: ${NAV_ACTIVE_DEEP}; font-weight: 600; }
+.sysnav-item:hover { background: rgba(15,23,42,.04); color: ${neutral[800]}; }
+.sysnav-item[data-active="true"] { background: color-mix(in srgb, var(--color-primary) 8%, transparent); color: ${NAV_ACTIVE_DEEP}; font-weight: 500; }
 .sysnav-item[data-active="true"]::before {
   content: "";
   position: absolute;
   left: 0;
   top: 50%;
   transform: translateY(-50%);
-  width: 3px;
-  height: 18px;
+  width: 2px;
+  height: 14px;
   border-radius: ${radius.pill}px;
-  background: ${NAV_ACTIVE};
+  background: color-mix(in srgb, var(--color-primary) 70%, transparent);
 }
-.sysnav-item-icon { font-size: ${fontSize.md}px; line-height: 1; width: 18px; text-align: center; opacity: .9; }
+.sysnav-item-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex-shrink: 0; opacity: .7; }
+.sysnav-item:hover .sysnav-item-icon { opacity: .9; }
 .sysnav-item[data-active="true"] .sysnav-item-icon { opacity: 1; }
-.dark .sysnav-item:hover { background: rgba(255,255,255,.06); }
+.sysnav-item[data-active="true"] .sysnav-item-icon svg { stroke-width: 1.9; }
+.dark .sysnav-item:hover { background: rgba(255,255,255,.05); }
 .sysnav-scroll {
   scrollbar-width: none;
 }
@@ -143,8 +145,8 @@ export function SystemSidebar({ activeKey, onNavigate, style, className }: Syste
         style={{
           width: SYSTEM_SIDEBAR_WIDTH,
           flexShrink: 0,
-          backgroundColor: surface,
-          borderRight: `1px solid ${border}`,
+          backgroundColor: "transparent",
+          borderRight: `1px solid color-mix(in srgb, ${border} 75%, transparent)`,
           padding: `${space.lg}px ${space.md}px`,
           display: "flex",
           flexDirection: "column",
@@ -159,10 +161,10 @@ export function SystemSidebar({ activeKey, onNavigate, style, className }: Syste
           className="sysnav-label"
           style={{
             fontSize: fontSize.xs,
-            fontWeight: 600,
-            color: neutral[400],
+            fontWeight: 500,
+            color: neutral[500],
             letterSpacing: ".04em",
-            padding: `0 ${space.sm + 2}px`,
+            padding: `0 ${space.sm + 1}px`,
           }}
         >
           系统管理
@@ -180,7 +182,7 @@ export function SystemSidebar({ activeKey, onNavigate, style, className }: Syste
               onClick={() => goto(item)}
             >
               <span className="sysnav-item-icon" aria-hidden>
-                {item.icon}
+                <Icon name={item.icon} size={16} />
               </span>
               {item.label}
             </button>

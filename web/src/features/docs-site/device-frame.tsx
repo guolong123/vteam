@@ -92,7 +92,7 @@ function DesktopFrame({
         <span style={{ width: 12, height: 12, borderRadius: "50%", backgroundColor: "#EF4444" }} />
         <span style={{ width: 12, height: 12, borderRadius: "50%", backgroundColor: "#F59E0B" }} />
         <span style={{ width: 12, height: 12, borderRadius: "50%", backgroundColor: "#10B981" }} />
-        <div style={{ marginLeft: space.md, display: "flex", height: 28, flex: 1, alignItems: "center", gap: 6, borderRadius: radius.sm, border: `1px solid ${border}`, backgroundColor: surface, padding: `0 ${space.md}px`, fontSize: fontSize.xs, color: neutral[400], fontFamily: fontFamily.body }}>
+        <div style={{ marginLeft: space.md, display: "flex", height: 28, flex: 1, alignItems: "center", gap: 6, borderRadius: radius.sm, border: `1px solid ${border}`, backgroundColor: surface, padding: `0 ${space.md}px`, fontSize: fontSize.xs, color: neutral[500], fontFamily: fontFamily.body }}>
           <IconLock style={{ width: 12, height: 12 }} />
           <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: fontFamily.mono }}>{label ?? "prototype.vteam.local"}</span>
         </div>
@@ -124,7 +124,7 @@ function MobileFrame({
   return (
     <div style={{ borderRadius: "2.375rem", backgroundColor: neutral[800], padding: 6, boxShadow: "var(--shadow-frame)", outline: `1px solid ${neutral[900]}` }}>
       <div style={{ overflow: "hidden", borderRadius: "1.875rem", backgroundColor: surface }}>
-        <div style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "space-between", backgroundColor: surface, padding: "10px 24px 4px", fontSize: 11, fontWeight: 500, color: neutral[900], fontFamily: fontFamily.body }}>
+        <div style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "space-between", backgroundColor: surface, padding: "10px 24px 4px", fontSize: 12, fontWeight: 500, color: neutral[900], fontFamily: fontFamily.body }}>
           <span style={{ letterSpacing: 0.05 }}>9:41</span>
           <span style={{ position: "absolute", left: "50%", top: 6, height: 18, width: 80, transform: "translateX(-50%)", borderRadius: radius.pill, backgroundColor: neutral[900] }} />
           <span style={{ display: "flex", alignItems: "center", gap: 4 }}>

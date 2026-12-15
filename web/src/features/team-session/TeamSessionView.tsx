@@ -1,4 +1,6 @@
 "use client";
+
+import { Icon } from "@/src/components/ui/icon";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 /**
@@ -2222,7 +2224,7 @@ export function TeamSessionView({
     return (
       <div
         data-testid="team-session-loading"
-        style={{ padding: space.xl, color: neutral[400], ...baseFont }}
+        style={{ padding: space.xl, color: neutral[500], ...baseFont }}
       >
         加载团队中…
       </div>
@@ -2269,7 +2271,7 @@ export function TeamSessionView({
     return (
       <div
         data-testid="team-session-loading"
-        style={{ padding: space.xl, color: neutral[400], ...baseFont }}
+        style={{ padding: space.xl, color: neutral[500], ...baseFont }}
       >
         加载会话中…
       </div>
@@ -2293,7 +2295,7 @@ export function TeamSessionView({
         <div
           style={{
             fontSize: fontSize.xs,
-            color: neutral[400],
+            color: neutral[500],
             marginTop: space.sm,
           }}
         >
@@ -2543,11 +2545,11 @@ export function TeamSessionView({
                   !activeTasks.some((t) => t.id === panelTask.id);
                 const pillBtnStyle = (selected: boolean): CSSProperties => ({
                   fontSize: fontSize.xs,
-                  color: "#0D9488",
+                  color: "var(--color-primary)",
                   backgroundColor: selected
-                    ? "#0D9488"
-                    : "rgba(13,148,136,0.08)",
-                  border: `1px solid ${selected ? "#0D9488" : "rgba(13,148,136,0.22)"}`,
+                    ? "var(--color-primary)"
+                    : "color-mix(in srgb, var(--color-primary) 8%, transparent)",
+                  border: `1px solid ${selected ? "var(--color-primary)" : "color-mix(in srgb, var(--color-primary) 22%, transparent)"}`,
                   padding: "1px 8px",
                   borderRadius: radius.pill,
                   cursor: "pointer",
@@ -2638,9 +2640,9 @@ export function TeamSessionView({
                           title="展开全部活跃任务"
                           style={{
                             fontSize: fontSize.xs,
-                            color: "#0D9488",
-                            backgroundColor: "rgba(13,148,136,0.08)",
-                            border: "1px solid rgba(13,148,136,0.22)",
+                            color: "var(--color-primary)",
+                            backgroundColor: "color-mix(in srgb, var(--color-primary) 8%, transparent)",
+                            border: "1px solid color-mix(in srgb, var(--color-primary) 22%, transparent)",
                             padding: "1px 8px",
                             borderRadius: radius.pill,
                             cursor: "pointer",
@@ -2689,9 +2691,9 @@ export function TeamSessionView({
                                     gap: space.xs,
                                     padding: `${space.xs}px ${space.sm}px`,
                                     borderRadius: radius.sm,
-                                    border: `1px solid ${selected ? "rgba(13,148,136,0.28)" : neutral[200]}`,
+                                    border: `1px solid ${selected ? "color-mix(in srgb, var(--color-primary) 28%, transparent)" : neutral[200]}`,
                                     backgroundColor: selected
-                                      ? "rgba(13,148,136,0.08)"
+                                      ? "color-mix(in srgb, var(--color-primary) 8%, transparent)"
                                       : "var(--color-surface)",
                                     color: neutral[700],
                                     fontSize: fontSize.sm,
@@ -2739,7 +2741,7 @@ export function TeamSessionView({
                     {activeTasks.length === 0 && !selectedNotInPills && (
                       <span
                         data-testid="team-session-idle"
-                        style={{ fontSize: fontSize.xs, color: neutral[400] }}
+                        style={{ fontSize: fontSize.xs, color: neutral[500] }}
                       >
                         团队空闲
                       </span>
@@ -2751,7 +2753,7 @@ export function TeamSessionView({
             <div
               style={{
                 fontSize: fontSize.xs,
-                color: neutral[400],
+                color: neutral[500],
                 marginTop: 2,
               }}
             >
@@ -2796,7 +2798,7 @@ export function TeamSessionView({
                 cursor: "pointer",
               }}
             >
-              ↻
+              <Icon name="refresh" size={14} />
             </button>
             <div style={{ display: "flex" }}>
               {teamAgentMembers.slice(0, 5).map((a, i) => (
@@ -2977,9 +2979,9 @@ export function TeamSessionView({
               style={{
                 padding: `${space.xs}px ${space.md}px`,
                 borderRadius: radius.pill,
-                border: `1px solid ${isGroupTab ? "#0D9488" : neutral[200]}`,
+                border: `1px solid ${isGroupTab ? "var(--color-primary)" : neutral[200]}`,
                 backgroundColor: isGroupTab
-                  ? "#0D9488"
+                  ? "var(--color-primary)"
                   : "var(--color-surface)",
                 color: isGroupTab ? "#FFFFFF" : neutral[600],
                 fontSize: fontSize.sm,
@@ -3021,9 +3023,9 @@ export function TeamSessionView({
                     gap: space.xs,
                     padding: `${space.xs}px ${space.md}px`,
                     borderRadius: radius.pill,
-                    border: `1px solid ${isActive ? "#0D9488" : neutral[200]}`,
+                    border: `1px solid ${isActive ? "var(--color-primary)" : neutral[200]}`,
                     backgroundColor: isActive
-                      ? "#0D9488"
+                      ? "var(--color-primary)"
                       : "var(--color-surface)",
                     color: isActive ? "#FFFFFF" : neutral[600],
                     fontSize: fontSize.sm,
@@ -3084,7 +3086,7 @@ export function TeamSessionView({
                   flexShrink: 0,
                   padding: `${space.xs}px ${space.xl}px`,
                   borderBottom: `1px solid ${neutral[200]}`,
-                  backgroundColor: "rgba(13,148,136,0.06)",
+                  backgroundColor: "color-mix(in srgb, var(--color-primary) 6%, transparent)",
                   display: "flex",
                   alignItems: "center",
                   gap: space.md,
@@ -3097,7 +3099,7 @@ export function TeamSessionView({
                     color:
                       selectedIds.size > 0
                         ? "var(--color-accent-text)"
-                        : neutral[400],
+                        : neutral[500],
                     whiteSpace: "nowrap",
                   }}
                 >
@@ -3126,7 +3128,7 @@ export function TeamSessionView({
                       selectedIds.size > 0
                         ? "var(--color-danger-text)"
                         : neutral[200],
-                    color: selectedIds.size > 0 ? "#fff" : neutral[400],
+                    color: selectedIds.size > 0 ? "#fff" : neutral[500],
                     cursor: selectedIds.size > 0 ? "pointer" : "default",
                     fontSize: fontSize.xs,
                     whiteSpace: "nowrap",
@@ -3181,7 +3183,7 @@ export function TeamSessionView({
                 <span
                   style={{
                     fontSize: fontSize.xs,
-                    color: neutral[400],
+                    color: neutral[500],
                     whiteSpace: "nowrap",
                   }}
                 >
@@ -3232,7 +3234,7 @@ export function TeamSessionView({
                 <span
                   style={{ flex: 1, height: 1, backgroundColor: neutral[200] }}
                 />
-                <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                   {isMemberView
                     ? `成员过程 · ${nameByStateKey.get(filterMemberId ?? "") ?? "该成员"}的完整会话（含思考与工具）`
                     : isGroupTab
@@ -3396,7 +3398,7 @@ export function TeamSessionView({
                         <span
                           style={{
                             fontSize: fontSize.xs,
-                            color: neutral[400],
+                            color: neutral[500],
                             whiteSpace: "nowrap",
                           }}
                         >
@@ -3821,7 +3823,7 @@ export function TeamSessionView({
                   marginBottom: space.sm,
                 }}
               >
-                <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+                <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                   快捷：
                 </span>
                 {mentionable.slice(0, 3).map((m) => (
@@ -3897,7 +3899,7 @@ export function TeamSessionView({
                 style={{
                   marginTop: space.xs,
                   fontSize: fontSize.xs,
-                  color: neutral[400],
+                  color: neutral[500],
                 }}
               >
                 按团队复用 · 群聊消息按当前任务分区归属 {team.name}
@@ -4033,7 +4035,7 @@ export function TeamSessionView({
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              backgroundColor: "rgba(13,148,136,0.10)",
+              backgroundColor: "color-mix(in srgb, var(--color-primary) 10%, transparent)",
               backdropFilter: "blur(1px)",
             }}
           >
@@ -4045,7 +4047,7 @@ export function TeamSessionView({
                 gap: space.sm,
                 padding: `${space.xl}px ${space.xxl}px`,
                 borderRadius: radius.lg,
-                border: "2px dashed #0D9488",
+                border: "2px dashed var(--color-primary)",
                 backgroundColor: "var(--color-surface)",
                 boxShadow: shadow.md,
                 ...baseFont,

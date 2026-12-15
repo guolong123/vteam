@@ -48,12 +48,12 @@ interface TaskStatusActionsProps {
 /** 操作元信息：按钮文案 / 强调色 / pending 文案。颜色对齐既有状态语义（进行中蓝/完成绿/驳回琥珀/归档灰）。中性色用固定深灰（neutral token 在暗色下翻转会变浅，白字压不住）。 */
 const ACTION_META: Record<TaskAction, { label: string; color: string; pendingLabel: string }> = {
   start: { label: "开始任务", color: "#475569", pendingLabel: "启动中…" },
-  "mark-pending-review": { label: "提交验收", color: "#0D9488", pendingLabel: "提交中…" },
+  "mark-pending-review": { label: "提交验收", color: "var(--color-primary)", pendingLabel: "提交中…" },
   accept: { label: "验收通过", color: "var(--color-success-text)", pendingLabel: "处理中…" },
   reject: { label: "驳回", color: "#D97706", pendingLabel: "驳回中…" },
   archive: { label: "归档", color: "#64748B", pendingLabel: "归档中…" },
   block: { label: "置阻塞", color: "var(--color-danger-text)", pendingLabel: "置阻塞中…" },
-  resume: { label: "恢复执行", color: "#0D9488", pendingLabel: "恢复中…" },
+  resume: { label: "恢复执行", color: "var(--color-primary)", pendingLabel: "恢复中…" },
 };
 
 /** 操作按钮（对齐 board 原「开始任务」按钮样式）。 */
@@ -377,7 +377,7 @@ export function TaskStatusActions({ taskId, status, layout = "column" }: TaskSta
               <div style={{ fontSize: fontSize.xl, fontWeight: 600, color: neutral[900] }}>
                 {forceTarget === "accept" ? "验收确认" : "归档确认"}
               </div>
-              <div style={{ fontSize: fontSize.sm, color: neutral[400], marginTop: space.xs }}>
+              <div style={{ fontSize: fontSize.sm, color: neutral[500], marginTop: space.xs }}>
                 存在未完成项，确认仍要强制通过吗？强制记录将写入任务事件
               </div>
             </div>
@@ -477,7 +477,7 @@ export function TaskStatusActions({ taskId, status, layout = "column" }: TaskSta
           >
             <div>
               <div style={{ fontSize: fontSize.xl, fontWeight: 600, color: neutral[900] }}>验收驳回</div>
-              <div style={{ fontSize: fontSize.sm, color: neutral[400], marginTop: space.xs }}>
+              <div style={{ fontSize: fontSize.sm, color: neutral[500], marginTop: space.xs }}>
                 驳回后任务回到「进行中」，原因将写入任务事件供团队可见
               </div>
             </div>
@@ -591,7 +591,7 @@ export function TaskStatusActions({ taskId, status, layout = "column" }: TaskSta
           >
             <div>
               <div style={{ fontSize: fontSize.xl, fontWeight: 600, color: neutral[900] }}>置阻塞</div>
-              <div style={{ fontSize: fontSize.sm, color: neutral[400], marginTop: space.xs }}>
+              <div style={{ fontSize: fontSize.sm, color: neutral[500], marginTop: space.xs }}>
                 任务将挂起等待人工介入，原因必填（卡在哪里、缺什么、等谁），写入任务事件供团队可见
               </div>
             </div>

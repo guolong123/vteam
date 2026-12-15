@@ -95,7 +95,7 @@ export function MsgUnknownPart({ part, style, className }: MsgUnknownPartProps) 
           textAlign: "left",
           fontFamily: fontFamily.body,
           fontSize: fontSize.xs,
-          color: neutral[400],
+          color: neutral[500],
         }}
       >
         <span aria-hidden style={{ flexShrink: 0, lineHeight: 1 }}>
