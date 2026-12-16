@@ -393,9 +393,13 @@ function toMcpTool(
     : "";
   // 后端未部署前 description 字段缺席 → typeof 守卫按空处理，走本地回退
   const backendDesc = typeof t.description === "string" ? t.description.trim() : "";
+  // action 可能已带 server 命名空间（非平台 MCP），避免展示 id 双重前缀。
+  const bareAction = t.action.startsWith(`${serverName}_`)
+    ? t.action.slice(serverName.length + 1)
+    : t.action;
   return {
     toolId: t.id,
-    id: `${serverName}_${t.action}`,
+    id: `${serverName}_${bareAction}`,
     name: t.action,
     server: serverName,
     version: "v1",

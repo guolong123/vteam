@@ -433,7 +433,18 @@ export class McpServersService implements OnModuleInit {
 
     for (const item of discovered ?? []) {
       const remoteName = item && typeof item.name === 'string' ? item.name : '';
-      const action = remoteName ? toToolAction(remoteName) : null;
+      // 非平台 MCP 的 action 带 server 命名空间：不同 MCP server 常暴露同名工具
+      // （search/call/catalog/…），裸 action 会在 (workspace, action) 唯一键上互相挤。
+      // 平台 vteam/vteam-api 保持裸 action（权限矩阵已按 vteam_<action> 固化）。
+      const isPlatformMcp =
+        server.name === 'vteam' || server.name === 'vteam-api';
+      // 先校验远端名本身合法（保持“非法工具名 → skipped”的旧语义），再拼命名空间。
+      const bareAction = remoteName ? toToolAction(remoteName) : null;
+      const action = bareAction
+        ? isPlatformMcp
+          ? bareAction
+          : toToolAction(`${server.name}_${bareAction}`)
+        : null;
       if (!action) {
         skipped.push({
           action: remoteName || '(unnamed)',
