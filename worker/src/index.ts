@@ -2446,25 +2446,29 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
       (cpuUsage.user + cpuUsage.system) / 1_000_000,
     );
     metricsRegistry.setGauge('vteam_worker_process_resident_memory_bytes', process.memoryUsage().rss);
-    // MCP / 插件状态按最近心跳快照刷新（先清空旧状态序列，避免消失的状态残留）
-    metricsRegistry.resetMetric('vteam_worker_mcp_servers');
-    const mcpStatuses = ['connected', 'failed', 'needs_auth', 'pending', 'disabled'];
-    const mcpCounts = new Map<string, number>(mcpStatuses.map((st) => [st, 0]));
-    for (const entry of lastMcpStatusForMetrics) {
-      mcpCounts.set(entry.status, (mcpCounts.get(entry.status) ?? 0) + 1);
-    }
-    for (const [status, count] of mcpCounts) {
-      metricsRegistry.setGauge('vteam_worker_mcp_servers', count, { status });
-    }
-    metricsRegistry.resetMetric('vteam_worker_plugin_states');
-    const pluginCounts = new Map<string, number>(
-      PLUGIN_STATUSES.map((st) => [st, 0]),
-    );
-    for (const entry of lastPluginStatusForMetrics) {
-      pluginCounts.set(entry.status, (pluginCounts.get(entry.status) ?? 0) + 1);
-    }
-    for (const [status, count] of pluginCounts) {
-      metricsRegistry.setGauge('vteam_worker_plugin_states', count, { status });
+    // MCP / 插件状态按最近心跳快照刷新（先清空旧状态序列，避免消失的状态残留）。
+    // dsh 引擎没有 opencode serve / 插件同步，这两类指标在该引擎上不适用 → 整组不导出
+    // （未知 ≠ 0，避免把"不支持"误读成"0 个 MCP/插件"）。
+    if (config.engine !== 'dsh') {
+      metricsRegistry.resetMetric('vteam_worker_mcp_servers');
+      const mcpStatuses = ['connected', 'failed', 'needs_auth', 'pending', 'disabled'];
+      const mcpCounts = new Map<string, number>(mcpStatuses.map((st) => [st, 0]));
+      for (const entry of lastMcpStatusForMetrics) {
+        mcpCounts.set(entry.status, (mcpCounts.get(entry.status) ?? 0) + 1);
+      }
+      for (const [status, count] of mcpCounts) {
+        metricsRegistry.setGauge('vteam_worker_mcp_servers', count, { status });
+      }
+      metricsRegistry.resetMetric('vteam_worker_plugin_states');
+      const pluginCounts = new Map<string, number>(
+        PLUGIN_STATUSES.map((st) => [st, 0]),
+      );
+      for (const entry of lastPluginStatusForMetrics) {
+        pluginCounts.set(entry.status, (pluginCounts.get(entry.status) ?? 0) + 1);
+      }
+      for (const [status, count] of pluginCounts) {
+        metricsRegistry.setGauge('vteam_worker_plugin_states', count, { status });
+      }
     }
     if (resourceCollector) {
       try {
