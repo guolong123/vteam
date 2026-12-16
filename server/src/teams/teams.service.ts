@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -29,6 +30,7 @@ import { UpdateTeamDto } from './dto/update-team.dto';
 import { AddMemberDto, UpdateMemberDto } from './dto/add-member.dto';
 import { isMemberSessionScope } from '../workers/session-scope';
 import { tenantUniqueWhere } from '../common/tenant/tenant-unique';
+import { isPlatformAdminByUserId } from '../users/admin-permission';
 
 const ID_PREFIX = {
   team: 'tm',
@@ -68,6 +70,7 @@ const TEAM_ERRORS = {
   /** 团队用户成员不能清空（至少一个用户 / 一个 owner） */
   LAST_USER_MEMBER: 'LAST_USER_MEMBER',
   LAST_OWNER: 'LAST_OWNER',
+  ROLE_INSUFFICIENT: 'ROLE_INSUFFICIENT',
   USER_NOT_FOUND: 'USER_NOT_FOUND',
   USER_ALREADY_MEMBER: 'USER_ALREADY_MEMBER',
   VERSION_CONFLICT: 'VERSION_CONFLICT',
@@ -854,6 +857,83 @@ export class TeamsService implements OnModuleInit {
    * 注：`pending_review`（待验收）意味着 agent 已执行完毕、只是等人点验收，不占用
    * worker 执行资源，因此**默认可删**，无需 force。
    */
+  /**
+   * 设置团队 MCP 固定身份（自我服务端点）。
+   *
+   * - 普通团队成员：只能设成自己，或清除自己的；
+   * - team owner/admin、平台管理员：可设成任意团队成员（或清空）。
+   * 目标必须是该团队的用户成员。
+   */
+  async updateMcpIdentity(
+    id: string,
+    userId: string | null,
+    actorUserId: string,
+  ) {
+    const team = await this.prisma.team.findUnique({
+      where: { id },
+      select: { id: true, mcpIdentityUserId: true },
+    });
+    if (!team) {
+      throw new NotFoundException({
+        code: TEAM_ERRORS.TEAM_NOT_FOUND,
+        message: '团队不存在',
+      });
+    }
+    const actorSeat = await (this.prisma as any).teamUserMember.findUnique({
+      where: { teamId_userId: { teamId: id, userId: actorUserId } },
+      select: { role: true },
+    });
+    const isManager =
+      (await isPlatformAdminByUserId(this.prisma, actorUserId)) ||
+      (!!actorSeat && ['owner', 'admin'].includes(actorSeat.role));
+
+    const target = userId?.trim() || null;
+    if (target) {
+      if (target !== actorUserId && !isManager) {
+        throw new ForbiddenException({
+          code: TEAM_ERRORS.ROLE_INSUFFICIENT,
+          message: '普通成员只能把 MCP 固定身份设成自己',
+        });
+      }
+      const targetSeat = await (this.prisma as any).teamUserMember.findUnique({
+        where: { teamId_userId: { teamId: id, userId: target } },
+        select: { id: true },
+      });
+      if (!targetSeat) {
+        throw new BadRequestException({
+          code: TEAM_ERRORS.MEMBER_NOT_FOUND,
+          message: '目标用户不是该团队成员',
+        });
+      }
+    } else if (
+      team.mcpIdentityUserId &&
+      team.mcpIdentityUserId !== actorUserId &&
+      !isManager
+    ) {
+      throw new ForbiddenException({
+        code: TEAM_ERRORS.ROLE_INSUFFICIENT,
+        message: '普通成员只能清除自己的 MCP 固定身份',
+      });
+    }
+
+    await this.prisma.team.update({
+      where: { id },
+      data: { mcpIdentityUserId: target, version: { increment: 1 } },
+    });
+    const full = await this.findOne(id);
+    await this.realtime.broadcast(
+      EVENT_TYPES.TEAM_CHANGED,
+      { teamId: id, action: 'update' },
+      { type: 'global' },
+    );
+    await this.realtime.broadcast(
+      EVENT_TYPES.TEAM_UPDATED,
+      { teamId: id },
+      { type: 'team', id },
+    );
+    return full;
+  }
+
   async remove(id: string, options: { force?: boolean } = {}) {
     const force = options.force === true;
     const team = await this.prisma.team.findUnique({

@@ -20,6 +20,7 @@ import {
 import { CreateTeamDto } from './dto/create-team.dto';
 import { QueryTeamsDto } from './dto/query-teams.dto';
 import { UpdateTeamDto } from './dto/update-team.dto';
+import { UpdateMcpIdentityDto } from './dto/update-mcp-identity.dto';
 import { AddMemberDto, UpdateMemberDto } from './dto/add-member.dto';
 import { TeamsService } from './teams.service';
 
@@ -74,6 +75,24 @@ export class TeamsController {
   })
   findOne(@Param('id') id: string) {
     return this.teamsService.findOne(id);
+  }
+
+  /**
+   * 设置团队 MCP 固定身份。
+   * PATCH /teams/:id/mcp-identity { userId?: string | null }
+   *
+   * 不走 teams.edit：普通团队成员可以把自己设为固定身份（或清除自己的），
+   * 团队 owner/admin 与平台管理员可设成任意团队成员。归属校验由类级
+   * TeamMembershipGuard + service 内的角色判定完成。
+   */
+  @Patch(':id/mcp-identity')
+  @ApiOperation({ summary: '设置团队 MCP 固定身份（成员可设自己）' })
+  updateMcpIdentity(
+    @Param('id') id: string,
+    @Body() dto: UpdateMcpIdentityDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.teamsService.updateMcpIdentity(id, dto.userId ?? null, user.id);
   }
 
   @Patch(':id')
