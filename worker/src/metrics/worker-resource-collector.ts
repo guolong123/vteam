@@ -89,6 +89,52 @@ export interface DiskIoCounters {
   writeOps: number;
 }
 
+/** cgroup v1 `blkio.throttle.io_service_bytes` → 容器累计读写字节（跳过无设备号的 Total 行）。 */
+export function parseCgroupV1BlkioBytes(
+  content: string,
+): { readBytes: number; writeBytes: number } | null {
+  let found = false;
+  let readBytes = 0;
+  let writeBytes = 0;
+  for (const line of content.split('\n')) {
+    const parts = line.trim().split(/\s+/);
+    if (parts.length < 3 || !parts[0].includes(':')) continue;
+    const raw = Number(parts[2]);
+    if (!Number.isFinite(raw) || raw < 0) continue;
+    if (parts[1] === 'Read') {
+      readBytes += raw;
+      found = true;
+    } else if (parts[1] === 'Write') {
+      writeBytes += raw;
+      found = true;
+    }
+  }
+  return found ? { readBytes, writeBytes } : null;
+}
+
+/** cgroup v1 `blkio.throttle.io_serviced` → 容器累计读写 IOPS 计数。 */
+export function parseCgroupV1BlkioOps(
+  content: string,
+): { readOps: number; writeOps: number } | null {
+  let found = false;
+  let readOps = 0;
+  let writeOps = 0;
+  for (const line of content.split('\n')) {
+    const parts = line.trim().split(/\s+/);
+    if (parts.length < 3 || !parts[0].includes(':')) continue;
+    const raw = Number(parts[2]);
+    if (!Number.isFinite(raw) || raw < 0) continue;
+    if (parts[1] === 'Read') {
+      readOps += raw;
+      found = true;
+    } else if (parts[1] === 'Write') {
+      writeOps += raw;
+      found = true;
+    }
+  }
+  return found ? { readOps, writeOps } : null;
+}
+
 /**
  * 解析 /proc/diskstats（字段从第 4 列起）：
  * reads_completed, reads_merged, sectors_read, ms_reading,
@@ -250,6 +296,12 @@ export interface WorkerResourceCollectorOptions {
   listBlockDevices?: () => string[];
   nowMs?: () => number;
   cgroupDirOverride?: string | null;
+  /** 测试注入 cgroup v1 控制器目录（正常运行时由 /proc/self/cgroup 自动解析）。 */
+  cgroupV1Override?: {
+    cpuDir?: string;
+    memoryDir?: string;
+    blkioDir?: string;
+  } | null;
   cpuCores?: () => number;
 }
 
@@ -305,7 +357,12 @@ export class WorkerResourceCollector {
   private readonly listBlockDevices: () => string[];
   private readonly nowMs: () => number;
   private readonly cpuCores: () => number;
-  private cgroupDir: string | null;
+  private cgroupV2Dir: string | null = null;
+  private cgroupV1Dirs: {
+    cpuDir?: string;
+    memoryDir?: string;
+    blkioDir?: string;
+  } | null = null;
   private readonly scope: WorkerMetricsScope;
   private samplePrev: RawCounters | null = null;
   private scrapePrev: RawCounters | null = null;
@@ -318,12 +375,19 @@ export class WorkerResourceCollector {
     this.listBlockDevices = options.listBlockDevices ?? defaultListBlockDevices;
     this.nowMs = options.nowMs ?? (() => Date.now());
     this.cpuCores = options.cpuCores ?? (() => os.cpus().length || 1);
-    this.cgroupDir = options.cgroupDirOverride !== undefined
-      ? options.cgroupDirOverride
-      : options.inContainer
-        ? this.resolveCgroupDir()
-        : null;
-    this.scope = this.cgroupDir ? 'container' : 'host';
+    if (options.cgroupDirOverride !== undefined) {
+      // 测试兼容：v2 fixture 根目录（旧参数语义）
+      this.cgroupV2Dir = options.cgroupDirOverride;
+    } else if (options.cgroupV1Override !== undefined) {
+      this.cgroupV1Dirs = options.cgroupV1Override;
+      if (this.cgroupV1Dirs) {
+        this.cgroupV1Dirs = { ...this.cgroupV1Dirs };
+      }
+    } else if (options.inContainer) {
+      this.resolveCgroupLayout();
+    }
+    this.scope =
+      this.cgroupV2Dir || this.cgroupV1Dirs ? 'container' : 'host';
   }
 
   /** 当前采集口径（供 info 指标 / 测试）。 */
@@ -526,6 +590,20 @@ export class WorkerResourceCollector {
     }
   }
 
+  /** 解析容器 cgroup 布局：优先 cgroup v2（cpu.stat/memory.current），
+   * 回退 cgroup v1（k8s 老内核节点常见：cpu,cpuacct / memory / blkio 分控制器挂载）。 */
+  private resolveCgroupLayout(): void {
+    const v2 = this.resolveCgroupDir();
+    if (v2) {
+      this.cgroupV2Dir = v2;
+      return;
+    }
+    const v1 = this.resolveCgroupV1Dirs();
+    if (v1.cpuDir || v1.memoryDir || v1.blkioDir) {
+      this.cgroupV1Dirs = v1;
+    }
+  }
+
   private resolveCgroupDir(): string | null {
     if (this.platform !== 'linux') return null;
     const candidates: string[] = [];
@@ -548,14 +626,83 @@ export class WorkerResourceCollector {
     return null;
   }
 
+  private resolveCgroupV1Dirs(): {
+    cpuDir?: string;
+    memoryDir?: string;
+    blkioDir?: string;
+  } {
+    const raw = this.safeRead('/proc/self/cgroup') ?? '';
+    const pathsByController = new Map<string, string>();
+    for (const line of raw.split('\n')) {
+      const m = /^\d+:([^:]*):(.*)$/.exec(line.trim());
+      if (!m) continue;
+      const rel = m[2].trim();
+      for (const ctrl of m[1].split(',')) {
+        if (ctrl) pathsByController.set(ctrl, rel);
+      }
+    }
+    const pickDir = (
+      controllerNames: string[],
+      markers: string[],
+    ): string | undefined => {
+      const candidates: string[] = [];
+      for (const name of controllerNames) {
+        const base = path.posix.join('/sys/fs/cgroup', name);
+        const rel =
+          pathsByController.get(name) ??
+          pathsByController.get(controllerNames[0]);
+        // cgroup namespace 私有挂载：挂载点根就是容器 cgroup（rel 为 /kubepods... 但目录下直接是文件）
+        // host cgroup namespace：需要拼上 /proc/self/cgroup 的相对路径。
+        if (rel && rel !== '/') {
+          candidates.push(
+            path.posix.join(base, rel.replace(/^\/+/, '')),
+          );
+        }
+        candidates.push(base);
+      }
+      for (const dir of candidates) {
+        if (
+          markers.some(
+            (marker) => this.safeRead(path.posix.join(dir, marker)) !== null,
+          )
+        ) {
+          return dir;
+        }
+      }
+      return undefined;
+    };
+    return {
+      cpuDir: pickDir(
+        ['cpu,cpuacct', 'cpu', 'cpuacct'],
+        ['cpuacct.usage', 'cpu.cfs_quota_us', 'cpu.cfs_period_us', 'cpu.stat'],
+      ),
+      memoryDir: pickDir(
+        ['memory'],
+        ['memory.usage_in_bytes', 'memory.limit_in_bytes'],
+      ),
+      blkioDir: pickDir(
+        ['blkio'],
+        [
+          'blkio.throttle.io_service_bytes',
+          'blkio.io_service_bytes',
+          'blkio.throttle.io_serviced',
+        ],
+      ),
+    };
+  }
+
   private readRaw(): RawCounters {
     const atMs = this.nowMs();
     if (this.platform !== 'linux') {
       return this.readNonLinux(atMs);
     }
-    return this.scope === 'container' && this.cgroupDir
-      ? this.readContainer(atMs, this.cgroupDir)
-      : this.readHost(atMs);
+    if (this.scope === 'container' && this.cgroupV2Dir) {
+      return this.readContainer(atMs, this.cgroupV2Dir);
+    }
+    if (this.scope === 'container' && this.cgroupV1Dirs) {
+      return this.readContainerV1(atMs, this.cgroupV1Dirs);
+    }
+    return this.readHost(atMs);
   }
 
   private readNonLinux(atMs: number): RawCounters {
@@ -699,6 +846,145 @@ export class WorkerResourceCollector {
         raw.diskWriteBytes = io.writeBytes;
         raw.diskReadOps = io.readOps;
         raw.diskWriteOps = io.writeOps;
+      }
+    }
+
+    const netdev = this.safeRead('/proc/net/dev');
+    if (netdev) {
+      const net = parseNetDev(netdev);
+      if (net) {
+        raw.netRxBytes = net.rxBytes;
+        raw.netTxBytes = net.txBytes;
+      }
+    }
+
+    const fsStats = this.statfs(this.workDir);
+    if (fsStats) {
+      raw.fsTotalBytes = fsStats.totalBytes;
+      raw.fsUsedBytes = fsStats.usedBytes;
+    }
+    return raw;
+  }
+
+  /** cgroup v1（k8s 老内核节点）：cpu,cpuacct / memory / blkio 分控制器读取。 */
+  private readContainerV1(
+    atMs: number,
+    dirs: { cpuDir?: string; memoryDir?: string; blkioDir?: string },
+  ): RawCounters {
+    const raw: RawCounters = { atMs, scope: 'container' };
+
+    if (dirs.cpuDir) {
+      const usageRaw = this.safeRead(path.posix.join(dirs.cpuDir, 'cpuacct.usage'));
+      const usageNs = usageRaw !== null ? Number(usageRaw.trim()) : NaN;
+      if (Number.isFinite(usageNs) && usageNs >= 0) {
+        raw.cpuBusySeconds = usageNs / 1_000_000_000;
+      }
+      const quotaRaw = this.safeRead(
+        path.posix.join(dirs.cpuDir, 'cpu.cfs_quota_us'),
+      );
+      const periodRaw = this.safeRead(
+        path.posix.join(dirs.cpuDir, 'cpu.cfs_period_us'),
+      );
+      let capacity: number | null = null;
+      if (quotaRaw !== null) {
+        const quota = Number(quotaRaw.trim());
+        const period =
+          periodRaw !== null ? Number(periodRaw.trim()) : 100_000;
+        if (
+          Number.isFinite(quota) &&
+          quota > 0 &&
+          Number.isFinite(period) &&
+          period > 0
+        ) {
+          capacity = quota / period;
+        }
+      }
+      const cores = capacity ?? this.cpuCores();
+      if (Number.isFinite(cores) && cores > 0) raw.cpuCapacityCores = cores;
+    }
+
+    if (dirs.memoryDir) {
+      const usedRaw = this.safeRead(
+        path.posix.join(dirs.memoryDir, 'memory.usage_in_bytes'),
+      );
+      const used = usedRaw !== null ? Number(usedRaw.trim()) : NaN;
+      if (Number.isFinite(used) && used >= 0) raw.memUsedBytes = used;
+      const limitRaw = this.safeRead(
+        path.posix.join(dirs.memoryDir, 'memory.limit_in_bytes'),
+      );
+      let memLimit = NaN;
+      if (limitRaw !== null) {
+        const n = Number(limitRaw.trim());
+        // cgroup v1 「无限制」常见哨兵值 9223372036854771712 (> 2^60)
+        if (Number.isFinite(n) && n > 0 && n < 2 ** 60) memLimit = n;
+      }
+      if (!(memLimit > 0)) {
+        const meminfo = this.safeRead('/proc/meminfo');
+        const mem = meminfo ? parseMeminfo(meminfo) : null;
+        memLimit = mem?.totalBytes ?? os.totalmem();
+      }
+      if (Number.isFinite(memLimit) && memLimit > 0) {
+        raw.memTotalBytes = memLimit;
+      }
+      // memsw = memory+swap 合并上限；仅当 memsw 上限高于 memory 上限时才有 swap 配额
+      const memswUsedRaw = this.safeRead(
+        path.posix.join(dirs.memoryDir, 'memory.memsw.usage_in_bytes'),
+      );
+      const memswLimitRaw = this.safeRead(
+        path.posix.join(dirs.memoryDir, 'memory.memsw.limit_in_bytes'),
+      );
+      const finiteLimitRaw =
+        limitRaw !== null ? Number(limitRaw.trim()) : NaN;
+      const memswLimit =
+        memswLimitRaw !== null ? Number(memswLimitRaw.trim()) : NaN;
+      const memswUsed =
+        memswUsedRaw !== null ? Number(memswUsedRaw.trim()) : NaN;
+      if (
+        Number.isFinite(finiteLimitRaw) &&
+        finiteLimitRaw > 0 &&
+        finiteLimitRaw < 2 ** 60 &&
+        Number.isFinite(memswLimit) &&
+        memswLimit >= finiteLimitRaw
+      ) {
+        const swapTotal = memswLimit - finiteLimitRaw;
+        raw.swapTotalBytes = swapTotal;
+        raw.swapUsedBytes =
+          swapTotal > 0 &&
+          Number.isFinite(memswUsed) &&
+          Number.isFinite(used)
+            ? Math.max(0, memswUsed - used)
+            : 0;
+      }
+    }
+
+    if (dirs.blkioDir) {
+      for (const bytesFile of [
+        'blkio.throttle.io_service_bytes',
+        'blkio.io_service_bytes',
+      ]) {
+        const bytesRaw = this.safeRead(
+          path.posix.join(dirs.blkioDir, bytesFile),
+        );
+        if (!bytesRaw) continue;
+        const bytes = parseCgroupV1BlkioBytes(bytesRaw);
+        if (bytes) {
+          raw.diskReadBytes = bytes.readBytes;
+          raw.diskWriteBytes = bytes.writeBytes;
+          break;
+        }
+      }
+      for (const opsFile of [
+        'blkio.throttle.io_serviced',
+        'blkio.io_serviced',
+      ]) {
+        const opsRaw = this.safeRead(path.posix.join(dirs.blkioDir, opsFile));
+        if (!opsRaw) continue;
+        const ops = parseCgroupV1BlkioOps(opsRaw);
+        if (ops) {
+          raw.diskReadOps = ops.readOps;
+          raw.diskWriteOps = ops.writeOps;
+          break;
+        }
       }
     }
 
