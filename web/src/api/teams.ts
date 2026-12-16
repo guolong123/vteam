@@ -187,6 +187,10 @@ export const teamsApi = {
   update(id: string, payload: UpdateTeamPayload): Promise<TeamDto> {
     return api.patch<TeamDto>(`/teams/${id}`, payload);
   },
+  /** 设置团队 MCP 固定身份（成员可设自己；owner/admin 可设他人）。 */
+  updateMcpIdentity(teamId: string, userId: string | null): Promise<TeamDto> {
+    return api.patch<TeamDto>(`/teams/${teamId}/mcp-identity`, { userId });
+  },
   /**
    * 删除团队（级联删除关联任务）。
    * 默认拦截执行中任务（in_progress/blocked）并返回 409 `TEAM_TASK_RUNNING`

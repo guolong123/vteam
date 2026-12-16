@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -2992,6 +2993,63 @@ describe('TeamsService', () => {
         response: { code: 'LAST_OWNER' },
       });
       expect(prisma.teamUserMember.delete).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('updateMcpIdentity（成员自助设置固定身份）', () => {
+    it('普通成员可把自己设为固定身份', async () => {
+      prisma.team.findUnique
+        .mockResolvedValueOnce({ id: 'tm_0000000001', mcpIdentityUserId: null })
+        .mockResolvedValueOnce(
+          teamRow({ mcpIdentityUserId: 'u_member', members: [] }),
+        );
+      prisma.teamUserMember.findUnique.mockResolvedValue({ role: 'member' });
+      prisma.user.findUnique.mockResolvedValue(null);
+      prisma.team.update.mockResolvedValue(teamRow());
+
+      const result: any = await service.updateMcpIdentity(
+        'tm_0000000001',
+        'u_member',
+        'u_member',
+      );
+
+      expect(prisma.team.update).toHaveBeenCalledWith({
+        where: { id: 'tm_0000000001' },
+        data: { mcpIdentityUserId: 'u_member', version: { increment: 1 } },
+      });
+      expect(result.mcpIdentityUserId).toBe('u_member');
+    });
+
+    it('普通成员设成别人 → 403', async () => {
+      prisma.team.findUnique.mockResolvedValue({
+        id: 'tm_0000000001',
+        mcpIdentityUserId: null,
+      });
+      prisma.teamUserMember.findUnique.mockResolvedValue({ role: 'member' });
+      prisma.user.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.updateMcpIdentity('tm_0000000001', 'u_other', 'u_member'),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(prisma.team.update).not.toHaveBeenCalled();
+    });
+
+    it('团队 owner 可设成其他团队成员', async () => {
+      prisma.team.findUnique
+        .mockResolvedValueOnce({ id: 'tm_0000000001', mcpIdentityUserId: null })
+        .mockResolvedValueOnce(
+          teamRow({ mcpIdentityUserId: 'u_other', members: [] }),
+        );
+      prisma.teamUserMember.findUnique.mockResolvedValue({ role: 'owner' });
+      prisma.user.findUnique.mockResolvedValue(null);
+      prisma.team.update.mockResolvedValue(teamRow());
+
+      const result: any = await service.updateMcpIdentity(
+        'tm_0000000001',
+        'u_other',
+        'u_owner',
+      );
+      expect(result.mcpIdentityUserId).toBe('u_other');
     });
   });
 
