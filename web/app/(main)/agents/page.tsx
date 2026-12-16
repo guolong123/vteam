@@ -741,10 +741,12 @@ function NativeRuleMapEditor({
           >
             <div
               style={{
-                display: "flex",
+                display: "grid",
+                gridTemplateColumns: isCatchAll
+                  ? "minmax(0,1fr) auto"
+                  : "minmax(0,1fr) auto 24px",
                 alignItems: "center",
                 gap: space.xs,
-                flexWrap: "wrap",
               }}
             >
               <input
@@ -760,7 +762,8 @@ function NativeRuleMapEditor({
                 spellCheck={false}
                 aria-label={`${name} 规则 glob`}
                 style={{
-                  width: 180,
+                  width: "100%",
+                  minWidth: 0,
                   boxSizing: "border-box",
                   padding: `2px ${space.sm}px`,
                   borderRadius: radius.sm,
@@ -778,8 +781,8 @@ function NativeRuleMapEditor({
                 aria-label={`${name} 规则 ${row.glob || "(空)"} 权限`}
                 style={{
                   display: "inline-flex",
-                  gap: 2,
-                  padding: 3,
+                  gap: 1,
+                  padding: 2,
                   borderRadius: radius.pill,
                   backgroundColor: neutral[50],
                   border: `1px solid ${neutral[200]}`,
@@ -803,9 +806,9 @@ function NativeRuleMapEditor({
                           : () => updateRow(index, { effect: key })
                       }
                       style={{
-                        padding: `2px ${space.sm}px`,
+                        padding: "1px 6px",
                         borderRadius: radius.pill,
-                        fontSize: fontSize.xs,
+                        fontSize: 11,
                         fontWeight: 500,
                         cursor: readOnly || pending ? "default" : "pointer",
                         fontFamily: fontFamily.mono,
@@ -839,24 +842,6 @@ function NativeRuleMapEditor({
                   </span>
                 )}
               </span>
-              {error && (
-                <span
-                  data-testid="native-rule-error"
-                  data-code={error}
-                  style={{
-                    fontSize: fontSize.xs,
-                    color: "var(--color-danger-text)",
-                  }}
-                >
-                  {error === "empty"
-                    ? "glob 不能为空"
-                    : error === "too-long"
-                      ? `glob 最多 ${MAX_RULE_GLOB_LENGTH} 字符`
-                      : error === "duplicate"
-                        ? "glob 重复"
-                        : `规则最多 ${MAX_RULE_COUNT} 条`}
-                </span>
-              )}
               {!isCatchAll && (
                 <button
                   type="button"
@@ -882,6 +867,25 @@ function NativeRuleMapEditor({
                 </button>
               )}
             </div>
+            {error && (
+              <span
+                data-testid="native-rule-error"
+                data-code={error}
+                style={{
+                  fontSize: fontSize.xs,
+                  color: "var(--color-danger-text)",
+                  paddingLeft: 2,
+                }}
+              >
+                {error === "empty"
+                  ? "glob 不能为空"
+                  : error === "too-long"
+                    ? `glob 最多 ${MAX_RULE_GLOB_LENGTH} 字符`
+                    : error === "duplicate"
+                      ? "glob 重复"
+                      : `规则最多 ${MAX_RULE_COUNT} 条`}
+              </span>
+            )}
           </div>
         );
       })}
@@ -1250,9 +1254,10 @@ function EffectivePermissionSection({
             data-key={key}
             style={{
               display: "flex",
-              alignItems: "flex-start",
+              flexDirection: kind === "map" ? "column" : "row",
+              alignItems: kind === "map" ? "stretch" : "flex-start",
               justifyContent: "space-between",
-              gap: space.md,
+              gap: kind === "map" ? space.xs : space.md,
               padding: `${space.sm}px ${space.md}px`,
               borderRadius: radius.md,
               backgroundColor: "var(--color-surface)",
