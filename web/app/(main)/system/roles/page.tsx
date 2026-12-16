@@ -76,6 +76,9 @@ const RESOURCES = [
   { key: "skills", label: "技能工具", icon: "◫" },
   { key: "users", label: "用户管理", icon: "☷" },
   { key: "roles", label: "权限配置", icon: "◈" },
+  { key: "channels", label: "集成渠道", icon: "⇄" },
+  { key: "teams", label: "全局团队", icon: "◫" },
+  { key: "members", label: "成员库", icon: "◉" },
 ] as const;
 
 /** 6 操作（key 对齐后端 PERMISSION_ACTIONS，label 对齐原型） */
@@ -88,48 +91,7 @@ const ACTIONS = [
   { key: "manage", label: "管理" },
 ] as const;
 
-/* ------------------------------ 后端已启用权限点（CONF-02 修复 + 方案②补齐） ------------------------------
- * QA 报告 CONF-02【严重】：48 个矩阵权限点仅 7 个被后端 @RequirePermission 校验，
- * 其余 41 个勾选后无任何后端校验（权限配置 UI 与后端校验脱节）。
- * 本集合 = 后端实际生效白名单（server grep RequirePermission 实证，2026-08-09）：
- *   - tasks.controller：view（GET 列表/详情）/ create（POST 创建）/ edit（PATCH 编辑、
- *     team/start/mark-pending-review/archive）/ review（accept/reject 验收）
- *   - chats.controller：view（GET 频道/消息/触发轮询 + PATCH read 个人已读）/ create（POST
- *     消息 + dm-channels）/ edit（PATCH 置顶）/ delete（DELETE 会话）
- *   - artifacts.controller：view（GET 列表/详情/版本）/ create（POST 旁路补充提交）
- *   - agents.controller：view/create/edit/delete 全 4 操作
- *   - projects.controller 已随项目维度拆除（原仅 create；projects 资源不在本页 RESOURCES 8 项中，
- *     矩阵渲染永不命中，此条保留仅作集中审计参考）
- *   - workers.controller：view / edit（GET workers.view、PATCH workers.edit，CONF-03 读写守卫同资源权限点）
- *   - skills.controller：view / create / edit（GET skills.view、POST skills.create、
- *     PATCH status skills.edit，CONF-03 读写守卫同资源权限点）
- * users/roles 资源仍由 AdminGuard 管控（09 篇 [admin] 语义，无矩阵权限点），保持未启用。
- * 矩阵渲染时：集合外的格子 disabled + 灰显 + tooltip「该权限点后端未启用」，
- * ⚠️ 仅消除 UI 误导（CONF-03 已修复后端守卫语义：workers/skills 写操作改为对应资源权限点；
- * CONF-02 方案②补齐 tasks/chats/artifacts 守卫后解锁对应权限点）。
- */
-const IMPLEMENTED_PERMISSIONS: ReadonlySet<string> = new Set([
-  "tasks.view",
-  "tasks.create",
-  "tasks.edit",
-  "tasks.review",
-  "chats.view",
-  "chats.create",
-  "chats.edit",
-  "chats.delete",
-  "artifacts.view",
-  "artifacts.create",
-  "agents.view",
-  "agents.create",
-  "agents.edit",
-  "agents.delete",
-  "projects.create",
-  "skills.view",
-  "skills.create",
-  "skills.edit",
-  "workers.view",
-  "workers.edit",
-]);
+
 
 /** 权限范围（对齐后端 Role.scopes 契约） */
 interface RoleScope {
@@ -139,6 +101,14 @@ interface RoleScope {
 }
 
 /** GET /roles 响应条目（对齐后端 RolesService.findAll 返回行） */
+interface PermissionCatalog {
+  resources: string[];
+  actions: string[];
+  implemented: string[];
+  systemOnly: string[];
+  adminGuardResources: string[];
+}
+
 interface Role {
   id: string;
   name: string;
@@ -224,14 +194,16 @@ function roleDesc(role: Role): string {
 /* ------------------------------ 子组件 ------------------------------ */
 
 /** 权限矩阵：行=资源，列=操作，格=✓/◐/✗；editable 时格子可点击循环 允许↔禁止。
- * 后端未启用的权限点（不在 IMPLEMENTED_PERMISSIONS 白名单）渲染为禁用灰格「—」，
- * 整行资源无任何已启用点 → 资源名后追加「未启用」徽标（CONF-02 修复）。 */
+ * 后端未启用的权限点（不在服务端权限目录的 implemented 集合）渲染为禁用灰格「—」，
+ * 整行资源无任何已启用点 → 资源名后追加「未启用」徽标。 */
 function PermissionMatrix({
   matrix,
+  implemented,
   editable,
   onToggle,
 }: {
   matrix: Perm[][];
+  implemented: ReadonlySet<string>;
   editable?: boolean;
   onToggle?: (ri: number, ci: number) => void;
 }) {
@@ -267,9 +239,9 @@ function PermissionMatrix({
     cursor: "not-allowed",
   };
   const isImplemented = (rKey: string, aKey: string) =>
-    IMPLEMENTED_PERMISSIONS.has(`${rKey}.${aKey}`);
+    implemented.has(`${rKey}.${aKey}`);
   const rowHasImplemented = (rKey: string) =>
-    ACTIONS.some((a) => IMPLEMENTED_PERMISSIONS.has(`${rKey}.${a.key}`));
+    ACTIONS.some((a) => implemented.has(`${rKey}.${a.key}`));
 
   return (
     <div
@@ -515,12 +487,14 @@ function CreateRoleModal({
   open,
   submitting,
   error,
+  implemented,
   onClose,
   onSubmit,
 }: {
   open: boolean;
   submitting: boolean;
   error: string | null;
+  implemented: ReadonlySet<string>;
   onClose: () => void;
   onSubmit: (payload: {
     name: string;
@@ -677,7 +651,12 @@ function CreateRoleModal({
             <span style={{ fontSize: fontSize.lg, fontWeight: 600, color: neutral[800] }}>权限矩阵</span>
             <PermLegend />
           </div>
-          <PermissionMatrix matrix={matrix} editable onToggle={toggle} />
+          <PermissionMatrix
+            matrix={matrix}
+            implemented={implemented}
+            editable
+            onToggle={toggle}
+          />
           <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
             点击格子切换 允许 / 禁止；灰色「—」格为后端未启用的权限点，勾选不生效；未允许的操作将对该角色禁止
           </span>
@@ -767,6 +746,17 @@ export default function RolePermissionPage() {
     queryFn: () => api.get<Role[]>("/roles"),
     enabled: !!user?.id,
   });
+  /** 权限目录（资源/操作/已接入点）由服务端单一来源提供。 */
+  const catalogQuery = useQuery({
+    queryKey: ["roles", "permission-catalog"],
+    queryFn: () => api.get<PermissionCatalog>("/roles/permission-catalog"),
+    enabled: !!user?.id,
+    staleTime: 5 * 60_000,
+  });
+  const implementedPermissions = useMemo(
+    () => new Set(catalogQuery.data?.implemented ?? []),
+    [catalogQuery.data],
+  );
 
   /* 范围编辑器已随项目维度拆除（全局-only 展示）；scopes 全对象仅透传后端存量值 */
 
@@ -1106,6 +1096,7 @@ export default function RolePermissionPage() {
                 </div>
                 <PermissionMatrix
                   matrix={matrix}
+                  implemented={implementedPermissions}
                   editable={!activeRole.isBuiltin}
                   onToggle={handleToggle}
                 />
@@ -1257,6 +1248,7 @@ export default function RolePermissionPage() {
               : "创建失败，请稍后重试"
             : null
         }
+        implemented={implementedPermissions}
         onClose={() => setCreateOpen(false)}
         onSubmit={(payload) => createMutation.mutate(payload)}
       />

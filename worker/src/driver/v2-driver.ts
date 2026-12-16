@@ -74,6 +74,7 @@ import {
   toLocalWorkspacePath,
 } from '../runtime/workspace-path-shim';
 import { SystemHandoffPort } from './v2-system-handoff';
+import { maxJsonResponseChars } from './json-limits';
 
 /** 默认请求超时 ms（与 v1 实现同口径：宽松，避免长轮询被误杀）。 */
 export const V2_DEFAULT_REQUEST_TIMEOUT_MS = 60_000;
@@ -1738,6 +1739,13 @@ export class V2Driver implements OpenCodeDriver {
   private async readJson<T>(res: Response, path: string): Promise<T> {
     const contentType = res.headers.get('content-type') ?? '';
     const raw = await res.text();
+    const maxChars = maxJsonResponseChars();
+    if (raw.length > maxChars) {
+      throw new DriverRequestError(
+        `[v2-driver] ${path} 响应过大（${raw.length} > ${maxChars} 字符，V2_JSON_MAX_RESPONSE_CHARS 可调）：` +
+          '拒绝整段 JSON.parse，避免 worker 堆溢出',
+      );
+    }
     if (!contentType.toLowerCase().includes('json')) {
       throw new DriverRequestError(
         `[v2-driver] ${path} 响应不是 JSON（Content-Type=${contentType || '未设置'}）：` +

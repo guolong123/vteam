@@ -25,6 +25,12 @@ import { RolesService } from './roles.service';
 export class RolesController {
   constructor(private readonly rolesService: RolesService) {}
 
+  @Get('permission-catalog')
+  @ApiOperation({ summary: '权限矩阵目录（资源/操作/已接入权限点）' })
+  permissionCatalog() {
+    return this.rolesService.permissionCatalog();
+  }
+
   @Get()
   @ApiOperation({ summary: '角色列表（含 permissions/scopes）' })
   findAll() {

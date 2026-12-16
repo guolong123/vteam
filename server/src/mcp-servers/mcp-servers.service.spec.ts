@@ -828,7 +828,7 @@ describe('McpServersService', () => {
       prisma.tool.create.mockResolvedValue({
         id: 'tl_0000000042',
         name: 'ketacli_aliases.list',
-        action: 'aliases.list',
+        action: 'ketacli_aliases.list',
         source: 'mcp',
         execution: 'mcp',
         mcpServer: 'ketacli',
@@ -843,7 +843,7 @@ describe('McpServersService', () => {
         data: {
           id: 'tl_0000000042',
           name: 'ketacli_aliases.list',
-          action: 'aliases.list',
+          action: 'ketacli_aliases.list',
           source: 'mcp',
           execution: 'mcp',
           mcpServer: 'ketacli',
@@ -864,7 +864,7 @@ describe('McpServersService', () => {
         {
           id: 'tl_0000000042',
           name: 'ketacli_aliases.list',
-          action: 'aliases.list',
+          action: 'ketacli_aliases.list',
         },
       ]);
       expect(workersService.broadcastCommand).toHaveBeenCalledWith({
@@ -899,7 +899,7 @@ describe('McpServersService', () => {
       const result = await service.syncTools('ms_0000000009');
 
       expect(prisma.tool.findUnique).toHaveBeenCalledWith({
-        where: tenantUniqueWhere('Tool', { action: 'allocation.list' }),
+        where: tenantUniqueWhere('Tool', { action: 'ketacli_allocation.list' }),
       });
       expect(result).toMatchObject({ created: 1 });
     });
@@ -1047,7 +1047,9 @@ describe('McpServersService', () => {
         disabled: 0,
       });
       expect(result.skipped).toHaveLength(1);
-      expect(result.skipped[0]).toMatchObject({ action: 'chat_history' });
+      expect(result.skipped[0]).toMatchObject({
+        action: 'ketacli_chat_history',
+      });
       expect(result.skipped[0].reason).toContain('占用');
       expect(result.tools).toEqual([]);
       expect(workersService.broadcastCommand).not.toHaveBeenCalled();
@@ -1068,7 +1070,7 @@ describe('McpServersService', () => {
       prisma.tool.create.mockResolvedValueOnce({
         id: 'tl_0000000050',
         name: 'ketacli_ok.tool',
-        action: 'ok.tool',
+        action: 'ketacli_ok.tool',
         enabled: true,
       });
 
@@ -1082,9 +1084,15 @@ describe('McpServersService', () => {
       });
       expect(result.skipped).toHaveLength(3);
       expect(result.skipped.map((s) => s.action)).toContain('!!!');
-      expect(result.skipped.map((s) => s.action)).toContain('fail.tool');
+      expect(result.skipped.map((s) => s.action)).toContain(
+        'ketacli_fail.tool',
+      );
       expect(result.tools).toEqual([
-        { id: 'tl_0000000050', name: 'ketacli_ok.tool', action: 'ok.tool' },
+        {
+          id: 'tl_0000000050',
+          name: 'ketacli_ok.tool',
+          action: 'ketacli_ok.tool',
+        },
       ]);
     });
 
@@ -1094,7 +1102,7 @@ describe('McpServersService', () => {
       prisma.tool.findUnique.mockResolvedValue({
         id: 'tl_0000000001',
         name: 'ketacli_aliases.list',
-        action: 'aliases.list',
+        action: 'ketacli_aliases.list',
         mcpServer: 'ketacli',
         enabled: true,
       });
@@ -1102,7 +1110,7 @@ describe('McpServersService', () => {
         {
           id: 'tl_0000000001',
           name: 'ketacli_aliases.list',
-          action: 'aliases.list',
+          action: 'ketacli_aliases.list',
           mcpServer: 'ketacli',
           enabled: true,
         },
