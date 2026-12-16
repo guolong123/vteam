@@ -222,7 +222,9 @@ describe('McpProxyService（真实上游 MCP）', () => {
   it('无 workerSpaceId 时按 worker 所在空间查会话（平台 MCP 在 ws_system 也能用）', async () => {
     const originalWorkspace = serverRow.workspaceId;
     serverRow.workspaceId = 'ws_system';
-    prisma.worker.findUnique.mockResolvedValueOnce({ workspaceId: 'ws_default' });
+    prisma.worker.findUnique.mockResolvedValueOnce({
+      workspaceId: 'ws_default',
+    });
     credentials.renderTemplates.mockResolvedValue({
       values: { Authorization: 'Bearer token-alice' },
       secrets: ['token-alice'],
@@ -244,7 +246,10 @@ describe('McpProxyService（真实上游 MCP）', () => {
 
     expect(out.status).toBe(200);
     expect(userResolver.resolve).toHaveBeenCalledWith(
-      expect.objectContaining({ engineSessionId: 'ses_a', workspaceId: 'ws_default' }),
+      expect.objectContaining({
+        engineSessionId: 'ses_a',
+        workspaceId: 'ws_default',
+      }),
     );
     serverRow.workspaceId = originalWorkspace;
   });
