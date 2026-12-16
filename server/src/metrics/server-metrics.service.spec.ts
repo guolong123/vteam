@@ -166,4 +166,21 @@ describe('ServerMetricsService', () => {
     expect(prisma.worker.findMany).toHaveBeenCalledTimes(1);
     runtimeMetrics.reset();
   });
+
+  it('getOverview 返回与 Prometheus 同源的结构化家族（含实时埋点）', async () => {
+    runtimeMetrics.reset();
+    const prisma = makePrisma();
+    const service = new ServerMetricsService(prisma as never);
+    runtimeMetrics.incCounter('vteam_test_overview_total', 'h', { k: 'v' });
+    const snap = await service.getOverview();
+    expect(typeof snap.generatedAt).toBe('string');
+    const names = snap.families.map((f) => f.name);
+    expect(names).toContain('vteam_workers');
+    expect(names).toContain('vteam_test_overview_total');
+    const runtime = snap.families.find(
+      (f) => f.name === 'vteam_test_overview_total',
+    );
+    expect(runtime?.samples).toEqual([{ labels: { k: 'v' }, value: 1 }]);
+    runtimeMetrics.reset();
+  });
 });

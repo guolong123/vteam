@@ -55,7 +55,8 @@ export class ServerMetricsService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  async getPrometheusText(): Promise<string> {
+  /** DB 聚合缓存 + 实时进程内埋点合并后的家族列表。 */
+  private async getFamilies(): Promise<PrometheusFamily[]> {
     const now = Date.now();
     let business: PrometheusFamily[];
     if (this.cachedFamilies !== null && now - this.cachedAt < CACHE_TTL_MS) {
@@ -74,7 +75,22 @@ export class ServerMetricsService {
       }
       business = await this.inFlight;
     }
-    return renderPrometheusText([...business, ...runtimeMetrics.toFamilies()]);
+    return [...business, ...runtimeMetrics.toFamilies()];
+  }
+
+  async getPrometheusText(): Promise<string> {
+    return renderPrometheusText(await this.getFamilies());
+  }
+
+  /** 前端运行监控页使用的结构化快照（与 Prometheus 同源的家族/样本数据）。 */
+  async getOverview(): Promise<{
+    generatedAt: string;
+    families: PrometheusFamily[];
+  }> {
+    return {
+      generatedAt: new Date().toISOString(),
+      families: await this.getFamilies(),
+    };
   }
 
   /** 供测试直接验证（绕过缓存时清 DB 聚合缓存）。 */
