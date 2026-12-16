@@ -50,6 +50,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { isApiError } from "@/lib/errors";
 import { useAuthStore } from "@/lib/stores/authStore";
+import { canManageCurrentSpace } from "@/lib/permissions";
 import { AgentBadge, ConfirmDialog, Markdown, Pagination, PrimaryButton, RowAction, SectionTitle, SegmentedTabs } from "@/src/components/ui";
 import {
   McpCredentialManager,
@@ -2586,9 +2587,10 @@ function ModalFieldRow({ label, children }: { label: string; children: React.Rea
 export default function SkillToolManagePage() {
   const queryClient = useQueryClient();
 
-  /* 权限判定：skills/tools 管理为 [admin] 专属（09 §3.8），成员只读列表。
-   * roleName 取自登录响应 AuthUserView；旧持久化 user 无该字段 → 视为非 admin（只读）。 */
-  const isAdmin = useAuthStore((s) => s.user?.roleName === "admin");
+  /* 权限判定：平台管理员或当前空间 owner/admin 可管理；
+   * 普通成员只读列表（后端 PermissionGuard 有空间管理员兜底）。 */
+  const user = useAuthStore((s) => s.user);
+  const isAdmin = canManageCurrentSpace(user);
 
   /* MCP server 本体由 MCP 子 Tab 的「新建服务器」弹窗管理（POST /mcp-servers，
    * MCP 服务（含本地/远端）的唯一新增入口）。 */

@@ -9,6 +9,7 @@ import * as nunjucks from "nunjucks";
 import { api } from "@/lib/api";
 import { isApiError } from "@/lib/errors";
 import { useAuthStore } from "@/lib/stores/authStore";
+import { canManageCurrentSpace } from "@/lib/permissions";
 import { ConfirmDialog, PageWindow, SegmentedTabs } from "@/src/components/ui";
 import {
   neutral,
@@ -2792,7 +2793,8 @@ function PolicyDrawer({
 // ---------- Message Channels Tab ----------
 function MessageChannelsTab() {
   const queryClient = useQueryClient();
-  const isAdmin = useAuthStore((s) => s.user?.roleName === "admin");
+  const user = useAuthStore((s) => s.user);
+  const isAdmin = canManageCurrentSpace(user);
   const [notice, setNotice] = useState<{ kind: string; text: string } | null>(
     null,
   );
@@ -3682,7 +3684,8 @@ function MessageChannelModal({
 // ---------- Notification Channels Tab ----------
 function NotificationChannelsTab() {
   const queryClient = useQueryClient();
-  const isAdmin = useAuthStore((s) => s.user?.roleName === "admin");
+  const user = useAuthStore((s) => s.user);
+  const isAdmin = canManageCurrentSpace(user);
   const [notice, setNotice] = useState<{ kind: string; text: string } | null>(
     null,
   );

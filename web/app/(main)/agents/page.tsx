@@ -54,7 +54,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { isApiError } from "@/lib/errors";
-import { hasPermission } from "@/lib/permissions";
+import { canManageSpaceResource } from "@/lib/permissions";
 import { useAuthStore } from "@/lib/stores/authStore";
 import {
   AgentAvatar,
@@ -3165,11 +3165,11 @@ export default function AgentConfigPage() {
   const user = useAuthStore((s) => s.user);
   const userId = user?.id;
   // 写操作权限（对齐后端 PermissionGuard agents.create，REG-01）：all:true / 矩阵 true 放行
-  const canCreateAgent = hasPermission(user?.permissions, "agents", "create");
+  const canCreateAgent = canManageSpaceResource(user, "agents", "create");
   // 删除权限（对齐后端 PermissionGuard agents.delete，UX-14）；template 由 ConfigPanel 二次过滤
-  const canDeleteAgent = hasPermission(user?.permissions, "agents", "delete");
+  const canDeleteAgent = canManageSpaceResource(user, "agents", "delete");
   // 编辑权限（对齐后端 PermissionGuard agents.edit；角色 Tab 的自定义角色保存用）
-  const canEditAgent = hasPermission(user?.permissions, "agents", "edit");
+  const canEditAgent = canManageSpaceResource(user, "agents", "edit");
   const queryClient = useQueryClient();
 
   // Tab 1 Agent（既有内容，行为不变）/ Tab 2 角色（AgentRole 岗位管理，todo 7）。
