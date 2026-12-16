@@ -8,7 +8,6 @@ import "@/src/styles/dsh-tokens.css";
 // 只定义变量、不含组件样式，也不含 scrollbar/focus 等全局行为样式（见文件头）。
 import "@/src/theme/dsh/dsw-tokens.css";
 import Providers from "./providers";
-import CanvasUIGlobal from "@/src/components/canvasui/global";
 
 export const metadata: Metadata = {
   title: "AI Agents",
@@ -47,9 +46,7 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body>
-        <Providers>
-          <CanvasUIGlobal>{children}</CanvasUIGlobal>
-        </Providers>
+        <Providers>{children}</Providers>
       </body>
     </html>
   );
