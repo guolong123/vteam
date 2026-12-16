@@ -112,6 +112,18 @@ describe('UsersService', () => {
       });
     });
 
+    it('allSpaces=true（平台管理员）→ 不按当前空间过滤', async () => {
+      const { runWithTenant } = await import('../common/tenant/tenant-context');
+      prisma.$transaction.mockResolvedValue([[userRow], 1]);
+
+      await runWithTenant({ workspaceId: 'ws_default' } as any, () =>
+        service.findAll(1, 20, undefined, true),
+      );
+
+      const where = prisma.user.findMany.mock.calls[0]?.[0]?.where;
+      expect(where?.workspaceMembers).toBeUndefined();
+    });
+
     it('无租户上下文（单测/seed）→ 不过滤，保持旧行为', async () => {
       prisma.$transaction.mockResolvedValue([[userRow], 1]);
 

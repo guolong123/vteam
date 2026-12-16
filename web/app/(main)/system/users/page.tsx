@@ -1272,7 +1272,9 @@ export default function UsersPage() {
   const { data, isPending, isError, error, refetch } = useQuery({
     queryKey: ["users"],
     queryFn: () =>
-      api.get<UsersResponse>("/users", { query: { page: 1, pageSize: 100 } }),
+      api.get<UsersResponse>("/users", {
+        query: { page: 1, pageSize: 100, allSpaces: true },
+      }),
     enabled: !!userId,
   });
 
@@ -1373,8 +1375,8 @@ export default function UsersPage() {
   /* 统计条（对齐原型 4 卡；管理员/成员按角色名分组，已禁用按 enabled=false） */
   const stats = [
     { label: "总用户", value: data?.total ?? items.length, theme: { color: "var(--color-accent-text)", bg: "var(--color-accent-soft)", border: "color-mix(in srgb, var(--color-primary) 22%, transparent)" } },
-    { label: "管理员", value: items.filter((u) => resolveRoleLabel(u.roleId, roles) === "管理员").length, theme: roleTheme["管理员"] },
-    { label: "成员", value: items.filter((u) => resolveRoleLabel(u.roleId, roles) === "成员").length, theme: roleTheme["成员"] },
+    { label: "管理员", value: items.filter((u) => resolveRoleLabel(u.roleId, roles) === "平台管理员").length, theme: roleTheme["管理员"] },
+    { label: "成员", value: items.filter((u) => resolveRoleLabel(u.roleId, roles) === "平台成员").length, theme: roleTheme["成员"] },
     { label: "已禁用", value: items.filter((u) => !u.enabled).length, theme: statusTheme["禁用"] },
   ];
 
