@@ -847,9 +847,9 @@ export class WorkspacesService {
           this.prisma as unknown as Record<
             string,
             {
-              findMany?: (args: unknown) => Promise<
-                Array<Record<string, unknown>>
-              >;
+              findMany?: (
+                args: unknown,
+              ) => Promise<Array<Record<string, unknown>>>;
             }
           >
         )[def.delegate];
@@ -909,7 +909,9 @@ export class WorkspacesService {
       take: Math.min(Math.max(limit, 1), 200),
     });
     if (rows.length === 0) return [];
-    const wsIds = [...new Set(rows.flatMap((r) => [r.fromWorkspaceId, r.toWorkspaceId]))];
+    const wsIds = [
+      ...new Set(rows.flatMap((r) => [r.fromWorkspaceId, r.toWorkspaceId])),
+    ];
     const userIds = [...new Set(rows.map((r) => r.actorUserId))];
     const [wsList, users] = await Promise.all([
       this.prisma.workspace.findMany({
@@ -943,9 +945,24 @@ export class WorkspacesService {
       [...new Set(rows.map((r) => r.resourceType))].map(async (type) => {
         const spec = lookup[type];
         if (!spec) return;
-        const delegate = (this.prisma as unknown as Record<string, { findMany?: (args: unknown) => Promise<Array<Record<string, unknown>>> }>)[spec.delegate];
+        const delegate = (
+          this.prisma as unknown as Record<
+            string,
+            {
+              findMany?: (
+                args: unknown,
+              ) => Promise<Array<Record<string, unknown>>>;
+            }
+          >
+        )[spec.delegate];
         if (!delegate?.findMany) return;
-        const ids = [...new Set(rows.filter((r) => r.resourceType === type).map((r) => r.resourceId))];
+        const ids = [
+          ...new Set(
+            rows
+              .filter((r) => r.resourceType === type)
+              .map((r) => r.resourceId),
+          ),
+        ];
         try {
           const found = await delegate.findMany({
             where: { id: { in: ids } },
@@ -964,7 +981,8 @@ export class WorkspacesService {
     );
     return rows.map((r) => ({
       ...r,
-      resourceName: resourceNames.get(`${r.resourceType}:${r.resourceId}`) ?? null,
+      resourceName:
+        resourceNames.get(`${r.resourceType}:${r.resourceId}`) ?? null,
       fromWorkspaceName: wsName.get(r.fromWorkspaceId) ?? null,
       toWorkspaceName: wsName.get(r.toWorkspaceId) ?? null,
       actorName: userName.get(r.actorUserId) ?? null,
