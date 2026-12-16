@@ -127,10 +127,8 @@ function ChatPageContent() {
   );
   const [filterMemberId, setFilterMemberId] = useState<string | null>(null);
   const compactHeight = useChatCompact(900);
-  /** 右栏视图：full = 旧完整任务面板（默认，保留全部既有功能）；compact = 原型三 Tab。 */
-  const [rightPanelMode, setRightPanelMode] = useState<"full" | "compact">(
-    "full",
-  );
+  /** 右栏固定为完整任务面板；精简模式入口已下线（保留类型/分支兼容旧链接）。 */
+  const [rightPanelMode] = useState<"full" | "compact">("full");
   const [showNewGroup, setShowNewGroup] = useState(false);
   const [groupName, setGroupName] = useState("");
   const [groupMemberIds, setGroupMemberIds] = useState<string[]>([]);
@@ -1120,24 +1118,6 @@ function ChatPageContent() {
                   {organizing ? "退出清理" : "清理消息"}
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() =>
-                  setRightPanelMode((v) => (v === "full" ? "compact" : "full"))
-                }
-                style={{
-                  fontSize: fontSize.xs,
-                  color: neutral[600],
-                  border: `1px solid ${neutral[200]}`,
-                  borderRadius: radius.md,
-                  padding: compactHeight ? "2px 8px" : "3px 10px",
-                  background: "var(--color-surface)",
-                  cursor: "pointer",
-                  fontFamily: fontFamily.body,
-                }}
-              >
-                {rightPanelMode === "full" ? "精简面板" : "完整面板"}
-              </button>
               <button
                 type="button"
                 data-testid="group-settings-button"
