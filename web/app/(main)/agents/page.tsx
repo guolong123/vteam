@@ -2149,7 +2149,9 @@ function ConfigPanel({
           style={{
             width: "100%",
             boxSizing: "border-box",
-            resize: "none",
+            resize: "vertical",
+            minHeight: 120,
+            maxHeight: "70vh",
             border: `1px solid ${neutral[200]}`,
             borderRadius: radius.md,
             backgroundColor: readOnly ? neutral[50] : "var(--color-surface)",
