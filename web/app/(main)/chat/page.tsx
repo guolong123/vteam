@@ -927,71 +927,6 @@ function ChatPageContent() {
                 gap: space.sm,
               }}
             >
-              <AgentAvatar
-                role="product"
-                size={compactHeight ? "sm" : "md"}
-                shape="square"
-                dot={false}
-                initials={title.slice(0, 1)}
-                style={groupAvatarPalette(title)}
-              />
-              <div style={{ minWidth: 0 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <span
-                    style={{
-                      fontSize: fontSize.md,
-                      fontWeight: 700,
-                      color: neutral[900],
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    {title}
-                  </span>
-                  {(() => {
-                    const running = teamTasks.find(
-                      (t) =>
-                        t.status === "in_progress" || t.status === "blocked",
-                    );
-                    if (!running) return null;
-                    return (
-                      <span
-                        style={{
-                          fontSize: 12,
-                          fontWeight: 700,
-                          color:
-                            running.status === "blocked"
-                              ? "var(--color-danger-text)"
-                              : "var(--color-accent-text)",
-                          backgroundColor:
-                            running.status === "blocked"
-                              ? "var(--color-danger-soft)"
-                              : "var(--color-accent-soft)",
-                          border: `1px solid ${running.status === "blocked" ? "rgba(239,68,68,0.25)" : "color-mix(in srgb, var(--color-primary) 22%, transparent)"}`,
-                          borderRadius: radius.pill,
-                          padding: "1px 8px",
-                        }}
-                      >
-                        {running.status === "blocked" ? "阻塞中" : "进行中"}
-                      </span>
-                    );
-                  })()}
-                </div>
-                <div
-                  style={{
-                    display: compactHeight ? "none" : undefined,
-                    fontSize: fontSize.xs,
-                    color: neutral[500],
-                    whiteSpace: "nowrap",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                  }}
-                >
-                  群聊 · {team?.members.length ?? active?.memberCount ?? 0}{" "}
-                  个成员 · 仅被 @ 的成员会收到消息
-                </div>
-              </div>
               <GroupMemberSwitcher
                 team={team}
                 memberById={memberById}
@@ -2075,7 +2010,7 @@ function memberChipLabel(seat: TeamMemberDto): string {
   return name.split(/（|\(/)[0].trim() || name;
 }
 
-/** 群头成员切换条（合并进标题行，去掉独立一行与冗余图例）。 */
+/** 群头成员切换条：头像 + 名字，横向滚动。 */
 function GroupMemberSwitcher({
   team,
   memberById,
@@ -2101,7 +2036,6 @@ function GroupMemberSwitcher({
         minWidth: 0,
         flex: 1,
         overflowX: "auto",
-        paddingLeft: space.sm,
       }}
     >
       <button
