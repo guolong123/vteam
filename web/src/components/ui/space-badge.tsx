@@ -3,7 +3,7 @@
 /**
  * 平台资源的「所属空间」展示与创建目标提示（多工作空间）。
  *
- * - 资源行：显示该资源归属空间（`ws_system` = 平台共享；当前空间显示「当前空间」）；
+ * - 资源行：显示该资源归属空间（`ws_system` = 平台共享；其余显示实际空间名称）；
  * - 创建提示：告诉用户新建资源会落在当前空间；平台管理员可切换顶栏空间换目标，
  *   共享到所有空间则创建后到「工作空间」页迁移到平台空间。
  */
@@ -71,7 +71,6 @@ export interface SpaceBadgeProps {
 export function SpaceBadge({ workspaceId, currentWorkspaceId }: SpaceBadgeProps) {
   const map = useWorkspaceMap();
   const storeCurrent = useAuthStore((s) => s.user?.currentWorkspaceId);
-  const current = currentWorkspaceId ?? storeCurrent ?? null;
   if (!workspaceId) return null;
   const ws = map.get(workspaceId);
   const isSystem = ws?.isSystem === true || workspaceId === "ws_system";
@@ -82,15 +81,16 @@ export function SpaceBadge({ workspaceId, currentWorkspaceId }: SpaceBadgeProps)
       </span>
     );
   }
-  if (workspaceId === current) {
-    return (
-      <span data-testid="space-badge" data-space-id={workspaceId} data-space-kind="current" style={pill("current")} title={ws?.name ?? workspaceId}>
-        当前空间
-      </span>
-    );
-  }
+  const current = currentWorkspaceId ?? storeCurrent ?? null;
+  const isCurrent = workspaceId === current;
   return (
-    <span data-testid="space-badge" data-space-id={workspaceId} data-space-kind="other" style={pill("other")} title={workspaceId}>
+    <span
+      data-testid="space-badge"
+      data-space-id={workspaceId}
+      data-space-kind={isCurrent ? "current" : "other"}
+      style={pill(isCurrent ? "current" : "other")}
+      title={isCurrent ? "当前所在工作空间" : ws?.name ?? workspaceId}
+    >
       {ws?.name ?? workspaceId}
     </span>
   );

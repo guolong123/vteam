@@ -164,14 +164,6 @@ export function TeamMemoryDetailModal({
           }}
         >
           <div style={metaRowStyle}>
-            <span style={metaKeyStyle}>记忆 ID：</span>
-            <span
-              style={{ fontFamily: fontFamily.mono, color: neutral[700] }}
-            >
-              {memory.id}
-            </span>
-          </div>
-          <div style={metaRowStyle}>
             <span style={metaKeyStyle}>归属：</span>
             <span>{memory.level === "global" ? "全局" : "本团队"}</span>
           </div>

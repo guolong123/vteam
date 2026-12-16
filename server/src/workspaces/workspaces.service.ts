@@ -361,6 +361,8 @@ export class WorkspacesService {
       isSystem: boolean;
       status: string;
       ownerUserId: string | null;
+      ownerDisplayName: string | null;
+      ownerUsername: string | null;
       createdAt: Date;
       memberCount: number;
     }>
@@ -373,6 +375,7 @@ export class WorkspacesService {
         isSystem: true,
         status: true,
         ownerUserId: true,
+        owner: { select: { displayName: true, username: true } },
         createdAt: true,
         _count: { select: { members: true } },
       },
@@ -384,6 +387,8 @@ export class WorkspacesService {
       isSystem: row.isSystem,
       status: row.status,
       ownerUserId: row.ownerUserId,
+      ownerDisplayName: row.owner?.displayName ?? null,
+      ownerUsername: row.owner?.username ?? null,
       createdAt: row.createdAt,
       memberCount: row._count.members,
     }));
@@ -410,6 +415,29 @@ export class WorkspacesService {
       },
     });
     return rows;
+  }
+
+  /**
+   * 可邀请用户候选（owner/admin）：全平台启用中、且尚未加入该空间的用户。
+   *
+   * 不能复用 GET /users：该端点按「当前空间成员」过滤，新空间里只剩创建者自己，
+   * 导致邀请下拉恒为空；邀请语义应是「把平台上的用户拉进本空间」。
+   */
+  async listInviteCandidates(actorId: string, workspaceId: string) {
+    await this.assertManager(actorId, workspaceId);
+    const members = await this.prisma.workspaceMember.findMany({
+      where: { workspaceId },
+      select: { userId: true },
+    });
+    const memberIds = members.map((m) => m.userId);
+    return this.prisma.user.findMany({
+      where: {
+        enabled: true,
+        ...(memberIds.length ? { id: { notIn: memberIds } } : {}),
+      },
+      select: { id: true, username: true, displayName: true, enabled: true },
+      orderBy: [{ displayName: 'asc' }, { username: 'asc' }],
+    });
   }
 
   /** 邀请成员（owner/admin；需目标用户存在且未加入）。 */
@@ -776,12 +804,189 @@ export class WorkspacesService {
     return worker?.workspaceId;
   }
 
-  /** 迁移审计列表（管理员，最近优先）。 */
+  /**
+   * 可迁移资源候选（管理员）：按资源类型返回跨全部空间的「名称 + 所属空间」，
+   * 供工作台迁移表单下拉选择，避免手输内部 ID。
+   */
+  async listRelocationCandidates(type: string): Promise<
+    Array<{
+      id: string;
+      name: string;
+      workspaceId: string;
+      workspaceName: string;
+    }>
+  > {
+    if (!RELOCATABLE_RESOURCE_TYPES.includes(type as RelocatableResourceType)) {
+      throw new BadRequestException({
+        code: WORKSPACE_ERRORS.RELOCATE_UNSUPPORTED,
+        message: `不支持迁移的资源类型：${type}`,
+      });
+    }
+    const resourceType = type as RelocatableResourceType;
+    const def = RELOCATABLE_RESOURCES[resourceType];
+    const selectByType: Record<
+      RelocatableResourceType,
+      Record<string, boolean>
+    > = {
+      agent: { name: true },
+      agent_role: { name: true },
+      skill: { name: true },
+      tool: { name: true, action: true },
+      execution_policy: { name: true },
+      model: { name: true },
+      model_credential: { providerID: true },
+      mcp_server: { name: true },
+      git_repo: { repoUrl: true },
+      git_credential: { name: true },
+      worker: { name: true },
+    };
+    return runWithTenant(
+      { workspaceId: TENANT_WORKSPACE_ID.SYSTEM, mode: 'system' },
+      async () => {
+        const delegate = (
+          this.prisma as unknown as Record<
+            string,
+            {
+              findMany?: (
+                args: unknown,
+              ) => Promise<Array<Record<string, unknown>>>;
+            }
+          >
+        )[def.delegate];
+        if (!delegate?.findMany) return [];
+        const [rows, workspaces] = await Promise.all([
+          delegate.findMany({
+            select: {
+              id: true,
+              workspaceId: true,
+              ...selectByType[resourceType],
+            },
+          }),
+          this.prisma.workspace.findMany({
+            select: { id: true, name: true },
+          }),
+        ]);
+        const wsName = new Map(workspaces.map((w) => [w.id, w.name]));
+        return (rows ?? [])
+          .map((row) => {
+            const id = String(row.id ?? '');
+            const workspaceId = String(row.workspaceId ?? '');
+            let label = '';
+            switch (resourceType) {
+              case 'model_credential':
+                label = `${String(row.providerID ?? '')} 凭据`;
+                break;
+              case 'git_repo':
+                label = String(row.repoUrl ?? '');
+                break;
+              case 'tool':
+                label = String(row.name || row.action || '');
+                break;
+              default:
+                label = String(row.name ?? '');
+            }
+            return {
+              id,
+              name: label || id,
+              workspaceId,
+              workspaceName: wsName.get(workspaceId) ?? '未知空间',
+            };
+          })
+          .filter((item) => !!item.id)
+          .sort(
+            (a, b) =>
+              a.workspaceName.localeCompare(b.workspaceName, 'zh-Hans-CN') ||
+              a.name.localeCompare(b.name, 'zh-Hans-CN'),
+          );
+      },
+    );
+  }
+
+  /** 迁移审计列表（管理员，最近优先）；补充资源/空间/操作者的可读名称，避免前端裸露内部 id。 */
   async listRelocations(limit = 50) {
-    return this.prisma.workspaceRelocation.findMany({
+    const rows = await this.prisma.workspaceRelocation.findMany({
       orderBy: { createdAt: 'desc' },
       take: Math.min(Math.max(limit, 1), 200),
     });
+    if (rows.length === 0) return [];
+    const wsIds = [
+      ...new Set(rows.flatMap((r) => [r.fromWorkspaceId, r.toWorkspaceId])),
+    ];
+    const userIds = [...new Set(rows.map((r) => r.actorUserId))];
+    const [wsList, users] = await Promise.all([
+      this.prisma.workspace.findMany({
+        where: { id: { in: wsIds } },
+        select: { id: true, name: true },
+      }),
+      this.prisma.user.findMany({
+        where: { id: { in: userIds } },
+        select: { id: true, username: true, displayName: true },
+      }),
+    ]);
+    const wsName = new Map(wsList.map((w) => [w.id, w.name]));
+    const userName = new Map(
+      users.map((u) => [u.id, u.displayName || u.username]),
+    );
+    const lookup: Record<string, { delegate: string; field: string }> = {
+      agent: { delegate: 'agent', field: 'name' },
+      agent_role: { delegate: 'agentRole', field: 'name' },
+      skill: { delegate: 'skill', field: 'name' },
+      tool: { delegate: 'tool', field: 'name' },
+      execution_policy: { delegate: 'executionPolicy', field: 'name' },
+      model: { delegate: 'model', field: 'name' },
+      model_credential: { delegate: 'modelCredential', field: 'providerID' },
+      mcp_server: { delegate: 'mcpServer', field: 'name' },
+      git_repo: { delegate: 'gitRepo', field: 'repoUrl' },
+      git_credential: { delegate: 'gitCredential', field: 'name' },
+      worker: { delegate: 'worker', field: 'name' },
+    };
+    const resourceNames = new Map<string, string>();
+    await Promise.all(
+      [...new Set(rows.map((r) => r.resourceType))].map(async (type) => {
+        const spec = lookup[type];
+        if (!spec) return;
+        const delegate = (
+          this.prisma as unknown as Record<
+            string,
+            {
+              findMany?: (
+                args: unknown,
+              ) => Promise<Array<Record<string, unknown>>>;
+            }
+          >
+        )[spec.delegate];
+        if (!delegate?.findMany) return;
+        const ids = [
+          ...new Set(
+            rows
+              .filter((r) => r.resourceType === type)
+              .map((r) => r.resourceId),
+          ),
+        ];
+        try {
+          const found = await delegate.findMany({
+            where: { id: { in: ids } },
+            select: { id: true, [spec.field]: true },
+          });
+          for (const item of found ?? []) {
+            const val = item[spec.field];
+            if (typeof val === 'string' && val) {
+              resourceNames.set(`${type}:${String(item.id)}`, val);
+            }
+          }
+        } catch {
+          // 资源表数据缺失不应影响审计列表展示
+        }
+      }),
+    );
+    return rows.map((r) => ({
+      ...r,
+      resourceName:
+        resourceNames.get(`${r.resourceType}:${r.resourceId}`) ?? null,
+      fromWorkspaceName: wsName.get(r.fromWorkspaceId) ?? null,
+      toWorkspaceName: wsName.get(r.toWorkspaceId) ?? null,
+      actorName: userName.get(r.actorUserId) ?? null,
+    }));
   }
 
   /**

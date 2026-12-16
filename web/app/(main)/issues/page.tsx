@@ -496,15 +496,6 @@ function IssueRow({ issue, agents, onEdit, onDelete, onOpenDetail }: IssueRowPro
             </span>
           )}
           <IssueStatusBadge status={issue.status} />
-          <span
-            style={{
-              fontSize: fontSize.xs,
-              color: neutral[500],
-              fontFamily: fontFamily.mono,
-            }}
-          >
-            {issue.id}
-          </span>
         </div>
 
         {issue.description && (
@@ -533,7 +524,7 @@ function IssueRow({ issue, agents, onEdit, onDelete, onOpenDetail }: IssueRowPro
         >
           <span data-testid="issue-task" style={{ display: "inline-flex", alignItems: "center", gap: space.xs }}>
             <span aria-hidden style={{ fontSize: fontSize.md, lineHeight: 1 }}>▤</span>
-            {issue.taskTitle ?? issue.taskId}
+            {issue.taskTitle ?? "未关联任务"}
           </span>
           <span aria-hidden style={{ color: neutral[300] }}>·</span>
           <span data-testid="issue-assignee">

@@ -49,7 +49,7 @@ import { docIdFor } from "@/src/lib/artifact-slug";
 import { useDeleteArtifact } from "@/src/features/docs-site/hooks";
 import { FilePreview, extractExtFromUrl } from "@/src/features/docs-site/file-preview";
 import { DocExportButtons } from "@/src/features/docs-site/doc-export-buttons";
-import { EmptyState, PageWindow } from "@/src/components/ui";
+import { ConfirmDialog, EmptyState, PageWindow } from "@/src/components/ui";
 import { Icon } from "@/src/components/ui/icon";
 import { ResizeHandle } from "@/src/components/teams/ResizeHandle";
 import { useResizableWidth } from "@/src/hooks/use-resizable";
@@ -570,22 +570,18 @@ interface DocTreeRowProps {
 
 function DocTreeRow({ item, docSlug, active, onSelect, onDeleted }: DocTreeRowProps) {
   const [hover, setHover] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   // 复用 useDeleteArtifact 语义（hook 本体不动）：行所属 taskId 作用域 + 成功后刷新聚合查询
   const deleteMutation = useDeleteArtifact(item.taskId);
   const queryClient = useQueryClient();
 
   const handleDelete = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!window.confirm(`确定删除文档「${item.title}」？`)) return;
-    deleteMutation.mutate(item.id, {
-      onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: ["team-artifacts"] });
-        onDeleted(item.id);
-      },
-    });
+    setConfirmDelete(true);
   };
 
   return (
+    <>
     <div
       data-testid="docs-tree-item"
       data-doc-id={docSlug}
@@ -699,6 +695,29 @@ function DocTreeRow({ item, docSlug, active, onSelect, onDeleted }: DocTreeRowPr
         <span aria-hidden>✕</span>
       </button>
     </div>
+    <ConfirmDialog
+      open={confirmDelete}
+      testid="confirm-delete-doc"
+      title="删除文档"
+      description={`确定删除文档「${item.title}」？删除后不可恢复。`}
+      confirmLabel="删除"
+      pendingLabel="删除中…"
+      submitting={deleteMutation.isPending}
+      onClose={() => {
+        if (!deleteMutation.isPending) setConfirmDelete(false);
+      }}
+      onConfirm={() =>
+        deleteMutation.mutate(item.id, {
+          onSuccess: () => {
+            setConfirmDelete(false);
+            queryClient.invalidateQueries({ queryKey: ["team-artifacts"] });
+            onDeleted(item.id);
+          },
+          onError: () => setConfirmDelete(false),
+        })
+      }
+    />
+    </>
   );
 }
 
@@ -812,6 +831,17 @@ export default function DocsUnifiedPage() {
     });
   };
 
+  // 筛选栏横向滚动可视提示：边缘出现左右箭头，避免 20+ chips 被截断却无感知
+  const filterBarRef = useRef<HTMLDivElement | null>(null);
+  const [filterScroll, setFilterScroll] = useState({ left: false, right: false });
+  const updateFilterScroll = () => {
+    const el = filterBarRef.current;
+    if (!el) return;
+    setFilterScroll({
+      left: el.scrollLeft > 2,
+      right: el.scrollLeft + el.clientWidth < el.scrollWidth - 2,
+    });
+  };
   // URL 状态：?teamId=&taskId=&doc=（effect 内读 window，避免 SSR 水合不一致；artifacts 页同模式）
   const [teamId, setTeamId] = useState<string | null>(null);
   const [urlReady, setUrlReady] = useState(false);
@@ -880,6 +910,19 @@ export default function DocsUnifiedPage() {
     enabled: !!userId && !!teamId,
   });
   const tasks = tasksQuery.data?.items ?? [];
+
+  // 筛选栏横向滚动可视提示（依赖任务/团队数据与 tab 变化后重新测量）
+  useEffect(() => {
+    updateFilterScroll();
+    const el = filterBarRef.current;
+    el?.addEventListener("scroll", updateFilterScroll, { passive: true });
+    window.addEventListener("resize", updateFilterScroll);
+    return () => {
+      el?.removeEventListener("scroll", updateFilterScroll);
+      window.removeEventListener("resize", updateFilterScroll);
+    };
+  }, [tab, teamId, tasks.length, teams.length, treeCollapsed]);
+
 
   // 原型数量徽标：已选具体任务 → 任务级计数；全团队 → 团队级计数（T16 团队级原型 tab）。
   const protoCountQuery = useQuery({
@@ -1250,16 +1293,46 @@ export default function DocsUnifiedPage() {
           {tab === "docs" ? (
           <>
           {/* 筛选栏：团队/任务双选择 + 分类/类型/验收 chips */}
+          <div style={{ display: "flex", alignItems: "center", gap: space.xs, minWidth: 0 }}>
+            {filterScroll.left && (
+              <button
+                type="button"
+                data-testid="docs-filter-scroll-left"
+                aria-label="向左滚动筛选项"
+                title="向左滚动筛选项"
+                onClick={() => filterBarRef.current?.scrollBy({ left: -260, behavior: "smooth" })}
+                style={{
+                  flexShrink: 0,
+                  width: 26,
+                  height: 26,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderRadius: radius.sm,
+                  border: `1px solid ${neutral[200]}`,
+                  backgroundColor: "var(--color-surface)",
+                  color: neutral[600],
+                  cursor: "pointer",
+                }}
+              >
+                <Icon name="chevron-left" size={14} />
+              </button>
+            )}
           <div
+            ref={filterBarRef}
             data-testid="docs-filter-bar"
             style={{
               display: "flex",
               alignItems: "center",
               gap: space.sm,
+              flex: 1,
+              minWidth: 0,
               // 单行 + 横向滚动：此前 flexWrap 会把 20 多个 chip 折成 2~3 行，
               // 顶部白吃 80~120px 高度（用户反馈"上面占太多、正文没了"）
               flexWrap: "nowrap",
               overflowX: "auto",
+              scrollbarWidth: "thin",
+              scrollBehavior: "smooth",
               paddingBottom: 2,
             }}
           >
@@ -1342,6 +1415,32 @@ export default function DocsUnifiedPage() {
                 onChange={handleAcceptedChange}
               />
             </FilterGroup>
+          </div>
+            {filterScroll.right && (
+              <button
+                type="button"
+                data-testid="docs-filter-scroll-right"
+                aria-label="向右滚动筛选项"
+                title="还有更多筛选，向右滚动"
+                onClick={() => filterBarRef.current?.scrollBy({ left: 260, behavior: "smooth" })}
+                style={{
+                  flexShrink: 0,
+                  width: 26,
+                  height: 26,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderRadius: radius.sm,
+                  border: `1px solid ${neutral[200]}`,
+                  backgroundColor: "var(--color-surface)",
+                  color: neutral[600],
+                  cursor: "pointer",
+                  boxShadow: shadow.sm,
+                }}
+              >
+                <Icon name="chevron-right" size={14} />
+              </button>
+            )}
           </div>
 
           {/* 主体：文档树（左）+ 内容查看（右）；双栏视口填充 + 各自内部滚动 */}

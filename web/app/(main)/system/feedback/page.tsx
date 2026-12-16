@@ -757,9 +757,6 @@ export default function FeedbackPage() {
                   color={neutral[600]}
                   bg={neutral[100]}
                 />
-                <code style={{ fontSize: fontSize.xs, color: neutral[500] }}>
-                  {selected.id}
-                </code>
               </div>
 
               {/* 标题 */}
@@ -835,28 +832,9 @@ export default function FeedbackPage() {
                 >
                   <dt style={dtStyle}>上报时间</dt>
                   <dd style={ddStyle}>{formatTime(selected.createdAt)}</dd>
-                  {selected.teamId && (
-                    <>
-                      <dt style={dtStyle}>团队</dt>
-                      <dd style={ddStyle}>{selected.teamId}</dd>
-                    </>
-                  )}
-                  {selected.taskId && (
-                    <>
-                      <dt style={dtStyle}>任务</dt>
-                      <dd style={ddStyle}>{selected.taskId}</dd>
-                    </>
-                  )}
-                  {selected.sessionId && (
-                    <>
-                      <dt style={dtStyle}>会话</dt>
-                      <dd style={ddStyle}>{selected.sessionId}</dd>
-                    </>
-                  )}
                   <dt style={dtStyle}>上报者</dt>
                   <dd style={ddStyle}>
                     {selected.createdBy ?? "（未解析）"}
-                    {selected.sourceAgentId ? ` · ${selected.sourceAgentId}` : ""}
                   </dd>
                   {selected.duplicateOf && (
                     <>

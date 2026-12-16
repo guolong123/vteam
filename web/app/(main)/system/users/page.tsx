@@ -235,9 +235,10 @@ function UserRow({
       data-status={enabled ? "启用" : "禁用"}
       className={enabled ? "table-row" : "table-row table-row-muted"}
       style={{
-        display: "flex",
+        display: "grid",
+        gridTemplateColumns: USER_TABLE_COLUMNS,
         alignItems: "center",
-        gap: space.md,
+        columnGap: space.md,
         padding: `${space.md}px ${space.lg}px`,
         minHeight: 56,
         borderBottom: `1px solid ${neutral[100]}`,
@@ -245,7 +246,7 @@ function UserRow({
       }}
     >
       {/* 头像 + 用户名 + 邮箱 */}
-      <div style={{ display: "flex", alignItems: "center", gap: space.md, flex: 2, minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: space.md, minWidth: 0 }}>
         {/* 头像统一 36px 圆形（视觉优化清单 AES-11）：人=圆形、团队=圆角方形，
             此前这里是自建 34px，与成员库 28 / 团队 36 三种尺寸并存 */}
         <span
@@ -288,18 +289,22 @@ function UserRow({
       </div>
 
       {/* 所属团队数（GET /users _count.teamUserMembers 真实计数，MOCK-05） */}
-      <div style={{ flex: 1, minWidth: 0, textAlign: "right" }}>
-        <div style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[700], fontVariantNumeric: "tabular-nums" }}>{user._count?.teamUserMembers ?? 0}</div>
-        <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>所属团队</div>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "baseline", gap: space.xs }}>
+          <span style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[700], fontVariantNumeric: "tabular-nums" }}>
+            {user._count?.teamUserMembers ?? 0}
+          </span>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>个团队</span>
+        </div>
       </div>
 
       {/* 状态 */}
-      <div style={{ flex: 1, minWidth: 0 }}>
+      <div style={{ minWidth: 0 }}>
         <StatusBadge enabled={enabled} />
       </div>
 
       {/* 操作：编辑 / 禁用 / 重置密码（统一 RowAction 形态，见视觉优化清单 AES-01） */}
-      <RowActions>
+      <RowActions style={{ justifyContent: "flex-end" }}>
         <RowAction
           testid="user-edit-button"
           dataAttrs={{ "data-user-id": user.id }}
@@ -329,6 +334,9 @@ function UserRow({
 
 /* ------------------------------ 新增用户弹层（受控开关：✕ / 遮罩 / Esc 关闭） ------------------------------ */
 
+
+/** 用户列表列宽模板：表头与数据行共用同一套 grid，避免 flex 比例不一致导致列错位。 */
+const USER_TABLE_COLUMNS = "minmax(260px, 1fr) 140px 120px 200px";
 
 /** 数据表格统一观感（视觉优化清单 AES-08）：hover 浅底 + 表头 sticky + 行高 56。 */
 const TABLE_CSS = `
@@ -602,7 +610,7 @@ function UserFormModal({ open, roles, workspaces, submitting, error, onClose, on
               .filter((w) => !w.isSystem)
               .map((w) => (
                 <option key={w.id} value={w.id}>
-                  {w.name}（{w.id}）
+                  {w.name}
                 </option>
               ))}
           </select>
@@ -1154,7 +1162,6 @@ function EditUserModal({ open, target, roles, workspaces, submitting, error, onC
                       }}
                     />
                     <span style={{ color: neutral[700] }}>{w.name}</span>
-                    <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>{w.id}</span>
                   </label>
                 );
               })}
@@ -1545,9 +1552,10 @@ export default function UsersPage() {
           <div
             className="table-head"
             style={{
-              display: "flex",
+              display: "grid",
+              gridTemplateColumns: USER_TABLE_COLUMNS,
               alignItems: "center",
-              gap: space.md,
+              columnGap: space.md,
               padding: `${space.md}px ${space.lg}px`,
               borderBottom: `1px solid ${neutral[200]}`,
               backgroundColor: neutral[50],
@@ -1557,10 +1565,10 @@ export default function UsersPage() {
               ...baseFont,
             }}
           >
-            <span style={{ flex: 2, minWidth: 0 }}>用户</span>
-            <span style={{ flex: 1, minWidth: 0, textAlign: "right" }}>所属团队数</span>
-            <span style={{ flex: 1, minWidth: 0 }}>状态</span>
-            <span style={{ flex: 2, minWidth: 0, textAlign: "right" }}>操作</span>
+            <span style={{ minWidth: 0 }}>用户</span>
+            <span style={{ minWidth: 0 }}>所属团队数</span>
+            <span style={{ minWidth: 0 }}>状态</span>
+            <span style={{ minWidth: 0, textAlign: "right" }}>操作</span>
           </div>
 
           {/* 用户行 */}

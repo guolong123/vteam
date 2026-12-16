@@ -1814,6 +1814,8 @@ interface ConfigPanelProps {
   deleting: boolean;
   /** 删除失败提示（DELETE 非 2xx 时展示） */
   deleteError: string | null;
+  /** 草稿是否有未保存修改（供父级切换 Agent/Tab 前拦截） */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 function ConfigPanel({
@@ -1835,6 +1837,7 @@ function ConfigPanel({
   onDelete,
   deleting,
   deleteError,
+  onDirtyChange,
 }: ConfigPanelProps) {
   // is_0000000030：readOnly 不再按 type 区分（template 也可编辑）；isTemplate 仅用于主题色
   const isTemplate = agent.type === "template";
@@ -1847,6 +1850,12 @@ function ConfigPanel({
   const [modelDraft, setModelDraft] = useState<string | null>(
     agent.defaultModelId ?? null,
   );
+  const dirty =
+    promptDraft.trim() !== (agent.prompt ?? "").trim() ||
+    (modelDraft ?? null) !== (agent.defaultModelId ?? null);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   // token 输入（POST /models/:mdId/credentials，type=password）
   const [tokenInput, setTokenInput] = useState("");
@@ -1864,6 +1873,7 @@ function ConfigPanel({
   const tokenFingerprint = tokenQuery.data?.fingerprint ?? null;
 
   const handleSave = () => {
+    if (!dirty || saving) return;
     // is_0000000030：内置（template）agent 设置也可修改（后端已放开，agentId/type 不可改）；
     // 提交可编辑设置字段（prompt/模型）；层②权限矩阵经执行策略独立提交。
     // 性格已迁到成员级（成员库编辑面板），这里不再发 persona（Agent.persona 仅作后端存量回退）。
@@ -2035,7 +2045,8 @@ function ConfigPanel({
             type="button"
             data-testid="save-agent-button"
             onClick={handleSave}
-            disabled={saving}
+            disabled={saving || !dirty}
+            title={!dirty ? "当前配置没有未保存的修改" : undefined}
             style={{
               display: "inline-flex",
               alignItems: "center",
@@ -2047,8 +2058,8 @@ function ConfigPanel({
               color: "#FFFFFF",
               fontSize: fontSize.md,
               fontWeight: 500,
-              cursor: saving ? "default" : "pointer",
-              opacity: saving ? 0.6 : 1,
+              cursor: saving ? "default" : !dirty ? "not-allowed" : "pointer",
+              opacity: saving || !dirty ? 0.55 : 1,
               fontFamily: fontFamily.body,
             }}
           >
@@ -2138,7 +2149,9 @@ function ConfigPanel({
           style={{
             width: "100%",
             boxSizing: "border-box",
-            resize: "none",
+            resize: "vertical",
+            minHeight: 120,
+            maxHeight: "70vh",
             border: `1px solid ${neutral[200]}`,
             borderRadius: radius.md,
             backgroundColor: readOnly ? neutral[50] : "var(--color-surface)",
@@ -2202,9 +2215,6 @@ function ConfigPanel({
             <span style={{ color: neutral[800], fontWeight: 500 }}>
               {currentModelName ?? "未设置"}
             </span>
-            {currentModel && (
-              <span style={{ color: neutral[500] }}>· {currentModel.id}</span>
-            )}
           </div>
           <select
             data-testid="model-select"
@@ -3172,6 +3182,12 @@ export default function AgentConfigPage() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [configDirty, setConfigDirty] = useState(false);
+  const [pendingLeave, setPendingLeave] = useState<{ run: () => void } | null>(null);
+  const guardConfigLeave = (run: () => void) => {
+    if (configDirty) setPendingLeave({ run });
+    else run();
+  };
 
   // 列表：GET /agents（type 过滤 + 分页 + 扩展字段）
   const { data, isPending, isError, error, refetch } = useQuery({
@@ -3442,7 +3458,11 @@ export default function AgentConfigPage() {
           { key: "role", label: "角色" },
         ]}
         active={tab}
-        onChange={(k) => setTab(k as "agent" | "role")}
+        onChange={(k) => {
+          const next = k as "agent" | "role";
+          if (next === tab) return;
+          guardConfigLeave(() => setTab(next));
+        }}
       />
       {tab === "role" ? (
         <AgentRolesTab
@@ -3546,7 +3566,9 @@ export default function AgentConfigPage() {
                     agent={agent}
                     active={agent.id === selectedId}
                     modelNameOf={modelNameOf}
-                    onClick={() => setSelectedId(agent.id)}
+                    onClick={() =>
+                      guardConfigLeave(() => setSelectedId(agent.id))
+                    }
                   />
                 ))
               )}
@@ -3610,6 +3632,7 @@ export default function AgentConfigPage() {
                 deleting={deleteMutation.isPending}
                 onDelete={() => setDeleteConfirmOpen(true)}
                 deleteError={deleteError}
+                onDirtyChange={setConfigDirty}
               />
             ) : (
               <div
@@ -3656,6 +3679,24 @@ export default function AgentConfigPage() {
               onSubmit={(payload) => {
                 if (cloneTarget)
                   cloneMutation.mutate({ id: cloneTarget.id, ...payload });
+              }}
+            />
+
+            {/* 切换 Agent / Tab 前未保存修改确认 */}
+            <ConfirmDialog
+              open={!!pendingLeave}
+              testid="confirm-discard-agent-draft"
+              title="有未保存的修改"
+              description="当前 Agent 配置尚未保存，离开将丢失这些修改。确定放弃并继续？"
+              confirmLabel="放弃修改并离开"
+              pendingLabel=""
+              submitting={false}
+              onClose={() => setPendingLeave(null)}
+              onConfirm={() => {
+                const action = pendingLeave?.run;
+                setPendingLeave(null);
+                setConfigDirty(false);
+                action?.();
               }}
             />
 

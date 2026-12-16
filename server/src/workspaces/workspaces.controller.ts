@@ -86,6 +86,16 @@ export class WorkspacesController {
     return this.workspaces.listAll();
   }
 
+  @Get('relocation-candidates')
+  @UseGuards(PermissionGuard)
+  @RequirePermission(PLATFORM_PERMISSIONS.RELOCATE_RESOURCE)
+  @ApiOperation({
+    summary: '可迁移资源候选（管理员：按资源类型返回名称与所属空间）',
+  })
+  listRelocationCandidates(@Query('type') type: string) {
+    return this.workspaces.listRelocationCandidates(type ?? '');
+  }
+
   @Post(':id/worker-token')
   @ApiOperation({
     summary:
@@ -96,6 +106,17 @@ export class WorkspacesController {
     @Param('id') id: string,
   ) {
     return this.workspaces.issueWorkerJoinToken(user.id, id);
+  }
+
+  @Get(':id/invite-candidates')
+  @ApiOperation({
+    summary: '可邀请用户候选（owner/admin：未加入该空间的全平台用户）',
+  })
+  listInviteCandidates(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.workspaces.listInviteCandidates(user.id, id);
   }
 
   @Get(':id/members')

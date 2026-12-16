@@ -97,7 +97,12 @@ test.describe.serial("用户视角功能验收", () => {
       .getByTestId(/^workspace-row-/)
       .filter({ hasText: sharedSpace })
       .click();
-    await page.getByTestId("workspace-invite-userid").fill("u_seed_member");
+    await expect(
+      page
+        .getByTestId("workspace-invite-userid")
+        .locator('option[value="u_seed_member"]'),
+    ).toHaveCount(1, { timeout: 15_000 });
+    await page.getByTestId("workspace-invite-userid").selectOption("u_seed_member");
     await page.getByTestId("workspace-invite-submit").click();
     await expect(page.getByTestId("workspace-notice")).toContainText("已加入");
     await expect(
@@ -165,12 +170,15 @@ test.describe.serial("用户视角功能验收", () => {
     const agentId = ((await agentRes.json()) as { id: string }).id;
 
     await page.goto("/workspaces");
-    await page.getByTestId("reloc-resource-id").fill(agentId);
-    await page.getByTestId("reloc-target").fill("ws_system");
+    await expect(
+      page.getByTestId("reloc-resource-id").locator(`option[value="${agentId}"]`),
+    ).toHaveCount(1, { timeout: 15_000 });
+    await page.getByTestId("reloc-resource-id").selectOption(agentId);
+    await page.getByTestId("reloc-target").selectOption("ws_system");
     await page.getByTestId("reloc-reason").fill("功能验收共享");
     await page.getByTestId("reloc-submit").click();
     await expect(page.getByTestId("workspace-notice")).toContainText("已迁移");
-    await expect(page.getByTestId(/^relocation-/).first()).toContainText(agentId);
+    await expect(page.getByTestId(/^relocation-/).first()).toContainText(`迁移验收Agent-${ts}`);
     await shot(page, "管理员-迁移共享与审计");
 
     // 11) 登出

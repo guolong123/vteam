@@ -47,6 +47,7 @@ import {
   PanelShell,
 } from "@/src/components/layout";
 import { useSidePanel } from "@/src/hooks/use-side-panel";
+import { useConfirmDialog } from "@/src/hooks/use-confirm-dialog";
 import { useChatCompact } from "@/src/hooks/use-chat-compact";
 import {
   ExternalUserConversation,
@@ -106,6 +107,7 @@ function ChatPageContent() {
   const searchParams = useSearchParams();
   const selected = searchParams.get("c") ?? "";
   const queryClient = useQueryClient();
+  const resetConfirm = useConfirmDialog();
   const [input, setInput] = useState("");
   /** 群聊历史整理开关（放在群头，不额外占一行）。 */
   const [organizing, setOrganizing] = useState(false);
@@ -610,6 +612,7 @@ function ChatPageContent() {
         backgroundColor: "var(--color-bg, #F8FAFC)",
       }}
     >
+      {resetConfirm.dialog}
       {/* 左侧会话列表：可拖拽调宽（PanelGutter 的分隔条）+ 可收起（‹ 按钮 / 窄屏默认收起） */}
       {convPanel.collapsed ? (
         <PanelExpandRail
@@ -1095,24 +1098,26 @@ function ChatPageContent() {
                 <button
                   type="button"
                   data-testid="team-session-organize"
+                  title="进入消息清理模式（物理删除，不可恢复）"
+                  aria-pressed={organizing}
                   onClick={() => setOrganizing((v) => !v)}
                   style={{
                     fontSize: fontSize.xs,
                     color: organizing
-                      ? "var(--color-accent-text)"
+                      ? "var(--color-danger-text)"
                       : neutral[600],
-                    border: `1px solid ${organizing ? "color-mix(in srgb, var(--color-primary) 45%, transparent)" : neutral[200]}`,
+                    border: `1px solid ${organizing ? "color-mix(in srgb, var(--color-danger-text) 45%, transparent)" : neutral[200]}`,
                     borderRadius: radius.md,
                     padding: compactHeight ? "2px 8px" : "3px 10px",
                     background: organizing
-                      ? "var(--color-accent-soft)"
+                      ? "var(--color-danger-soft)"
                       : "var(--color-surface)",
                     cursor: "pointer",
                     fontFamily: fontFamily.body,
                     whiteSpace: "nowrap",
                   }}
                 >
-                  {organizing ? "退出整理" : "整理历史"}
+                  {organizing ? "退出清理" : "清理消息"}
                 </button>
               )}
               <button
@@ -1540,11 +1545,15 @@ function ChatPageContent() {
               <button
                 type="button"
                 disabled={resetSessionMutation.isPending}
-                onClick={() => {
+                onClick={async () => {
                   if (
-                    window.confirm(
-                      "确认重置该成员的全局会话？消息与记忆不受影响。",
-                    )
+                    await resetConfirm.confirm({
+                      testid: "confirm-reset-member-session",
+                      title: "重置全局会话",
+                      description:
+                        "确认重置该成员的全局会话？消息与记忆不受影响。",
+                      confirmLabel: "重置",
+                    })
                   )
                     resetSessionMutation.mutate();
                 }}
@@ -1586,12 +1595,17 @@ function ChatPageContent() {
                 session={member?.session ?? null}
                 teamName={dmTeamName}
                 onReset={() => {
-                  if (
-                    window.confirm(
-                      "确认重置该成员的全局会话？消息与记忆不受影响。",
-                    )
-                  )
-                    resetSessionMutation.mutate();
+                  void resetConfirm
+                    .confirm({
+                      testid: "confirm-reset-member-session",
+                      title: "重置全局会话",
+                      description:
+                        "确认重置该成员的全局会话？消息与记忆不受影响。",
+                      confirmLabel: "重置",
+                    })
+                    .then((ok) => {
+                      if (ok) resetSessionMutation.mutate();
+                    });
                 }}
                 resetting={resetSessionMutation.isPending}
               />
@@ -2043,11 +2057,14 @@ function ChatPageContent() {
                       <button
                         type="button"
                         disabled={resetMemberSessionMutation.isPending}
-                        onClick={() => {
+                        onClick={async () => {
                           if (
-                            window.confirm(
-                              `确认重置成员「${m?.name ?? seat.alias}」的全局会话？消息/记忆保留。`,
-                            )
+                            await resetConfirm.confirm({
+                              testid: "confirm-reset-seat-session",
+                              title: "重置成员全局会话",
+                              description: `确认重置成员「${m?.name ?? seat.alias}」的全局会话？消息/记忆保留。`,
+                              confirmLabel: "重置",
+                            })
                           )
                             resetMemberSessionMutation.mutate(
                               seat.memberId as string,
@@ -3608,7 +3625,7 @@ function MemberContextPanel({
             <option value="">自动调度</option>
             {(workersQuery.data ?? []).map((w) => (
               <option key={w.id} value={w.id}>
-                {w.name ?? w.id}
+                {w.name ?? "未命名节点"}
                 {w.status !== "online" ? "（离线）" : ""}
               </option>
             ))}
@@ -3625,7 +3642,7 @@ function MemberContextPanel({
           <span style={{ color: neutral[500] }}>当前节点</span>
           <span style={{ color: neutral[700] }}>
             {currentWorker
-              ? `${currentWorker.name ?? currentWorker.id}（${currentWorker.status}）`
+              ? `${currentWorker.name ?? "未命名节点"}（${currentWorker.status}）`
               : (session?.workerId ?? "尚未绑定")}
           </span>
           <span style={{ color: neutral[500] }}>私有目录</span>
@@ -3685,7 +3702,7 @@ function MemberContextPanel({
                   whiteSpace: "nowrap",
                 }}
               >
-                {g.teamName ?? g.teamId}
+                {g.teamName ?? "未知团队"}
               </span>
               <span style={{ color: neutral[500] }}>#{g.seq}</span>
             </a>

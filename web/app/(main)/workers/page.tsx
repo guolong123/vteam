@@ -27,7 +27,6 @@
  *   worker-pool-hint；安装入口为 install-worker-link。
  * - 状态主题/数据模型/状态徽章等共享定义见 ./shared.tsx（与详情页共用，防漂移）。
  */
-import { SpaceBadge } from "@/src/components/ui/space-badge";
 import { useEffect, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -178,6 +177,7 @@ function WorkerCard({
   const updateEntryVisible = worker.updateAvailable;
   /* 更新策略菜单：空闲更新 / 强制更新（强制跳过空闲判定，可能中断会话） */
   const [updateMenuOpen, setUpdateMenuOpen] = useState(false);
+  const [forceConfirmOpen, setForceConfirmOpen] = useState(false);
   const updateEntryDisabled = canSelfUpdate
     ? opsDisabled || dispatched
     : !canEdit;
@@ -204,6 +204,7 @@ function WorkerCard({
   };
 
   return (
+    <>
     <section
       data-testid="worker-card"
       data-worker-id={worker.id}
@@ -244,9 +245,7 @@ function WorkerCard({
           <span
             data-testid="worker-id"
             data-worker-id={worker.id}
-            title={`节点 ID：${worker.id}（详情路由主键）${
-              worker.name ? ` · 主机名：${worker.name}（非路由主键）` : ""
-            }`}
+            title={`节点：${worker.name ?? "未命名节点"}`}
             style={{
               fontSize: fontSize.lg,
               fontWeight: 600,
@@ -258,9 +257,8 @@ function WorkerCard({
               whiteSpace: "nowrap",
             }}
           >
-            {worker.id}
+            {worker.name ?? "未命名节点"}
           </span>
-          <SpaceBadge workspaceId={worker.workspaceId} />
         </div>
         <WorkerStatusBadge status={worker.status} />
       </div>
@@ -768,13 +766,7 @@ function WorkerCard({
               data-testid="worker-update-force"
               onClick={() => {
                 setUpdateMenuOpen(false);
-                if (
-                  window.confirm(
-                    "强制更新会立即下载并重启 worker，可能中断正在执行的会话。确定继续？",
-                  )
-                ) {
-                  onUpdate(worker.id, true);
-                }
+                setForceConfirmOpen(true);
               }}
               style={{
                 textAlign: "left",
@@ -870,6 +862,21 @@ function WorkerCard({
         )}
       </div>
     </section>
+    <ConfirmDialog
+      open={forceConfirmOpen}
+      testid="confirm-worker-force-update"
+      title="强制更新 Worker"
+      description={`将立即下载新版本并重启节点「${worker.name || worker.id}」，可能中断正在执行的会话。确定继续？`}
+      confirmLabel="强制更新"
+      pendingLabel="下发中…"
+      submitting={isBusy}
+      onClose={() => setForceConfirmOpen(false)}
+      onConfirm={() => {
+        setForceConfirmOpen(false);
+        onUpdate(worker.id, true);
+      }}
+    />
+    </>
   );
 }
 

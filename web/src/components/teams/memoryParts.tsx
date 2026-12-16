@@ -273,7 +273,7 @@ export function MergedMarker({ mergedIntoId }: { mergedIntoId: string }) {
   return (
     <span
       data-testid="team-memory-merged-marker"
-      title={`该记忆已被合并进 ${mergedIntoId}，不再参与注入与检索`}
+      title="该记忆已被合并进其它记忆，不再参与注入与检索"
       style={{
         display: "inline-flex",
         alignItems: "center",
@@ -288,7 +288,7 @@ export function MergedMarker({ mergedIntoId }: { mergedIntoId: string }) {
         flexShrink: 0,
       }}
     >
-      已合并至 {mergedIntoId}
+      已合并至其它记忆
     </span>
   );
 }

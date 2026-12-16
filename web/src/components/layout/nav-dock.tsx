@@ -12,7 +12,7 @@
  *
  * 铁律（T15）：浮层 position: absolute 相对宿主容器（宿主需 position: relative）。
  */
-import type { CSSProperties, ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { neutral, space, radius, fontSize, fontFamily, shadow } from "@/src/theme/tokens";
 import { Icon, type IconName } from "@/src/components/ui/icon";
 
@@ -99,7 +99,9 @@ const dockCss = navAnimStyle + `
   overflow: hidden;
   transition: width .28s cubic-bezier(.22,1,.36,1), min-height .28s cubic-bezier(.22,1,.36,1), box-shadow .28s ease;
 }
-.navdock-dock:hover {
+.navdock-dock:hover,
+.navdock-dock:focus-within,
+.navdock-dock[data-pinned="true"] {
   width: ${RAIL_OPEN_W}px;
   /* 展开态 440，小视口自动取 calc(100% - 32px)，min-height 永不超 max-height 封顶 */
   min-height: min(440px, calc(100% - 32px));
@@ -139,6 +141,8 @@ const dockCss = navAnimStyle + `
 .navdock-icon[data-active="true"] { background: color-mix(in srgb, var(--color-primary) 12%, transparent); color: ${NAV_ACTIVE}; }
 .navdock-icon svg { width: 20px; height: 20px; }
 .navdock-icon[data-active="true"] svg { stroke-width: 2; }
+.navdock-toggle { margin-top: auto; opacity: .65; }
+.navdock-toggle:hover { opacity: 1; transform: none; }
 /* Activity Bar 指示条 */
 .navdock-icon[data-active="true"]::before {
   content: "";
@@ -162,7 +166,9 @@ const dockCss = navAnimStyle + `
   transition: width .28s cubic-bezier(.22,1,.36,1), opacity .18s ease .06s;
   border-left: 1px solid rgba(15,23,42,.06);
 }
-.navdock-dock:hover .navdock-panel {
+.navdock-dock:hover .navdock-panel,
+.navdock-dock:focus-within .navdock-panel,
+.navdock-dock[data-pinned="true"] .navdock-panel {
   width: ${PANEL_W}px;
   opacity: 1;
 }
@@ -227,13 +233,15 @@ export function NavDock({
   className,
 }: NavDockProps) {
   const navItems = items ?? NAV_ITEMS;
-  // 展开态完全由 CSS :hover 驱动（.navdock-dock:hover）：鼠标移入 dock 胶囊本体（56px）即展开，
-  // 移出 dock（含展开后的 panel）即收起。无热区，从内容区移向 dock 途中不触发展开。
+  // 展开态：鼠标 hover / 键盘 focus-within / 触屏或键盘点击底部切换按钮固定（data-pinned）。
+  // 此前仅 :hover，触屏与键盘用户无法展开看到文字导航。
+  const [pinned, setPinned] = useState(false);
   return (
     <>
       <style>{dockCss}</style>
       <div
         data-testid="rail-bar"
+        data-pinned={pinned ? "true" : "false"}
         className={`navdock-dock${className ? ` ${className}` : ""}`}
         style={style}
       >
@@ -254,10 +262,22 @@ export function NavDock({
               <Icon name={item.icon} size={20} strokeWidth={1.7} />
             </button>
           ))}
+          <button
+            type="button"
+            data-testid="rail-toggle"
+            aria-label={pinned ? "收起导航面板" : "展开导航面板"}
+            aria-expanded={pinned}
+            aria-controls="navdock-panel"
+            title={pinned ? "收起导航面板" : "展开导航面板"}
+            className="navdock-icon navdock-toggle"
+            onClick={() => setPinned((v) => !v)}
+          >
+            <Icon name={pinned ? "chevron-left" : "chevron-right"} size={16} />
+          </button>
         </div>
 
         {/* 展开态：浮层面板（项目名 + 导航列表 + children 扩展槽） */}
-        <div data-testid="rail-panel" className="navdock-panel">
+        <div data-testid="rail-panel" id="navdock-panel" className="navdock-panel">
           <div className="navdock-panel-inner" style={baseFont}>
             <div className="navdock-product">
               <span className="navdock-product-mark" aria-hidden>

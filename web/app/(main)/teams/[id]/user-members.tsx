@@ -5,12 +5,13 @@
  * 仅展示 TeamDto.userMembers（id/userId/role/joinedAt/user）+ 按用户选择添加/移除。
  * 无邀请/审批流；失败行内展示，不做路由跳转。
  */
-import { useMemo, useState } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { isApiError } from "@/lib/errors";
 import { teamsApi, type TeamUserMemberDto } from "@/src/api/teams";
-import { fontFamily, fontSize, neutral, radius, space } from "@/src/theme/tokens";
+import { fontFamily, fontSize, neutral, radius, shadow, space } from "@/src/theme/tokens";
+import { Icon } from "@/src/components/ui/icon";
 
 /**
  * `GET /users` 条目（只取选择器需要的字段）。
@@ -18,6 +19,25 @@ import { fontFamily, fontSize, neutral, radius, space } from "@/src/theme/tokens
  * 该端点由租户中间件按**当前空间**过滤，所以下拉里天然只有本空间成员
  * （「列出命名空间下的所有成员」）。
  */
+const baseFont: CSSProperties = { fontFamily: fontFamily.body };
+
+const umCss = `
+.um-field { transition: border-color .15s ease, box-shadow .15s ease; }
+.um-field:hover { border-color: var(--color-neutral-300); }
+.um-field:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 14%, transparent);
+}
+.um-row { transition: background-color .15s ease; }
+.um-row:hover { background-color: var(--color-neutral-50); }
+.um-remove { transition: color .15s ease, background-color .15s ease; }
+.um-remove:hover:not(:disabled) {
+  color: var(--color-danger-text);
+  background-color: var(--color-danger-soft);
+}
+`;
+
 interface WorkspaceUserItem {
   id: string;
   username: string;
@@ -35,26 +55,30 @@ function UserMemberRow({
   member,
   onRemove,
   removing,
+  first,
 }: {
   member: TeamUserMemberDto;
   onRemove: () => void;
   removing: boolean;
+  first: boolean;
 }) {
   return (
     <div
       data-testid="user-member-row"
       data-user-id={member.userId}
+      className="um-row"
       style={{
         display: "flex",
         alignItems: "center",
         gap: space.md,
-        padding: `${space.sm + 2}px ${space.md}px`,
-        borderRadius: radius.md,
-        backgroundColor: "var(--color-surface)",
-        border: `1px solid ${neutral[200]}`,
+        padding: `${space.sm + 2}px ${space.lg}px`,
+        borderTop: first ? "none" : `1px solid ${neutral[100]}`,
+        backgroundColor: "transparent",
+        ...baseFont,
       }}
     >
       <span
+        aria-hidden
         style={{
           display: "inline-flex",
           alignItems: "center",
@@ -64,7 +88,7 @@ function UserMemberRow({
           borderRadius: "50%",
           backgroundColor: neutral[100],
           color: neutral[600],
-          fontSize: fontSize.sm,
+          fontSize: fontSize.xs,
           fontWeight: 700,
           flexShrink: 0,
           fontFamily: fontFamily.body,
@@ -74,19 +98,22 @@ function UserMemberRow({
           member.user?.displayName ||
           member.user?.username ||
           member.userId
-        ).slice(0, 1).toUpperCase()}
+        )
+          .slice(0, 1)
+          .toUpperCase()}
       </span>
       <span
         data-testid="user-member-id"
         style={{
-          fontSize: fontSize.xs,
-          color: neutral[600],
-          fontFamily: fontFamily.mono,
+          fontSize: fontSize.md,
+          fontWeight: 500,
+          color: neutral[800],
           overflow: "hidden",
           textOverflow: "ellipsis",
           whiteSpace: "nowrap",
           flex: 1,
           minWidth: 0,
+          fontFamily: fontFamily.body,
         }}
       >
         {member.user
@@ -100,8 +127,9 @@ function UserMemberRow({
           color: neutral[600],
           backgroundColor: neutral[100],
           border: `1px solid ${neutral[200]}`,
-          padding: "0 6px",
+          padding: "1px 8px",
           borderRadius: radius.pill,
+          lineHeight: 1.5,
           whiteSpace: "nowrap",
           flexShrink: 0,
         }}
@@ -110,7 +138,7 @@ function UserMemberRow({
       </span>
       <span
         data-testid="user-member-joined"
-        style={{ fontSize: 12, color: neutral[500], whiteSpace: "nowrap", flexShrink: 0 }}
+        style={{ fontSize: fontSize.xs, color: neutral[500], whiteSpace: "nowrap", flexShrink: 0 }}
       >
         {new Date(member.joinedAt).toLocaleString("zh-CN", {
           month: "2-digit",
@@ -126,12 +154,20 @@ function UserMemberRow({
         disabled={removing}
         onClick={onRemove}
         title="移除用户成员"
+        aria-label={`移除用户成员 ${member.user?.displayName || member.userId}`}
+        className="um-remove"
         style={{
+          width: 26,
+          height: 26,
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
           border: "none",
-          background: "none",
-          color: neutral[300],
+          borderRadius: radius.sm,
+          background: "transparent",
+          color: neutral[500],
           cursor: removing ? "default" : "pointer",
-          padding: space.xs,
+          padding: 0,
           fontSize: fontSize.sm,
           fontFamily: fontFamily.body,
           flexShrink: 0,
@@ -216,14 +252,42 @@ export function UserMembersSection({
   };
 
   return (
-    <section data-testid="user-members-section" style={{ display: "flex", flexDirection: "column", gap: space.sm }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <div style={{ fontSize: fontSize.md, fontWeight: 700, color: neutral[800] }}>
-          用户成员{" "}
-          <span style={{ fontSize: fontSize.xs, fontWeight: 400, color: neutral[500] }}>
-            {members.length} 人
-          </span>
-        </div>
+    <section
+      data-testid="user-members-section"
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: space.md,
+        padding: `${space.lg}px ${space.xl}px`,
+        borderRadius: radius.lg,
+        backgroundColor: "var(--color-surface)",
+        border: `1px solid ${neutral[200]}`,
+        boxShadow: shadow.sm,
+        ...baseFont,
+      }}
+    >
+      <style>{umCss}</style>
+      <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
+        <div style={{ fontSize: fontSize.lg, fontWeight: 600, color: neutral[900] }}>用户成员</div>
+        <span
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            height: 20,
+            padding: "0 7px",
+            borderRadius: radius.pill,
+            backgroundColor: neutral[100],
+            border: `1px solid ${neutral[200]}`,
+            fontSize: fontSize.xs,
+            color: neutral[500],
+          }}
+        >
+          {members.length} 人
+        </span>
+        <span style={{ flex: 1 }} />
+        <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
+          独立于 Agent 席位，用于团队成员权限与 MCP 固定身份
+        </span>
       </div>
 
       <div
@@ -233,32 +297,38 @@ export function UserMembersSection({
           gap: space.md,
           alignItems: "flex-end",
           flexWrap: "wrap",
-          padding: space.lg,
-          borderRadius: radius.lg,
-          backgroundColor: "var(--color-surface)",
-          border: `1px dashed ${neutral[300]}`,
+          padding: `${space.md}px 0`,
+          borderRadius: 0,
+          backgroundColor: "transparent",
+          borderTop: `1px solid ${neutral[100]}`,
+          borderBottom: `1px solid ${neutral[100]}`,
+          boxShadow: "none",
+          ...baseFont,
         }}
       >
-        <div style={{ flex: 2, minWidth: 240, display: "flex", flexDirection: "column", gap: space.xs }}>
+        <div style={{ flex: 2, minWidth: 240, display: "flex", flexDirection: "column", gap: 4 }}>
           <label
             htmlFor="user-member-userid-select"
-            style={{ fontSize: fontSize.sm, fontWeight: 500, color: neutral[600] }}
+            style={{ fontSize: fontSize.xs, fontWeight: 500, color: neutral[500] }}
           >
             选择用户
           </label>
           <select
             id="user-member-userid-select"
             data-testid="user-member-userid-select"
+            className="um-field"
             value={userId}
             onChange={(e) => setUserId(e.target.value)}
             aria-label="选择用户"
             disabled={usersQuery.isLoading}
             style={{
-              padding: `${space.sm}px ${space.md}px`,
+              width: "100%",
+              height: 36,
+              padding: "0 10px",
               borderRadius: radius.md,
               border: `1px solid ${neutral[200]}`,
               backgroundColor: "var(--color-surface)",
-              fontSize: fontSize.md,
+              fontSize: fontSize.sm,
               color: neutral[800],
               fontFamily: fontFamily.body,
               cursor: usersQuery.isLoading ? "default" : "pointer",
@@ -287,22 +357,27 @@ export function UserMembersSection({
             </span>
           )}
         </div>
-        <div style={{ flex: 1, minWidth: 140, display: "flex", flexDirection: "column", gap: space.xs }}>
-          <label style={{ fontSize: fontSize.sm, fontWeight: 500, color: neutral[600] }}>角色（可选）</label>
+        <div style={{ flex: 1, minWidth: 140, display: "flex", flexDirection: "column", gap: 4 }}>
+          <label style={{ fontSize: fontSize.xs, fontWeight: 500, color: neutral[500] }}>
+            角色（可选）
+          </label>
           <input
             data-testid="user-member-role-input"
+            className="um-field"
             value={role}
             onChange={(e) => setRole(e.target.value)}
             placeholder="默认 member"
             aria-label="用户角色"
             style={{
-              padding: `${space.sm}px ${space.md}px`,
+              width: "100%",
+              height: 36,
+              boxSizing: "border-box",
+              padding: "0 10px",
               borderRadius: radius.md,
               border: `1px solid ${neutral[200]}`,
               backgroundColor: "var(--color-surface)",
-              fontSize: fontSize.md,
+              fontSize: fontSize.sm,
               color: neutral[800],
-
               fontFamily: fontFamily.body,
             }}
           />
@@ -312,18 +387,21 @@ export function UserMembersSection({
           data-testid="user-member-add-confirm"
           disabled={addMutation.isPending}
           onClick={handleAdd}
+          className="team-btn-primary"
           style={{
-            padding: `${space.sm + 2}px ${space.lg}px`,
+            height: 36,
+            padding: "0 16px",
             borderRadius: radius.md,
             border: "none",
-            backgroundColor: "var(--color-brand-fill)",
+            backgroundColor: "var(--color-primary)",
             color: "#FFF",
-            fontSize: fontSize.md,
-            fontWeight: 500,
+            fontSize: fontSize.sm,
+            fontWeight: 600,
             cursor: addMutation.isPending ? "default" : "pointer",
             opacity: addMutation.isPending ? 0.6 : 1,
             fontFamily: fontFamily.body,
             alignSelf: "flex-end",
+            whiteSpace: "nowrap",
           }}
         >
           {addMutation.isPending ? "添加中…" : "确认添加"}
@@ -337,8 +415,8 @@ export function UserMembersSection({
           style={{
             padding: `${space.md}px ${space.lg}px`,
             borderRadius: radius.md,
-            backgroundColor: "rgba(239,68,68,0.10)",
-            border: "1px solid rgba(239,68,68,0.22)",
+            backgroundColor: "var(--color-danger-soft)",
+            border: "1px solid color-mix(in srgb, var(--color-danger-text) 24%, transparent)",
             color: "var(--color-danger-text)",
             fontSize: fontSize.sm,
           }}
@@ -351,23 +429,36 @@ export function UserMembersSection({
         <div
           data-testid="user-members-empty"
           style={{
-            padding: space.xl,
-            borderRadius: radius.lg,
-            backgroundColor: "var(--color-surface)",
-            border: `1px dashed ${neutral[300]}`,
+            padding: `${space.xl}px`,
+            borderRadius: 0,
+            backgroundColor: "transparent",
+            borderTop: `1px solid ${neutral[100]}`,
+            borderBottom: `1px solid ${neutral[100]}`,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: space.sm,
             textAlign: "center",
-            fontSize: fontSize.sm,
             color: neutral[500],
+            fontSize: fontSize.md,
           }}
         >
-          暂无用户成员，请添加
+          <Icon name="users" size={22} style={{ color: neutral[500] }} />
+          <span>暂无用户成员，可在上方选择用户后添加</span>
         </div>
       ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: space.sm }}>
-          {members.map((m) => (
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            borderTop: `1px solid ${neutral[100]}`,
+          }}
+        >
+          {members.map((m, idx) => (
             <UserMemberRow
               key={m.id}
               member={m}
+              first={idx === 0}
               removing={removeMutation.isPending}
               onRemove={() => handleRemove(m.userId)}
             />

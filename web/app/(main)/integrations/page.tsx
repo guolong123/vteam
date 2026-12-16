@@ -2,7 +2,7 @@
 
 import { Icon } from "@/src/components/ui/icon";
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { CreateSpaceHint, SpaceBadge } from "@/src/components/ui/space-badge";
+import { CreateSpaceHint } from "@/src/components/ui/space-badge";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as nunjucks from "nunjucks";
@@ -3062,27 +3062,16 @@ function MessageChannelsTab() {
                   >
                     <span
                       style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: space.xs,
-                        minWidth: 0,
+                        fontSize: fontSize.lg,
+                        fontWeight: 600,
+                        color: neutral[900],
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
                       }}
                     >
-                      <span
-                        style={{
-                          fontSize: fontSize.lg,
-                          fontWeight: 600,
-                          color: neutral[900],
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        {ch.name}
-                      </span>
-                      <SpaceBadge workspaceId={(ch as any).workspaceId} />
+                      {ch.name}
                     </span>
-                    <SpaceBadge workspaceId={(ch as any).workspaceId} />
                   </span>
                   <span
                     data-testid="integration-inbound-url-display"
@@ -3926,7 +3915,6 @@ function NotificationChannelsTab() {
                     >
                       {ch.name}
                     </span>
-                    <SpaceBadge workspaceId={(ch as any).workspaceId} />
                   </span>
                   <span
                     style={{

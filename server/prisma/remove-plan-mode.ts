@@ -169,6 +169,31 @@ async function main(): Promise<void> {
   });
   console.log(`deleted execution_policies ep_plan: ${ep.count}`);
 
+  // 7.5) 旧版 MCP 计划工具（taskscontroller_*plan* / vteam_plan_*）遗留清理
+  const planToolNames = [
+    'vteam_plan_complete',
+    'vteam_plan_finalize',
+    'vteam_plan_confirm',
+    'vteam_todo',
+    'taskscontroller_getplan',
+    'taskscontroller_listplandocs',
+    'taskscontroller_listplansteps',
+    'taskscontroller_uploadplandoc',
+    'taskscontroller_confirmplan',
+    'taskscontroller_completeplan',
+  ];
+  const planTools = await prisma.tool.findMany({
+    where: { name: { in: planToolNames } },
+    select: { id: true },
+  });
+  if (planTools.length) {
+    const toolIds = planTools.map((t) => t.id);
+    const deletedTools = await prisma.tool.deleteMany({
+      where: { id: { in: toolIds } },
+    });
+    console.log(`deleted legacy plan tools: ${deletedTools.count}`);
+  }
+
   // 8) Agent：先清边缘引用与剩余消息，再删除
   if (agentIds.length) {
     await prisma.agentSkill.deleteMany({

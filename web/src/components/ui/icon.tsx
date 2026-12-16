@@ -38,6 +38,7 @@ export type IconName =
   | "search"
   | "file-text"
   | "chevron-right"
+  | "chevron-left"
   | "arrow-left"
   | "inbox"
   | "refresh"
@@ -201,6 +202,7 @@ const PATHS: Record<IconName, ReactNode> = {
     </>
   ),
   "chevron-right": <path d="m9 5 7 7-7 7" />,
+  "chevron-left": <path d="m15 5-7 7 7 7" />,
   "arrow-left": (
     <>
       <path d="M19 12H5" />
