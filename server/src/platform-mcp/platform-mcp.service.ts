@@ -8031,7 +8031,7 @@ export class PlatformMcpService implements OnModuleInit {
           msgtype === 'file' ? 'file' : 'image';
         const defaultName = mediaKind === 'file' ? 'file.bin' : 'image.png';
         let mediaIdToSend: string | null = args.mediaId?.trim() || null;
-        const resolvedFilename = (args.filename?.trim() ||
+        let resolvedFilename = (args.filename?.trim() ||
           (args.media
             ? args.media.split(/[\\/]/).pop() || defaultName
             : defaultName)) as string;
@@ -8041,6 +8041,15 @@ export class PlatformMcpService implements OnModuleInit {
           buffer: Buffer;
           fileRef: string;
           filename: string;
+        } | null = null;
+        // media=art_xxx 命中已归档产出物时记录来源：用于还原真实文件名，并让
+        // 群聊镜像附件直接复用该产出物（带 artifactId/taskId，可跳完整文档站，
+        // 不再用 art_ 编号当文件名重新落一份无扩展名文件）。
+        let resolvedArtifact: {
+          artifactId: string;
+          taskId: string;
+          title: string | null;
+          contentRef: string;
         } | null = null;
         if (!mediaIdToSend) {
           const mediaRef = (args.media ?? '').trim();
@@ -8063,12 +8072,22 @@ export class PlatformMcpService implements OnModuleInit {
               ).artifactVersion.findFirst({
                 where: { artifactId, artifact: { taskId: legacyTaskId } },
                 orderBy: { version: 'desc' },
-                select: { contentRef: true },
+                select: {
+                  contentRef: true,
+                  artifactId: true,
+                  artifact: { select: { taskId: true, title: true } },
+                },
               });
               if (direct?.contentRef) {
                 buffer = await FileStorageService.readUploadedFile(
                   direct.contentRef,
                 );
+                resolvedArtifact = {
+                  artifactId: String(direct.artifactId ?? artifactId),
+                  taskId: String(direct.artifact?.taskId ?? legacyTaskId),
+                  title: direct.artifact?.title ?? null,
+                  contentRef: direct.contentRef,
+                };
               }
             } else if (!legacyTaskId && teamId && mediaRef.startsWith('art_')) {
               // fb_0000000004：团队直聊无 taskId，且 wecom_reply schema 没有
@@ -8086,12 +8105,12 @@ export class PlatformMcpService implements OnModuleInit {
               ).artifactVersion.findFirst({
                 where: { artifactId },
                 orderBy: { version: 'desc' },
-                select: { contentRef: true },
+                select: { contentRef: true, artifactId: true },
               });
               if (teamVersion?.contentRef) {
                 const art = await (this.prisma as any).artifact.findUnique({
                   where: { id: artifactId },
-                  select: { taskId: true },
+                  select: { taskId: true, title: true },
                 });
                 const ownerTeamId = art?.taskId
                   ? (
@@ -8108,7 +8127,19 @@ export class PlatformMcpService implements OnModuleInit {
                 buffer = await FileStorageService.readUploadedFile(
                   teamVersion.contentRef,
                 );
+                resolvedArtifact = {
+                  artifactId: String(teamVersion.artifactId ?? artifactId),
+                  taskId: String(art!.taskId),
+                  title: art?.title ?? null,
+                  contentRef: teamVersion.contentRef,
+                };
               }
+            }
+            if (resolvedArtifact && !args.filename?.trim()) {
+              resolvedFilename = this.artifactAttachmentName(
+                resolvedArtifact.title,
+                resolvedArtifact.contentRef,
+              ).name;
             }
             if (!buffer) {
               const target = FileStorageService.normalizeFileRef(mediaRef);
@@ -8264,12 +8295,36 @@ export class PlatformMcpService implements OnModuleInit {
         // 企微已发出 → 把同一份字节归档到文档站并生成附件元数据，随镜像消息落入团队群聊。
         // 失败仅 warn：不影响已送达的企微回复与群聊镜像（与 group_post 归档降级一致）。
         if (archiveSource) {
-          mirrorAttachment = await this.archiveWecomMediaAttachment(
-            legacyTaskId,
-            archiveSource.buffer,
-            archiveSource.fileRef,
-            archiveSource.filename,
-          );
+          if (
+            resolvedArtifact &&
+            (resolvedArtifact.contentRef.startsWith('/uploads/') ||
+              /^https?:\/\//i.test(resolvedArtifact.contentRef))
+          ) {
+            const url = FileStorageService.normalizeFileRef(
+              resolvedArtifact.contentRef,
+            );
+            const meta = this.artifactAttachmentName(
+              resolvedArtifact.title,
+              resolvedArtifact.contentRef,
+            );
+            mirrorAttachment = {
+              attachmentUrl: url,
+              attachmentName: resolvedFilename || meta.name,
+              attachmentType:
+                FileStorageService.extractExtension(
+                  resolvedFilename || meta.name,
+                ) ?? meta.ext,
+              artifactId: resolvedArtifact.artifactId,
+              taskId: resolvedArtifact.taskId,
+            };
+          } else {
+            mirrorAttachment = await this.archiveWecomMediaAttachment(
+              legacyTaskId,
+              archiveSource.buffer,
+              archiveSource.fileRef,
+              archiveSource.filename,
+            );
+          }
         }
         mirrorContent = {
           text: mirrorText || rawText || `[${mediaKind}] ${resolvedFilename}`,
@@ -10238,14 +10293,47 @@ export class PlatformMcpService implements OnModuleInit {
     taskId: string,
     fileRef: string,
   ): Promise<GroupPostAttachment | undefined> {
+    // agent 直接引用已归档产出物编号（art_xxx）时按产出物解析：
+    // 还原真实文件名并带 artifactId/taskId，避免拿 art_ 编号当附件名。
+    if (fileRef.startsWith('art_')) {
+      const artifactId = fileRef.split('@')[0].split('/')[0].split('?')[0];
+      const artifact = await this.prisma.artifact.findUnique({
+        where: { id: artifactId },
+        select: { id: true, title: true, taskId: true },
+      });
+      if (artifact && artifact.taskId === taskId) {
+        const version = await this.prisma.artifactVersion.findFirst({
+          where: { artifactId },
+          orderBy: { version: 'desc' },
+          select: { contentRef: true },
+        });
+        if (version?.contentRef) {
+          const url = FileStorageService.normalizeFileRef(version.contentRef);
+          const meta = this.artifactAttachmentName(
+            artifact.title,
+            version.contentRef,
+          );
+          return {
+            attachmentUrl: url,
+            attachmentName: meta.name,
+            attachmentType: meta.ext,
+            artifactId: artifact.id,
+            taskId,
+          };
+        }
+      }
+    }
     const target = FileStorageService.normalizeFileRef(fileRef);
     const versions = await this.prisma.artifactVersion.findMany({
       where: { artifact: { taskId }, filePath: { not: null } },
       orderBy: { createdAt: 'desc' },
-      select: { contentRef: true, artifactId: true },
+      select: { contentRef: true, filePath: true, artifactId: true },
     });
     const hit = versions.find(
-      (v) => FileStorageService.normalizeFileRef(v.contentRef) === target,
+      (v) =>
+        FileStorageService.normalizeFileRef(v.contentRef) === target ||
+        (v.filePath !== null &&
+          FileStorageService.normalizeFileRef(v.filePath) === target),
     );
     if (hit) {
       const url = FileStorageService.normalizeFileRef(hit.contentRef);
@@ -10260,6 +10348,40 @@ export class PlatformMcpService implements OnModuleInit {
       };
     }
     return this.fetchAndArchiveAttachment(ctx, taskId, fileRef);
+  }
+
+  /** 产出物附件展示名：优先归档落盘时的真实文件名；纯 UUID 旧文件回退「标题.扩展名」。 */
+  private artifactAttachmentName(
+    title: string | null | undefined,
+    contentRef: string,
+  ): { name: string; ext: string } {
+    const url = FileStorageService.normalizeFileRef(contentRef);
+    const meta = FileStorageService.describeFileRef(url);
+    const uuidOnly =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\.[a-z0-9]+)?$/i;
+    if (meta.name && !uuidOnly.test(meta.name)) {
+      return {
+        name: meta.name,
+        ext: meta.ext || FileStorageService.extractExtension(meta.name) || '',
+      };
+    }
+    const base = (title ?? '').trim();
+    const ext = (
+      meta.ext ||
+      FileStorageService.extractExtension(meta.name) ||
+      ''
+    ).trim();
+    if (base) {
+      const name =
+        ext && !base.toLowerCase().endsWith(`.${ext.toLowerCase()}`)
+          ? `${base}.${ext}`
+          : base;
+      return {
+        name,
+        ext: ext || FileStorageService.extractExtension(name) || '',
+      };
+    }
+    return { name: meta.name || 'attachment', ext };
   }
 
   /**
