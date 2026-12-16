@@ -758,4 +758,22 @@ export function registerWorkerRuntimeMetrics(registry: MetricRegistry): void {
   registry.defineGauge('vteam_worker_heartbeat_timestamp_seconds', '最近一次成功发送心跳的 Unix 时间戳（秒）');
   registry.defineCounter('vteam_worker_process_cpu_seconds_total', 'Worker 进程累计 CPU 时间（秒）');
   registry.defineGauge('vteam_worker_process_resident_memory_bytes', 'Worker 进程常驻内存（RSS 字节）');
+  registry.defineCounter('vteam_worker_sessions_created_total', 'Worker 新建引擎会话次数');
+  registry.defineCounter('vteam_worker_turns_total', 'Worker 执行轮次完成次数（labels: outcome=ok|error|timeout|cancelled）');
+  registry.defineHistogram(
+    'vteam_worker_turn_duration_seconds',
+    'Worker 单轮执行耗时（秒）',
+    [0.5, 1, 2, 5, 10, 30, 60, 120, 300],
+  );
+  registry.defineHistogram(
+    'vteam_worker_turn_first_token_seconds',
+    'Worker 首字等待耗时（秒，按轮次执行内首次模型输出）',
+    [0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60],
+  );
+  registry.defineGauge('vteam_worker_mcp_servers', 'Worker 最近心跳上报的 MCP 服务器状态数量（labels: status）');
+  registry.defineGauge('vteam_worker_plugin_states', 'Worker 最近心跳上报的插件状态数量（labels: status）');
+  registry.defineCounter('vteam_worker_events_sent_total', 'Worker 事件成功上送次数（labels: type）');
+  registry.defineCounter('vteam_worker_event_send_failures_total', 'Worker 事件重试耗尽最终失败次数（labels: type）');
+  registry.defineCounter('vteam_worker_heartbeat_success_total', 'Worker 心跳成功次数');
+  registry.defineCounter('vteam_worker_heartbeat_failures_total', 'Worker 心跳失败次数');
 }

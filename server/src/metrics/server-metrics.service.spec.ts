@@ -1,6 +1,7 @@
 import { NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { MetricsTokenGuard } from './metrics-token.guard';
 import { renderPrometheusText } from './prometheus-text';
+import { runtimeMetrics } from './metrics-runtime';
 import { ServerMetricsService } from './server-metrics.service';
 
 describe('prometheus-text', () => {
@@ -152,5 +153,17 @@ describe('ServerMetricsService', () => {
     // 第二次走缓存，不再触发查询
     await service.getPrometheusText();
     expect(prisma.worker.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('进程内埋点指标每次抓取实时叠加，不受 DB 聚合缓存延迟影响', async () => {
+    runtimeMetrics.reset();
+    const prisma = makePrisma();
+    const service = new ServerMetricsService(prisma as never);
+    await service.getPrometheusText();
+    runtimeMetrics.incCounter('vteam_test_live_total', '实时计数', { k: 'v' });
+    const text = await service.getPrometheusText();
+    expect(text).toContain('vteam_test_live_total{k="v"} 1');
+    expect(prisma.worker.findMany).toHaveBeenCalledTimes(1);
+    runtimeMetrics.reset();
   });
 });

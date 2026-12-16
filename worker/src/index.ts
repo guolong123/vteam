@@ -62,9 +62,11 @@ import {
   ModelCredentialsPayload,
   ModelProviderConfigEntry,
   SetMaxInstancesPayload,
+  McpStatusEntry,
   WorkerCapabilities,
   WorkerCommand,
   WorkerCommandType,
+  WorkerEventType,
   WorkerHealth,
   WorkerLoad,
   WorkerMetricsSnapshot,
@@ -112,6 +114,7 @@ import {
 } from './credentials/model-credential-injector';
 import { syncIntegrationCredentials } from './credentials/integration-credential-sync';
 import { PluginSynchronizer } from './plugins/plugin-sync';
+import { PLUGIN_STATUSES } from './plugins/plugin-types';
 import type {
   PluginCommandPayload,
   PluginStatusEntry,
@@ -648,6 +651,7 @@ export function createEventSender(options: {
   fetchImpl?: typeof fetch;
   maxRetries?: number;
   retryBaseDelayMs?: number;
+  onEvent?: (type: WorkerEventType, outcome: 'sent' | 'failed') => void;
 }): EventSender {
   return new EventSender({
     ...options,
@@ -2408,6 +2412,8 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
   // 指标由注册表统一描述/渲染；心跳只携带资源快照，/metrics 每次抓取现算累计 counter。
   let lastHealthForMetrics: WorkerHealth = 'degraded';
   let lastHeartbeatAtSec: number | null = null;
+  let lastMcpStatusForMetrics: McpStatusEntry[] = [];
+  let lastPluginStatusForMetrics: PluginStatusEntry[] = [];
   const metricsRegistry = new MetricRegistry({ labels: { worker_id: config.workerId } });
   registerWorkerResourceMetrics(metricsRegistry);
   registerWorkerRuntimeMetrics(metricsRegistry);
@@ -2440,6 +2446,26 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
       (cpuUsage.user + cpuUsage.system) / 1_000_000,
     );
     metricsRegistry.setGauge('vteam_worker_process_resident_memory_bytes', process.memoryUsage().rss);
+    // MCP / 插件状态按最近心跳快照刷新（先清空旧状态序列，避免消失的状态残留）
+    metricsRegistry.resetMetric('vteam_worker_mcp_servers');
+    const mcpStatuses = ['connected', 'failed', 'needs_auth', 'pending', 'disabled'];
+    const mcpCounts = new Map<string, number>(mcpStatuses.map((st) => [st, 0]));
+    for (const entry of lastMcpStatusForMetrics) {
+      mcpCounts.set(entry.status, (mcpCounts.get(entry.status) ?? 0) + 1);
+    }
+    for (const [status, count] of mcpCounts) {
+      metricsRegistry.setGauge('vteam_worker_mcp_servers', count, { status });
+    }
+    metricsRegistry.resetMetric('vteam_worker_plugin_states');
+    const pluginCounts = new Map<string, number>(
+      PLUGIN_STATUSES.map((st) => [st, 0]),
+    );
+    for (const entry of lastPluginStatusForMetrics) {
+      pluginCounts.set(entry.status, (pluginCounts.get(entry.status) ?? 0) + 1);
+    }
+    for (const [status, count] of pluginCounts) {
+      metricsRegistry.setGauge('vteam_worker_plugin_states', count, { status });
+    }
     if (resourceCollector) {
       try {
         resourceCollector.scrapeInto(metricsRegistry);
@@ -2487,6 +2513,13 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
       // server 的指令收敛（convergePendingUpdateCommand）才能及时清掉 pending。
       await updater.maybeRollback();
       const pluginStatus: PluginStatusEntry[] = pluginSync?.statusSnapshot() ?? [];
+      // T8c：MCP 状态快照（节流缓存，30s 内复用）
+      // P4：dsh 模式**不探测**（无 serve 端点可查；能力位 mcpStatusProbe=false）
+      // 缺省不传 = server 按"未上报"处理，而不是报一个假的失败态。
+      const mcpStatus =
+        config.engine === 'dsh' ? undefined : await mcpStatusProbe.getStatus();
+      lastPluginStatusForMetrics = config.engine === 'opencode' ? pluginStatus : [];
+      lastMcpStatusForMetrics = mcpStatus ?? [];
       const heartbeat = await sendHeartbeat({
         serverUrl: config.serverUrl,
         workerToken: config.workerToken,
@@ -2494,19 +2527,18 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
         load,
         health,
         ...(metricsSnapshot !== undefined ? { metrics: metricsSnapshot } : {}),
-        // T8c：MCP 状态快照（节流缓存，30s 内复用）
-        // P4：dsh 模式**不探测**（无 serve 端点可查；能力位 mcpStatusProbe=false）
-        // 缺省不传 = server 按"未上报"处理，而不是报一个假的失败态。
-        ...(config.engine === 'dsh' ? {} : { mcpStatus: await mcpStatusProbe.getStatus() }),
+        ...(mcpStatus !== undefined ? { mcpStatus } : {}),
         ...(config.engine === 'opencode' ? { pluginStatus } : {}),
         ...updaterReport(),
         // 同 register：上报进程启动时定格的版本，不现读磁盘文件。
         codeVersion: BOOT_CODE_VERSION,
       });
       lastHeartbeatAtSec = Date.now() / 1000;
+      metricsRegistry.incCounter('vteam_worker_heartbeat_success_total', 1);
       // T4a：心跳响应携带的下行命令 → 分派处理（reload-config 注入+重启）
       dispatchCommands(heartbeat.commands ?? []);
     } catch (err) {
+      metricsRegistry.incCounter('vteam_worker_heartbeat_failures_total', 1);
       console.warn(`[worker] 心跳失败: ${(err as Error).message}`);
     }
   };
@@ -2812,6 +2844,15 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
     serverUrl: config.serverUrl,
     workerId: config.workerId,
     workerToken: config.workerToken,
+    onEvent: (type, outcome) => {
+      metricsRegistry.incCounter(
+        outcome === 'sent'
+          ? 'vteam_worker_events_sent_total'
+          : 'vteam_worker_event_send_failures_total',
+        1,
+        { type },
+      );
+    },
   });
 
   // T10：执行端点——独立 HTTP server（node:http，POST /execute，固定端口
@@ -2860,6 +2901,24 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
       enabled: config.metricsEnabled,
       token: config.metricsToken,
       render: renderPrometheusMetrics,
+    },
+    runtimeMetrics: {
+      onSessionCreated: () => {
+        metricsRegistry.incCounter('vteam_worker_sessions_created_total', 1);
+      },
+      onFirstToken: (durationMs) => {
+        metricsRegistry.observeHistogram(
+          'vteam_worker_turn_first_token_seconds',
+          durationMs / 1000,
+        );
+      },
+      onTurnFinished: (outcome, durationMs) => {
+        metricsRegistry.incCounter('vteam_worker_turns_total', 1, { outcome });
+        metricsRegistry.observeHistogram(
+          'vteam_worker_turn_duration_seconds',
+          durationMs / 1000,
+        );
+      },
     },
   });
   // 执行端点就绪引用（配置热重载的 pending 闸门数据源；命令处理器注册在它之前）

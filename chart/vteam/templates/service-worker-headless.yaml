@@ -19,3 +19,8 @@ spec:
       port: {{ .Values.service.worker.port }}
       targetPort: {{ .Values.service.worker.targetPort }}
       protocol: TCP
+    # 执行端点 4198：控制面派发 + Prometheus GET /metrics 抓取
+    - name: exec
+      port: 4198
+      targetPort: 4198
+      protocol: TCP

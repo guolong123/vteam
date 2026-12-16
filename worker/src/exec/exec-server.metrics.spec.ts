@@ -1,5 +1,5 @@
 import * as http from 'node:http';
-import { ExecServer } from './exec-server';
+import { classifyWorkerTurnOutcome, ExecServer } from './exec-server';
 
 const SILENT_LOGGER = { info: () => {}, warn: () => {}, error: () => {} };
 
@@ -82,5 +82,13 @@ describe('ExecServer GET /metrics（Prometheus 抓取端点）', () => {
     } finally {
       await server.stop();
     }
+  });
+});
+
+describe('classifyWorkerTurnOutcome', () => {
+  it('按错误文本归类 timeout / cancelled / error', () => {
+    expect(classifyWorkerTurnOutcome(new Error('x'), '等待首字超时')).toBe('timeout');
+    expect(classifyWorkerTurnOutcome(new Error('x'), 'abort by user')).toBe('cancelled');
+    expect(classifyWorkerTurnOutcome(new Error('x'), 'HTTP 500')).toBe('error');
   });
 });

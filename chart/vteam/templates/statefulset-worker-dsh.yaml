@@ -124,6 +124,13 @@ spec:
                 secretKeyRef:
                   name: {{ include "vteam.secretName" . }}
                   key: WORKER_TOKEN
+            # Prometheus 抓取 token（GET :4198/metrics；optional：缺 key 时端点 404）
+            - name: WORKER_METRICS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "vteam.secretName" . }}
+                  key: WORKER_METRICS_TOKEN
+                  optional: true
             # dsh 模型凭据：**只能经 env 下发**（dsh 引擎无控制面凭据通道）。
             # optional: true —— 外部 Secret 漏该 key 时不阻断 pod 启动，
             # 由 worker 在首次模型调用时给出可操作报错（而不是 pod 起不来）。

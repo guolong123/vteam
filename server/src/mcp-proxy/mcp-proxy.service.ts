@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { McpCredentialsService } from '../mcp-credentials/mcp-credentials.service';
 import { McpProxyUserResolver } from './mcp-proxy.user-resolver';
 import { McpProxyUpstreamPool } from './mcp-proxy.upstream-pool';
+import { runtimeMetrics } from '../metrics/metrics-runtime';
 import {
   MCP_PROXY_DEFAULT_TIMEOUT_MS,
   MCP_PROXY_ERRORS,
@@ -46,6 +47,38 @@ function asRecord(value: unknown): Record<string, unknown> {
  * - `_meta` 只作路由，不作认证；worker token 已在 controller 校验。
  * - 只要 server 配了 personal 绑定，调用者没有 personal 凭证就报错，不回落共享。
  */
+/** 把请求体归约为有界的方法标签（避免任意 method 打爆 Prometheus cardinality）。 */
+function proxyMethodLabel(body: unknown): string {
+  if (Array.isArray(body)) return 'batch';
+  const msg = asRecord(body);
+  const method = typeof msg.method === 'string' ? msg.method : '';
+  if (
+    method === 'initialize' ||
+    method === 'ping' ||
+    method === 'tools/list' ||
+    method === 'tools/call'
+  ) {
+    return method;
+  }
+  return 'other';
+}
+
+function rpcResponseHasError(body: unknown): boolean {
+  if (Array.isArray(body)) {
+    return body.some(
+      (item) =>
+        item !== null &&
+        typeof item === 'object' &&
+        'error' in (item as Record<string, unknown>),
+    );
+  }
+  return (
+    body !== null &&
+    typeof body === 'object' &&
+    'error' in (body as Record<string, unknown>)
+  );
+}
+
 @Injectable()
 export class McpProxyService {
   private readonly logger = new Logger(McpProxyService.name);
@@ -62,20 +95,47 @@ export class McpProxyService {
     body: unknown,
     ctx: McpProxyCallContext,
   ): Promise<{ status: number; body: unknown }> {
-    if (Array.isArray(body)) {
-      const out: JsonRpcResponse[] = [];
-      for (const message of body) {
-        const response = await this.handleOne(message, ctx);
-        if (response) out.push(response);
+    const startedAt = process.hrtime.bigint();
+    const serverId = ctx.serverId || 'unknown';
+    const method = proxyMethodLabel(body);
+    const observe = (outcome: string): void => {
+      const elapsedSec = Number(process.hrtime.bigint() - startedAt) / 1e9;
+      runtimeMetrics.incCounter(
+        'vteam_mcp_proxy_requests_total',
+        'MCP 凭证代理请求次数（按 server/method/outcome）',
+        { server_id: serverId, method, outcome },
+      );
+      runtimeMetrics.observeHistogram(
+        'vteam_mcp_proxy_duration_seconds',
+        'MCP 凭证代理请求耗时（秒）',
+        elapsedSec,
+        { server_id: serverId, method },
+      );
+    };
+    try {
+      if (Array.isArray(body)) {
+        const out: JsonRpcResponse[] = [];
+        for (const message of body) {
+          const response = await this.handleOne(message, ctx);
+          if (response) out.push(response);
+        }
+        const result =
+          out.length > 0
+            ? { status: 200, body: out }
+            : { status: 202, body: { accepted: true } };
+        observe(rpcResponseHasError(result.body) ? 'error' : 'ok');
+        return result;
       }
-      return out.length > 0
-        ? { status: 200, body: out }
+      const response = await this.handleOne(body, ctx);
+      const result = response
+        ? { status: 200, body: response }
         : { status: 202, body: { accepted: true } };
+      observe(rpcResponseHasError(result.body) ? 'error' : 'ok');
+      return result;
+    } catch (err) {
+      observe('exception');
+      throw err;
     }
-    const response = await this.handleOne(body, ctx);
-    return response
-      ? { status: 200, body: response }
-      : { status: 202, body: { accepted: true } };
   }
 
   private async handleOne(
@@ -115,6 +175,16 @@ export class McpProxyService {
       );
     } catch (e) {
       if (e instanceof McpProxyError) {
+        if (
+          e.code === MCP_PROXY_ERRORS.CREDENTIAL_MISSING ||
+          e.code === MCP_PROXY_ERRORS.CREDENTIAL_FORBIDDEN
+        ) {
+          runtimeMetrics.incCounter(
+            'vteam_mcp_proxy_credential_denied_total',
+            'MCP 代理凭证缺失/拒绝次数（按 server 与错误码）',
+            { server_id: ctx.serverId || 'unknown', reason: e.code },
+          );
+        }
         return this.error(id, e.rpcCode, e.message, e.code);
       }
       if (e instanceof HttpException) {

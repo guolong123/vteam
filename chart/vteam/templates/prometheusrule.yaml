@@ -1,0 +1,87 @@
+{{- if .Values.monitoring.alertRules.enabled }}
+# 示例告警规则（Prometheus Operator PrometheusRule）。
+# 依赖 ServiceMonitor 已抓取 server /api/v1/metrics 与 worker /metrics。
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "vteam.fullname" . }}-alerts
+  labels:
+    {{- include "vteam.labels" (dict "context" . "component" "monitoring") | nindent 4 }}
+    {{- with .Values.monitoring.alertRules.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: vteam.rules
+      rules:
+        - alert: VteamWorkerPoolAllOffline
+          expr: |
+            sum by (workspace_id) (vteam_workers{status="online"}) == 0
+            and on(workspace_id) sum by (workspace_id) (vteam_workers) > 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "vteam 工作空间无在线 Worker"
+            description: "某工作空间存在已注册 Worker 但 online 数量为 0（持续 5 分钟）。"
+        - alert: VteamWorkerHighCpu
+          expr: max by (worker_id) (vteam_worker_cpu_usage_ratio) > 0.85
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Worker 节点 CPU 使用率过高"
+            description: "目标 Worker 节点 CPU 使用率持续 10 分钟高于 85%。"
+        - alert: VteamWorkerHighMemory
+          expr: max by (worker_id) (vteam_worker_memory_used_ratio) > 0.9
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Worker 节点内存使用率过高"
+            description: "目标 Worker 节点内存使用率持续 10 分钟高于 90%。"
+        - alert: VteamPermissionDeniedSpike
+          expr: sum by (resource, action) (increase(vteam_permission_denied_total[5m])) > 20
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "RBAC 权限拒绝次数突增"
+            description: "最近 5 分钟某权限点拒绝次数超过 20 次，可能存在越权调用或配置缺失。"
+        - alert: VteamDispatchFailureSpike
+          expr: sum(increase(vteam_dispatch_total{outcome="failed"}[5m])) > 5
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "协作派发失败次数突增"
+            description: "最近 5 分钟 dispatch failed 次数超过 5 次。"
+        - alert: VteamMcpProxyErrorRate
+          expr: |
+            sum(rate(vteam_mcp_proxy_requests_total{outcome="error"}[5m]))
+            / clamp_min(sum(rate(vteam_mcp_proxy_requests_total[5m])), 0.001) > 0.2
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "MCP 代理错误率过高"
+            description: "最近 5 分钟 MCP 代理错误占比超过 20%（持续 10 分钟）。"
+        - alert: VteamWorkerTurnTimeoutRatio
+          expr: |
+            sum(rate(vteam_worker_turns_total{outcome="timeout"}[10m]))
+            / clamp_min(sum(rate(vteam_worker_turns_total[10m])), 0.001) > 0.1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Worker 轮次超时比例过高"
+            description: "最近 10 分钟 Worker 执行轮次中 timeout 占比超过 10%。"
+        - alert: VteamWatchdogSilentFailure
+          expr: sum(increase(vteam_watchdog_events_total{kind="silent_failure"}[10m])) > 0
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: "出现会话静默看门狗判败"
+            description: "最近 10 分钟出现 silent_failure 看门狗判败事件。"
+{{- end }}

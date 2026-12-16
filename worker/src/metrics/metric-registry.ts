@@ -158,6 +158,12 @@ export class MetricRegistry {
   }
 
   /** 设置 gauge / counter 值（counter 用 setCounter 保留单调覆盖；普通 incCounter 用于累加）。 */
+  /** 清空某个指标的所有 series（用于按状态枚举刷新 gauge，避免旧状态残留）。 */
+  resetMetric(name: string): void {
+    this.descOf(name);
+    this.seriesByName.set(name, new Map());
+  }
+
   setGauge(name: string, value: number, labels?: Record<string, string | number | undefined | null>): void {
     const desc = this.descOf(name);
     if (desc.type === 'histogram') {

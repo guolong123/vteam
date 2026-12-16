@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { runtimeMetrics } from './metrics-runtime';
 import {
   PrometheusFamily,
   PrometheusSample,
@@ -47,33 +48,38 @@ function asNumber(value: unknown, fallback = 0): number {
 @Injectable()
 export class ServerMetricsService {
   private readonly logger = new Logger(ServerMetricsService.name);
-  private cachedText: string | null = null;
+  /** 仅缓存 DB 聚合类指标（30s）；进程内埋点计数器每次抓取实时叠加，不受缓存延迟影响。 */
+  private cachedFamilies: PrometheusFamily[] | null = null;
   private cachedAt = 0;
-  private inFlight: Promise<string> | null = null;
+  private inFlight: Promise<PrometheusFamily[]> | null = null;
 
   constructor(private readonly prisma: PrismaService) {}
 
   async getPrometheusText(): Promise<string> {
     const now = Date.now();
-    if (this.cachedText !== null && now - this.cachedAt < CACHE_TTL_MS) {
-      return this.cachedText;
+    let business: PrometheusFamily[];
+    if (this.cachedFamilies !== null && now - this.cachedAt < CACHE_TTL_MS) {
+      business = this.cachedFamilies;
+    } else {
+      if (!this.inFlight) {
+        this.inFlight = this.collect()
+          .then((families) => {
+            this.cachedFamilies = families;
+            this.cachedAt = Date.now();
+            return families;
+          })
+          .finally(() => {
+            this.inFlight = null;
+          });
+      }
+      business = await this.inFlight;
     }
-    if (this.inFlight) return this.inFlight;
-    this.inFlight = this.collect()
-      .then((text) => {
-        this.cachedText = text;
-        this.cachedAt = Date.now();
-        return text;
-      })
-      .finally(() => {
-        this.inFlight = null;
-      });
-    return this.inFlight;
+    return renderPrometheusText([...business, ...runtimeMetrics.toFamilies()]);
   }
 
-  /** 供测试直接验证（绕过缓存时调用 collect 或清缓存）。 */
+  /** 供测试直接验证（绕过缓存时清 DB 聚合缓存）。 */
   clearCache(): void {
-    this.cachedText = null;
+    this.cachedFamilies = null;
     this.cachedAt = 0;
   }
 
@@ -94,7 +100,7 @@ export class ServerMetricsService {
     }
   }
 
-  private async collect(): Promise<string> {
+  private async collect(): Promise<PrometheusFamily[]> {
     const [
       workers,
       taskGroups,
@@ -394,6 +400,6 @@ export class ServerMetricsService {
       ],
     });
 
-    return renderPrometheusText(families);
+    return families;
   }
 }
