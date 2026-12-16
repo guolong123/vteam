@@ -49,7 +49,7 @@ import {
   isLoopbackHost,
   type WorkerDetail,
 } from "../shared";
-import { hasPermission } from "@/lib/permissions";
+import { canManageSpaceResource } from "@/lib/permissions";
 import { ConfirmDialog, UpgradeCommandDialog } from "@/src/components/ui";
 
 const baseFont: CSSProperties = { fontFamily: fontFamily.body };
@@ -360,7 +360,7 @@ export default function WorkerDetailPage() {
      ⚠️ 不要把 `upgradeHint` 也算进去（曾这样做，是 bug）：那是"节点不能自更新"的
      说明，在版本已对齐时同样存在 ⇒ 升级完成后入口永远挂着。
      列表卡片与详情页共用同一判定口径，避免两处漂移。 */
-  const canEdit = hasPermission(user?.permissions, "workers", "edit");
+  const canEdit = canManageSpaceResource(user, "workers", "edit");
   const canSelfUpdate = worker?.canSelfUpdate === true;
   const detailUpdateEntryVisible =
     worker !== undefined && worker.updateAvailable;

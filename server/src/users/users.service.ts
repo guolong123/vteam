@@ -66,7 +66,12 @@ export class UsersService {
    * search 对 username / displayName 做模糊匹配。响应不含 password_hash。
    * 附带所属团队数 _count.teamUserMembers（MOCK-05：真实计数，非前端硬编码 0）。
    */
-  async findAll(page = 1, pageSize?: number, search?: string) {
+  async findAll(
+    page = 1,
+    pageSize?: number,
+    search?: string,
+    allSpaces = false,
+  ) {
     // 与全平台列表端点同一分页口径（common/pagination）；此前是第 4 种手写实现。
     const safePage = normalizePage(page);
     const safePageSize = normalizePageSize(pageSize);
@@ -81,9 +86,11 @@ export class UsersService {
      * 无租户上下文（单测/seed/内部调用）→ 不过滤，保持旧行为。
      */
     const workspaceId = getTenantContext()?.workspaceId;
-    const scope = workspaceId
-      ? { workspaceMembers: { some: { workspaceId } } }
-      : undefined;
+    // allSpaces 仅由 AdminGuard 保护的管理端点传入：平台管理员跨空间盘点用户。
+    const scope =
+      workspaceId && !allSpaces
+        ? { workspaceMembers: { some: { workspaceId } } }
+        : undefined;
 
     const where =
       search || scope

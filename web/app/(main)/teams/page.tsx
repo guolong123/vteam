@@ -13,8 +13,6 @@ import { AgentAvatar, ConfirmDialog, EmptyState, PageWindow, Pagination, Primary
 import { Icon } from "@/src/components/ui/icon";
 import { useReadOnlyView } from "@/hooks/use-read-only-view";
 import {
-  type RoleKey,
-  ROLE_KEYS,
   neutral,
   space,
   radius,
@@ -38,17 +36,6 @@ const PAGE_SIZE = 12;
 // 团队列收窄到 minmax(200px,1.5fr)、数值列对齐用等宽数字（视觉优化清单 AES-09）
 const GRID = "minmax(200px,1.5fr) 80px 150px 90px 90px 120px 190px";
 
-function toAvatarRole(role: string | null | undefined): RoleKey {
-  return role && (ROLE_KEYS as readonly string[]).includes(role) ? (role as RoleKey) : "developer";
-}
-
-function statusLabel(status: string | null | undefined): string {
-  const map: Record<string, string> = {
-    pending: "待开始", in_progress: "进行中", blocked: "阻塞", pending_review: "待验收", completed: "已完成", archived: "已归档",
-  };
-  return status ? map[status] ?? status : "空闲";
-}
-
 export default function TeamsPage() {
   const router = useRouter();
   const readOnlyView = useReadOnlyView();
@@ -56,9 +43,6 @@ export default function TeamsPage() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [page, setPage] = useState(1);
-  const [selected, setSelected] = useState<TeamDto | null>(null);
-  const [form, setForm] = useState({ name: "", description: "", reuseSession: true, mainAgentMemberId: "" });
-  const [error, setError] = useState<string | null>(null);
   /** 待确认删除的团队（普通删除确认框）。 */
   const [deleteTarget, setDeleteTarget] = useState<TeamDto | null>(null);
   /** 有执行中任务 → 二次确认强制删除的目标团队。 */
@@ -81,22 +65,6 @@ export default function TeamsPage() {
   const total = teamsQuery.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
-  const updateMutation = useMutation({
-    mutationFn: () =>
-      teamsApi.update(selected!.id, {
-        name: form.name.trim(),
-        description: form.description.trim() || null,
-        reuseSession: form.reuseSession,
-        mainAgentMemberId: form.mainAgentMemberId || null,
-        version: selected!.version,
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["teams"] });
-      setSelected(null);
-    },
-    onError: (err) => setError(isApiError(err) ? err.message : "保存失败"),
-  });
-
   /**
    * 删除团队：202 语义两段式。
    * 1) 先不带 force 调用；若团队有执行中任务（in_progress/blocked）服务端回 409
@@ -111,7 +79,6 @@ export default function TeamsPage() {
       queryClient.invalidateQueries({ queryKey: ["teams"] });
       setDeleteTarget(null);
       setForceTarget(null);
-      setSelected(null);
     },
     onError: (err) => {
       // 执行中任务 → 转成强制删除二次确认（而不是把错误抛给用户）
@@ -119,22 +86,10 @@ export default function TeamsPage() {
         setForceTarget(deleteTarget);
         return;
       }
-      setError(isApiError(err) ? err.message : "删除失败");
       setDeleteTarget(null);
       setForceTarget(null);
     },
   });
-
-  const openTeam = (team: TeamDto) => {
-    setSelected(team);
-    setError(null);
-    setForm({
-      name: team.name,
-      description: team.description ?? "",
-      reuseSession: team.reuseSession,
-      mainAgentMemberId: team.mainAgentMemberId ?? "",
-    });
-  };
 
   return (
     <PageWindow testId="teams-list-root" maxWidth={layout.wide} gap={space.md} fill style={{ position: "relative" }}>
@@ -209,7 +164,7 @@ export default function TeamsPage() {
           {items.map((team) => {
             const mainSeat = team.members.find((m) => m.id === team.mainAgentMemberId);
             return (
-              <div key={team.id} data-testid="team-row" data-team-id={team.id} onClick={() => openTeam(team)} className="table-row" style={{ display: "grid", gridTemplateColumns: GRID, gap: space.sm, padding: `${space.sm + 2}px ${space.md}px`, alignItems: "center", borderBottom: `1px solid ${neutral[100]}`, cursor: "pointer", minHeight: 56 }}>
+              <div key={team.id} data-testid="team-row" data-team-id={team.id} onClick={() => router.push(`/teams/${team.id}`)} className="table-row" style={{ display: "grid", gridTemplateColumns: GRID, gap: space.sm, padding: `${space.sm + 2}px ${space.md}px`, alignItems: "center", borderBottom: `1px solid ${neutral[100]}`, cursor: "pointer", minHeight: 56 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: space.sm, minWidth: 0 }}>
                   <AgentAvatar role="product" size="md" shape="square" dot={false} initials={team.name.slice(0, 1)} style={{ backgroundImage: "linear-gradient(135deg, var(--color-brand-fill-hover), var(--color-brand-fill))", color: "#FFF", border: "none" }} />
                   <div style={{ minWidth: 0 }}>
@@ -231,14 +186,14 @@ export default function TeamsPage() {
                   </RowAction>
                   <RowAction
                     tone="accent"
-                    onClick={(e) => { e.stopPropagation(); openTeam(team); }}
+                    onClick={(e) => { e.stopPropagation(); router.push(`/teams/${team.id}`); }}
                   >
                     编辑
                   </RowAction>
                   <RowAction
                     tone="danger"
                     testid="team-row-delete"
-                    onClick={(e) => { e.stopPropagation(); setError(null); setDeleteTarget(team); }}
+                    onClick={(e) => { e.stopPropagation(); setDeleteTarget(team); }}
                   >
                     删除
                   </RowAction>
@@ -283,60 +238,6 @@ export default function TeamsPage() {
           {totalPages > 1 && <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />}
         </div>
       </div>
-
-      {selected && (
-        <div style={{ position: "absolute", inset: 0, backgroundColor: "rgba(15,23,42,0.32)", display: "flex", justifyContent: "flex-end", zIndex: 40 }}>
-          <div style={{ width: 520, height: "100%", display: "flex", flexDirection: "column", backgroundColor: "var(--color-surface)", boxShadow: shadow.lg }}>
-            <div style={{ padding: `${space.lg}px ${space.xl}px ${space.md}px`, borderBottom: `1px solid ${neutral[100]}`, display: "flex", alignItems: "flex-start" }}>
-              <div>
-                <div style={{ fontSize: fontSize.lg, fontWeight: 700, color: neutral[900] }}>团队详情</div>
-                <div style={{ fontSize: fontSize.xs, color: neutral[500], marginTop: 4 }}>v{selected.version}</div>
-              </div>
-              <span style={{ flex: 1 }} />
-              <button type="button" onClick={() => setSelected(null)} style={{ border: "none", background: "none", fontSize: 20, color: neutral[500], cursor: "pointer" }}>×</button>
-            </div>
-            <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: space.xl, display: "flex", flexDirection: "column", gap: space.lg }}>
-              <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>团队名称</span>
-                <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} style={{ padding: `${space.sm}px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", fontSize: fontSize.sm, color: neutral[800], fontFamily: fontFamily.body }} />
-              </label>
-              <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>描述</span>
-                <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={3} style={{ padding: `${space.sm}px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", fontSize: fontSize.sm, color: neutral[800], fontFamily: fontFamily.body, resize: "vertical" }} />
-              </label>
-              <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>主 Agent</span>
-                <select value={form.mainAgentMemberId} onChange={(e) => setForm({ ...form, mainAgentMemberId: e.target.value })} style={{ padding: `${space.sm}px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", fontSize: fontSize.sm, color: neutral[800], fontFamily: fontFamily.body }}>
-                  <option value="">未指定</option>
-                  {selected.members.map((m) => <option key={m.id} value={m.id}>{m.member?.name ?? m.alias}</option>)}
-                </select>
-              </label>
-              <label style={{ display: "flex", alignItems: "center", gap: space.sm, fontSize: fontSize.sm, color: neutral[700] }}>
-                <input type="checkbox" checked={form.reuseSession} onChange={(e) => setForm({ ...form, reuseSession: e.target.checked })} />
-                会话复用（任务完成后保留会话）
-              </label>
-              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>成员 · {selected.members.length}</span>
-                {selected.members.map((m) => (
-                  <div key={m.id} style={{ display: "flex", alignItems: "center", gap: space.sm, padding: `${space.sm}px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}` }}>
-                    <AgentAvatar role={toAvatarRole(m.member?.defaultRoleId ? null : null)} size="sm" />
-                    <span style={{ flex: 1, fontSize: fontSize.sm, color: neutral[700] }}>{m.member?.name ?? m.alias}</span>
-                    <span style={{ fontSize: 12, color: neutral[500] }}>#{m.seq}</span>
-                  </div>
-                ))}
-              </div>
-              <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>当前状态：{statusLabel(selected.currentTaskStatus)} · 活跃任务 {selected.activeTaskCount ?? 0}</div>
-              {error && <div style={{ fontSize: fontSize.xs, color: "var(--color-danger-text)" }}>{error}</div>}
-            </div>
-            <div style={{ padding: `${space.md}px ${space.xl}px`, borderTop: `1px solid ${neutral[100]}`, display: "flex", alignItems: "center", gap: space.sm }}>
-              <button type="button" onClick={() => router.push(`/teams/${selected.id}`)} style={{ border: "none", background: "none", color: "var(--color-accent-text)", fontSize: fontSize.xs, cursor: "pointer", fontFamily: fontFamily.body }}>完整管理 →</button>
-              <span style={{ flex: 1 }} />
-              <button type="button" onClick={() => setSelected(null)} style={{ padding: `${space.sm}px ${space.lg}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", color: neutral[600], fontSize: fontSize.sm, cursor: "pointer", fontFamily: fontFamily.body }}>取消</button>
-              <button type="button" disabled={updateMutation.isPending} onClick={() => updateMutation.mutate()} style={{ padding: `${space.sm}px ${space.lg}px`, borderRadius: radius.md, border: "none", backgroundColor: "var(--color-primary)", color: "#FFF", fontSize: fontSize.sm, fontWeight: 600, cursor: "pointer", fontFamily: fontFamily.body }}>{updateMutation.isPending ? "保存中…" : "保存修改"}</button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* 删除团队：普通确认（无执行中任务时一次删掉；有执行中任务则由 onError 转强制确认框） */}
       <ConfirmDialog

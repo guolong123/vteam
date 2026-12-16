@@ -74,3 +74,23 @@ export function canManageCurrentSpace(
 ): boolean {
   return isPlatformAdmin(user?.permissions) || isWorkspaceManager(user);
 }
+
+/**
+ * 空间级资源的写权限判定（前端展示口径，对齐后端 PermissionGuard）：
+ *
+ * 1. 平台管理员 → 放行；
+ * 2. 当前空间 owner/admin → 放行（后端对非平台级资源有空间管理员兜底）；
+ * 3. 否则按角色权限矩阵精确判定（自定义角色）。
+ *
+ * 平台级资源（用户/角色/统计/系统设置）不要用它，继续用 isPlatformAdmin。
+ */
+export function canManageSpaceResource(
+  user: SpaceAwareUser | null | undefined,
+  resource: string,
+  action = "view",
+): boolean {
+  if (!user) return false;
+  if (isPlatformAdmin(user.permissions)) return true;
+  if (isWorkspaceManager(user)) return true;
+  return hasPermission(user.permissions, resource, action);
+}

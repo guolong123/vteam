@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { isApiError } from "@/lib/errors";
 import { useAuthStore } from "@/lib/stores/authStore";
+import { canManageCurrentSpace } from "@/lib/permissions";
 import { ConfirmDialog, EmptyState, PrimaryButton, RowAction, SegmentedTabs } from "@/src/components/ui";
 import { neutral, space, radius, fontSize, fontFamily, shadow, layout } from "@/src/theme/tokens";
 import type {
@@ -438,7 +439,7 @@ function CredentialModal({ state, submitting, error, onClose, onSubmit }: Creden
 
 export default function GitReposPage() {
   const user = useAuthStore((s) => s.user);
-  const isAdmin = user?.roleName === "admin";
+  const isAdmin = canManageCurrentSpace(user);
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<"repos" | "credentials">("repos");
   const [repoModal, setRepoModal] = useState<{ mode: "create" } | { mode: "edit"; repo: GitRepoView } | null>(null);

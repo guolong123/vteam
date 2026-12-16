@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { isApiError } from "@/lib/errors";
 import { useAuthStore } from "@/lib/stores/authStore";
+import { hasPermission } from "@/lib/permissions";
 import { teamsApi, type TeamDto } from "@/src/api/teams";
 import { fetchAllAvailableModels } from "@/src/api/models";
 import { useSSE } from "@/hooks/use-sse";
@@ -1217,12 +1218,16 @@ function TeamSubTabs({
   onToggleManagedMode,
   subTab: controlledSubTab,
   onSubTabChange,
+  organizeMode,
+  onOrganizeModeChange,
 }: {
   team: any;
   task?: any;
   onToggleManagedMode: (v: boolean) => void;
   subTab?: TeamSubTab;
   onSubTabChange?: (t: TeamSubTab) => void;
+  organizeMode?: boolean;
+  onOrganizeModeChange?: (next: boolean) => void;
 }) {
   const [innerSubTab, setInnerSubTab] = useState<TeamSubTab>("overview");
   const subTab = controlledSubTab ?? innerSubTab;
@@ -1593,6 +1598,64 @@ function TeamSubTabs({
                   />
                 </button>
               </div>
+              {onOrganizeModeChange && (
+                <div
+                  data-testid="team-settings-organize"
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: space.sm,
+                    padding: `${space.xs}px 0`,
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div
+                      style={{
+                        fontSize: fontSize.sm,
+                        fontWeight: 600,
+                        color: neutral[700],
+                      }}
+                    >
+                      消息清理
+                    </div>
+                    <div
+                      style={{
+                        fontSize: fontSize.xs,
+                        color: neutral[400],
+                        lineHeight: 1.5,
+                      }}
+                    >
+                      进入清理模式后可勾选并物理删除群聊消息（不可恢复）
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onOrganizeModeChange(!organizeMode)}
+                    style={{
+                      padding: `${space.xs}px ${space.md}px`,
+                      borderRadius: radius.pill,
+                      border: `1px solid ${
+                        organizeMode
+                          ? "var(--color-danger-text)"
+                          : neutral[200]
+                      }`,
+                      backgroundColor: organizeMode
+                        ? "var(--color-danger-soft)"
+                        : "var(--color-surface)",
+                      color: organizeMode
+                        ? "var(--color-danger-text)"
+                        : neutral[600],
+                      cursor: "pointer",
+                      fontSize: fontSize.xs,
+                      fontFamily: fontFamily.body,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {organizeMode ? "退出清理" : "清理消息"}
+                  </button>
+                </div>
+              )}
               {settingError && (
                 <div
                   role="alert"
@@ -2867,6 +2930,8 @@ export function TaskRightTabs({
   selectedTaskId,
   onSelectTask,
   onOpenTaskDetail,
+  organizeMode,
+  onOrganizeModeChange,
 }: {
   team: any;
   task: any;
@@ -2884,6 +2949,8 @@ export function TaskRightTabs({
   selectedTaskId?: string | null;
   onSelectTask?: (taskId: string) => void;
   onOpenTaskDetail?: (taskId: string) => void;
+  organizeMode?: boolean;
+  onOrganizeModeChange?: (next: boolean) => void;
 }) {
   const hasTask = !!task;
   const userPickedTabRef = React.useRef(false);
@@ -2989,6 +3056,8 @@ export function TaskRightTabs({
             onToggleManagedMode={onToggleManagedMode}
             subTab={teamSubTab}
             onSubTabChange={setTeamSubTab}
+            organizeMode={organizeMode}
+            onOrganizeModeChange={onOrganizeModeChange}
           />
         )}
         {activeMainTab === "task" && hasTask && (
@@ -3032,26 +3101,36 @@ function TeamRuntimeConfig({ team }: { team: any }) {
       ),
     enabled: !!team?.id,
   });
-  const usersQuery = useQuery({
-    queryKey: ["workspace-users"],
-    queryFn: () =>
-      api.get<{
-        items: Array<{
-          id: string;
-          username: string;
-          displayName: string;
-          enabled: boolean;
-        }>;
-      }>("/users", { query: { page: 1, pageSize: 200 } }),
-    enabled: !!team?.id,
-    staleTime: 60_000,
-  });
+  const user = useAuthStore((st) => st.user);
+  const canEditTeam = hasPermission(user?.permissions, "teams", "edit");
+  const selfId = user?.id ?? "";
+  const teamUsers = (team.userMembers ?? []) as Array<{
+    userId: string;
+    role: string;
+    user?: {
+      username: string;
+      displayName: string;
+      enabled: boolean;
+    } | null;
+  }>;
+  const userLabel = (m: (typeof teamUsers)[number]) =>
+    m.user?.displayName || m.user?.username || m.userId;
+  const selfIsMember = teamUsers.some((m) => m.userId === selfId);
+
   const save = useMutation({
     mutationFn: (payload: {
       defaultModelId?: string | null;
       preferredWorkerId?: string | null;
       mcpIdentityUserId?: string | null;
     }) => teamsApi.update(team.id, payload),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["team", team.id] });
+      qc.invalidateQueries({ queryKey: ["teams"] });
+    },
+  });
+  const saveSelf = useMutation({
+    mutationFn: (userId: string | null) =>
+      teamsApi.updateMcpIdentity(team.id, userId),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["team", team.id] });
       qc.invalidateQueries({ queryKey: ["teams"] });
@@ -3120,15 +3199,21 @@ function TeamRuntimeConfig({ team }: { team: any }) {
         <SearchableSelect
           testId="team-mcp-identity"
           value={team.mcpIdentityUserId ?? ""}
-          onChange={(v) => save.mutate({ mcpIdentityUserId: v || null })}
+          onChange={(v) =>
+            canEditTeam
+              ? save.mutate({ mcpIdentityUserId: v || null })
+              : saveSelf.mutate(v || null)
+          }
           placeholder="不固定（按调用者解析）"
           searchPlaceholder="搜索团队成员"
           options={[
-            { value: "", label: "不固定（按调用者解析）" },
+            ...(!canEditTeam &&
+            team.mcpIdentityUserId &&
+            team.mcpIdentityUserId !== selfId
+              ? []
+              : [{ value: "", label: "不固定（按调用者解析）" }]),
             ...(team.mcpIdentityUserId &&
-            !(usersQuery.data?.items ?? []).some(
-              (u) => u.id === team.mcpIdentityUserId,
-            )
+            !teamUsers.some((m) => m.userId === team.mcpIdentityUserId)
               ? [
                   {
                     value: team.mcpIdentityUserId,
@@ -3136,27 +3221,56 @@ function TeamRuntimeConfig({ team }: { team: any }) {
                   },
                 ]
               : []),
-            ...(usersQuery.data?.items ?? [])
-              .filter((u) =>
-                (team.userMembers ?? []).some(
-                  (m: { userId: string }) => m.userId === u.id,
-                ),
-              )
-              .map((u) => ({
-                value: u.id,
-                label: u.displayName || u.username,
-                keywords: `${u.username} ${u.displayName}`,
-              })),
+            ...(canEditTeam
+              ? teamUsers.map((m) => ({
+                  value: m.userId,
+                  label: userLabel(m),
+                  keywords: `${m.user?.username ?? ""} ${userLabel(m)}`,
+                }))
+              : teamUsers
+                  .filter((m) => m.userId === selfId)
+                  .map((m) => ({
+                    value: m.userId,
+                    label: `${userLabel(m)}（我）`,
+                  }))),
+            ...(!canEditTeam &&
+            team.mcpIdentityUserId &&
+            team.mcpIdentityUserId !== selfId &&
+            teamUsers.some((m) => m.userId === team.mcpIdentityUserId)
+              ? [
+                  {
+                    value: team.mcpIdentityUserId,
+                    label: `${userLabel(
+                      teamUsers.find(
+                        (m) => m.userId === team.mcpIdentityUserId,
+                      )!,
+                    )}（当前）`,
+                  },
+                ]
+              : []),
           ]}
         />
+        {!canEditTeam && (
+          <span style={{ fontSize: 9, color: neutral[400] }}>
+            {selfIsMember
+              ? "你可以把自己设为固定身份；其他配置需团队管理员。"
+              : "只有团队成员才能设为固定身份。"}
+          </span>
+        )}
       </label>
-      {save.isError && (
+      {(save.isError || saveSelf.isError) && (
         <span style={{ fontSize: 10, color: "var(--color-danger-text)" }}>
-          {isApiError(save.error) ? save.error.message : "保存失败"}
+          {isApiError(save.error ?? saveSelf.error)
+            ? (save.error ?? saveSelf.error)!.message
+            : "保存失败"}
         </span>
       )}
       <span style={{ fontSize: 9, color: neutral[400] }}>
-        {save.isPending ? "保存中…" : "修改自动保存"}
+        {save.isPending || saveSelf.isPending
+          ? "保存中…"
+          : canEditTeam
+            ? "修改自动保存"
+            : "成员可自助设置自己的固定身份"}
       </span>
     </div>
   );

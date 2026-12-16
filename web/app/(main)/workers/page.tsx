@@ -33,7 +33,7 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { isApiError } from "@/lib/errors";
-import { hasPermission } from "@/lib/permissions";
+import { canManageSpaceResource } from "@/lib/permissions";
 import { useAuthStore } from "@/lib/stores/authStore";
 import {
   ConfirmDialog,
@@ -904,9 +904,9 @@ export default function WorkersPage() {
   });
 
   /* UX-01：重启/下线操作权限（对齐后端 PermissionGuard workers.edit） */
-  const canEditWorker = hasPermission(user?.permissions, "workers", "edit");
+  const canEditWorker = canManageSpaceResource(user, "workers", "edit");
   /* 删除权限（对齐后端 PermissionGuard workers.delete；admin all:true 放行） */
-  const canDeleteWorker = hasPermission(user?.permissions, "workers", "delete");
+  const canDeleteWorker = canManageSpaceResource(user, "workers", "delete");
 
   /* 操作中的 worker（防并发：同一卡片任一操作 busy 时全部按钮均禁用） */
   const [busyWorker, setBusyWorker] = useState<{

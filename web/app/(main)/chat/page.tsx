@@ -14,6 +14,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { useRealtimeEvents } from "@/hooks/use-realtime";
 import { api } from "@/lib/api";
 import { isApiError } from "@/lib/errors";
@@ -39,6 +40,7 @@ import {
   resolveMemberPresence,
   PRESENCE_COLOR,
   type MemberPresence,
+  type MemberSessionLike,
 } from "@/lib/member-presence";
 import { TeamSessionView } from "@/src/features/team-session/TeamSessionView";
 import {
@@ -84,25 +86,8 @@ function toRoleKey(key: string | null | undefined): RoleKey {
     : "developer";
 }
 
-/**
- * 顶部头像组的展示优先级：执行中(0) < 有新输出(1) < 空闲(2)。
- * 让「谁在干活」尽量排在可见的前 5 位（见 group-header-avatars 注释）。
- */
-function headerPresenceRank(seat: {
-  sessionStatus?: {
-    busyState?: string;
-    lastTurnOutcome?: string | null;
-  } | null;
-}): number {
-  const status = seat.sessionStatus;
-  if (!status) return 2;
-  if (status.busyState === "running") return 0;
-  return status.lastTurnOutcome ? 1 : 2;
-}
-
 function ChatPageContent() {
   const user = useAuthStore((s) => s.user);
-  const isAdmin = user?.roleName === "admin";
   const router = useRouter();
   const searchParams = useSearchParams();
   const selected = searchParams.get("c") ?? "";
@@ -127,15 +112,12 @@ function ChatPageContent() {
   );
   const [filterMemberId, setFilterMemberId] = useState<string | null>(null);
   const compactHeight = useChatCompact(900);
-  /** 右栏视图：full = 旧完整任务面板（默认，保留全部既有功能）；compact = 原型三 Tab。 */
-  const [rightPanelMode, setRightPanelMode] = useState<"full" | "compact">(
-    "full",
-  );
+  /** 右栏固定为完整任务面板；精简模式入口已下线（保留类型/分支兼容旧链接）。 */
+  const [rightPanelMode] = useState<"full" | "compact">("full");
   const [showNewGroup, setShowNewGroup] = useState(false);
   const [groupName, setGroupName] = useState("");
   const [groupMemberIds, setGroupMemberIds] = useState<string[]>([]);
   const [groupError, setGroupError] = useState<string | null>(null);
-  const [showMembersDrawer, setShowMembersDrawer] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
   /**
    * 会话列表（左栏）：可拖拽调宽 + 可收起（2026-11-18 小屏适配）。
@@ -246,6 +228,18 @@ function ChatPageContent() {
      */
     refetchInterval: 5000,
   });
+  /** 当前空间在线 Worker：无节点时给出明确提示（消息可发，但 Agent 不会执行）。 */
+  const chatWorkersQuery = useQuery({
+    queryKey: ["workers", "chat-no-worker"],
+    queryFn: () => api.get<Array<{ id: string; status: string }>>("/workers"),
+    enabled: isGroup && !!teamId,
+    staleTime: 30_000,
+  });
+  const noOnlineWorker =
+    isGroup &&
+    chatWorkersQuery.isSuccess &&
+    !(chatWorkersQuery.data ?? []).some((w) => w.status !== "offline");
+
   const memberQuery = useQuery({
     queryKey: ["member", memberId],
     queryFn: () => membersApi.get(memberId),
@@ -400,16 +394,6 @@ function ChatPageContent() {
           ? "已重置该成员的全局会话，下一轮将开新引擎会话（消息/记忆保留）"
           : "该成员尚未建立会话",
       );
-    },
-    onError: (err) => setDmNotice(errorText(err)),
-  });
-
-  const resetMemberSessionMutation = useMutation({
-    mutationFn: (memberId: string) => membersApi.resetSession(memberId),
-    onSuccess: (_r, memberId) => {
-      setDmNotice(null);
-      queryClient.invalidateQueries({ queryKey: ["members"] });
-      queryClient.invalidateQueries({ queryKey: ["member", memberId] });
     },
     onError: (err) => setDmNotice(errorText(err)),
   });
@@ -943,130 +927,14 @@ function ChatPageContent() {
                 gap: space.sm,
               }}
             >
-              <AgentAvatar
-                role="product"
-                size={compactHeight ? "sm" : "md"}
-                shape="square"
-                dot={false}
-                initials={title.slice(0, 1)}
-                style={groupAvatarPalette(title)}
+              <GroupMemberSwitcher
+                team={team}
+                memberById={memberById}
+                roleKeyById={roleKeyById}
+                filterMemberId={filterMemberId}
+                onFilterChange={setFilterMemberId}
+                compactHeight={compactHeight}
               />
-              <div style={{ minWidth: 0 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <span
-                    style={{
-                      fontSize: fontSize.md,
-                      fontWeight: 700,
-                      color: neutral[900],
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    {title}
-                  </span>
-                  {(() => {
-                    const running = teamTasks.find(
-                      (t) =>
-                        t.status === "in_progress" || t.status === "blocked",
-                    );
-                    if (!running) return null;
-                    return (
-                      <span
-                        style={{
-                          fontSize: 12,
-                          fontWeight: 700,
-                          color:
-                            running.status === "blocked"
-                              ? "var(--color-danger-text)"
-                              : "var(--color-accent-text)",
-                          backgroundColor:
-                            running.status === "blocked"
-                              ? "var(--color-danger-soft)"
-                              : "var(--color-accent-soft)",
-                          border: `1px solid ${running.status === "blocked" ? "rgba(239,68,68,0.25)" : "color-mix(in srgb, var(--color-primary) 22%, transparent)"}`,
-                          borderRadius: radius.pill,
-                          padding: "1px 8px",
-                        }}
-                      >
-                        {running.status === "blocked" ? "阻塞中" : "进行中"}
-                      </span>
-                    );
-                  })()}
-                </div>
-                <div
-                  style={{
-                    display: compactHeight ? "none" : undefined,
-                    fontSize: fontSize.xs,
-                    color: neutral[500],
-                    whiteSpace: "nowrap",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                  }}
-                >
-                  群聊 · {team?.members.length ?? active?.memberCount ?? 0}{" "}
-                  个成员 · 仅被 @ 的成员会收到消息
-                </div>
-              </div>
-              <span style={{ flex: 1 }} />
-              <div
-                data-testid="group-header-avatars"
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: -4,
-                  marginRight: space.sm,
-                }}
-              >
-                {/*
-                  只展示前 5 个席位，但**按工作状态优先排序**：否则正在执行的成员一旦排在
-                  第 6 位以后就不会出现在顶部头像组，用户看不到他头像上的黄点。
-                  （成员切换条仍完整列出全部成员。）
-                */}
-                {[...(team?.members ?? [])]
-                  .sort((a, b) => headerPresenceRank(a) - headerPresenceRank(b))
-                  .slice(0, 5)
-                  .map((seat) => {
-                    const presence = resolveMemberPresence(
-                      seat.sessionStatus,
-                      memberById.get(seat.memberId ?? "")?.session ?? null,
-                    );
-                    return (
-                      <span
-                        key={seat.id}
-                        style={{
-                          marginLeft: -6,
-                          position: "relative",
-                          display: "inline-flex",
-                        }}
-                        title={`${seat.alias ?? seat.member?.name ?? "成员"}${seat.member?.name && seat.alias ? `（${seat.member.name}）` : ""} · ${presence.label}`}
-                      >
-                        <AgentAvatar
-                          role={toRoleKey(
-                            roleKeyById.get(seat.roleId ?? "") ?? null,
-                          )}
-                          size="sm"
-                        />
-                        {presence.tone !== "idle" && (
-                          <span
-                            data-testid={`group-header-presence-${presence.tone}`}
-                            aria-label={presence.label}
-                            style={{
-                              position: "absolute",
-                              right: -1,
-                              top: -1,
-                              width: 8,
-                              height: 8,
-                              borderRadius: "50%",
-                              backgroundColor: PRESENCE_COLOR[presence.tone],
-                              border: "1.5px solid #FFF",
-                            }}
-                          />
-                        )}
-                      </span>
-                    );
-                  })}
-              </div>
               {compactHeight && busySeats.length > 0 && (
                 <span
                   data-testid="group-busy-banner"
@@ -1094,241 +962,7 @@ function ChatPageContent() {
                   {busySeats.length} 执行中
                 </span>
               )}
-              {isAdmin && isGroup && (
-                <button
-                  type="button"
-                  data-testid="team-session-organize"
-                  title="进入消息清理模式（物理删除，不可恢复）"
-                  aria-pressed={organizing}
-                  onClick={() => setOrganizing((v) => !v)}
-                  style={{
-                    fontSize: fontSize.xs,
-                    color: organizing
-                      ? "var(--color-danger-text)"
-                      : neutral[600],
-                    border: `1px solid ${organizing ? "color-mix(in srgb, var(--color-danger-text) 45%, transparent)" : neutral[200]}`,
-                    borderRadius: radius.md,
-                    padding: compactHeight ? "2px 8px" : "3px 10px",
-                    background: organizing
-                      ? "var(--color-danger-soft)"
-                      : "var(--color-surface)",
-                    cursor: "pointer",
-                    fontFamily: fontFamily.body,
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  {organizing ? "退出清理" : "清理消息"}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() =>
-                  setRightPanelMode((v) => (v === "full" ? "compact" : "full"))
-                }
-                style={{
-                  fontSize: fontSize.xs,
-                  color: neutral[600],
-                  border: `1px solid ${neutral[200]}`,
-                  borderRadius: radius.md,
-                  padding: compactHeight ? "2px 8px" : "3px 10px",
-                  background: "var(--color-surface)",
-                  cursor: "pointer",
-                  fontFamily: fontFamily.body,
-                }}
-              >
-                {rightPanelMode === "full" ? "精简面板" : "完整面板"}
-              </button>
-              <button
-                type="button"
-                data-testid="group-settings-button"
-                onClick={() => setShowMembersDrawer(true)}
-                style={{
-                  fontSize: fontSize.xs,
-                  color: "var(--color-accent-text)",
-                  border: `1px solid ${neutral[200]}`,
-                  borderRadius: radius.md,
-                  padding: "3px 10px",
-                  background: "var(--color-surface)",
-                  cursor: "pointer",
-                  fontFamily: fontFamily.body,
-                }}
-              >
-                群设置
-              </button>
             </header>
-
-            {/*
-              成员切换条间距：原来 gap=12 / 上下 padding=8，头像+名字挤在一起（用户反馈
-              「太拥挤，右边还有很多空间」）。改为 gap=22 且加大上下留白，名字列也放宽，
-              让每个成员成为一个呼吸感更强的最小单元；仍保留横向滚动以容纳多成员。
-            */}
-            <div
-              data-testid="group-member-switcher"
-              style={{
-                display: "flex",
-                alignItems: compactHeight ? "center" : "flex-start",
-                gap: compactHeight ? 12 : 22,
-                padding: compactHeight
-                  ? `${space.sm}px ${space.lg}px`
-                  : `${space.md}px ${space.xl}px`,
-                borderBottom: `1px solid ${neutral[100]}`,
-                backgroundColor: "var(--color-surface)",
-                overflowX: "auto",
-              }}
-            >
-              <span
-                style={{
-                  display: compactHeight ? "none" : undefined,
-                  fontSize: 12,
-                  color: neutral[500],
-                  whiteSpace: "nowrap",
-                  alignSelf: "center",
-                  letterSpacing: "0.02em",
-                }}
-              >
-                成员切换
-              </span>
-              <button
-                type="button"
-                onClick={() => setFilterMemberId(null)}
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  gap: 2,
-                  border: "none",
-                  background: "none",
-                  cursor: "pointer",
-                  padding: 0,
-                  fontFamily: fontFamily.body,
-                }}
-              >
-                <span
-                  style={{
-                    width: 28,
-                    height: 28,
-                    borderRadius: "50%",
-                    backgroundColor: !filterMemberId
-                      ? "var(--color-brand-fill)"
-                      : neutral[100],
-                    color: !filterMemberId ? "#FFF" : neutral[500],
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    fontSize: 12,
-                    fontWeight: 700,
-                  }}
-                >
-                  全
-                </span>
-                <span
-                  style={{
-                    display: compactHeight ? "none" : undefined,
-                    fontSize: 12,
-                    color: !filterMemberId
-                      ? "var(--color-accent-text)"
-                      : neutral[500],
-                    fontWeight: !filterMemberId ? 700 : 400,
-                  }}
-                >
-                  全部
-                </span>
-              </button>
-              {(team?.members ?? []).map((seat) => {
-                const memberId = seat.memberId ?? "";
-                const roleKey = toRoleKey(
-                  roleKeyById.get(seat.roleId ?? "") ?? null,
-                );
-                const memberSession = memberById.get(memberId)?.session ?? null;
-                // 席位维度状态是主来源（老席位 memberId 为 null，成员库查不到也能显示）；
-                // 成员库状态作为补充（跨群忙碌提示）。
-                const presence = resolveMemberPresence(
-                  seat.sessionStatus,
-                  memberSession,
-                  memberSession?.currentTeamId &&
-                    memberSession.currentTeamId !== team?.id
-                    ? "正在其他群执行"
-                    : "正在执行",
-                );
-                const selected = filterMemberId === seat.id;
-                return (
-                  <button
-                    key={seat.id}
-                    type="button"
-                    data-testid="group-member-chip"
-                    data-presence={presence.tone}
-                    aria-label={`${seat.alias ?? seat.member?.name ?? "成员"} · ${presence.label}`}
-                    title={`${seat.alias ?? seat.member?.name ?? "成员"}${seat.member?.name && seat.alias ? `（${seat.member.name}）` : ""} · ${presence.label}`}
-                    onClick={() => setFilterMemberId(selected ? null : seat.id)}
-                    style={{
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "center",
-                      gap: 2,
-                      border: "none",
-                      background: "none",
-                      cursor: "pointer",
-                      padding: 0,
-                      fontFamily: fontFamily.body,
-                      opacity: 1,
-                    }}
-                  >
-                    <span style={{ position: "relative" }}>
-                      <AgentAvatar role={roleKey} size="sm" />
-                      {presence.tone !== "idle" && (
-                        <span
-                          data-testid={`group-member-presence-${presence.tone}`}
-                          aria-label={presence.label}
-                          title={presence.label}
-                          style={{
-                            position: "absolute",
-                            right: -1,
-                            top: -1,
-                            width: 8,
-                            height: 8,
-                            borderRadius: "50%",
-                            backgroundColor: PRESENCE_COLOR[presence.tone],
-                            border: "1.5px solid #FFF",
-                            boxShadow:
-                              presence.tone === "running"
-                                ? `0 0 0 2px ${PRESENCE_COLOR.running}44`
-                                : undefined,
-                          }}
-                        />
-                      )}
-                    </span>
-                    <span
-                      style={{
-                        display: compactHeight ? "none" : undefined,
-                        fontSize: 12,
-                        color: selected
-                          ? "var(--color-accent-text)"
-                          : neutral[500],
-                        fontWeight: selected ? 700 : 400,
-                        maxWidth: 132,
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {memberChipLabel(seat)}
-                    </span>
-                  </button>
-                );
-              })}
-              <span
-                style={{
-                  display: compactHeight ? "none" : undefined,
-                  marginLeft: "auto",
-                  fontSize: 12,
-                  color: neutral[500],
-                  whiteSpace: "nowrap",
-                }}
-              >
-                <span style={{ color: PRESENCE_COLOR.running }}>●</span> 执行中
-                · <span style={{ color: PRESENCE_COLOR.done }}>●</span> 有新输出
-              </span>
-            </div>
 
             {!compactHeight && busySeats.length > 0 && (
               <div
@@ -1806,6 +1440,31 @@ function ChatPageContent() {
                 padding: `${space.sm}px ${space.lg}px ${space.md}px`,
               }}
             >
+              {noOnlineWorker && (
+                <div
+                  data-testid="chat-no-worker-hint"
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: space.sm,
+                    marginBottom: 6,
+                    padding: `${space.sm}px ${space.md}px`,
+                    borderRadius: radius.md,
+                    backgroundColor: "var(--color-warn-bg)",
+                    border: "1px solid rgba(245,158,11,0.28)",
+                    color: "var(--color-warn-text)",
+                    fontSize: fontSize.xs,
+                  }}
+                >
+                  <span>当前空间没有可用的 Worker 节点，消息可以发送，但 Agent 不会执行。</span>
+                  <Link
+                    href="/workers"
+                    style={{ color: "var(--color-warn-text)", fontWeight: 600, textDecoration: "underline" }}
+                  >
+                    去 Worker 节点 →
+                  </Link>
+                </div>
+              )}
               {sendError && (
                 <div
                   style={{
@@ -1901,195 +1560,6 @@ function ChatPageContent() {
             )}
           </PanelShell>
         </>
-      )}
-
-      {showMembersDrawer && isGroup && (
-        <div
-          style={{
-            position: "absolute",
-            inset: 0,
-            backgroundColor: "rgba(15,23,42,0.28)",
-            display: "flex",
-            justifyContent: "flex-end",
-            zIndex: 45,
-          }}
-          onClick={() => setShowMembersDrawer(false)}
-        >
-          <div
-            data-testid="group-members-drawer"
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              width: 380,
-              height: "100%",
-              display: "flex",
-              flexDirection: "column",
-              backgroundColor: "var(--color-surface)",
-              boxShadow: shadow.lg,
-            }}
-          >
-            <div
-              style={{
-                padding: `${space.md}px ${space.lg}px`,
-                borderBottom: `1px solid ${neutral[100]}`,
-                display: "flex",
-                alignItems: "center",
-              }}
-            >
-              <div>
-                <div
-                  style={{
-                    fontSize: fontSize.md,
-                    fontWeight: 700,
-                    color: neutral[900],
-                  }}
-                >
-                  成员管理
-                </div>
-                <div
-                  style={{
-                    fontSize: fontSize.xs,
-                    color: neutral[500],
-                    marginTop: 2,
-                  }}
-                >
-                  {team?.name} · {team?.members.length ?? 0} 位成员
-                </div>
-              </div>
-              <span style={{ flex: 1 }} />
-              <button
-                type="button"
-                onClick={() => setShowMembersDrawer(false)}
-                style={{
-                  border: "none",
-                  background: "none",
-                  fontSize: fontSize.lg,
-                  color: neutral[500],
-                  cursor: "pointer",
-                }}
-              >
-                ×
-              </button>
-            </div>
-            <div
-              style={{
-                padding: space.md,
-                borderBottom: `1px solid ${neutral[100]}`,
-              }}
-            >
-              <a
-                href={`/teams/${teamId}`}
-                style={{
-                  display: "block",
-                  textAlign: "center",
-                  padding: "6px 0",
-                  borderRadius: radius.md,
-                  border: `1px solid ${neutral[200]}`,
-                  color: "var(--color-accent-text)",
-                  fontSize: fontSize.xs,
-                  fontWeight: 600,
-                  textDecoration: "none",
-                }}
-              >
-                ＋ 添加成员 / 完整管理 →
-              </a>
-            </div>
-            <div
-              style={{
-                flex: 1,
-                minHeight: 0,
-                overflow: "auto",
-                padding: space.md,
-                display: "flex",
-                flexDirection: "column",
-                gap: 6,
-              }}
-            >
-              {(team?.members ?? []).map((seat) => {
-                const m = memberById.get(seat.memberId ?? "");
-                const busy = m?.session?.busyState === "running";
-                const groupName = busyTeamName(seat.memberId ?? "");
-                return (
-                  <div
-                    key={seat.id}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: space.sm,
-                      padding: `${space.sm}px ${space.md}px`,
-                      borderRadius: radius.md,
-                      border: `1px solid ${neutral[200]}`,
-                    }}
-                  >
-                    <AgentAvatar
-                      role={toRoleKey(
-                        roleKeyById.get(seat.roleId ?? "") ?? null,
-                      )}
-                      size="sm"
-                    />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div
-                        style={{
-                          fontSize: fontSize.sm,
-                          fontWeight: 600,
-                          color: neutral[800],
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        {m?.name ?? seat.member?.name ?? seat.alias}
-                      </div>
-                      <div
-                        style={{
-                          fontSize: 12,
-                          color: busy ? "var(--color-warn-text)" : neutral[500],
-                        }}
-                      >
-                        {m?.role?.name ?? "成员"} ·{" "}
-                        {busy
-                          ? groupName
-                            ? `正在「${groupName}」处理`
-                            : "其他群处理中"
-                          : "空闲"}
-                      </div>
-                    </div>
-                    {seat.memberId && (
-                      <button
-                        type="button"
-                        disabled={resetMemberSessionMutation.isPending}
-                        onClick={async () => {
-                          if (
-                            await resetConfirm.confirm({
-                              testid: "confirm-reset-seat-session",
-                              title: "重置成员全局会话",
-                              description: `确认重置成员「${m?.name ?? seat.alias}」的全局会话？消息/记忆保留。`,
-                              confirmLabel: "重置",
-                            })
-                          )
-                            resetMemberSessionMutation.mutate(
-                              seat.memberId as string,
-                            );
-                        }}
-                        style={{
-                          border: `1px solid ${neutral[200]}`,
-                          background: "var(--color-surface)",
-                          color: "var(--color-warn-text)",
-                          borderRadius: radius.sm,
-                          padding: "2px 8px",
-                          fontSize: 12,
-                          cursor: "pointer",
-                          fontFamily: fontFamily.body,
-                        }}
-                      >
-                        重置会话
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
       )}
 
       {showNewGroup && (
@@ -2538,6 +2008,161 @@ function memberChipLabel(seat: TeamMemberDto): string {
   const name = (seat.member?.name ?? "").trim();
   if (!name) return "成员";
   return name.split(/（|\(/)[0].trim() || name;
+}
+
+/** 群头成员切换条：头像 + 名字，横向滚动。 */
+function GroupMemberSwitcher({
+  team,
+  memberById,
+  roleKeyById,
+  filterMemberId,
+  onFilterChange,
+  compactHeight,
+}: {
+  team: TeamDto | undefined;
+  memberById: ReadonlyMap<string, { session?: MemberSessionLike | null }>;
+  roleKeyById: Map<string, string | null>;
+  filterMemberId: string | null;
+  onFilterChange: (id: string | null) => void;
+  compactHeight: boolean;
+}) {
+  return (
+    <div
+      data-testid="group-member-switcher"
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: compactHeight ? 10 : 18,
+        minWidth: 0,
+        flex: 1,
+        overflowX: "auto",
+      }}
+    >
+      <button
+        type="button"
+        onClick={() => onFilterChange(null)}
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 2,
+          border: "none",
+          background: "none",
+          cursor: "pointer",
+          padding: 0,
+          fontFamily: fontFamily.body,
+          flexShrink: 0,
+        }}
+      >
+        <span
+          style={{
+            width: 28,
+            height: 28,
+            borderRadius: "50%",
+            backgroundColor: !filterMemberId
+              ? "var(--color-brand-fill)"
+              : neutral[100],
+            color: !filterMemberId ? "#FFF" : neutral[500],
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 12,
+            fontWeight: 700,
+          }}
+        >
+          全
+        </span>
+        <span
+          style={{
+            display: compactHeight ? "none" : undefined,
+            fontSize: 12,
+            color: !filterMemberId
+              ? "var(--color-accent-text)"
+              : neutral[500],
+            fontWeight: !filterMemberId ? 700 : 400,
+          }}
+        >
+          全部
+        </span>
+      </button>
+      {(team?.members ?? []).map((seat) => {
+        const memberId = seat.memberId ?? "";
+        const roleKey = toRoleKey(roleKeyById.get(seat.roleId ?? "") ?? null);
+        const memberSession = memberById.get(memberId)?.session ?? null;
+        const presence = resolveMemberPresence(
+          seat.sessionStatus,
+          memberSession,
+          memberSession?.currentTeamId &&
+            memberSession.currentTeamId !== team?.id
+            ? "正在其他群执行"
+            : "正在执行",
+        );
+        const selected = filterMemberId === seat.id;
+        return (
+          <button
+            key={seat.id}
+            type="button"
+            data-testid="group-member-chip"
+            data-presence={presence.tone}
+            aria-label={`${seat.alias ?? seat.member?.name ?? "成员"} · ${presence.label}`}
+            title={`${seat.alias ?? seat.member?.name ?? "成员"}${seat.member?.name && seat.alias ? `（${seat.member.name}）` : ""} · ${presence.label}`}
+            onClick={() => onFilterChange(selected ? null : seat.id)}
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 2,
+              border: "none",
+              background: "none",
+              cursor: "pointer",
+              padding: 0,
+              fontFamily: fontFamily.body,
+              flexShrink: 0,
+            }}
+          >
+            <span style={{ position: "relative" }}>
+              <AgentAvatar role={roleKey} size="sm" />
+              {presence.tone !== "idle" && (
+                <span
+                  data-testid={`group-member-presence-${presence.tone}`}
+                  aria-label={presence.label}
+                  title={presence.label}
+                  style={{
+                    position: "absolute",
+                    right: -1,
+                    top: -1,
+                    width: 8,
+                    height: 8,
+                    borderRadius: "50%",
+                    backgroundColor: PRESENCE_COLOR[presence.tone],
+                    border: "1.5px solid #FFF",
+                    boxShadow:
+                      presence.tone === "running"
+                        ? `0 0 0 2px ${PRESENCE_COLOR.running}44`
+                        : undefined,
+                  }}
+                />
+              )}
+            </span>
+            <span
+              style={{
+                display: compactHeight ? "none" : undefined,
+                fontSize: 12,
+                color: selected ? "var(--color-accent-text)" : neutral[500],
+                fontWeight: selected ? 700 : 400,
+                maxWidth: 96,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {memberChipLabel(seat)}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 export default function ChatPage() {

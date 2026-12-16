@@ -207,6 +207,23 @@ export function TeamMembersTab({
     },
   });
 
+  const [pendingReset, setPendingReset] = useState<TeamMemberDto | null>(null);
+  const resetSessionMutation = useMutation({
+    mutationFn: (memberId: string) => membersApi.resetSession(memberId),
+    onSuccess: () => {
+      setError(null);
+      setPendingReset(null);
+      queryClient.invalidateQueries({ queryKey: ["members"] });
+      queryClient.invalidateQueries({ queryKey: ["team", teamId] });
+      queryClient.invalidateQueries({ queryKey: ["conversations"] });
+      onToast?.("已重置会话（消息/记忆保留）");
+    },
+    onError: (err) => {
+      setError(errorText(err));
+      setPendingReset(null);
+    },
+  });
+
   return (
     <div data-testid="team-members-tab" style={{ display: "flex", flexDirection: "column", gap: space.md }}>
       {/* 顶部工具条：计数 + 添加 */}
@@ -304,6 +321,11 @@ export function TeamMembersTab({
                 setError(null);
                 setPendingRemove(seat);
               }}
+              onResetSession={() => {
+                setError(null);
+                setPendingReset(seat);
+              }}
+              resetPending={resetSessionMutation.isPending}
             />
           ))}
         </div>
@@ -338,6 +360,22 @@ export function TeamMembersTab({
         }}
         onClose={() => setPendingRemove(null)}
       />
+
+      <ConfirmDialog
+        open={!!pendingReset}
+        testid="members-tab-reset-confirm"
+        title="重置会话"
+        description={`确认重置「${seatDisplayName(pendingReset)}」的全局会话？消息与记忆保留。`}
+        confirmLabel="重置"
+        pendingLabel="重置中…"
+        submitting={resetSessionMutation.isPending}
+        onConfirm={() => {
+          if (pendingReset?.memberId) {
+            resetSessionMutation.mutate(pendingReset.memberId);
+          }
+        }}
+        onClose={() => setPendingReset(null)}
+      />
     </div>
   );
 }
@@ -362,6 +400,8 @@ function SeatCard({
   onPatch,
   onSetMain,
   onKick,
+  onResetSession,
+  resetPending,
 }: {
   seat: TeamMemberDto;
   isMain: boolean;
@@ -382,6 +422,8 @@ function SeatCard({
   }) => void;
   onSetMain: () => void;
   onKick: () => void;
+  onResetSession: () => void;
+  resetPending: boolean;
 }) {
   const [alias, setAlias] = useState(seat.alias ?? "");
   const [editingAlias, setEditingAlias] = useState(false);
@@ -591,6 +633,19 @@ function SeatCard({
         >
           ✎
         </button>
+        {seat.memberId && (
+          <button
+            type="button"
+            data-testid={`members-tab-reset-${seat.id}`}
+            title="重置会话（消息/记忆保留）"
+            aria-label="重置会话"
+            disabled={resetPending}
+            onClick={onResetSession}
+            style={{ ...iconBtn, opacity: resetPending ? 0.5 : 1 }}
+          >
+            ↻
+          </button>
+        )}
         {!isMain && (
           <button
             type="button"

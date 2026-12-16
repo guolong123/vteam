@@ -8,6 +8,8 @@
 import { useMemo, useState, type CSSProperties } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { useAuthStore } from "@/lib/stores/authStore";
+import { isPlatformAdmin } from "@/lib/permissions";
 import { isApiError } from "@/lib/errors";
 import { teamsApi, type TeamUserMemberDto } from "@/src/api/teams";
 import { fontFamily, fontSize, neutral, radius, shadow, space } from "@/src/theme/tokens";
@@ -188,6 +190,8 @@ export function UserMembersSection({
   members: TeamUserMemberDto[];
 }) {
   const queryClient = useQueryClient();
+  const viewer = useAuthStore((st) => st.user);
+  const canInvite = isPlatformAdmin(viewer?.permissions);
   const [userId, setUserId] = useState("");
   const [role, setRole] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -290,6 +294,7 @@ export function UserMembersSection({
         </span>
       </div>
 
+      {canInvite && (
       <div
         data-testid="user-member-add-panel"
         style={{
@@ -407,6 +412,7 @@ export function UserMembersSection({
           {addMutation.isPending ? "添加中…" : "确认添加"}
         </button>
       </div>
+      )}
 
       {error && (
         <div

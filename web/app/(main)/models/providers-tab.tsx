@@ -84,6 +84,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { isApiError } from "@/lib/errors";
 import { useAuthStore } from "@/lib/stores/authStore";
+import { canManageCurrentSpace } from "@/lib/permissions";
 import { ConfirmDialog, RowAction, SectionTitle } from "@/src/components/ui";
 import {
   neutral,
@@ -308,7 +309,7 @@ function ProviderModels({
   onEditModel?: (model: ApiModel, baseUrl?: string | null) => void;
 }) {
   const user = useAuthStore((s) => s.user);
-  const isAdmin = user?.roleName === "admin";
+  const isAdmin = canManageCurrentSpace(user);
   const modelsQuery = useQuery({
     queryKey: ["models", { providerID }],
     queryFn: () =>
@@ -2832,7 +2833,7 @@ export function ModelCapabilitiesModal({
 
 export default function ProvidersTab() {
   const user = useAuthStore((s) => s.user);
-  const isAdmin = user?.roleName === "admin";
+  const isAdmin = canManageCurrentSpace(user);
   const queryClient = useQueryClient();
 
   /* 配置弹窗（open=providerID，false=关闭） */
