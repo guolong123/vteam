@@ -144,26 +144,6 @@ interface UpdateAgentPayload {
 }
 
 /** GET /tools 条目（对齐 ToolsService.findAll 返回；mcpServer 可空：builtin/custom 为 null）。 */
-interface ApiTool {
-  id: string;
-  name: string;
-  action: string;
-  source: "builtin" | "custom" | "mcp";
-  /** 所属 MCP server（name/id 双键其一；非 MCP 工具为 null） */
-  mcpServer: string | null;
-  enabled: boolean;
-}
-
-/** GET /mcp-servers 条目（对齐 McpServersService.findAll 返回；status 为心跳合并状态）。 */
-interface ApiMcpServer {
-  id: string;
-  name: string;
-  type: string;
-  url: string | null;
-  enabled: boolean;
-  status: string | null;
-}
-
 /** 后端分页响应（skills/tools/agents 同构）。 */
 interface PageResponse<T> {
   items: T[];
@@ -234,13 +214,6 @@ const toolEffectMeta: Record<
     border: "rgba(239,68,68,0.22)",
   },
 };
-
-/** 未知 effect 值归一化为 deny（effectOf 唯一出口之外不另设解析）。 */
-function normalizeToolEffect(value: unknown): ToolEffect {
-  return value === "allow" || value === "ask" || value === "deny"
-    ? value
-    : "deny";
-}
 
 /** agentKey 格式（与 server `AGENT_KEY_PATTERN` 同值；web 无法跨包引用，故此处单点声明）。 */
 const AGENT_KEY_PATTERN = /^[a-z][a-z0-9_-]{0,62}$/;
@@ -578,7 +551,6 @@ const NATIVE_PERMISSION_KEYS = [
 ] as const;
 
 /** 未收录工具分组 key（permission 中 vteam_* 键在工具目录无匹配时保留展示）。 */
-const UNKNOWN_MCP_GROUP = "__unknown";
 
 /* ---------------- 原生 glob 规则表编辑器（edit/read 层① 权限；todo 3） ---------------- */
 
@@ -975,12 +947,6 @@ function NativeRuleMapEditor({
 interface EffectivePermissionSectionProps {
   effective: EffectivePermission | null;
   agentId: string;
-  /** GET /mcp-servers 全量（含停用；分组标题 + 默认收起依据）。 */
-  mcpServers: ApiMcpServer[];
-  /** GET /tools?source=mcp&includeDisabled=true（含停用；解析条目归属 server）。 */
-  mcpTools: ApiTool[];
-  /** MCP 目录加载中（原生行照常渲染，分组区占位）。 */
-  loading: boolean;
   /**
    * GET /workers 全量（重启通知的作用域来源）。策略是**全局**的（execution_policies 行），
    * 而 worker 侧 injectAll() 是**逐 worker** 落盘（opencode.json + .vteam-role-guard/roles.json），
@@ -1008,12 +974,8 @@ const NATIVE_DEBOUNCE_MS = 400;
 function EffectivePermissionSection({
   effective,
   agentId,
-  mcpServers,
-  mcpTools,
-  loading,
   workers,
 }: EffectivePermissionSectionProps) {
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const queryClient = useQueryClient();
   const [policyError, setPolicyError] = useState<string | null>(null);
   /** 本挂载内至少一次策略写盘成功 → 需要重启全部 worker 才生效（见 props.workers 注释）。 */
@@ -1137,51 +1099,6 @@ function EffectivePermissionSection({
     }, NATIVE_DEBOUNCE_MS);
   };
 
-  /** 分组以 MCP server 目录为准：每个 server 列出其全部工具行，effect 取策略值，未列出→默认 deny。 */
-  const groups = useMemo(() => {
-    const byServerId = new Map<string, ApiTool[]>();
-    const unknown: ApiTool[] = [];
-    for (const t of mcpTools) {
-      const server = t.mcpServer
-        ? mcpServers.find((s) => s.id === t.mcpServer || s.name === t.mcpServer)
-        : undefined;
-      if (server) {
-        const list = byServerId.get(server.id) ?? [];
-        list.push(t);
-        byServerId.set(server.id, list);
-      } else {
-        unknown.push(t);
-      }
-    }
-    const ordered: { server: ApiMcpServer | null; tools: ApiTool[] }[] = [
-      ...mcpServers,
-    ]
-      .sort((a, b) => Number(b.enabled) - Number(a.enabled))
-      .map((server) => ({ server, tools: byServerId.get(server.id) ?? [] }));
-    if (unknown.length > 0) ordered.push({ server: null, tools: unknown });
-    return ordered;
-  }, [mcpTools, mcpServers]);
-
-  /** 工具在当前角色策略下的 effect：层① permission key 存在即胜出，否则层② tools allowlist，否则默认 deny。 */
-  const effectOf = (tool: ApiTool): unknown => {
-    if (tool.name in permission) return permission[tool.name];
-    if (tool.action in permission) return permission[tool.action];
-    const prefixed = `vteam_${tool.action}`;
-    if (prefixed in permission) return permission[prefixed];
-    if (tool.name in guardTools) return guardTools[tool.name];
-    if (tool.action in guardTools) return guardTools[tool.action];
-    if (prefixed in guardTools) return guardTools[prefixed];
-    return "deny";
-  };
-
-  /** tools 矩阵写入键：命中现有键则复用，避免分叉；否则用真实暴露名（tool.name）。 */
-  const matrixKeyOf = (tool: ApiTool): string => {
-    if (tool.name in guardTools) return tool.name;
-    if (tool.action in guardTools) return tool.action;
-    const prefixed = `vteam_${tool.action}`;
-    if (prefixed in guardTools) return prefixed;
-    return tool.name;
-  };
 
   /**
    * 统一策略写盘：原生编辑（edit/read/bash）与 MCP 工具切换唯一出口，全量回写
@@ -1248,231 +1165,6 @@ function EffectivePermissionSection({
       ),
   });
 
-  /** 单工具切换：取消挂起的原生 debounce（草稿已在 ref），在权威 config 上组合出下一份全量。 */
-  const handleToolChange = (tool: ApiTool, next: ToolEffect) => {
-    if (!editable || !effective || writePending) return;
-    const current = normalizeToolEffect(effectOf(tool));
-    if (current === next) return;
-    flushNative();
-    setPolicyError(null);
-    const cur = currentConfig();
-    writeConfig({ ...cur, tools: { ...cur.tools, [matrixKeyOf(tool)]: next } });
-  };
-
-  /** MCP 分组区块：停用 server 默认收起，启用默认展开；目录未就绪时占位。 */
-  const renderMcpGroups = () => {
-    if (loading) {
-      return (
-        <div
-          data-testid="effective-mcp-loading"
-          style={{
-            fontSize: fontSize.sm,
-            color: neutral[500],
-            padding: `${space.sm}px 0`,
-          }}
-        >
-          MCP 工具加载中…
-        </div>
-      );
-    }
-    if (groups.length === 0) {
-      return (
-        <div
-          data-testid="effective-mcp-empty"
-          style={{
-            fontSize: fontSize.sm,
-            color: neutral[500],
-            padding: `${space.sm}px 0`,
-          }}
-        >
-          暂无 MCP 工具条目
-        </div>
-      );
-    }
-    return groups.map(({ server, tools }) => {
-      const groupKey = server?.id ?? UNKNOWN_MCP_GROUP;
-      const isCollapsed =
-        collapsed[groupKey] ?? (server ? !server.enabled : false);
-      const title = server?.name ?? "未收录工具";
-      return (
-        <div
-          key={groupKey}
-          data-testid="effective-mcp-group"
-          data-server={server?.name ?? UNKNOWN_MCP_GROUP}
-          style={{
-            borderRadius: radius.md,
-            backgroundColor: "var(--color-surface)",
-            border: `1px solid ${neutral[200]}`,
-            overflow: "hidden",
-          }}
-        >
-          <button
-            type="button"
-            data-testid="effective-mcp-group-toggle"
-            aria-expanded={!isCollapsed}
-            onClick={() =>
-              setCollapsed((prev) => ({ ...prev, [groupKey]: !isCollapsed }))
-            }
-            style={{
-              width: "100%",
-              display: "flex",
-              alignItems: "center",
-              gap: space.sm,
-              padding: `${space.sm}px ${space.md}px`,
-              border: "none",
-              backgroundColor: "transparent",
-              cursor: "pointer",
-              fontFamily: fontFamily.body,
-              fontSize: fontSize.sm,
-              textAlign: "left",
-            }}
-          >
-            <span
-              aria-hidden
-              style={{ color: neutral[500], fontSize: fontSize.xs }}
-            >
-              {isCollapsed ? "▸" : "▾"}
-            </span>
-            <span
-              style={{
-                fontFamily: fontFamily.mono,
-                fontWeight: 600,
-                color: neutral[800],
-              }}
-            >
-              {title}
-            </span>
-            <span
-              style={{
-                fontSize: fontSize.xs,
-                color:
-                  server && !server.enabled
-                    ? neutral[500]
-                    : "var(--color-accent-text)",
-                backgroundColor:
-                  server && !server.enabled
-                    ? neutral[100]
-                    : "color-mix(in srgb, var(--color-primary) 10%, transparent)",
-                border: `1px solid ${server && !server.enabled ? neutral[200] : "color-mix(in srgb, var(--color-primary) 22%, transparent)"}`,
-                padding: "1px 6px",
-                borderRadius: radius.pill,
-              }}
-            >
-              {server ? (server.enabled ? "启用" : "停用") : "未知来源"}
-            </span>
-            <span
-              style={{
-                marginLeft: "auto",
-                fontSize: fontSize.xs,
-                color: neutral[500],
-                flexShrink: 0,
-              }}
-            >
-              {tools.length} 个工具
-            </span>
-          </button>
-          {!isCollapsed && (
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: space.xs,
-                padding: `0 ${space.md}px ${space.md}px`,
-              }}
-            >
-              {tools.length === 0 ? (
-                <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
-                  该服务下暂无工具
-                </div>
-              ) : (
-                tools.map((tool) => {
-                  const effect = normalizeToolEffect(effectOf(tool));
-                  const meta = toolEffectMeta[effect];
-                  return (
-                    <div
-                      key={tool.id}
-                      data-testid="effective-mcp-tool"
-                      data-tool={tool.name}
-                      data-enabled={String(tool.enabled)}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: space.sm,
-                        fontSize: fontSize.sm,
-                      }}
-                    >
-                      <span
-                        style={{
-                          minWidth: 0,
-                          flex: 1,
-                          display: "flex",
-                          flexDirection: "column",
-                          gap: 2,
-                        }}
-                      >
-                        <span
-                          style={{
-                            fontFamily: fontFamily.mono,
-                            color: neutral[700],
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                            whiteSpace: "nowrap",
-                          }}
-                        >
-                          {tool.name}
-                        </span>
-                        <span style={{ fontSize: fontSize.xs }}>
-                          <span>
-                            <span
-                              style={{ color: meta.color, fontWeight: 500 }}
-                            >
-                              {meta.label}
-                            </span>
-                            <span style={{ color: neutral[500] }}>
-                              {" "}
-                              · {meta.desc}
-                            </span>
-                          </span>
-                        </span>
-                      </span>
-                      <span
-                        style={{
-                          marginLeft: "auto",
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: space.xs,
-                          flexShrink: 0,
-                        }}
-                      >
-                        {!tool.enabled && (
-                          <span
-                            style={{
-                              fontSize: fontSize.xs,
-                              color: neutral[500],
-                            }}
-                          >
-                            已停用
-                          </span>
-                        )}
-                        <ToolEffectSelect
-                          toolName={tool.name}
-                          value={effect}
-                          readOnly={!editable}
-                          pending={writePending}
-                          onChange={(next) => handleToolChange(tool, next)}
-                        />
-                      </span>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          )}
-        </div>
-      );
-    });
-  };
-
   if (!effective) {
     return (
       <div
@@ -1495,7 +1187,6 @@ function EffectivePermissionSection({
         >
           未绑定执行策略
         </div>
-        {renderMcpGroups()}
       </div>
     );
   }
@@ -1744,16 +1435,6 @@ function EffectivePermissionSection({
         </div>
       )}
 
-      {/* MCP 工具分组（server 目录驱动）：停用 server 默认收起，启用默认展开。
-          平台工具（vteam_*）调用授权以成员岗位绑定策略为准（角色 Tab）——见上方 scope note。 */}
-      <span
-        data-testid="effective-mcp-scope-note"
-        style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.5 }}
-      >
-        平台工具（vteam_* MCP）的调用授权以成员岗位的平台能力点为准（「角色」Tab
-        配置）； 本页工具开关不改变岗位授权。
-      </span>
-      {renderMcpGroups()}
       {policyError && (
         <div
           data-testid="policy-save-error"
@@ -1788,12 +1469,6 @@ interface ConfigPanelProps {
   readOnly: boolean;
   /** 可用模型列表（available-models，目录读取） */
   models: AvailableModel[];
-  /** MCP server 全量（GET /mcp-servers，权限分组标题 + 收起依据） */
-  mcpServers: ApiMcpServer[];
-  /** MCP 工具目录（GET /tools?source=mcp&includeDisabled=true，解析条目归属 server） */
-  mcpTools: ApiTool[];
-  /** MCP 目录加载中（分组区占位） */
-  mcpLoading: boolean;
   /** 模型目录（GET /models）：名称查询 + 存量校验 + 凭据端点 md id 解析 */
   catalogByRef: Map<string, CatalogRow>;
   /** 可用 worker 列表（GET /workers，首选 worker 选择数据源） */
@@ -1822,9 +1497,6 @@ function ConfigPanel({
   agent,
   readOnly,
   models,
-  mcpServers,
-  mcpTools,
-  mcpLoading,
   catalogByRef,
   workers,
   saving,
@@ -2435,16 +2107,12 @@ function ConfigPanel({
           }}
         >
           本策略决定引擎原生权限（edit / read / external_directory / bash /
-          task）与引擎侧工具矩阵； 平台工具（vteam_*
-          MCP）的调用授权由成员岗位的平台能力点决定（「角色」Tab）， 不随执行
-          Agent 变化。
+          task）。MCP 工具不在此配置：平台 vteam_* 工具由成员岗位的平台能力点
+          决定（「角色」Tab），第三方 MCP 默认不额外设置权限。
         </span>
         <EffectivePermissionSection
           effective={agent.effectivePermission ?? null}
           agentId={agent.id}
-          mcpServers={mcpServers}
-          mcpTools={mcpTools}
-          loading={mcpLoading}
           workers={workers}
         />
       </div>
@@ -3311,61 +2979,6 @@ export default function AgentConfigPage() {
     },
   });
 
-  // MCP server 全量：GET /mcp-servers（含停用；权限分组标题 + 默认收起依据；
-  // 分页拉全量：pageSize 100 循环直到 items 凑齐 total 或无更多页）
-  const mcpServersQuery = useQuery({
-    queryKey: ["mcp-servers"],
-    queryFn: async () => {
-      const first = await api.get<PageResponse<ApiMcpServer>>("/mcp-servers", {
-        query: { page: 1, pageSize: 100 },
-      });
-      const all = [...first.items];
-      const total = first.total ?? first.items.length;
-      let page = 1;
-      while (all.length < total) {
-        page += 1;
-        if (page > 20) break;
-        const next = await api.get<PageResponse<ApiMcpServer>>("/mcp-servers", {
-          query: { page, pageSize: 100 },
-        });
-        if (next.items.length === 0) break;
-        all.push(...next.items);
-        if (all.length >= (next.total ?? total)) break;
-      }
-      return { items: all, total, page: 1, pageSize: all.length };
-    },
-    enabled: !!userId,
-  });
-  const mcpServers = mcpServersQuery.data?.items ?? [];
-
-  // MCP 工具目录：GET /tools?source=mcp&includeDisabled=true（含停用；解析条目归属 server；
-  // 分页拉全量：目录 194 行超单页 100 上限，pageSize 100 循环直到 items 凑齐 total 或无更多页）
-  const mcpToolsQuery = useQuery({
-    queryKey: ["mcp-tools"],
-    queryFn: async () => {
-      const baseQuery = { source: "mcp", includeDisabled: true };
-      const first = await api.get<PageResponse<ApiTool>>("/tools", {
-        query: { ...baseQuery, page: 1, pageSize: 100 },
-      });
-      const all = [...first.items];
-      const total = first.total ?? first.items.length;
-      let page = 1;
-      while (all.length < total) {
-        page += 1;
-        if (page > 20) break;
-        const next = await api.get<PageResponse<ApiTool>>("/tools", {
-          query: { ...baseQuery, page, pageSize: 100 },
-        });
-        if (next.items.length === 0) break;
-        all.push(...next.items);
-        if (all.length >= (next.total ?? total)) break;
-      }
-      return { items: all, total, page: 1, pageSize: all.length };
-    },
-    enabled: !!userId,
-  });
-  const mcpTools = mcpToolsQuery.data?.items ?? [];
-
   // 选中 Agent：详情查询结果优先，未命中时回退列表条目（即时渲染）
   const selectedAgent: AgentItem | undefined =
     detailQuery.data ?? agents.find((a) => a.id === selectedId);
@@ -3613,11 +3226,6 @@ export default function AgentConfigPage() {
                 // is_0000000030：内置（template）agent 设置可编辑；删除仍对 template 隐藏（后端 403 兜底）
                 readOnly={false}
                 models={models}
-                mcpServers={mcpServers}
-                mcpTools={mcpTools}
-                mcpLoading={
-                  mcpServersQuery.isPending || mcpToolsQuery.isPending
-                }
                 catalogByRef={catalogByRef}
                 workers={workers}
                 saving={saveMutation.isPending}
