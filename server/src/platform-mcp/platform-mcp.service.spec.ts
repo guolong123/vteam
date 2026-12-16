@@ -10228,7 +10228,7 @@ describe('PlatformMcpService', () => {
         expect(prisma.artifactVersion.findFirst).toHaveBeenCalledWith({
           where: { artifactId: 'art_0000002127' },
           orderBy: { version: 'desc' },
-          select: { contentRef: true },
+          select: { contentRef: true, artifactId: true },
         });
         expect(fsReadSpy).toHaveBeenCalled();
         expect((adapter as any).uploadMediaBuffer).toHaveBeenCalledWith(
@@ -10240,6 +10240,65 @@ describe('PlatformMcpService', () => {
       } finally {
         fsReadSpy.mockRestore();
         saveSpy.mockRestore();
+      }
+    });
+
+    it('团队直聊 media=art_xxx 未传 filename → 还原产出物真实文件名，镜像附件带 artifactId/taskId', async () => {
+      const adapter = arrangeTeamChannel();
+      (adapter as any).uploadMediaBuffer = jest
+        .fn()
+        .mockResolvedValue('media_art_named');
+      (adapter as any).replyMedia = jest.fn();
+      (adapter as any).sendMediaMessage = jest.fn().mockResolvedValue(true);
+      const fsReadSpy = jest
+        .spyOn(fs.promises, 'readFile')
+        .mockResolvedValue(Buffer.from('archived-docx-bytes'));
+      prisma.artifactVersion.findFirst.mockResolvedValue({
+        contentRef:
+          '/uploads/workspaces/ws_default/12345678-1234-1234-1234-123456789abc__KetaOps-rex-测试报告.docx?exp=1&sig=x',
+        artifactId: 'art_0000002226',
+      });
+      prisma.artifact.findUnique.mockResolvedValue({
+        taskId: 't_owner_1',
+        title: 'KetaOps rex 查询速度随数据量变化测试报告',
+      });
+      prisma.task.findUnique.mockResolvedValue({ teamId: 'tm_1' });
+
+      try {
+        const result = await service.wecomReply(ctx, {
+          teamId: 'tm_1',
+          selfInstanceId: senderInstanceId,
+          msgtype: 'file',
+          media: 'art_0000002226',
+          text: '报告见附件',
+        });
+
+        expect(result.wecomSent).toBe(true);
+        expect((adapter as any).uploadMediaBuffer).toHaveBeenCalledWith(
+          Buffer.from('archived-docx-bytes'),
+          'file',
+          'KetaOps-rex-测试报告.docx',
+          'mc_team_1',
+        );
+        const created = (prisma.message.create as jest.Mock).mock.calls[0][0];
+        expect(created.data.content).toMatchObject({
+          msgtype: 'file',
+          filename: 'KetaOps-rex-测试报告.docx',
+        });
+        expect(created.data.attachmentName).toBe('KetaOps-rex-测试报告.docx');
+        expect(created.data.attachmentType).toBe('docx');
+        expect(created.data.attachments).toEqual([
+          expect.objectContaining({
+            name: 'KetaOps-rex-测试报告.docx',
+            ext: 'docx',
+            artifactId: 'art_0000002226',
+            taskId: 't_owner_1',
+          }),
+        ]);
+        // 直接复用已归档产出物，不再二次落盘/归档
+        expect(artifactsService.archiveFile).not.toHaveBeenCalled();
+      } finally {
+        fsReadSpy.mockRestore();
       }
     });
 
