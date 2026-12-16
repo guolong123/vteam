@@ -2,6 +2,8 @@ import {
   parseCgroupCpuMax,
   parseCgroupCpuUsageUsec,
   parseCgroupIoStat,
+  parseCgroupV1BlkioBytes,
+  parseCgroupV1BlkioOps,
   parseDiskstats,
   parseLoadavg,
   parseMeminfo,
@@ -50,6 +52,24 @@ describe('proc/cgroup 解析器', () => {
       `${name}: ${rx} 1 0 0 0 0 0 0 ${tx} 1 0 0 0 0 0 0`;
     const parsed = parseNetDev(`${line('lo', 100, 100)}\n${line('eth0', 300, 400)}\n${line('eth1', 50, 25)}`);
     expect(parsed).toEqual({ rxBytes: 350, txBytes: 425 });
+  });
+
+  it('cgroup v1 blkio 解析：只累计设备 Read/Write 行，跳过 Total', () => {
+    const bytes = [
+      '252:16 Read 263946240',
+      '252:16 Write 100',
+      '252:16 Sync 263946240',
+      '252:16 Total 264046340',
+      'Total 264046340',
+    ].join('\n');
+    expect(parseCgroupV1BlkioBytes(bytes)).toEqual({
+      readBytes: 263946240,
+      writeBytes: 100,
+    });
+    expect(
+      parseCgroupV1BlkioOps('252:16 Read 3221\n252:16 Write 8\nTotal 3229'),
+    ).toEqual({ readOps: 3221, writeOps: 8 });
+    expect(parseCgroupV1BlkioBytes('Total 123')).toBeNull();
   });
 
   it('parseLoadavg', () => {
@@ -191,5 +211,90 @@ describe('WorkerResourceCollector 差分与口径', () => {
     expect(text).toContain('vteam_worker_disk_read_bytes_total{worker_id="w_1"} 3000');
     expect(text).toContain('vteam_worker_memory_used_bytes{worker_id="w_1"} 300000');
     expect(text).toContain('vteam_worker_cpu_usage_ratio{worker_id="w_1"} 0.05');
+  });
+});
+
+describe('WorkerResourceCollector cgroup v1（k8s 老内核节点）', () => {
+  const files: Record<string, string> = {
+    '/cg/cpu/cpuacct.usage': '1000000000',
+    '/cg/cpu/cpu.cfs_quota_us': '200000',
+    '/cg/cpu/cpu.cfs_period_us': '100000',
+    '/cg/memory/memory.usage_in_bytes': '300000',
+    '/cg/memory/memory.limit_in_bytes': '800000',
+    '/cg/memory/memory.memsw.usage_in_bytes': '300000',
+    '/cg/memory/memory.memsw.limit_in_bytes': '800000',
+    '/cg/blkio/blkio.throttle.io_service_bytes':
+      '8:0 Read 1000\n8:0 Write 2000\nTotal 3000',
+    '/cg/blkio/blkio.throttle.io_serviced': '8:0 Read 5\n8:0 Write 6\nTotal 11',
+  };
+  it('按 cgroup v1 控制器目录采集：quota 2 核、内存/磁盘差分', () => {
+    let now = 0;
+    const collector = new WorkerResourceCollector({
+      workDir: '/data/work',
+      inContainer: true,
+      platform: 'linux',
+      cgroupV1Override: {
+        cpuDir: '/cg/cpu',
+        memoryDir: '/cg/memory',
+        blkioDir: '/cg/blkio',
+      },
+      readFile: (p) => {
+        if (p in files) return files[p];
+        throw new Error(`ENOENT ${p}`);
+      },
+      statfs: () => ({ totalBytes: 10000, usedBytes: 4000 }),
+      cpuCores: () => 16,
+      nowMs: () => now,
+    });
+    expect(collector.getScope()).toBe('container');
+    collector.prime();
+    now = 10_000;
+    files['/cg/cpu/cpuacct.usage'] = '2000000000'; // +1s / (10s*2cores)=0.05
+    files['/cg/memory/memory.usage_in_bytes'] = '400000';
+    files['/cg/blkio/blkio.throttle.io_service_bytes'] =
+      '8:0 Read 3000\n8:0 Write 4000\nTotal 7000';
+    files['/cg/blkio/blkio.throttle.io_serviced'] = '8:0 Read 15\n8:0 Write 16\nTotal 31';
+    const snap = collector.collect();
+    expect(snap.scope).toBe('container');
+    expect(snap.values.cpu_capacity_cores).toBe(2);
+    expect(snap.values.cpu_usage_ratio).toBeCloseTo(0.05, 5);
+    expect(snap.values.memory_used_bytes).toBe(400000);
+    expect(snap.values.memory_total_bytes).toBe(800000);
+    expect(snap.values.swap_total_bytes).toBe(0);
+    expect(snap.values.disk_read_bytes_per_second).toBeCloseTo(200, 5);
+    expect(snap.values.disk_write_bytes_per_second).toBeCloseTo(200, 5);
+    expect(snap.values.disk_read_iops).toBeCloseTo(1, 5);
+    expect(snap.values.disk_write_iops).toBeCloseTo(1, 5);
+    expect(snap.values.load1).toBeUndefined();
+  });
+
+  it('自动识别 cgroup v1（/proc/self/cgroup + 控制器挂载目录）', () => {
+    const autoFiles: Record<string, string> = {
+      '/proc/self/cgroup':
+        '3:cpu,cpuacct:/kubepods.slice/pod/cri-containerd-x.scope\n7:memory:/kubepods.slice/pod/cri-containerd-x.scope\n5:blkio:/kubepods.slice/pod/cri-containerd-x.scope\n0::/\n',
+      '/sys/fs/cgroup/cpu,cpuacct/cpuacct.usage': '1000',
+      '/sys/fs/cgroup/cpu,cpuacct/cpu.cfs_quota_us': '400000',
+      '/sys/fs/cgroup/cpu,cpuacct/cpu.cfs_period_us': '100000',
+      '/sys/fs/cgroup/memory/memory.usage_in_bytes': '2048',
+      '/sys/fs/cgroup/memory/memory.limit_in_bytes': '4096',
+      '/sys/fs/cgroup/blkio/blkio.throttle.io_service_bytes': '8:0 Read 10\n8:0 Write 20',
+    };
+    const collector = new WorkerResourceCollector({
+      workDir: '/data/work',
+      inContainer: true,
+      platform: 'linux',
+      readFile: (p) => {
+        if (p in autoFiles) return autoFiles[p];
+        throw new Error(`ENOENT ${p}`);
+      },
+      statfs: () => null,
+      cpuCores: () => 16,
+    });
+    expect(collector.getScope()).toBe('container');
+    const snap = collector.collect();
+    expect(snap.scope).toBe('container');
+    expect(snap.values.cpu_capacity_cores).toBe(4);
+    expect(snap.values.memory_total_bytes).toBe(4096);
+    expect(snap.values.memory_used_bytes).toBe(2048);
   });
 });
