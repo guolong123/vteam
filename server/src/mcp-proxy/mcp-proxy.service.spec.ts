@@ -120,6 +120,9 @@ describe('McpProxyService（真实上游 MCP）', () => {
   const prisma = {
     mcpServer: { findUnique: jest.fn() },
     tool: { findMany: jest.fn() },
+    worker: {
+      findUnique: jest.fn().mockResolvedValue({ workspaceId: 'ws_a' }),
+    },
   };
   const credentials = {
     resolveForCallerScope: jest.fn(),
@@ -214,6 +217,36 @@ describe('McpProxyService（真实上游 MCP）', () => {
       }),
     );
     expect(upstream.authSeen).toEqual(['Bearer token-alice']);
+  });
+
+  it('无 workerSpaceId 时按 worker 所在空间查会话（平台 MCP 在 ws_system 也能用）', async () => {
+    const originalWorkspace = serverRow.workspaceId;
+    serverRow.workspaceId = 'ws_system';
+    prisma.worker.findUnique.mockResolvedValueOnce({ workspaceId: 'ws_default' });
+    credentials.renderTemplates.mockResolvedValue({
+      values: { Authorization: 'Bearer token-alice' },
+      secrets: ['token-alice'],
+    });
+
+    const out = await service.handle(
+      {
+        jsonrpc: '2.0',
+        id: 20,
+        method: 'tools/call',
+        params: {
+          name: 'echo',
+          arguments: {},
+          _meta: { 'ai.opencode/sessionID': 'ses_a' },
+        },
+      },
+      { serverId: 'ms_1', workerId: 'w_1' },
+    );
+
+    expect(out.status).toBe(200);
+    expect(userResolver.resolve).toHaveBeenCalledWith(
+      expect.objectContaining({ engineSessionId: 'ses_a', workspaceId: 'ws_default' }),
+    );
+    serverRow.workspaceId = originalWorkspace;
   });
 
   it('tools/call：缺 sessionID → 明确错误，不建立上游连接', async () => {

@@ -204,8 +204,13 @@ export class McpProxyService {
         'tools/call 缺少会话标识（_meta sessionID），无法选择凭证',
       );
     }
+    // 会话归属用 **worker 所在空间**，不是 MCP server 的空间：
+    // 平台 MCP 常在 ws_system，而调用它的会话在普通空间（如 ws_default）。
+    // 全局 worker token 模式下 ctx.workerSpaceId 为空，必须按 workerId 回查。
     const workspaceId =
-      ctx.workerSpaceId ?? (await this.serverWorkspace(server.id));
+      ctx.workerSpaceId ??
+      (await this.workerWorkspace(ctx.workerId)) ??
+      (await this.serverWorkspace(server.id));
     const caller = await this.userResolver.resolve({
       engineSessionId,
       workerId: ctx.workerId,
@@ -335,6 +340,15 @@ export class McpProxyService {
       );
     }
     return server;
+  }
+
+  /** worker 所属空间（全局 token 模式下没有 workerSpaceId，只能按 workerId 回查）。 */
+  private async workerWorkspace(workerId: string): Promise<string | undefined> {
+    const row = await this.prisma.worker.findUnique({
+      where: { id: workerId },
+      select: { workspaceId: true },
+    });
+    return row?.workspaceId ?? undefined;
   }
 
   private async serverWorkspace(serverId: string): Promise<string> {
