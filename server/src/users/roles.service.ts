@@ -8,13 +8,35 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
-import { emptyPermissions, isBuiltinRole } from './roles.constants';
+import {
+  ADMIN_GUARD_PERMISSION_RESOURCES,
+  emptyPermissions,
+  IMPLEMENTED_PERMISSION_POINTS,
+  isBuiltinRole,
+  PERMISSION_ACTIONS,
+  PERMISSION_RESOURCES,
+  SYSTEM_ONLY_PERMISSION_POINTS,
+} from './roles.constants';
 
 const DEFAULT_SCOPES = { global: false, projects: [], innerRoles: [] };
 
 @Injectable()
 export class RolesService {
   constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * GET /roles/permission-catalog：权限矩阵的单一来源。
+   * 前端不再手写「已实现权限点」白名单。
+   */
+  permissionCatalog() {
+    return {
+      resources: [...PERMISSION_RESOURCES],
+      actions: [...PERMISSION_ACTIONS],
+      implemented: [...IMPLEMENTED_PERMISSION_POINTS],
+      systemOnly: [...SYSTEM_ONLY_PERMISSION_POINTS],
+      adminGuardResources: [...ADMIN_GUARD_PERMISSION_RESOURCES],
+    };
+  }
 
   /** GET /roles：角色列表（含 permissions/scopes） */
   findAll() {

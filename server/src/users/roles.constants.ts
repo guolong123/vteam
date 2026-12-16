@@ -15,7 +15,62 @@ export const PERMISSION_RESOURCES = [
   'roles', // 权限配置
   'channels', // 集成渠道
   'teams', // 全局团队
+  'members', // 成员库
 ] as const;
+
+/**
+ * 已接入后端守卫（@RequirePermission）且属于权限矩阵的权限点。
+ *
+ * 单一事实来源：`permission-registry.spec.ts` 会扫描源码中的
+ * @RequirePermission 与本文对照，任何一侧漂移都会 CI 失败。
+ * 新增守卫时必须同步这里（或 SYSTEM_ONLY_PERMISSION_POINTS）。
+ */
+export const IMPLEMENTED_PERMISSION_POINTS = [
+  'agents.create',
+  'agents.delete',
+  'agents.edit',
+  'agents.view',
+  'artifacts.create',
+  'artifacts.edit',
+  'artifacts.view',
+  'channels.manage',
+  'chats.create',
+  'chats.delete',
+  'chats.edit',
+  'chats.view',
+  'members.create',
+  'members.delete',
+  'members.edit',
+  'members.view',
+  'skills.create',
+  'skills.edit',
+  'skills.view',
+  'tasks.create',
+  'tasks.edit',
+  'tasks.review',
+  'tasks.view',
+  'teams.create',
+  'teams.delete',
+  'teams.edit',
+  'teams.view',
+  'workers.delete',
+  'workers.edit',
+  'workers.view',
+] as const;
+
+/**
+ * 已接入守卫、但**不属于** 8/11×6 角色矩阵的权限点（系统级操作）。
+ * 目前只有平台管理员的空间资源迁移。
+ */
+export const SYSTEM_ONLY_PERMISSION_POINTS = [
+  'platform.relocate_resource',
+] as const;
+
+/**
+ * 由 AdminGuard（而不是 PermissionGuard 矩阵）管控的资源域。
+ * 矩阵页对它们展示但置灰，语义是「由平台管理员统一管控」。
+ */
+export const ADMIN_GUARD_PERMISSION_RESOURCES = ['users', 'roles'] as const;
 
 /** 6 个操作（原型 ACTIONS：查看/创建/编辑/删除/验收/管理） */
 export const PERMISSION_ACTIONS = [
