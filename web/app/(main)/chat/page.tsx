@@ -14,6 +14,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { useRealtimeEvents } from "@/hooks/use-realtime";
 import { api } from "@/lib/api";
 import { isApiError } from "@/lib/errors";
@@ -244,6 +245,18 @@ function ChatPageContent() {
      */
     refetchInterval: 5000,
   });
+  /** 当前空间在线 Worker：无节点时给出明确提示（消息可发，但 Agent 不会执行）。 */
+  const chatWorkersQuery = useQuery({
+    queryKey: ["workers", "chat-no-worker"],
+    queryFn: () => api.get<Array<{ id: string; status: string }>>("/workers"),
+    enabled: isGroup && !!teamId,
+    staleTime: 30_000,
+  });
+  const noOnlineWorker =
+    isGroup &&
+    chatWorkersQuery.isSuccess &&
+    !(chatWorkersQuery.data ?? []).some((w) => w.status !== "offline");
+
   const memberQuery = useQuery({
     queryKey: ["member", memberId],
     queryFn: () => membersApi.get(memberId),
@@ -1786,6 +1799,31 @@ function ChatPageContent() {
                 padding: `${space.sm}px ${space.lg}px ${space.md}px`,
               }}
             >
+              {noOnlineWorker && (
+                <div
+                  data-testid="chat-no-worker-hint"
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: space.sm,
+                    marginBottom: 6,
+                    padding: `${space.sm}px ${space.md}px`,
+                    borderRadius: radius.md,
+                    backgroundColor: "var(--color-warn-bg)",
+                    border: "1px solid rgba(245,158,11,0.28)",
+                    color: "var(--color-warn-text)",
+                    fontSize: fontSize.xs,
+                  }}
+                >
+                  <span>当前空间没有可用的 Worker 节点，消息可以发送，但 Agent 不会执行。</span>
+                  <Link
+                    href="/workers"
+                    style={{ color: "var(--color-warn-text)", fontWeight: 600, textDecoration: "underline" }}
+                  >
+                    去 Worker 节点 →
+                  </Link>
+                </div>
+              )}
               {sendError && (
                 <div
                   style={{
