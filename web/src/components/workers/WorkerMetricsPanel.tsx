@@ -309,6 +309,8 @@ export function WorkerMetricsPanel({
   const memTotalSeries = byKey.get("memory_total_bytes");
   const diskReadSeries = byKey.get("disk_read_bytes_per_second");
   const diskWriteSeries = byKey.get("disk_write_bytes_per_second");
+  const netRxSeries = byKey.get("network_receive_bytes_per_second");
+  const netTxSeries = byKey.get("network_transmit_bytes_per_second");
   const cpuLatest = lastNonNull(cpuSeries?.points);
   const memUsedLatest = lastNonNull(memUsedSeries?.points);
   const memTotalLatest = lastNonNull(memTotalSeries?.points);
@@ -328,6 +330,8 @@ export function WorkerMetricsPanel({
   const memPeak = data?.summary.memory_used_bytes?.max ?? null;
   const diskReadPeak = data?.summary.disk_read_bytes_per_second?.max ?? null;
   const diskWritePeak = data?.summary.disk_write_bytes_per_second?.max ?? null;
+  const netRxPeak = data?.summary.network_receive_bytes_per_second?.max ?? null;
+  const netTxPeak = data?.summary.network_transmit_bytes_per_second?.max ?? null;
   const hasAnyData = (data?.series.length ?? 0) > 0;
 
   const cardStyle: CSSProperties = {
@@ -556,11 +560,7 @@ export function WorkerMetricsPanel({
               )}
             </Card>
 
-            <Card
-              title="磁盘 IO"
-              testId="worker-metric-card-disk"
-              style={{ gridColumn: "1 / -1" }}
-            >
+            <Card title="磁盘 IO" testId="worker-metric-card-disk">
               {diskReadSeries || diskWriteSeries ? (
                 <>
                   <SummaryRow
@@ -599,7 +599,7 @@ export function WorkerMetricsPanel({
                     height={180}
                     format={(v) => fmtRate(v)}
                     testId="worker-metrics-disk-chart"
-                    maxXTicks={6}
+                    maxXTicks={4}
                     leftPad={78}
                     zeroBased
                     ariaLabel="磁盘 IO 趋势"
@@ -607,6 +607,62 @@ export function WorkerMetricsPanel({
                 </>
               ) : (
                 <NoMetric text="该节点未上报磁盘 IO 指标（非 Linux 平台可能不支持）" />
+              )}
+            </Card>
+
+            <Card title="网络速率" testId="worker-metric-card-network">
+              {netRxSeries || netTxSeries ? (
+                <>
+                  <SummaryRow
+                    hero={
+                      <span style={{ display: "inline-flex", gap: space.lg, flexWrap: "wrap" }}>
+                        <LegendDot
+                          color={CHART_COLORS.tasksCompleted}
+                          label="接收"
+                          value={fmtRate(netRx)}
+                        />
+                        <LegendDot
+                          color={CHART_COLORS.reasoning}
+                          label="发送"
+                          value={fmtRate(netTx)}
+                        />
+                      </span>
+                    }
+                    meta={`接收峰值 ${fmtRate(netRxPeak)} · 发送峰值 ${fmtRate(netTxPeak)}`}
+                  />
+                  <LineChart
+                    labels={labels}
+                    series={[
+                      ...(netRxSeries
+                        ? [
+                            chartSeries(
+                              "network_receive_bytes_per_second",
+                              "接收",
+                              CHART_COLORS.tasksCompleted,
+                            ),
+                          ]
+                        : []),
+                      ...(netTxSeries
+                        ? [
+                            chartSeries(
+                              "network_transmit_bytes_per_second",
+                              "发送",
+                              CHART_COLORS.reasoning,
+                            ),
+                          ]
+                        : []),
+                    ]}
+                    height={180}
+                    format={(v) => fmtRate(v)}
+                    testId="worker-metrics-network-chart"
+                    maxXTicks={4}
+                    leftPad={78}
+                    zeroBased
+                    ariaLabel="网络速率趋势"
+                  />
+                </>
+              ) : (
+                <NoMetric text="该节点未上报网络速率指标（非 Linux 平台可能不支持）" />
               )}
             </Card>
           </div>
@@ -625,13 +681,6 @@ export function WorkerMetricsPanel({
                 value:
                   fsUsed !== null && fsTotal !== null
                     ? `${fmtBytes(fsUsed)} / ${fmtBytes(fsTotal)}`
-                    : "未上报",
-              },
-              {
-                label: "网络速率",
-                value:
-                  netRx !== null || netTx !== null
-                    ? `↓ ${fmtRate(netRx)} · ↑ ${fmtRate(netTx)}`
                     : "未上报",
               },
               {
