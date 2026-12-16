@@ -41,6 +41,7 @@ import { resolveDisplayAuthor } from "@/lib/display-author";
 import { messageInitials } from "@/lib/message-initials";
 import { shouldHideInjectedOnlyMessage } from "@/lib/message-visibility";
 import { useAuthStore } from "@/lib/stores/authStore";
+import { canManageCurrentSpace } from "@/lib/permissions";
 import { messagesApi } from "@/src/api/messages";
 import { useChatPrefsStore } from "@/lib/stores/chat-prefs-store";
 import {
@@ -323,7 +324,7 @@ export function TeamSessionView({
   const streamStyle = useChatPrefsStore((s) => s.streamStyle);
   const compactHeight = useChatCompact(900);
   const user = useAuthStore((s) => s.user);
-  const isAdmin = user?.roleName === "admin";
+  const canManageSpace = canManageCurrentSpace(user);
   const queryClient = useQueryClient();
   const listRef = useRef<HTMLDivElement | null>(null);
   /** 用户是否贴在底部：上翻阅读历史时不再被流式输出强制拉回底部。 */
@@ -3084,7 +3085,7 @@ export function TeamSessionView({
               flexDirection: "column",
             }}
           >
-            {isAdmin && organizing && (
+            {canManageSpace && organizing && (
               <div
                 data-testid="session-organize-bar"
                 style={{
@@ -3930,6 +3931,10 @@ export function TeamSessionView({
               )
             }
             onToggleManagedMode={(v: boolean) => { if (!managedModeMutation.isPending) managedModeMutation.mutate(v); }}
+            organizeMode={organizing}
+            onOrganizeModeChange={
+              canManageSpace ? onOrganizeModeChange : undefined
+            }
             onOpenIssueDetail={(issueId: string) => setDetailIssueId(issueId)}
             onOpenArtifactDoc={(a: ArtifactItem) => {
               const items = (artifactsQuery.data?.items ?? []) as { id: string; title: string }[];

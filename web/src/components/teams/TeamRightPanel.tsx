@@ -1218,12 +1218,16 @@ function TeamSubTabs({
   onToggleManagedMode,
   subTab: controlledSubTab,
   onSubTabChange,
+  organizeMode,
+  onOrganizeModeChange,
 }: {
   team: any;
   task?: any;
   onToggleManagedMode: (v: boolean) => void;
   subTab?: TeamSubTab;
   onSubTabChange?: (t: TeamSubTab) => void;
+  organizeMode?: boolean;
+  onOrganizeModeChange?: (next: boolean) => void;
 }) {
   const [innerSubTab, setInnerSubTab] = useState<TeamSubTab>("overview");
   const subTab = controlledSubTab ?? innerSubTab;
@@ -1594,6 +1598,64 @@ function TeamSubTabs({
                   />
                 </button>
               </div>
+              {onOrganizeModeChange && (
+                <div
+                  data-testid="team-settings-organize"
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: space.sm,
+                    padding: `${space.xs}px 0`,
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div
+                      style={{
+                        fontSize: fontSize.sm,
+                        fontWeight: 600,
+                        color: neutral[700],
+                      }}
+                    >
+                      消息清理
+                    </div>
+                    <div
+                      style={{
+                        fontSize: fontSize.xs,
+                        color: neutral[400],
+                        lineHeight: 1.5,
+                      }}
+                    >
+                      进入清理模式后可勾选并物理删除群聊消息（不可恢复）
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onOrganizeModeChange(!organizeMode)}
+                    style={{
+                      padding: `${space.xs}px ${space.md}px`,
+                      borderRadius: radius.pill,
+                      border: `1px solid ${
+                        organizeMode
+                          ? "var(--color-danger-text)"
+                          : neutral[200]
+                      }`,
+                      backgroundColor: organizeMode
+                        ? "var(--color-danger-soft)"
+                        : "var(--color-surface)",
+                      color: organizeMode
+                        ? "var(--color-danger-text)"
+                        : neutral[600],
+                      cursor: "pointer",
+                      fontSize: fontSize.xs,
+                      fontFamily: fontFamily.body,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {organizeMode ? "退出清理" : "清理消息"}
+                  </button>
+                </div>
+              )}
               {settingError && (
                 <div
                   role="alert"
@@ -2868,6 +2930,8 @@ export function TaskRightTabs({
   selectedTaskId,
   onSelectTask,
   onOpenTaskDetail,
+  organizeMode,
+  onOrganizeModeChange,
 }: {
   team: any;
   task: any;
@@ -2885,6 +2949,8 @@ export function TaskRightTabs({
   selectedTaskId?: string | null;
   onSelectTask?: (taskId: string) => void;
   onOpenTaskDetail?: (taskId: string) => void;
+  organizeMode?: boolean;
+  onOrganizeModeChange?: (next: boolean) => void;
 }) {
   const hasTask = !!task;
   const userPickedTabRef = React.useRef(false);
@@ -2990,6 +3056,8 @@ export function TaskRightTabs({
             onToggleManagedMode={onToggleManagedMode}
             subTab={teamSubTab}
             onSubTabChange={setTeamSubTab}
+            organizeMode={organizeMode}
+            onOrganizeModeChange={onOrganizeModeChange}
           />
         )}
         {activeMainTab === "task" && hasTask && (
