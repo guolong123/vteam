@@ -37,6 +37,7 @@ const KEY_TO_PATH: Record<string, string> = {
   issues: "/issues",
   agents: "/agents",
   workers: "/workers",
+  monitor: "/monitor",
   models: "/models",
   "git-repos": "/git-repos",
   skills: "/skills",
@@ -109,6 +110,7 @@ const NAV_VISIBLE: Record<string, VisibilityCheck> = {
   members: (user) => hasPermission(user?.permissions, "members"),
   agents: (user) => hasPermission(user?.permissions, "agents"),
   workers: (user) => hasPermission(user?.permissions, "workers"),
+  monitor: (user) => hasPermission(user?.permissions, "workers"),
   skills: (user) => hasPermission(user?.permissions, "skills"),
   plugins: canManageCurrentSpace,
   // 统计看板 = 跨团队经营数据，仅平台管理员（与后端 AdminGuard 同一口径，
@@ -146,6 +148,10 @@ const PAGE_TITLE: Record<string, { title: string; subtitle: string }> = {
   issues: { title: "Issue 管理", subtitle: "任务内 issue 协作与状态流转" },
   agents: { title: "Agent 管理", subtitle: "配置角色、技能与权限" },
   workers: { title: "Worker 节点", subtitle: "查看与管理 Worker 节点" },
+  monitor: {
+    title: "运行监控",
+    subtitle: "Worker 资源曲线 · 控制面运行指标 · 派发 / MCP / 权限 / 看门狗",
+  },
   models: { title: "模型管理", subtitle: "Provider 凭证与模型管理" },
   "git-repos": { title: "仓库管理", subtitle: "git 仓库凭证与 Agent 授权" },
   skills: { title: "技能与工具", subtitle: "管理技能库与工具注册" },

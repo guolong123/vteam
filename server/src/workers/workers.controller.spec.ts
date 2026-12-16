@@ -12,12 +12,14 @@ import { UpdateWorkerModelDto } from './dto/update-worker-model.dto';
 import { WorkerTokenRequest } from './worker-token.guard';
 import { WorkersController } from './workers.controller';
 import { WorkerClient } from './worker.client';
+import { WorkerMetricsService } from './worker-metrics.service';
 import { WorkersService } from './workers.service';
 
 describe('WorkersController', () => {
   let controller: WorkersController;
   let workerClientMock: { fetchFile: jest.Mock };
   let configMock: { get: jest.Mock };
+  let workerMetricsMock: { catalog: jest.Mock; history: jest.Mock };
   let service: {
     register: jest.Mock;
     heartbeat: jest.Mock;
@@ -33,6 +35,7 @@ describe('WorkersController', () => {
   beforeEach(async () => {
     workerClientMock = { fetchFile: jest.fn() };
     configMock = { get: jest.fn() };
+    workerMetricsMock = { catalog: jest.fn(), history: jest.fn() };
     service = {
       register: jest.fn(),
       heartbeat: jest.fn(),
@@ -61,6 +64,7 @@ describe('WorkersController', () => {
         // 图片预览端点（GET /workers/file）注入 WorkerClient 去 worker 工作区取字节；
         // 本 spec 不测该端点，给空 mock 满足构造期解析即可。
         { provide: WorkerClient, useValue: workerClientMock },
+        { provide: WorkerMetricsService, useValue: workerMetricsMock },
       ],
     }).compile();
 
@@ -343,5 +347,31 @@ describe('WorkersController', () => {
     );
     expect(res.statusCode).toBe(404);
     expect((res.jsonBody as { code: string }).code).toBe('FILE_NOT_FOUND');
+  });
+
+  it('GET /workers/metrics/catalog 转发目录', async () => {
+    const catalog = { metrics: [{ key: 'cpu_usage_ratio' }], ranges: ['1h'] };
+    workerMetricsMock.catalog.mockReturnValue(catalog);
+    expect(controller.getMetricsCatalog()).toBe(catalog);
+  });
+
+  it('GET /workers/:id/metrics 先校验节点存在再查历史', async () => {
+    service.findOne.mockResolvedValue({ id: 'w_1' });
+    workerMetricsMock.history.mockResolvedValue({
+      workerId: 'w_1',
+      series: [],
+    });
+    const res = await controller.getWorkerMetrics(
+      'w_1',
+      '1h',
+      'cpu_usage_ratio',
+    );
+    expect(service.findOne).toHaveBeenCalledWith('w_1');
+    expect(workerMetricsMock.history).toHaveBeenCalledWith(
+      'w_1',
+      '1h',
+      'cpu_usage_ratio',
+    );
+    expect(res).toEqual({ workerId: 'w_1', series: [] });
   });
 });

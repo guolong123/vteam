@@ -78,6 +78,8 @@ const CONFIG: WorkerConfig = {
   opencodeV2Enabled: true,
   engine: 'opencode',
   heartbeatIntervalMs: 10000,
+  metricsEnabled: true,
+  metricsToken: 'metrics-token',
   logLevel: 'info',
   workDir: '/tmp/w',
   gitSshKeyPath: '',

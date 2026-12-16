@@ -57,6 +57,7 @@ export const TENANT_PRIVATE_MODELS = [
   'Team',
   'Trigger',
   'Worker',
+  'WorkerMetricSample',
 ] as const;
 
 /** 系统本体：无 workspaceId 列，不参与自动注入。 */

@@ -31,6 +31,8 @@ import { TENANT_WORKSPACE_ID } from '../common/tenant/tenant.constants';
 import { McpServersService } from '../mcp-servers/mcp-servers.service';
 import { McpStatusEntryDto } from '../mcp-servers/dto/mcp-status.dto';
 import { HeartbeatWorkerDto } from './dto/heartbeat-worker.dto';
+import { normalizeWorkerMetricsSnapshot } from './metrics/worker-metric-catalog';
+import { runtimeMetrics } from '../metrics/metrics-runtime';
 import { RegisterWorkerDto } from './dto/register-worker.dto';
 import { UpdateWorkerModelDto } from './dto/update-worker-model.dto';
 import {
@@ -750,6 +752,30 @@ export class WorkersService implements OnModuleInit, OnModuleDestroy {
               : {}),
           },
         });
+        // 资源指标落库（worker 指标一期）：可选字段，宽松归一；失败只记 warn，
+        // 绝不让一次 DB/脏数据抖动导致心跳失败、在线节点被误判离线。
+        if (dto.metrics !== undefined) {
+          const normalized = normalizeWorkerMetricsSnapshot(dto.metrics);
+          if (normalized) {
+            try {
+              await this.prisma.workerMetricSample.create({
+                data: {
+                  workerId: id,
+                  workspaceId:
+                    worker.workspaceId ?? TENANT_WORKSPACE_ID.DEFAULT,
+                  scope: normalized.scope,
+                  metrics: normalized.metrics as Prisma.InputJsonValue,
+                },
+              });
+            } catch (err) {
+              this.logger.warn(
+                `worker ${id} 资源指标落库失败（不影响心跳）: ${
+                  err instanceof Error ? err.message : String(err)
+                }`,
+              );
+            }
+          }
+        }
         if (dto.pluginStatus !== undefined) {
           await this.applyPluginStatus(
             id,
@@ -777,6 +803,11 @@ export class WorkersService implements OnModuleInit, OnModuleDestroy {
         // T4a commands 通道（update-worker 入队见 requestUpdate），此处不动 pendingCommands。
         // env 缺省/空串 → undefined → **整字段省略**（未设该 env 的部署不产生「版本不一致」）。
         const expectedVersion = resolveExpectedCodeVersion();
+        runtimeMetrics.incCounter(
+          'vteam_worker_heartbeats_total',
+          'Worker 心跳接收次数（按状态）',
+          { outcome: status },
+        );
         return {
           workerId: id,
           status,
@@ -1277,6 +1308,12 @@ export class WorkersService implements OnModuleInit, OnModuleDestroy {
       this.workerMcpStatus.delete(worker.id);
     }
     if (result.count > 0) {
+      runtimeMetrics.incCounter(
+        'vteam_worker_offline_total',
+        'Worker 因心跳超时被标记离线的次数',
+        { reason: 'heartbeat_timeout' },
+        result.count,
+      );
       this.logger.log(
         `健康检查：${result.count} 个 worker 心跳超时标记 offline`,
       );

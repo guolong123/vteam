@@ -49,6 +49,10 @@ spec:
             - name: serve
               containerPort: {{ .Values.worker.env.servePort }}
               protocol: TCP
+            # 执行端点（4198）：控制面派发 + Prometheus GET /metrics 抓取
+            - name: exec
+              containerPort: 4198
+              protocol: TCP
           # 非敏感 env（SERVER_URL / WORKER_ID / serve 端口 / advertise / 默认模型 / 首字超时 / WORK_DIR）
           envFrom:
             - configMapRef:
@@ -59,6 +63,13 @@ spec:
                 secretKeyRef:
                   name: {{ include "vteam.secretName" . }}
                   key: WORKER_TOKEN
+            # Prometheus 抓取 token（GET :4198/metrics；optional：缺 key 时端点 404）
+            - name: WORKER_METRICS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "vteam.secretName" . }}
+                  key: WORKER_METRICS_TOKEN
+                  optional: true
             # opencode serve 密码（**v2 恒开鉴权**：opencode v2 的 serve 恒开鉴权，
             # 密码为空则 worker 启动即 fail-fast——「v2 恒开鉴权，请设置
             # OPENCODE_SERVER_PASSWORD」）。密文经 Secret 下发，**明文不进 values.yaml

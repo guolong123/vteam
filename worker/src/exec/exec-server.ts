@@ -28,6 +28,7 @@ import { sep as pathSep } from 'node:path';
 import { toLocalWorkspacePath } from '../runtime/workspace-path-shim';
 import { promises as fsp } from 'fs';
 import * as http from 'http';
+import { timingSafeEqual } from 'node:crypto';
 import * as path from 'path';
 import { EventSender } from '../client/event-client';
 import {
@@ -377,6 +378,37 @@ export interface ExecServerOptions {
   pluginSync?: PluginSynchronizer | null;
   /** 插件期望集合的 workerId（校验用；与插件同步器同源）。 */
   workerId?: string;
+  /**
+   * Prometheus 抓取端点配置：在既有执行端点端口上挂 GET /metrics。
+   * token 为空或 enabled=false 时端点 404（fail-closed）。
+   */
+  metrics?: {
+    enabled?: boolean;
+    token?: string;
+    render: () => string;
+  };
+  /** 运行态指标埋点回调（二期：会话创建/首字/轮次耗时与结局）。 */
+  runtimeMetrics?: ExecServerRuntimeMetricsObserver;
+}
+
+export interface ExecServerRuntimeMetricsObserver {
+  onSessionCreated?: () => void;
+  onFirstToken?: (durationMs: number) => void;
+  onTurnFinished?: (
+    outcome: 'ok' | 'error' | 'timeout' | 'cancelled',
+    durationMs: number,
+  ) => void;
+}
+
+/** 轮次失败原因归类（仅用于指标 outcome 有界标签）。 */
+export function classifyWorkerTurnOutcome(
+  err: unknown,
+  message: string,
+): 'timeout' | 'cancelled' | 'error' {
+  if (err instanceof CompletionTimeoutError) return 'timeout';
+  if (/abort|cancel|中止|取消/i.test(message)) return 'cancelled';
+  if (/timeout|超时|无响应/i.test(message)) return 'timeout';
+  return 'error';
 }
 
 /** 请求体解析失败（非 JSON / 缺字段）。 */
@@ -698,6 +730,13 @@ export class ExecServer {
   private readonly localConfig?: LocalConfigApplier;
   /** 独立模式插件直接注册执行器（standalone=true 且注入 pluginSync+workerId 时可用）。 */
   private readonly localPlugins?: LocalPluginRegistrar;
+  /** Prometheus 抓取端点（GET /metrics）配置；缺省/未配置 token 时端点不暴露（404）。 */
+  private readonly metricsApp?: {
+    enabled?: boolean;
+    token?: string;
+    render: () => string;
+  };
+  private readonly runtimeMetrics?: ExecServerRuntimeMetricsObserver;
   private readonly logger: Logger;
   /** `POST /secret-command` 幂等表：requestId → 归属 + 执行结果（同 requestId 绝不二次执行）。 */
   private readonly secretCommands = new Map<string, SecretCommandRecord>();
@@ -755,6 +794,8 @@ export class ExecServer {
             gitCredsHome: options.gitCredsHome,
           })
         : undefined;
+    this.metricsApp = options.metrics;
+    this.runtimeMetrics = options.runtimeMetrics;
     this.localPlugins =
       this.standalone && options.pluginSync && options.workerId
         ? new LocalPluginRegistrar({
@@ -851,8 +892,48 @@ export class ExecServer {
 
   // ---- 请求处理 ----
 
+  /**
+   * GET /metrics：Prometheus 文本格式（0.0.4）。
+   * 鉴权走 Authorization: Bearer <WORKER_METRICS_TOKEN>（与 X-Worker-Token 分离，
+   * 抓取方不需要控制面派发权限）；未配置 token 或显式关闭时返回 404，避免裸奔。
+   */
+  private handleMetrics(req: http.IncomingMessage, res: http.ServerResponse): void {
+    const cfg = this.metricsApp;
+    if (!cfg || cfg.enabled === false || !cfg.token) {
+      sendJson(res, 404, { error: '未启用指标端点' });
+      return;
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      sendJson(res, 405, { error: '仅支持 GET' });
+      return;
+    }
+    const auth = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+    const expected = `Bearer ${cfg.token}`;
+    const a = Buffer.from(auth);
+    const b = Buffer.from(expected);
+    if (a.length !== b.length || !timingSafeEqual(a, b)) {
+      sendJson(res, 401, { error: '指标端点鉴权失败' });
+      return;
+    }
+    try {
+      const body = cfg.render();
+      res.writeHead(200, {
+        'Content-Type': 'text/plain; version=0.0.4; charset=utf-8',
+        'Cache-Control': 'no-store',
+      });
+      res.end(req.method === 'HEAD' ? undefined : body);
+    } catch (err) {
+      this.logger.warn(`[exec] /metrics 渲染失败: ${err instanceof Error ? err.message : String(err)}`);
+      sendJson(res, 500, { error: '指标渲染失败' });
+    }
+  }
+
   private async handleRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://localhost');
+    if (url.pathname === '/metrics') {
+      this.handleMetrics(req, res);
+      return;
+    }
     if (url.pathname === '/execute') {
       await this.handleExecute(req, res);
       return;
@@ -1744,6 +1825,7 @@ export class ExecServer {
     }
     try {
       const sessionId = await this.driver.createSession(model, body.agent, body.system);
+      this.recordSessionCreated();
       this.rememberSession(sessionId);
       sendJson(res, 200, { sessionId });
       this.logger.info(`[exec] session create -> ${sessionId}`);
@@ -2257,6 +2339,14 @@ export class ExecServer {
    * 所有错误路径（createSession/sendMessage 失败、awaitCompletion 首字超时/异常）统一
    * 收敛为 error 事件 + session.updated(failed)；绝不向上抛（异步任务无捕获方）。
    */
+  private recordSessionCreated(): void {
+    try {
+      this.runtimeMetrics?.onSessionCreated?.();
+    } catch {
+      // 指标回调失败不影响执行主链
+    }
+  }
+
   private async runExecution(payload: ExecuteRequestPayload): Promise<void> {
     // metric：load.instances = 去重活跃会话数，必须有稳定的会话键。执行开始时优先用
     // 请求 sessionId；无请求会话（新建）用临时 anon 键先入账，createSession 成功后再
@@ -2264,6 +2354,19 @@ export class ExecServer {
     let sessionKey =
       payload.sessionId || `anon-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     trackInstanceStart(sessionKey);
+    const turnStartedAt = Date.now();
+    let turnOutcomeRecorded = false;
+    const recordTurnOutcome = (
+      outcome: 'ok' | 'error' | 'timeout' | 'cancelled',
+    ): void => {
+      if (turnOutcomeRecorded) return;
+      turnOutcomeRecorded = true;
+      try {
+        this.runtimeMetrics?.onTurnFinished?.(outcome, Date.now() - turnStartedAt);
+      } catch {
+        // 指标回调失败不影响执行主链
+      }
+    };
     let opencodeSessionId = payload.sessionId ?? '';
     // 终态闸门：事件路（durable 的 session.execution.*）与轮询路（消息终态）**共用**
     // 这一个判定出口——两条路都到得了时，只允许发一次终态事件。声明在 try 之外，
@@ -2298,6 +2401,7 @@ export class ExecServer {
           payload.agent,
           payload.system,
         );
+        this.recordSessionCreated();
         // metric：临时 anon 键迁移到真实 opencode 会话 id，保证 finally 能用同一键 end。
         trackInstanceRekey(sessionKey, opencodeSessionId);
         sessionKey = opencodeSessionId;
@@ -2398,6 +2502,7 @@ export class ExecServer {
           payload.agent,
           payload.system,
         );
+          this.recordSessionCreated();
           // metric：旧键迁移到新建的真实 opencode 会话 id（仍保持 1 个去重活跃会话）。
           trackInstanceRekey(sessionKey, opencodeSessionId);
           sessionKey = opencodeSessionId;
@@ -2428,6 +2533,7 @@ export class ExecServer {
           ...ctx,
           status: 'failed',
         });
+        recordTurnOutcome(verdict.verdict === 'interrupted' ? 'cancelled' : 'error');
         return;
       }
 
@@ -2451,6 +2557,7 @@ export class ExecServer {
         ...(result.cost !== undefined ? { cost: result.cost } : {}),
         ...(artifacts.length > 0 ? { artifacts } : {}),
       });
+      recordTurnOutcome('ok');
       this.logger.info(
         `[exec] 执行完成 session=${opencodeSessionId} taskId=${payload.taskId ?? '-'} model=${modelKey} (config=${describeModel(payload.model)} serve=${describeModel(result.model)}) text=${result.text.length} chars`,
       );
@@ -2489,8 +2596,10 @@ export class ExecServer {
           channelId: payload.channelId,
           status: 'idle',
         });
+        recordTurnOutcome('ok');
         return;
       }
+      recordTurnOutcome(classifyWorkerTurnOutcome(err, message));
       await this.sender.send(WORKER_EVENT_TYPES.AGENT_STATUS, {
         taskId: payload.taskId,
         agentId: payload.agentId,
@@ -2898,6 +3007,17 @@ export class ExecServer {
     gate: RunTerminalGate,
   ): Promise<CompletionResult> {
     const tracker = new MessageDeltaTracker();
+    const awaitStartedAt = Date.now();
+    let firstTokenObserved = false;
+    const observeFirstToken = (): void => {
+      if (firstTokenObserved) return;
+      firstTokenObserved = true;
+      try {
+        this.runtimeMetrics?.onFirstToken?.(Date.now() - awaitStartedAt);
+      } catch {
+        // 指标回调失败不影响执行主链
+      }
+    };
     this.rememberSession(sessionID);
     // 每次任务独立 pending 检测器（去重集 + 防重入按任务隔离，任务结束即释放——
     // 实例级标志会跨任务残留 true，导致后续任务检测全部跳过）。
@@ -2928,6 +3048,7 @@ export class ExecServer {
       gate.noteOutput(parts);
       if (!firstTokenLogged && gate.firstToken()) {
         firstTokenLogged = true;
+        observeFirstToken();
         this.logger.info('[exec] 首字已确认（探活已认到模型输出）session=' + sessionID);
       }
     };

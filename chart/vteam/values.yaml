@@ -466,6 +466,26 @@ nodeSelector: {}
 tolerations: []
 affinity: {}
 
+## ---------------------------------------------------------------------------
+## Prometheus 监控（可选）
+## ---------------------------------------------------------------------------
+monitoring:
+  # 显式 token 覆盖（空 → 首次安装随机生成写入 Secret，升级复用）。
+  # existingSecret 模式下须由外部 Secret 提供同名 key（METRICS_TOKEN /
+  # WORKER_METRICS_TOKEN）；缺失时对应 /metrics 端点 404 fail-closed。
+  metricsToken: ""
+  workerMetricsToken: ""
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    scrapeTimeout: 10s
+    # 额外加到 ServiceMonitor metadata.labels（例如 Prometheus 的 release 标签）
+    labels: {}
+  alertRules:
+    enabled: false
+    # 额外加到 PrometheusRule metadata.labels
+    labels: {}
+
 ## 额外 env（透传给 server / web / worker 全部容器，可用于覆盖 NODE_ENV 等）
 extraEnv: []
 #  - name: LOG_LEVEL

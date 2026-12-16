@@ -89,6 +89,10 @@ export interface WorkerConfig {
   dshSystemPrompt?: string;
   /** 心跳间隔 ms；默认 10000（D1：10s 心跳，server 30s=3 周期判 offline） */
   heartbeatIntervalMs: number;
+  /** 资源指标采集开关（env WORKER_METRICS_ENABLED，默认 true；关闭后心跳不带 metrics、/metrics 不采集资源） */
+  metricsEnabled: boolean;
+  /** GET /metrics 抓取 token（env WORKER_METRICS_TOKEN；空 = 不暴露抓取端点，fail-closed） */
+  metricsToken?: string;
   /** 日志级别；默认 info */
   logLevel: string;
   /**
@@ -642,6 +646,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
     dshSessionHeaderValue: (env.DSH_SESSION_HEADER_VALUE ?? '').trim() || undefined,
     dshSystemPrompt: (env.DSH_SYSTEM_PROMPT ?? '') || undefined,
     heartbeatIntervalMs: parseNonNegativeInt('HEARTBEAT_INTERVAL_MS', env.HEARTBEAT_INTERVAL_MS, 10000),
+    metricsEnabled: parseBool('WORKER_METRICS_ENABLED', env.WORKER_METRICS_ENABLED, true),
+    metricsToken: (env.WORKER_METRICS_TOKEN ?? '').trim() || undefined,
     logLevel: (env.LOG_LEVEL ?? '').trim() || 'info',
     // WORK_DIR：env 显式值优先；缺省按平台给（win32 → %LOCALAPPDATA%\vteam-worker，
     // POSIX 保持 /data/vteam-worker）。见 defaultWorkDir 的平台差异说明。

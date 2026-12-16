@@ -113,6 +113,14 @@ spec:
                 secretKeyRef:
                   name: {{ include "vteam.secretName" . }}
                   key: MODEL_CREDENTIAL_KEY
+            # Prometheus 抓取 token（GET /api/v1/metrics；optional：外部 Secret 缺该 key
+            # 时端点 404 fail-closed，不阻断 server 启动）
+            - name: METRICS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "vteam.secretName" . }}
+                  key: METRICS_TOKEN
+                  optional: true
             # ⚠️ 这里**不注入** SERVER_PASSWORD：控制面自 v2 适配起**不再直连 opencode serve**
             # （决策 D3）——它只调 worker 的执行端点（POST /sessions、POST /sessions/:id/prompt、
             # GET /sessions/:id/messages、POST /sessions/:id/abort、GET /models），鉴权用

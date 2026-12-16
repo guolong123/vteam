@@ -8,6 +8,7 @@ import { SessionLifecycleService } from './session-lifecycle.service';
 import { SessionTurnsService } from './session-turns.service';
 import { WorkerClient } from './worker.client';
 import { WorkerEventIngress } from './worker-event.ingress';
+import { WorkerMetricsService } from './worker-metrics.service';
 import { WorkerEventsController } from './worker-events.controller';
 import { WorkerTokenGuard } from './worker-token.guard';
 import { WorkersController } from './workers.controller';
@@ -43,6 +44,7 @@ import { WorkersService } from './workers.service';
   controllers: [WorkersController, WorkerEventsController],
   providers: [
     WorkersService,
+    WorkerMetricsService,
     SessionTurnsService,
     WorkerTokenGuard,
     WorkerClient,

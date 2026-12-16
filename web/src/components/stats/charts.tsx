@@ -430,6 +430,12 @@ export interface LineChartProps {
   ariaLabel?: string;
   /** y 轴强制 0 基线（条数/token 类指标必须从 0 起才诚实）。 */
   zeroBased?: boolean;
+  /** x 轴最多显示几个刻度标签（宽图默认 8；窄卡片建议 4~6，避免时间标签挤在一起）。 */
+  maxXTicks?: number;
+  /** y 轴标签预留宽度 px（字节/速率类长标签需要比默认 40 更宽）。 */
+  leftPad?: number;
+  /** 绘图区右侧留白 px（默认 12）。 */
+  rightPad?: number;
 }
 
 /** 多系列折线图（可选面积填充）。 */
@@ -443,6 +449,9 @@ export function LineChart({
   testId = "line-chart",
   ariaLabel,
   zeroBased = true,
+  maxXTicks = 8,
+  leftPad = L_PAD,
+  rightPad = R_PAD,
 }: LineChartProps) {
   const n = labels.length;
   const visible = series.filter((s) => s.values.some((v) => v !== null));
@@ -492,7 +501,7 @@ export function LineChart({
 
   const ticks = 4;
   const tickValues = Array.from({ length: ticks + 1 }, (_, i) => min + (span * i) / ticks);
-  const labelStep = Math.max(1, Math.ceil(n / 8));
+  const labelStep = Math.max(1, Math.ceil(n / Math.max(2, maxXTicks)));
 
   return (
     <div
@@ -521,11 +530,12 @@ export function LineChart({
                 position: "absolute",
                 left: 0,
                 top: -8,
-                width: L_PAD - 6,
+                width: leftPad - 6,
                 fontSize: fontSize.xs,
                 color: neutral[500],
                 textAlign: "right",
                 fontVariantNumeric: "tabular-nums",
+                whiteSpace: "nowrap",
               }}
             >
               {format(v)}
@@ -539,11 +549,11 @@ export function LineChart({
         aria-hidden
         style={{
           position: "absolute",
-          left: L_PAD,
-          right: R_PAD,
+          left: leftPad,
+          right: rightPad,
           top: 6,
           bottom: 26,
-          width: `calc(100% - ${L_PAD + R_PAD}px)`,
+          width: `calc(100% - ${leftPad + rightPad}px)`,
           height: `calc(100% - 32px)`,
           overflow: "visible",
         }}
@@ -586,7 +596,7 @@ export function LineChart({
               title={`${s.name}: ${format(v)}`}
               style={{
                 position: "absolute",
-                left: `calc(${L_PAD}px + (100% - ${L_PAD + R_PAD}px) * ${xAt(lastIdx) / 100})`,
+                left: `calc(${leftPad}px + (100% - ${leftPad + rightPad}px) * ${xAt(lastIdx) / 100})`,
                 bottom: `calc(26px + (100% - 32px) * ${yAt(v) / 100})`,
                 transform: "translate(-50%, 50%)",
                 display: "flex",
@@ -608,7 +618,7 @@ export function LineChart({
 
       {/* x 轴标签：首点左锚、末点右锚、其余居中；与末点贴太近的步长标签丢弃，
           否则会渲染成「10-29-30」两个文字压在一起（原型阶段踩过的坑）。 */}
-      <div aria-hidden style={{ position: "absolute", left: L_PAD, right: R_PAD, bottom: 0, height: 20 }}>
+      <div aria-hidden style={{ position: "absolute", left: leftPad, right: rightPad, bottom: 0, height: 20 }}>
         {labels.map((lb, i) => {
           const isLast = i === n - 1;
           const nearLast = n - 1 - i < Math.ceil(labelStep / 2);

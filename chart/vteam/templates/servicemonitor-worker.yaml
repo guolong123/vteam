@@ -1,0 +1,38 @@
+{{- if .Values.monitoring.serviceMonitor.enabled }}
+# Prometheus Operator ServiceMonitor：Worker 资源/运行态指标（GET :4198/metrics）。
+# 同时覆盖 opencode worker 与 worker-dsh 两个 headless Service（同名 exec 端口）。
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "vteam.worker.name" . }}-metrics
+  labels:
+    {{- include "vteam.labels" (dict "context" . "component" "worker") | nindent 4 }}
+    {{- with .Values.monitoring.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  namespaceSelector:
+    matchNames:
+      - {{ .Release.Namespace | quote }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "vteam.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values:
+          - worker
+          {{- if .Values.workerDsh.enabled }}
+          - worker-dsh
+          {{- end }}
+  endpoints:
+    - port: exec
+      path: /metrics
+      scheme: http
+      interval: {{ .Values.monitoring.serviceMonitor.interval | quote }}
+      scrapeTimeout: {{ .Values.monitoring.serviceMonitor.scrapeTimeout | quote }}
+      bearerTokenSecret:
+        name: {{ include "vteam.secretName" . }}
+        key: WORKER_METRICS_TOKEN
+{{- end }}

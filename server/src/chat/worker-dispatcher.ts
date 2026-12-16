@@ -28,6 +28,7 @@ import {
   SESSION_STATUS,
 } from '../common/constants/event.constants';
 import { IdGeneratorService } from '../common/id-generator';
+import { runtimeMetrics } from '../metrics/metrics-runtime';
 import { parseDisciplineRules } from '../common/discipline-rules';
 import {
   AGENT_KEY_PATTERN,
@@ -2076,9 +2077,36 @@ export class WorkerDispatcher
     }
     const scope = toExecutionScope(null, teamId);
     for (const target of request.targets) {
+      const startedAt = Date.now();
       try {
         await this.dispatchForTeamTarget(request, target, teamId);
+        runtimeMetrics.incCounter(
+          'vteam_dispatch_total',
+          '协作派发次数（按结果）',
+          {
+            outcome: 'ok',
+          },
+        );
+        runtimeMetrics.observeHistogram(
+          'vteam_dispatch_duration_seconds',
+          '协作派发耗时（秒）',
+          (Date.now() - startedAt) / 1000,
+          { outcome: 'ok' },
+        );
       } catch (err) {
+        runtimeMetrics.incCounter(
+          'vteam_dispatch_total',
+          '协作派发次数（按结果）',
+          {
+            outcome: 'failed',
+          },
+        );
+        runtimeMetrics.observeHistogram(
+          'vteam_dispatch_duration_seconds',
+          '协作派发耗时（秒）',
+          (Date.now() - startedAt) / 1000,
+          { outcome: 'failed' },
+        );
         void err; // 故意忽略：降级路径，错误原因不改变语义
         const message = this.describeError(err);
         this.logger.error(
@@ -5855,6 +5883,11 @@ export class WorkerDispatcher
       return;
     }
     const fail = async (error: string): Promise<void> => {
+      runtimeMetrics.incCounter(
+        'vteam_watchdog_events_total',
+        '会话看门狗事件次数（按类型）',
+        { kind: 'silent_failure' },
+      );
       if (key !== undefined) {
         this.pending.delete(key);
       }
@@ -5917,6 +5950,11 @@ export class WorkerDispatcher
     }
     const attempts = this.silentWakeAttempts.get(sessionId) ?? 0;
     if (attempts < MAX_SILENT_WAKE_ATTEMPTS) {
+      runtimeMetrics.incCounter(
+        'vteam_watchdog_events_total',
+        '会话看门狗事件次数（按类型）',
+        { kind: 'silent_wake' },
+      );
       this.silentWakeAttempts.set(sessionId, attempts + 1);
       this.armSilenceWatchdog({
         scope,
@@ -6500,6 +6538,11 @@ export class WorkerDispatcher
         );
         return;
       }
+      runtimeMetrics.incCounter(
+        'vteam_watchdog_events_total',
+        '会话看门狗事件次数（按类型）',
+        { kind: 'idle_timeout' },
+      );
       const idleMsg = `agent 长时间无活动（超过 ${this.agentIdleTimeoutMs / 60000}min），已判死`;
       this.logger.error(`session ${sessionId} ${idleMsg}`);
       await this.publishTerminationNotice({

@@ -126,6 +126,27 @@ opencode serve 密码（OPENCODE_SERVER_PASSWORD）。
 {{- end }}
 
 {{/*
+Prometheus 抓取 token（未显式提供时随机生成；首次写入 Secret，升级复用）。
+*/}}
+{{- define "vteam.metricsToken" -}}
+{{- if .Values.monitoring.metricsToken }}
+{{- .Values.monitoring.metricsToken }}
+{{- else }}
+{{- $_ := set . "vteamMetricsToken" (default (randAlphaNum 32) .vteamMetricsToken) }}
+{{- .vteamMetricsToken }}
+{{- end }}
+{{- end }}
+
+{{- define "vteam.workerMetricsToken" -}}
+{{- if .Values.monitoring.workerMetricsToken }}
+{{- .Values.monitoring.workerMetricsToken }}
+{{- else }}
+{{- $_ := set . "vteamWorkerMetricsToken" (default (randAlphaNum 32) .vteamWorkerMetricsToken) }}
+{{- .vteamWorkerMetricsToken }}
+{{- end }}
+{{- end }}
+
+{{/*
 镜像完整名：registry 前缀已含在 repository（如 docker.ketaops.cc/ketaops/vteam-server）。
 */}}
 {{- define "vteam.image" -}}

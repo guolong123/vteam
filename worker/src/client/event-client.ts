@@ -55,6 +55,8 @@ export interface EventSenderOptions {
   /** fetch 注入点（测试用）；默认 globalThis.fetch */
   fetchImpl?: typeof fetch;
   logger?: { warn(message: string): void; error(message: string): void };
+  /** 指标埋点回调（可选；成功投递/重试耗尽各通知一次，不抛异常）。 */
+  onEvent?: (type: WorkerEventType, outcome: 'sent' | 'failed') => void;
 }
 
 export class EventSender {
@@ -65,6 +67,7 @@ export class EventSender {
   private readonly retryBaseDelayMs: number;
   private readonly fetchImpl: typeof fetch;
   private readonly logger?: EventSenderOptions['logger'];
+  private readonly onEvent?: EventSenderOptions['onEvent'];
   /** F2 M1：进程内固定的 bootId（默认模块级；重启后新进程生成新 bootId，eventId 不复用） */
   private readonly bootId: string;
   private seq: number;
@@ -79,6 +82,7 @@ export class EventSender {
     this.retryBaseDelayMs = options.retryBaseDelayMs ?? 500;
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
     this.logger = options.logger;
+    this.onEvent = options.onEvent;
     // F2 M1：bootId 默认模块级（进程启动标识），测试可显式传固定值隔离
     this.bootId = options.bootId ?? moduleBootId;
     // startSeq 缺省接续模块级计数器：进程内多实例也保证 seq 全局单调递增（D4）
@@ -146,6 +150,7 @@ export class EventSender {
         if (!response.ok) {
           throw new Error(`HTTP ${response.status} ${response.statusText}`);
         }
+        this.onEvent?.(event.type, 'sent');
         return;
       } catch (err) {
         lastError = err;
@@ -154,6 +159,7 @@ export class EventSender {
         );
       }
     }
+    this.onEvent?.(event.type, 'failed');
     // 仍失败：记录日志不抛——事件可丢（server 内存去重 D4 兜底，at-least-once 边界）
     this.logger?.error?.(
       `[event] ${event.eventId} 重试 ${this.maxRetries} 次仍失败，丢弃: ${lastError instanceof Error ? lastError.message : String(lastError)}`,

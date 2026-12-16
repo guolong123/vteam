@@ -10,6 +10,7 @@ import { Request } from 'express';
 import { PrismaService } from '../../prisma/prisma.service';
 import { REQUIRE_PERMISSION_KEY } from '../decorators/require-permission.decorator';
 import type { TenantContext } from '../tenant/tenant-context';
+import { runtimeMetrics } from '../../metrics/metrics-runtime';
 import { WORKSPACE_ROLE } from '../../workspaces/workspaces.constants';
 
 /**
@@ -139,6 +140,11 @@ export class PermissionGuard implements CanActivate {
       return true;
     }
 
+    runtimeMetrics.incCounter(
+      'vteam_permission_denied_total',
+      'RBAC 权限点拒绝次数（按 resource/action）',
+      { resource: resource ?? 'unknown', action: action ?? 'unknown' },
+    );
     throw new ForbiddenException({
       code: 'FORBIDDEN_PERMISSION',
       message: `缺少 ${permission} 权限`,
