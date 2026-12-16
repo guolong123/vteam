@@ -11,6 +11,7 @@ import { ArtifactsModule } from './artifacts/artifacts.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { HealthModule } from './health/health.module';
 import { WorkersModule } from './workers/workers.module';
+import { MetricsModule } from './metrics/metrics.module';
 import { SkillsModule } from './skills/skills.module';
 import { ToolsModule } from './tools/tools.module';
 import { PluginsModule } from './plugins/plugins.module';
@@ -70,6 +71,7 @@ import { WorkspacesModule } from './workspaces/workspaces.module';
     RealtimeModule,
     HealthModule,
     WorkersModule,
+    MetricsModule,
     SkillsModule,
     ToolsModule,
     PluginsModule,

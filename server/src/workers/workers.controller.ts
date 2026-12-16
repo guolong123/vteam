@@ -22,6 +22,7 @@ import { HeartbeatWorkerDto } from './dto/heartbeat-worker.dto';
 import { RegisterWorkerDto } from './dto/register-worker.dto';
 import { UpdateWorkerModelDto } from './dto/update-worker-model.dto';
 import { WorkerClient } from './worker.client';
+import { WorkerMetricsService } from './worker-metrics.service';
 import { WorkerTokenGuard, WorkerTokenRequest } from './worker-token.guard';
 import { WorkersService } from './workers.service';
 import { DEFAULT_WORKER_TOKEN } from './workers.constants';
@@ -85,6 +86,7 @@ export class WorkersController {
     private readonly workers: WorkersService,
     private readonly config: ConfigService,
     private readonly workerClient: WorkerClient,
+    private readonly workerMetrics: WorkerMetricsService,
   ) {}
 
   /**
@@ -229,6 +231,33 @@ export class WorkersController {
       code: 'FILE_NOT_FOUND',
       message: 'worker 上找不到该图片（或节点不可用）',
     });
+  }
+
+  /** GET /api/v1/workers/metrics/catalog：指标目录（前端按目录渲染图表）。 */
+  @Get('metrics/catalog')
+  @UseGuards(PermissionGuard)
+  @RequirePermission('workers.view')
+  @ApiOperation({ summary: 'worker 指标目录（workers.view）' })
+  getMetricsCatalog() {
+    return this.workerMetrics.catalog();
+  }
+
+  /**
+   * GET /api/v1/workers/:id/metrics?range=1h|6h|24h|7d&metrics=key1,key2
+   * 返回最近一段时间的资源指标序列（服务端降采样、空桶 null）。
+   */
+  @Get(':id/metrics')
+  @UseGuards(PermissionGuard)
+  @RequirePermission('workers.view')
+  @ApiOperation({ summary: 'worker 历史资源指标（workers.view）' })
+  async getWorkerMetrics(
+    @Param('id') id: string,
+    @Query('range') range?: string,
+    @Query('metrics') metrics?: string,
+  ) {
+    // 复用详情查询校验 worker 存在 + 租户可见性（不存在 → 404 WORKER_NOT_FOUND）
+    await this.workers.findOne(id);
+    return this.workerMetrics.history(id, range, metrics);
   }
 
   /** GET /api/v1/workers/:id：worker 详情（用户 JWT + workers.view 权限）。 */

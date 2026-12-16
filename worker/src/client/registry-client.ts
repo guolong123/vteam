@@ -16,6 +16,7 @@
 import {
   HeartbeatResponse,
   HeartbeatWorkerPayload,
+  WorkerMetricsSnapshot,
   McpStatusEntry,
   PluginStatusEntry,
   RegisterWorkerPayload,
@@ -86,6 +87,8 @@ export interface HeartbeatOptions {
   workerId: string;
   load: WorkerLoad;
   health: WorkerHealth;
+  /** 资源指标快照（可选；省略 = 不携带该键） */
+  metrics?: WorkerMetricsSnapshot;
   /** T8c：MCP 服务器状态快照（节流探测结果，可选） */
   mcpStatus?: McpStatusEntry[];
   /** OpenCode 插件状态快照（可选；旧 server 不带该字段也能工作） */
@@ -167,6 +170,7 @@ export async function sendHeartbeat(opts: HeartbeatOptions): Promise<HeartbeatRe
     workerId: opts.workerId,
     load: opts.load,
     health: opts.health,
+    ...(opts.metrics !== undefined ? { metrics: opts.metrics } : {}),
     ...(opts.mcpStatus !== undefined && opts.mcpStatus.length > 0
       ? { mcpStatus: opts.mcpStatus }
       : {}),

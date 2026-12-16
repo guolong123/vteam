@@ -50,6 +50,7 @@ import {
   type WorkerDetail,
 } from "../shared";
 import { canManageSpaceResource } from "@/lib/permissions";
+import { WorkerMetricsPanel } from "@/src/components/workers/WorkerMetricsPanel";
 import { ConfirmDialog, UpgradeCommandDialog } from "@/src/components/ui";
 
 const baseFont: CSSProperties = { fontFamily: fontFamily.body };
@@ -1049,6 +1050,9 @@ export default function WorkerDetailPage() {
               );
             })()}
           </section>
+
+          {/* 资源监控（可扩展指标一期：CPU / 内存 / 磁盘 IO + 系统指标） */}
+          <WorkerMetricsPanel workerId={workerId} workerStatus={worker.status} />
 
           {/* skills 卡 */}
           <section data-testid="worker-detail-skills" style={cardStyle()}>

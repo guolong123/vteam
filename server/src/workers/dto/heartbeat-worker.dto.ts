@@ -6,6 +6,7 @@ import {
   IsBoolean,
   IsIn,
   IsNotEmpty,
+  IsObject,
   IsOptional,
   IsString,
   ValidateNested,
@@ -43,6 +44,18 @@ export class HeartbeatWorkerDto {
   @ApiProperty({ description: '健康状态', enum: Object.values(WORKER_HEALTH) })
   @IsIn(Object.values(WORKER_HEALTH))
   health: WorkerHealth;
+
+  /**
+   * 资源指标快照（worker 指标一期）：可选、宽松校验——服务层归一/清洗后落
+   * `worker_metric_samples`，非法或部分异常只丢指标，**绝不让心跳 400**。
+   * 形状：`{ scope: 'host' | 'container', values: Record<string, number>, sampleIntervalMs?: number }`。
+   */
+  @ApiPropertyOptional({
+    description: '资源指标快照（可选；服务层宽松归一，不影响心跳成败）',
+  })
+  @IsOptional()
+  @IsObject()
+  metrics?: Record<string, unknown>;
 
   @ApiPropertyOptional({
     description:

@@ -28,6 +28,7 @@ import { sep as pathSep } from 'node:path';
 import { toLocalWorkspacePath } from '../runtime/workspace-path-shim';
 import { promises as fsp } from 'fs';
 import * as http from 'http';
+import { timingSafeEqual } from 'node:crypto';
 import * as path from 'path';
 import { EventSender } from '../client/event-client';
 import {
@@ -377,6 +378,15 @@ export interface ExecServerOptions {
   pluginSync?: PluginSynchronizer | null;
   /** 插件期望集合的 workerId（校验用；与插件同步器同源）。 */
   workerId?: string;
+  /**
+   * Prometheus 抓取端点配置：在既有执行端点端口上挂 GET /metrics。
+   * token 为空或 enabled=false 时端点 404（fail-closed）。
+   */
+  metrics?: {
+    enabled?: boolean;
+    token?: string;
+    render: () => string;
+  };
 }
 
 /** 请求体解析失败（非 JSON / 缺字段）。 */
@@ -698,6 +708,12 @@ export class ExecServer {
   private readonly localConfig?: LocalConfigApplier;
   /** 独立模式插件直接注册执行器（standalone=true 且注入 pluginSync+workerId 时可用）。 */
   private readonly localPlugins?: LocalPluginRegistrar;
+  /** Prometheus 抓取端点（GET /metrics）配置；缺省/未配置 token 时端点不暴露（404）。 */
+  private readonly metricsApp?: {
+    enabled?: boolean;
+    token?: string;
+    render: () => string;
+  };
   private readonly logger: Logger;
   /** `POST /secret-command` 幂等表：requestId → 归属 + 执行结果（同 requestId 绝不二次执行）。 */
   private readonly secretCommands = new Map<string, SecretCommandRecord>();
@@ -755,6 +771,7 @@ export class ExecServer {
             gitCredsHome: options.gitCredsHome,
           })
         : undefined;
+    this.metricsApp = options.metrics;
     this.localPlugins =
       this.standalone && options.pluginSync && options.workerId
         ? new LocalPluginRegistrar({
@@ -851,8 +868,48 @@ export class ExecServer {
 
   // ---- 请求处理 ----
 
+  /**
+   * GET /metrics：Prometheus 文本格式（0.0.4）。
+   * 鉴权走 Authorization: Bearer <WORKER_METRICS_TOKEN>（与 X-Worker-Token 分离，
+   * 抓取方不需要控制面派发权限）；未配置 token 或显式关闭时返回 404，避免裸奔。
+   */
+  private handleMetrics(req: http.IncomingMessage, res: http.ServerResponse): void {
+    const cfg = this.metricsApp;
+    if (!cfg || cfg.enabled === false || !cfg.token) {
+      sendJson(res, 404, { error: '未启用指标端点' });
+      return;
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      sendJson(res, 405, { error: '仅支持 GET' });
+      return;
+    }
+    const auth = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+    const expected = `Bearer ${cfg.token}`;
+    const a = Buffer.from(auth);
+    const b = Buffer.from(expected);
+    if (a.length !== b.length || !timingSafeEqual(a, b)) {
+      sendJson(res, 401, { error: '指标端点鉴权失败' });
+      return;
+    }
+    try {
+      const body = cfg.render();
+      res.writeHead(200, {
+        'Content-Type': 'text/plain; version=0.0.4; charset=utf-8',
+        'Cache-Control': 'no-store',
+      });
+      res.end(req.method === 'HEAD' ? undefined : body);
+    } catch (err) {
+      this.logger.warn(`[exec] /metrics 渲染失败: ${err instanceof Error ? err.message : String(err)}`);
+      sendJson(res, 500, { error: '指标渲染失败' });
+    }
+  }
+
   private async handleRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://localhost');
+    if (url.pathname === '/metrics') {
+      this.handleMetrics(req, res);
+      return;
+    }
     if (url.pathname === '/execute') {
       await this.handleExecute(req, res);
       return;

@@ -31,6 +31,7 @@ import { TENANT_WORKSPACE_ID } from '../common/tenant/tenant.constants';
 import { McpServersService } from '../mcp-servers/mcp-servers.service';
 import { McpStatusEntryDto } from '../mcp-servers/dto/mcp-status.dto';
 import { HeartbeatWorkerDto } from './dto/heartbeat-worker.dto';
+import { normalizeWorkerMetricsSnapshot } from './metrics/worker-metric-catalog';
 import { RegisterWorkerDto } from './dto/register-worker.dto';
 import { UpdateWorkerModelDto } from './dto/update-worker-model.dto';
 import {
@@ -750,6 +751,30 @@ export class WorkersService implements OnModuleInit, OnModuleDestroy {
               : {}),
           },
         });
+        // 资源指标落库（worker 指标一期）：可选字段，宽松归一；失败只记 warn，
+        // 绝不让一次 DB/脏数据抖动导致心跳失败、在线节点被误判离线。
+        if (dto.metrics !== undefined) {
+          const normalized = normalizeWorkerMetricsSnapshot(dto.metrics);
+          if (normalized) {
+            try {
+              await this.prisma.workerMetricSample.create({
+                data: {
+                  workerId: id,
+                  workspaceId:
+                    worker.workspaceId ?? TENANT_WORKSPACE_ID.DEFAULT,
+                  scope: normalized.scope,
+                  metrics: normalized.metrics as Prisma.InputJsonValue,
+                },
+              });
+            } catch (err) {
+              this.logger.warn(
+                `worker ${id} 资源指标落库失败（不影响心跳）: ${
+                  err instanceof Error ? err.message : String(err)
+                }`,
+              );
+            }
+          }
+        }
         if (dto.pluginStatus !== undefined) {
           await this.applyPluginStatus(
             id,

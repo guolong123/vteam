@@ -68,6 +68,9 @@ services:
       JWT_ACCESS_EXPIRES_IN: "2h"
       JWT_REFRESH_EXPIRES_IN: "7d"
       WORKER_TOKEN: ${WORKER_TOKEN:-compose-worker-token}
+      # Prometheus 抓取控制面业务指标（GET /api/v1/metrics，Authorization: Bearer）。
+      # 未配置 = 端点 404 fail-closed；本地 compose 给开发占位值便于验证。
+      METRICS_TOKEN: ${METRICS_TOKEN:-compose-metrics-token}
       # ── worker 自更新的「期望版本」─────────────────────────────────────
       # 控制面用它和 worker 上报的 codeVersion 比对，算出 updateAvailable（要不要显示
       # 「待更新」）。**不配 = 永远没有更新提示**（computeUpdateAvailable 在缺期望版本时
@@ -172,6 +175,9 @@ services:
       WORKER_ADVERTISE_HOST: http://worker
       # worker 默认模型兜底（C2 新增，Agent 未配模型时用，C7 模型解析优先级第 3 级）；空 = 不指定（serve 默认）
       WORKER_DEFAULT_MODEL: ${WORKER_DEFAULT_MODEL:-}
+      # 资源指标采集开关 + Prometheus /metrics 抓取 token（未配置 token = 端点 404）
+      WORKER_METRICS_ENABLED: ${WORKER_METRICS_ENABLED:-true}
+      WORKER_METRICS_TOKEN: ${WORKER_METRICS_TOKEN:-compose-worker-metrics-token}
       # 代码版本（worker/src/code-version.ts）：env 优先于 dist/version.js 文件戳。
       # compose 构建不走 pack-worker.sh（那是 web 镜像发布 tarball 的链路），镜像内
       # 无版本戳文件，故此处即容器路径的版本来源。默认 local-compose（本地开发标识，
@@ -280,6 +286,8 @@ services:
       WORKER_ID: w_compose_dsh
       WORKER_ADVERTISE_HOST: http://worker-dsh
       WORKER_DEFAULT_MODEL: ${WORKER_DEFAULT_MODEL:-}
+      WORKER_METRICS_ENABLED: ${WORKER_METRICS_ENABLED:-true}
+      WORKER_METRICS_TOKEN: ${WORKER_METRICS_TOKEN:-compose-worker-metrics-token}
       WORKER_CODE_VERSION: ${WORKER_CODE_VERSION:-local-compose}
       # dsh 每角色一个运行时进程（RSS ~350MB/进程），并发上限按本机内存给，别照抄 opencode 的 10
       WORKER_MAX_INSTANCES: ${DSH_WORKER_MAX_INSTANCES:-4}

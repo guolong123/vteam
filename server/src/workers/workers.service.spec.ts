@@ -86,6 +86,9 @@ describe('WorkersService', () => {
       upsert: jest.Mock;
       deleteMany: jest.Mock;
     };
+    workerMetricSample: {
+      create: jest.Mock;
+    };
     $transaction: jest.Mock;
     $queryRawUnsafe: jest.Mock;
   };
@@ -178,6 +181,9 @@ describe('WorkersService', () => {
       pluginWorkerState: {
         upsert: jest.fn(),
         deleteMany: jest.fn(),
+      },
+      workerMetricSample: {
+        create: jest.fn(),
       },
       $transaction: jest.fn(),
       $queryRawUnsafe: jest.fn(),
@@ -4197,6 +4203,62 @@ describe('WorkersService', () => {
         where: { status: { not: WORKER_STATUS.OFFLINE } },
         select: { id: true },
       });
+    });
+  });
+
+  describe('resource metrics 心跳落库', () => {
+    it('携带 metrics：按归一后的指标写 workerMetricSample，心跳仍返回成功', async () => {
+      prisma.worker.findUnique.mockResolvedValue({
+        id: 'w_0000000001',
+        workspaceId: 'ws_default',
+      });
+      prisma.worker.update.mockResolvedValue({});
+      const dto: HeartbeatWorkerDto = {
+        workerId: 'w_0000000001',
+        load: { instances: 1 },
+        health: 'ok',
+        metrics: {
+          scope: 'container',
+          values: { cpu_usage_ratio: 0.5, future_metric: 3, bad: 'x' },
+          sampleIntervalMs: 10000,
+        },
+      };
+      await service.heartbeat('w_0000000001', dto);
+      expect(prisma.workerMetricSample.create).toHaveBeenCalledWith({
+        data: {
+          workerId: 'w_0000000001',
+          workspaceId: 'ws_default',
+          scope: 'container',
+          metrics: { cpu_usage_ratio: 0.5, future_metric: 3 },
+        },
+      });
+    });
+
+    it('metrics 非法或落库失败：不阻断心跳成功', async () => {
+      prisma.worker.findUnique.mockResolvedValue({ id: 'w_0000000001' });
+      prisma.worker.update.mockResolvedValue({});
+      prisma.workerMetricSample.create.mockRejectedValue(new Error('db down'));
+      const dto: HeartbeatWorkerDto = {
+        workerId: 'w_0000000001',
+        load: { instances: 0 },
+        health: 'ok',
+        metrics: { scope: 'container', values: { cpu_usage_ratio: 0.2 } },
+      };
+      await expect(
+        service.heartbeat('w_0000000001', dto),
+      ).resolves.toMatchObject({
+        workerId: 'w_0000000001',
+        status: WORKER_STATUS.ONLINE,
+      });
+      // 非法 metrics 直接跳过落库
+      prisma.workerMetricSample.create.mockClear();
+      await service.heartbeat('w_0000000001', {
+        workerId: 'w_0000000001',
+        load: { instances: 0 },
+        health: 'ok',
+        metrics: { scope: 'bogus', values: {} },
+      });
+      expect(prisma.workerMetricSample.create).not.toHaveBeenCalled();
     });
   });
 });

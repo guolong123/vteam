@@ -166,6 +166,21 @@ describe('worker 协议契约（T1 双端 JSON 互通）', () => {  it('Register
     expect(parsed.health).toBe('degraded');
   });
 
+  it('WorkerMetricsSnapshot round-trip（心跳可选 metrics 字段）', () => {
+    const heartbeat: HeartbeatWorkerPayload = {
+      workerId: 'w_1',
+      load: { instances: 0 },
+      health: 'ok',
+      metrics: {
+        scope: 'container',
+        values: { cpu_usage_ratio: 0.25, memory_used_bytes: 1024 },
+        sampleIntervalMs: 10000,
+      },
+    };
+    const parsed = JSON.parse(JSON.stringify(heartbeat)) as HeartbeatWorkerPayload;
+    expect(parsed.metrics).toEqual(heartbeat.metrics);
+  });
+
   it('插件命令与心跳状态 round-trip（plugin-check/update + pluginStatus）', () => {
     const command: WorkerCommand = {
       type: WORKER_COMMAND_TYPES.PLUGIN_UPDATE,

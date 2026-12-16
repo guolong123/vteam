@@ -200,11 +200,28 @@ export interface RegisterWorkerPayload {
   rolledBack?: boolean;
 }
 
+/**
+ * Worker 资源/运行态指标快照（心跳可选字段，与 server WorkerMetricsSnapshot 对齐）。
+ *
+ * `values` 键由两端指标目录（metric catalog）约定；旧 server 的全局 ValidationPipe
+ * `whitelist: true` 会静默剥掉未知字段，不会因携带 metrics 把心跳判成 400。
+ */
+export interface WorkerMetricsSnapshot {
+  /** 采集口径：容器按 cgroup，裸机按整机。 */
+  scope: 'host' | 'container';
+  /** 指标键 → 有限数值（不支持/首样本缺省的指标整键缺席）。 */
+  values: Record<string, number>;
+  /** 距上次采样的间隔 ms（首样本无）。 */
+  sampleIntervalMs?: number;
+}
+
 /** POST /workers/:id/heartbeat 请求体（对齐 server HeartbeatWorkerDto）。 */
 export interface HeartbeatWorkerPayload {
   workerId: string;
   load: WorkerLoad;
   health: WorkerHealth;
+  /** 资源指标快照（可选；旧 worker 不携带、旧 server 静默忽略） */
+  metrics?: WorkerMetricsSnapshot;
   /** T8c：MCP 服务器状态快照（节流探测结果；可选，兼容旧 server 不携带） */
   mcpStatus?: McpStatusEntry[];
   /** OpenCode 插件安装/运行状态快照（可选；server 按 worker 空间校验后 upsert）。 */

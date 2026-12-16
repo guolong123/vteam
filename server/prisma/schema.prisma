@@ -140,6 +140,7 @@ model Workspace {
   notificationChannels       NotificationChannel[]
   externalUsers              ExternalUser[]
   modelUsages                ModelUsage[]
+  workerMetricSamples        WorkerMetricSample[]
 
   @@index([ownerUserId], map: "idx_workspaces_owner")
   @@index([isSystem], map: "idx_workspaces_is_system")
@@ -1483,6 +1484,7 @@ model Worker {
 
   sessions            Session[]
   taskGroupInstances  TaskGroupInstance[]
+  metricSamples       WorkerMetricSample[]
   modelAvailabilities WorkerModelAvailability[]
   pluginStates        PluginWorkerState[]
   defaultForMembers   Member[]                  @relation("MemberPreferredWorker")
@@ -1490,6 +1492,28 @@ model Worker {
   @@index([status, lastHeartbeatAt], map: "idx_workers_status_heartbeat")
   @@index([workspaceId], map: "idx_workers_workspace")
   @@map("workers")
+}
+
+/// Worker 资源指标快照（通用 JSON 指标袋，可扩展指标一期）。
+///
+/// 一次心跳一行（`metrics` = 指标键 → 有限数值）；新增指标只改两端指标目录，
+/// 不需要迁移表结构。查询按 `(worker_id, captured_at)` 范围扫描 + 服务端降采样。
+model WorkerMetricSample {
+  id          BigInt    @id @default(autoincrement())
+  workspaceId String    @default("ws_default") @map("workspace_id")
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  workerId    String    @map("worker_id")
+  capturedAt  DateTime  @default(now()) @map("captured_at")
+  /// 采集口径：host（整机）/ container（cgroup）
+  scope       String    @db.VarChar(16)
+  /// 指标键值袋（仅存有限数值；不支持的指标整键缺席，不填 0 冒充）
+  metrics     Json
+  worker      Worker    @relation(fields: [workerId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([workerId, capturedAt], map: "idx_worker_metric_samples_worker_time")
+  @@index([workspaceId, capturedAt], map: "idx_worker_metric_samples_workspace_time")
+  @@index([capturedAt], map: "idx_worker_metric_samples_captured")
+  @@map("worker_metric_samples")
 }
 
 model TaskGroupInstance {

@@ -49,6 +49,12 @@ import {
   writeGitCredsFile,
 } from './git/git-credential-injector';
 import { getLoad, onActiveSessionsIdle } from './instance-tracker';
+import { MetricRegistry } from './metrics/metric-registry';
+import {
+  registerWorkerResourceMetrics,
+  registerWorkerRuntimeMetrics,
+  WorkerResourceCollector,
+} from './metrics/worker-resource-collector';
 import { installTimestampedConsole } from './log-timestamp';
 import { McpStatusProbe } from './mcp-status/mcp-status-probe';
 import {
@@ -61,6 +67,7 @@ import {
   WorkerCommandType,
   WorkerHealth,
   WorkerLoad,
+  WorkerMetricsSnapshot,
   WorkerUpdateState,
   WORKER_COMMAND_TYPES,
 } from './protocol/worker-protocol';
@@ -2397,6 +2404,52 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
           },
         });
 
+  // ── 资源指标采集 + Prometheus /metrics 注册表（可扩展指标一期）──────────────
+  // 指标由注册表统一描述/渲染；心跳只携带资源快照，/metrics 每次抓取现算累计 counter。
+  let lastHealthForMetrics: WorkerHealth = 'degraded';
+  let lastHeartbeatAtSec: number | null = null;
+  const metricsRegistry = new MetricRegistry({ labels: { worker_id: config.workerId } });
+  registerWorkerResourceMetrics(metricsRegistry);
+  registerWorkerRuntimeMetrics(metricsRegistry);
+  const resourceCollector = config.metricsEnabled
+    ? new WorkerResourceCollector({ workDir: config.workDir, inContainer: config.inContainer })
+    : null;
+  if (resourceCollector) {
+    try {
+      resourceCollector.prime();
+    } catch {
+      // 基线读取失败不影响启动；后续采样自动重试并降级（不伪造 0）
+    }
+  }
+  const renderPrometheusMetrics = (): string => {
+    const loadNow = getLoad(config.workerMaxInstances);
+    metricsRegistry.setGauge('vteam_worker_active_instances', loadNow.instances);
+    metricsRegistry.setGauge('vteam_worker_max_instances', config.workerMaxInstances);
+    metricsRegistry.setGauge('vteam_worker_healthy', lastHealthForMetrics === 'ok' ? 1 : 0);
+    if (lastHeartbeatAtSec !== null) {
+      metricsRegistry.setGauge('vteam_worker_heartbeat_timestamp_seconds', lastHeartbeatAtSec);
+    }
+    metricsRegistry.setGauge('vteam_worker_info', 1, {
+      engine: config.engine,
+      code_version: resolveCodeVersion(),
+      scope: resourceCollector?.getScope() ?? 'host',
+    });
+    const cpuUsage = process.cpuUsage();
+    metricsRegistry.setCounter(
+      'vteam_worker_process_cpu_seconds_total',
+      (cpuUsage.user + cpuUsage.system) / 1_000_000,
+    );
+    metricsRegistry.setGauge('vteam_worker_process_resident_memory_bytes', process.memoryUsage().rss);
+    if (resourceCollector) {
+      try {
+        resourceCollector.scrapeInto(metricsRegistry);
+      } catch {
+        // 单个资源采集失败不影响运行时指标输出
+      }
+    }
+    return metricsRegistry.renderPrometheus();
+  };
+
   const sendHeartbeatOnce = async (): Promise<void> => {
     // F2 M4：load 上报真实活动会话数（instance-tracker 计数，
     // T10 会话执行接线后由驱动调用点 trackInstanceStart/End 驱动）
@@ -2419,6 +2472,16 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
         : serveServer.isRunning && !(serveWatchdog?.isUnhealthy ?? false)
           ? 'ok'
           : 'degraded';
+    lastHealthForMetrics = health;
+    let metricsSnapshot: WorkerMetricsSnapshot | undefined;
+    if (resourceCollector) {
+      try {
+        metricsSnapshot = resourceCollector.collect();
+      } catch {
+        // 指标采集失败只丢指标，不能阻断心跳（否则在线节点会被误判离线）
+        metricsSnapshot = undefined;
+      }
+    }
     try {
       // 回滚判定排在心跳之前：真触发回滚时，rolledback 状态要在**这一轮**就报上去，
       // server 的指令收敛（convergePendingUpdateCommand）才能及时清掉 pending。
@@ -2430,6 +2493,7 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
         workerId: registeredWorkerId,
         load,
         health,
+        ...(metricsSnapshot !== undefined ? { metrics: metricsSnapshot } : {}),
         // T8c：MCP 状态快照（节流缓存，30s 内复用）
         // P4：dsh 模式**不探测**（无 serve 端点可查；能力位 mcpStatusProbe=false）
         // 缺省不传 = server 按"未上报"处理，而不是报一个假的失败态。
@@ -2439,6 +2503,7 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
         // 同 register：上报进程启动时定格的版本，不现读磁盘文件。
         codeVersion: BOOT_CODE_VERSION,
       });
+      lastHeartbeatAtSec = Date.now() / 1000;
       // T4a：心跳响应携带的下行命令 → 分派处理（reload-config 注入+重启）
       dispatchCommands(heartbeat.commands ?? []);
     } catch (err) {
@@ -2789,6 +2854,13 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
     // 独立模式插件直接注册：复用同一 PluginSynchronizer，不经控制面拉取。
     pluginSync,
     workerId: config.workerId,
+    // Prometheus 抓取：GET /metrics（Authorization: Bearer WORKER_METRICS_TOKEN；
+    // 未配置 token 或 WORKER_METRICS_ENABLED=0 时端点 404 不暴露）
+    metrics: {
+      enabled: config.metricsEnabled,
+      token: config.metricsToken,
+      render: renderPrometheusMetrics,
+    },
   });
   // 执行端点就绪引用（配置热重载的 pending 闸门数据源；命令处理器注册在它之前）
   execServerRef = execServer;
