@@ -39,11 +39,13 @@ export class UsersController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
     @Query('search') search?: string,
+    @Query('allSpaces') allSpaces?: string,
   ) {
     return this.usersService.findAll(
       page ? Number(page) : 1,
       pageSize ? Number(pageSize) : 20,
       search,
+      allSpaces === 'true' || allSpaces === '1',
     );
   }
 
