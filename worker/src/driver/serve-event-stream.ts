@@ -28,6 +28,7 @@
  */
 
 import { V2EventFrame } from './v2-event-map';
+import { maxEventFrameChars } from './json-limits';
 
 export interface ServeEventStreamOptions {
   /** serve baseUrl（http://127.0.0.1:<port>） */
@@ -162,6 +163,13 @@ export type V2FrameParseResult =
  * - 解析失败（非 JSON / 不是对象 / 无 type）→ 返回失败原因，**绝不抛**（调用方计数 + 告警）。
  */
 export function parseV2EventFrame(data: string, eventName?: string): V2FrameParseResult {
+  const maxChars = maxEventFrameChars();
+  if (data.length > maxChars) {
+    return {
+      ok: false,
+      reason: `帧过大（${data.length} > ${maxChars} 字符，V2_EVENT_MAX_FRAME_CHARS 可调）`,
+    };
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(data);

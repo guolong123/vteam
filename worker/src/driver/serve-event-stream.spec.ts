@@ -119,6 +119,21 @@ describe('parseV2EventFrame（v2 帧信封解析）', () => {
     expect(parsed.reason).toContain('非 JSON');
   });
 
+  it('超过单帧上限 → 返回失败原因（不 JSON.parse、不崩）', () => {
+    const prev = process.env.V2_EVENT_MAX_FRAME_CHARS;
+    process.env.V2_EVENT_MAX_FRAME_CHARS = '16';
+    try {
+      const parsed = parseV2EventFrame(
+        '{"type":"x","data":{"big":"' + 'a'.repeat(64) + '"}}',
+      );
+      expect(parsed.ok).toBe(false);
+      if (!parsed.ok) expect(parsed.reason).toContain('帧过大');
+    } finally {
+      if (prev === undefined) delete process.env.V2_EVENT_MAX_FRAME_CHARS;
+      else process.env.V2_EVENT_MAX_FRAME_CHARS = prev;
+    }
+  });
+
   it('缺 type 的帧 → 失败原因（event: 行也没有）', () => {
     const parsed = parseV2EventFrame('{"id":"evt_1","data":{}}');
     expect(parsed.ok).toBe(false);
