@@ -22,7 +22,13 @@ import { Icon } from "@/src/components/ui/icon";
  * - 空数据一律渲染 `EmptyChart`，不画半张空轴；
  * - 根节点带 `data-testid` + `role="img"` + `aria-label`。
  */
-import type { CSSProperties, ReactNode } from "react";
+import {
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
 import { neutral, space, radius, fontSize, fontFamily, shadow } from "@/src/theme/tokens";
 
 const baseFont: CSSProperties = { fontFamily: fontFamily.body };
@@ -453,6 +459,8 @@ export function LineChart({
   leftPad = L_PAD,
   rightPad = R_PAD,
 }: LineChartProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const n = labels.length;
   const visible = series.filter((s) => s.values.some((v) => v !== null));
   if (n === 0 || visible.length === 0) return <EmptyChart height={height} />;
@@ -503,12 +511,34 @@ export function LineChart({
   const tickValues = Array.from({ length: ticks + 1 }, (_, i) => min + (span * i) / ticks);
   const labelStep = Math.max(1, Math.ceil(n / Math.max(2, maxXTicks)));
 
+  const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const el = containerRef.current;
+    if (!el || n <= 1) return;
+    const rect = el.getBoundingClientRect();
+    const plotWidth = rect.width - leftPad - rightPad;
+    if (plotWidth <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left - leftPad) / plotWidth));
+    setHoverIndex(Math.round(ratio * (n - 1)));
+  };
+  const activeIndex =
+    hoverIndex !== null && hoverIndex >= 0 && hoverIndex < n ? hoverIndex : null;
+  const activeX = activeIndex !== null ? xAt(activeIndex) : 0;
+
   return (
     <div
+      ref={containerRef}
       data-testid={testId}
       role="img"
       aria-label={ariaLabel ?? `折线图，共 ${n} 个刻度、${visible.length} 个系列`}
-      style={{ position: "relative", height, width: "100%", ...baseFont }}
+      onPointerMove={handlePointerMove}
+      onPointerLeave={() => setHoverIndex(null)}
+      style={{
+        position: "relative",
+        height,
+        width: "100%",
+        cursor: n > 1 ? "crosshair" : undefined,
+        ...baseFont,
+      }}
     >
       {/* y 轴刻度：几何必须与下方 svg 的绘图带（top=6/bottom=26）严格对齐，
           否则 0 刻度会掉进 x 轴标签区（原型阶段踩过的坑）。 */}
@@ -641,6 +671,122 @@ export function LineChart({
           );
         })}
       </div>
+
+      {/* 悬浮指示：竖线 + 各系列圆点 + 数值 tooltip（鼠标/触摸指针按下移动均可触发） */}
+      {activeIndex !== null && (
+        <>
+          <span
+            data-testid={`${testId}-hover-line`}
+            aria-hidden
+            style={{
+              position: "absolute",
+              left: `calc(${leftPad}px + (100% - ${leftPad + rightPad}px) * ${activeX / 100})`,
+              top: 6,
+              bottom: 26,
+              width: 1,
+              backgroundColor: neutral[300],
+              opacity: 0.8,
+              pointerEvents: "none",
+              zIndex: 2,
+            }}
+          />
+          {visible.map((s, si) => {
+            const v = s.values[activeIndex];
+            if (v === null || v === undefined) return null;
+            const color = s.color ?? PALETTE[si % PALETTE.length];
+            return (
+              <span
+                key={`hover-dot-${s.key}`}
+                aria-hidden
+                style={{
+                  position: "absolute",
+                  left: `calc(${leftPad}px + (100% - ${leftPad + rightPad}px) * ${activeX / 100})`,
+                  bottom: `calc(26px + (100% - 32px) * ${yAt(v) / 100})`,
+                  width: 7,
+                  height: 7,
+                  borderRadius: "50%",
+                  backgroundColor: color,
+                  border: `1.5px solid var(--color-surface)`,
+                  transform: "translate(-50%, 50%)",
+                  pointerEvents: "none",
+                  zIndex: 4,
+                }}
+              />
+            );
+          })}
+          <div
+            data-testid={`${testId}-tooltip`}
+            style={{
+              position: "absolute",
+              left: `calc(${leftPad}px + (100% - ${leftPad + rightPad}px) * ${activeX / 100})`,
+              top: 4,
+              transform:
+                activeX > 50
+                  ? "translateX(calc(-100% - 10px))"
+                  : "translateX(10px)",
+              zIndex: 10,
+              minWidth: 112,
+              maxWidth: 240,
+              padding: `${space.xs + 2}px ${space.sm}px`,
+              borderRadius: radius.md,
+              border: `1px solid ${neutral[200]}`,
+              backgroundColor: "var(--color-surface)",
+              boxShadow: shadow.md,
+              pointerEvents: "none",
+              ...baseFont,
+            }}
+          >
+            <div
+              style={{
+                fontSize: fontSize.xs,
+                color: neutral[500],
+                marginBottom: 4,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {labels[activeIndex]}
+            </div>
+            {visible.map((s, si) => {
+              const color = s.color ?? PALETTE[si % PALETTE.length];
+              const v = s.values[activeIndex];
+              return (
+                <div
+                  key={`tooltip-${s.key}`}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    fontSize: fontSize.xs,
+                    lineHeight: 1.6,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  <span
+                    aria-hidden
+                    style={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: "50%",
+                      backgroundColor: color,
+                      flexShrink: 0,
+                    }}
+                  />
+                  <span style={{ color: neutral[500], flex: 1 }}>{s.name}</span>
+                  <span
+                    style={{
+                      color: neutral[800],
+                      fontWeight: 600,
+                      fontVariantNumeric: "tabular-nums",
+                    }}
+                  >
+                    {v === null || v === undefined ? "—" : format(v)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
     </div>
   );
 }

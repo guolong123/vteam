@@ -158,12 +158,16 @@ export interface WorkerConfig {
    */
   workerExecPort: number;
   /**
-   * T10：执行端点首字超时 ms（env WORKER_FIRST_TOKEN_TIMEOUT_MS，awaitCompletion
-   * 首字超时——时限内模型无输出即 abort）；缺省 0=禁用首字超时，长脚本/等权限不误杀，
-   * env 可 opt-in（首字/模型探测唯一归 worker，server 侧为 SILENT_SESSION_WAKE_MS=600000
-   * 滑动事件静默自愈，不抢跑）。首字出现后无完成超时。
+   * T10：执行端点首字阈值 ms（env WORKER_FIRST_TOKEN_TIMEOUT_MS）。audit 模式下只用于
+   * 记录“首字慢/长时间无输出”审计日志（不再 abort）；abort 模式保留旧中止行为。
+   * 缺省 0=禁用该阈值。首字出现后无完成超时。
    */
   workerFirstTokenTimeoutMs: number;
+  /**
+   * 模型错误处理策略（env WORKER_ERROR_POLICY，默认 audit）：audit=只记审计日志、
+   * 不主动中止（由 opencode 自身重试/终态收敛）；abort=旧的超时/关键词提前中止行为。
+   */
+  workerErrorPolicy: 'audit' | 'abort';
   /**
    * worker 最大并发会话数（env WORKER_MAX_INSTANCES，随注册 capabilities.maxInstances
    * 上报，server 容量调度 capacity = maxInstances - load.instances 据此分派）。
@@ -671,6 +675,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
       env.WORKER_FIRST_TOKEN_TIMEOUT_MS,
       0,
     ),
+    workerErrorPolicy:
+      (env.WORKER_ERROR_POLICY ?? '').trim().toLowerCase() === 'abort' ||
+      (env.WORKER_ERROR_POLICY ?? '').trim().toLowerCase() === 'legacy-abort'
+        ? 'abort'
+        : 'audit',
     workerMaxInstances: parsePositiveInt('WORKER_MAX_INSTANCES', env.WORKER_MAX_INSTANCES, 5),
     workerTotalTimeoutMs: parseNonNegativeInt(
       'WORKER_TOTAL_TIMEOUT_MS',

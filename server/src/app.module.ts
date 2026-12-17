@@ -29,6 +29,7 @@ import { ExecutionPoliciesModule } from './execution-policies/execution-policies
 import { SwaggerMcpModule } from './swagger-mcp/swagger-mcp.module';
 import { MemoriesModule } from './memories/memories.module';
 import { FeedbackModule } from './feedback/feedback.module';
+import { AuditLogsModule } from './audit-logs/audit-logs.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { MessageChannelsModule } from './message-channels/message-channels.module';
 import { NotificationChannelsModule } from './notifications/notification-channels.module';
@@ -89,6 +90,7 @@ import { WorkspacesModule } from './workspaces/workspaces.module';
     SwaggerMcpModule,
     MemoriesModule,
     FeedbackModule,
+    AuditLogsModule,
     MessageChannelsModule,
     NotificationChannelsModule,
     TeamsModule,

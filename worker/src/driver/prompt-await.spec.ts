@@ -23,8 +23,9 @@
 
 import * as http from 'http';
 import {
-  awaitCompletion,
-  sendAndAwait,
+  awaitCompletion as awaitCompletionRaw,
+  sendAndAwait as sendAndAwaitRaw,
+  type AwaitCompletionOptions,
   aggregateText,
   findFinish,
   findAssistantModel,
@@ -44,6 +45,20 @@ import type {
   DriverMessage,
   OpenCodeDriver,
 } from './opencode-driver';
+
+// 存量单测覆盖旧的 abort 策略（超时/关键词提前中止）；默认 errorPolicy='audit' 的新行为
+// 由文末「audit 策略」用例专门覆盖。
+const awaitCompletion = (
+  driver: OpenCodeDriver,
+  sessionID: string,
+  options: AwaitCompletionOptions = {},
+) => awaitCompletionRaw(driver, sessionID, { errorPolicy: 'abort', ...options });
+const sendAndAwait = (
+  driver: OpenCodeDriver,
+  sessionID: string,
+  input: Parameters<typeof sendAndAwaitRaw>[2],
+  options: AwaitCompletionOptions = {},
+) => sendAndAwaitRaw(driver, sessionID, input, { errorPolicy: 'abort', ...options });
 
 /** vteam 侧的 part / message 类型（接缝文件自有；T18 起不再经 v1 driver 的兼容别名）。 */
 type ServePart = DriverContent;
@@ -2223,5 +2238,167 @@ describe('轮询日志节流（状态不变不刷屏）', () => {
     expect(pollLogs).toHaveLength(2);
     expect(pollLogs[0]).toContain('collected=1 finish=none eventOutcome=null');
     expect(pollLogs[1]).toContain('collected=2 finish=stop eventOutcome=null');
+  });
+});
+
+describe('audit 策略（默认：只记录审计日志，不主动中止）', () => {
+  it('首字超过阈值 → 只记录 audit 日志，不 abort；随后完成仍正常返回', async () => {
+    const { driver, getMessages, abort } = mockDriver();
+    const warn = jest.fn();
+    const logger = { info: jest.fn(), warn, error: jest.fn() };
+    let calls = 0;
+    getMessages.mockImplementation(async () => {
+      calls += 1;
+      if (calls <= 6) return [asstMsg('a1', [{ id: 'p1', type: 'step-start' }])];
+      return [asstMsg('a1', [textPart('late-done', 100), stepFinishPart()])];
+    });
+
+    const result = await awaitCompletionRaw(driver, 'ses_audit_first', {
+      errorPolicy: 'audit',
+      firstTokenTimeoutMs: 25,
+      pollMs: 5,
+      logger,
+    });
+    expect(result.text).toBe('late-done');
+    expect(abort).not.toHaveBeenCalled();
+    const auditLogs = warn.mock.calls
+      .map((c) => String(c[0]))
+      .filter((s) => s.includes('[prompt-await][audit]') && s.includes('首字超过'));
+    expect(auditLogs).toHaveLength(1);
+    expect(auditLogs[0]).toContain('仅记录，不中止');
+  });
+
+  it('info.error（非 Aborted）→ 只记录 audit 日志，不提前 abort；后续完成仍成功', async () => {
+    const { driver, getMessages, abort } = mockDriver();
+    const warn = jest.fn();
+    const logger = { info: jest.fn(), warn, error: jest.fn() };
+    let calls = 0;
+    getMessages.mockImplementation(async () => {
+      calls += 1;
+      if (calls <= 2) {
+        return [
+          asstErrMsg('a1', {
+            name: 'APIError',
+            data: { message: 'Invalid API key.', statusCode: 401 },
+          }),
+        ];
+      }
+      return [asstMsg('a2', [textPart('recovered', 100), stepFinishPart()])];
+    });
+
+    const result = await awaitCompletionRaw(driver, 'ses_audit_infoerr', {
+      errorPolicy: 'audit',
+      firstTokenTimeoutMs: 1000,
+      pollMs: 5,
+      logger,
+    });
+    expect(result.text).toBe('recovered');
+    expect(abort).not.toHaveBeenCalled();
+    const auditLogs = warn.mock.calls
+      .map((c) => String(c[0]))
+      .filter((s) => s.includes('[prompt-await][audit]') && s.includes('Invalid API key.'));
+    expect(auditLogs).toHaveLength(1);
+    expect(auditLogs[0]).toContain('仅记录，不中止');
+  });
+
+  it('serve 日志模型错误（onServeError 命中）→ 只记录 audit 日志，不 abort；去重只记一次', async () => {
+    const { driver, getMessages, abort } = mockDriver();
+    const warn = jest.fn();
+    const logger = { info: jest.fn(), warn, error: jest.fn() };
+    let calls = 0;
+    getMessages.mockImplementation(async () => {
+      calls += 1;
+      if (calls <= 3) return [asstMsg('a1', [{ id: 'p1', type: 'step-start' }])];
+      return [asstMsg('a1', [textPart('done-after-error', 100), stepFinishPart()])];
+    });
+    const serveLines = [
+      'message="stream error" error.error="AI_APICallError: Rate limit exceeded. Please try again later."',
+    ];
+    const onServeError = jest.fn((text: string) => /Rate limit/.test(text));
+
+    const result = await awaitCompletionRaw(driver, 'ses_audit_serve', {
+      errorPolicy: 'audit',
+      firstTokenTimeoutMs: 1000,
+      pollMs: 5,
+      serveErrorReader: () => serveLines,
+      onServeError,
+      logger,
+    });
+    expect(result.text).toBe('done-after-error');
+    expect(abort).not.toHaveBeenCalled();
+    expect(onServeError).toHaveBeenCalledTimes(1);
+    const auditLogs = warn.mock.calls
+      .map((c) => String(c[0]))
+      .filter((s) => s.includes('[prompt-await][audit]') && s.includes('Rate limit'));
+    expect(auditLogs).toHaveLength(1);
+    expect(auditLogs[0]).toContain('仅记录，不中止');
+  });
+
+  it('总时长超过阈值 → 只记录 audit 日志，不 abort；随后 step-finish 仍正常返回', async () => {
+    const { driver, getMessages, abort } = mockDriver();
+    const warn = jest.fn();
+    const logger = { info: jest.fn(), warn, error: jest.fn() };
+    let calls = 0;
+    getMessages.mockImplementation(async () => {
+      calls += 1;
+      if (calls <= 10) return [asstMsg('a1', [textPart('partial', 100)])];
+      return [asstMsg('a1', [textPart('partial', 100), stepFinishPart()])];
+    });
+
+    const result = await awaitCompletionRaw(driver, 'ses_audit_total', {
+      errorPolicy: 'audit',
+      firstTokenTimeoutMs: 0,
+      totalTimeoutMs: 20,
+      pollMs: 5,
+      logger,
+    });
+    expect(result.text).toBe('partial');
+    expect(abort).not.toHaveBeenCalled();
+    const auditLogs = warn.mock.calls
+      .map((c) => String(c[0]))
+      .filter((s) => s.includes('[prompt-await][audit]') && s.includes('执行总时长'));
+    expect(auditLogs).toHaveLength(1);
+    expect(auditLogs[0]).toContain('仅记录，不中止');
+  });
+});
+
+describe('audit 回调（onAudit）', () => {
+  it('首字慢 + info.error 均触发审计回调（只记录不中止），且不再 abort', async () => {
+    const { driver, getMessages, abort } = mockDriver();
+    const onAudit = jest.fn();
+    let calls = 0;
+    getMessages.mockImplementation(async () => {
+      calls += 1;
+      if (calls <= 8) return [asstMsg('a1', [{ id: 'p1', type: 'step-start' }])];
+      if (calls === 9) {
+        return [
+          asstErrMsg('a1', {
+            name: 'APIError',
+            data: { message: 'Rate limit exceeded.', statusCode: 429 },
+          }),
+        ];
+      }
+      return [asstMsg('a2', [textPart('ok', 100), stepFinishPart()])];
+    });
+
+    const result = await awaitCompletionRaw(driver, 'ses_audit_cb', {
+      errorPolicy: 'audit',
+      firstTokenTimeoutMs: 20,
+      pollMs: 5,
+      onAudit,
+    });
+    expect(result.text).toBe('ok');
+    expect(abort).not.toHaveBeenCalled();
+    const actions = onAudit.mock.calls.map((c) => (c[0] as { action: string }).action);
+    expect(actions).toContain('worker.model.first_token_slow');
+    expect(actions).toContain('worker.model.info_error');
+    const first = onAudit.mock.calls.find(
+      (c) => (c[0] as { action: string }).action === 'worker.model.first_token_slow',
+    )?.[0] as { severity: string; summary: string; metadata?: Record<string, unknown> };
+    expect(first.severity).toBe('warning');
+    expect(first.summary).toContain('首字超过');
+    expect(first.metadata).toEqual(
+      expect.objectContaining({ sessionId: 'ses_audit_cb', thresholdMs: 20 }),
+    );
   });
 });

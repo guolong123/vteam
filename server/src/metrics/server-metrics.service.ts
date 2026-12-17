@@ -93,6 +93,49 @@ export class ServerMetricsService {
     };
   }
 
+  /**
+   * 运行监控页：MCP 代理最近失败明细（进程内滚动记录 + server 名称映射）。
+   * 名称查询失败时降级 serverName=null，不阻断明细返回。
+   */
+  async getMcpFailures(limit = 50): Promise<{
+    generatedAt: string;
+    failures: Array<
+      import('./metrics-runtime').McpProxyFailureRecord & {
+        serverName: string | null;
+      }
+    >;
+  }> {
+    const failures = runtimeMetrics.listMcpProxyFailures(limit);
+    const serverIds = [
+      ...new Set(
+        failures.map((f) => f.serverId).filter((id) => id && id !== 'unknown'),
+      ),
+    ];
+    const names = new Map<string, string>();
+    if (serverIds.length > 0) {
+      try {
+        const rows = await this.prisma.mcpServer.findMany({
+          where: { id: { in: serverIds } },
+          select: { id: true, name: true },
+        });
+        for (const row of rows) names.set(row.id, row.name);
+      } catch (err) {
+        this.logger.warn(
+          `[metrics] 查询 MCP 服务名称失败（失败明细降级无名称）: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+      }
+    }
+    return {
+      generatedAt: new Date().toISOString(),
+      failures: failures.map((f) => ({
+        ...f,
+        serverName: names.get(f.serverId) ?? null,
+      })),
+    };
+  }
+
   /** 供测试直接验证（绕过缓存时清 DB 聚合缓存）。 */
   clearCache(): void {
     this.cachedFamilies = null;

@@ -92,6 +92,7 @@ const CONFIG: WorkerConfig = {
   defaultModelId: '',
   workerExecPort: 4198,
   workerFirstTokenTimeoutMs: 300000,
+  workerErrorPolicy: 'audit',
   workerMaxInstances: 5,
   workerTotalTimeoutMs: 0,
   standalone: false,

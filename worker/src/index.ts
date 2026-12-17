@@ -72,6 +72,7 @@ import {
   WorkerMetricsSnapshot,
   WorkerUpdateState,
   WORKER_COMMAND_TYPES,
+  WORKER_EVENT_TYPES,
 } from './protocol/worker-protocol';
 import { buildIsolatedServeEnv, OpencodeServer } from './runtime/opencode-server';
 import { spawnCliSync } from './runtime/cli-command';
@@ -2868,6 +2869,13 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
     sender: eventSender,
     workerToken: config.workerToken,
     firstTokenTimeoutMs: config.workerFirstTokenTimeoutMs,
+    errorPolicy: config.workerErrorPolicy,
+    onAudit: (event) => {
+      void eventSender.send(WORKER_EVENT_TYPES.AUDIT_LOG, {
+        ...event,
+        occurredAt: new Date().toISOString(),
+      });
+    },
     totalTimeoutMs: config.workerTotalTimeoutMs,
     serverBaseUrl: config.serverUrl,
     browserProfileRoot: config.workDir,

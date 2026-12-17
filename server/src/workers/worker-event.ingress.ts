@@ -32,6 +32,7 @@ import {
   stripInjectedPromptParts,
 } from '../chat/message-parts';
 import { inferErrorType } from './infer-error-type';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
 
 /** task.completed 回流负载（worker 侧 step-finish 实测字段，T10 WorkerDispatcher 消费）。
  * sessionId 语义：平台 Session 主键（s_ 前缀）；worker 若误上报 opencode 会话 id
@@ -416,6 +417,9 @@ export class WorkerEventIngress {
      */
     @Optional()
     private readonly moduleRef?: ModuleRef,
+    /** 审计日志落库（audit.log 事件；@Optional 兼容既有单测零 provider 构造）。 */
+    @Optional()
+    private readonly auditLogs?: AuditLogsService,
   ) {}
 
   /** 订阅 task.completed 回流（T10 WorkerDispatcher 构造时注册：落库+广播+emitFinal）。 */
@@ -567,6 +571,15 @@ export class WorkerEventIngress {
           .catch((err: unknown) => {
             this.logger.error(
               `[ingress] session.compact 处理失败: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          })
+          .then(() => true);
+      case 'audit.log':
+        // worker 侧模型错误审计（仅记录不中止）：落 audit_logs，best-effort 不阻断。
+        return this.handleAuditLog(dto)
+          .catch((err: unknown) => {
+            this.logger.error(
+              `[ingress] audit.log 处理失败: ${err instanceof Error ? err.message : String(err)}`,
             );
           })
           .then(() => true);
@@ -1546,6 +1559,73 @@ export class WorkerEventIngress {
    * taskId 或 action 缺失 → 跳过（审计事件无主键无法落库）；落库失败吞错记 warn
    * （对齐 session.updated 模式，controller 恒定 202，审计尽力而为）。
    */
+  /**
+   * audit.log：worker 侧模型错误审计事件 → audit_logs 留痕（best-effort）。
+   * actor 固定为 worker（dto.workerId）；session 若为 opencode ses_ 尝试映射平台 s_。
+   */
+  private async handleAuditLog(dto: WorkerEventDto): Promise<boolean> {
+    const raw = dto.payload as Record<string, unknown>;
+    const action = this.str(raw.action);
+    if (!action) {
+      this.logger.debug(
+        `[ingress] audit.log 缺 action，跳过（workerId=${dto.workerId}）`,
+      );
+      return true;
+    }
+    if (!this.auditLogs) {
+      this.logger.debug(
+        `[ingress] audit.log 未注入 AuditLogsService，跳过落库 action=${action}`,
+      );
+      return true;
+    }
+    const metadataRaw =
+      raw.metadata !== null &&
+      typeof raw.metadata === 'object' &&
+      !Array.isArray(raw.metadata)
+        ? (raw.metadata as Record<string, unknown>)
+        : {};
+    const sessionRaw =
+      this.str(raw.sessionId) ?? this.str(metadataRaw.sessionId);
+    const taskId = this.str(metadataRaw.taskId);
+    const agentId = this.str(metadataRaw.agentId);
+    const platformSessionId = sessionRaw
+      ? await this.resolvePlatformSessionId(
+          sessionRaw,
+          dto.workerId,
+          taskId,
+          agentId,
+        ).catch(() => null)
+      : null;
+    const rawTarget = this.str(raw.target);
+    const target = platformSessionId
+      ? rawTarget && !rawTarget.startsWith('session:')
+        ? rawTarget
+        : `session:${platformSessionId}`
+      : (rawTarget ?? (sessionRaw ? `session:${sessionRaw}` : '-'));
+    const metadata: Record<string, unknown> = {
+      ...metadataRaw,
+      ...(platformSessionId
+        ? { sessionId: platformSessionId, workerSessionId: sessionRaw }
+        : sessionRaw
+          ? { sessionId: sessionRaw }
+          : {}),
+    };
+    await this.auditLogs.recordBestEffort({
+      category: this.str(raw.category) ?? 'worker_error',
+      action,
+      severity: this.str(raw.severity) ?? 'warning',
+      actorType: 'worker',
+      actorId: dto.workerId,
+      target,
+      summary: this.str(raw.summary) ?? action,
+      metadata,
+    });
+    this.logger.log(
+      `[ingress] audit.log 落库 action=${action} workerId=${dto.workerId} target=${target}`,
+    );
+    return true;
+  }
+
   private async handleGitOp(dto: WorkerEventDto): Promise<boolean> {
     const raw = dto.payload as Record<string, unknown>;
     const taskId = this.str(raw.taskId);

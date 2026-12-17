@@ -32,6 +32,7 @@ export const TENANT_PLATFORM_MODELS = [
 /** 用户态资源：严格按空间隔离。 */
 export const TENANT_PRIVATE_MODELS = [
   'Artifact',
+  'AuditLog',
   'ChatChannel',
   'ExternalUser',
   'GitCredential',

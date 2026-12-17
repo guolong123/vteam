@@ -88,9 +88,10 @@ services:
       # 模型 provider token 加密密钥（C4 AES-256-GCM，32 字节/64 hex）。
       # 必填校验：未设置即启动报错（拒绝公开默认值导致密钥泄露）。生成方式：openssl rand -hex 32
       MODEL_CREDENTIAL_KEY: ${MODEL_CREDENTIAL_KEY:?MODEL_CREDENTIAL_KEY 未设置，请生成 32 字节随机密钥（openssl rand -hex 32）}
-      # 事件静默自愈窗口（滑动）：距最近一次回流事件 600s 无事件 → 自动唤醒重试（最多 3 次）；
-      # 600000 > worker 首字 300000 不抢跑；到期先查心跳，worker 已离线则立即失败不唤醒
+      # 事件静默审计窗口（滑动）：距最近一次回流事件 600s 无事件 → 只记录审计日志；
+      # 默认 WATCHDOG_AUDIT_ONLY=true（不自动唤醒、不判死；由 opencode 自身重试/终态收敛）
       SILENT_SESSION_WAKE_MS: "600000"
+      WATCHDOG_AUDIT_ONLY: "true"
       AGENT_IDLE_TIMEOUT_MS: "0"
       # 记忆定时整理（Todo 9）：间隔 ms，**0 = 禁用**（不排期并取消既有行）。默认 7 天。
       # 服务端零检测：只按「自上次整理以来的新记忆」派事实清单，合并/归档由 Agent 经 MCP 工具执行。
@@ -185,10 +186,10 @@ services:
       WORKER_CODE_VERSION: ${WORKER_CODE_VERSION:-local-compose}
       # 并发上限：worker 上报 capabilities.maxInstances，server 按此算剩余容量派单
       WORKER_MAX_INSTANCES: "10"
-      # 首字超时（worker awaitCompletion）：300s 内无首字输出即 abort 释放槽位——首字/模型
-      # 探测唯一归 worker；server 侧为 600s 滑动事件静默自愈（SILENT_SESSION_WAKE_MS）。
-      # 0 表示禁用（别用，会堆积）
+      # 首字审计阈值（worker awaitCompletion）：超过 300s 无首字输出只记录审计日志，不中止；
+      # 模型错误/重试交给 opencode 自身处理（WORKER_ERROR_POLICY=audit）。
       WORKER_FIRST_TOKEN_TIMEOUT_MS: "300000"
+      WORKER_ERROR_POLICY: "audit"
       # 持久化工作目录：serve cwd + .opencode/tools|skills 注入落点 + agent 工作区
       #（git clone 的仓库、任务文件）。改挂载卷路径，容器重建不丢（worker 启动时
       # installGitTools/injector 会在空卷上自动重建 .opencode；镜像内 /tmp/keta-worker
@@ -291,8 +292,9 @@ services:
       WORKER_CODE_VERSION: ${WORKER_CODE_VERSION:-local-compose}
       # dsh 每角色一个运行时进程（RSS ~350MB/进程），并发上限按本机内存给，别照抄 opencode 的 10
       WORKER_MAX_INSTANCES: ${DSH_WORKER_MAX_INSTANCES:-4}
-      # DSH 是 committed 粒度，首字延迟比 opencode 高 ⇒ 多给一倍预算
+      # DSH 是 committed 粒度，首字延迟比 opencode 高 ⇒ 多给一倍审计阈值
       WORKER_FIRST_TOKEN_TIMEOUT_MS: "600000"
+      WORKER_ERROR_POLICY: "audit"
       WORK_DIR: /data/vteam-worker
     depends_on:
       server:

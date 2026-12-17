@@ -3,6 +3,7 @@ import { PermissionGuard } from '../common/guards/permission.guard';
 import { AdminGuard } from '../users/admin.guard';
 import { McpServersModule } from '../mcp-servers/mcp-servers.module';
 import { ModelsModule } from '../models/models.module';
+import { AuditLogsModule } from '../audit-logs/audit-logs.module';
 import { RealtimeModule } from '../realtime/realtime.module';
 import { SessionLifecycleService } from './session-lifecycle.service';
 import { SessionTurnsService } from './session-turns.service';
@@ -40,6 +41,7 @@ import { WorkersService } from './workers.service';
     // C3：worker 上报模型合并入库需 ModelsService；C5：注册回放需 CredentialCryptoService。
     // ModelsService 亦依赖 WorkersService 触发下发，双向循环用 forwardRef 解环。
     forwardRef(() => ModelsModule),
+    AuditLogsModule,
   ],
   controllers: [WorkersController, WorkerEventsController],
   providers: [

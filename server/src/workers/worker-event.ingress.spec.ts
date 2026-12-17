@@ -3071,6 +3071,64 @@ describe('WorkerEventIngress', () => {
     });
   });
 
+  describe('audit.log → audit_logs 留库（模型错误审计）', () => {
+    it('完整 payload → AuditLogsService.recordBestEffort（worker actor + metadata）', async () => {
+      const auditLogs = {
+        recordBestEffort: jest.fn().mockResolvedValue(undefined),
+      };
+      const auditIngress = new WorkerEventIngress(
+        prisma as unknown as PrismaService,
+        realtime as unknown as RealtimeService,
+        idGen as unknown as IdGeneratorService,
+        undefined,
+        undefined,
+        auditLogs as never,
+      );
+      const e = event('w_1', 'evw_audit_1', 'audit.log', {
+        category: 'worker_error',
+        action: 'worker.model.first_token_slow',
+        severity: 'warning',
+        target: 'session:ses_1',
+        sessionId: 'ses_1',
+        summary: '模型首字超过 300000ms 无输出（仅记录，不中止）',
+        metadata: { thresholdMs: 300000, sessionId: 'ses_1', agentId: 'a_1' },
+      });
+
+      expect(await auditIngress.handleEvent(e)).toBe(true);
+      expect(auditLogs.recordBestEffort).toHaveBeenCalledWith({
+        category: 'worker_error',
+        action: 'worker.model.first_token_slow',
+        severity: 'warning',
+        actorType: 'worker',
+        actorId: 'w_1',
+        target: 'session:ses_1',
+        summary: '模型首字超过 300000ms 无输出（仅记录，不中止）',
+        metadata: expect.objectContaining({
+          thresholdMs: 300000,
+          sessionId: 'ses_1',
+          agentId: 'a_1',
+        }),
+      });
+    });
+
+    it('缺 action → 跳过落库但仍返回已处理', async () => {
+      const auditLogs = { recordBestEffort: jest.fn() };
+      const auditIngress = new WorkerEventIngress(
+        prisma as unknown as PrismaService,
+        realtime as unknown as RealtimeService,
+        idGen as unknown as IdGeneratorService,
+        undefined,
+        undefined,
+        auditLogs as never,
+      );
+      const e = event('w_1', 'evw_audit_2', 'audit.log', {
+        summary: 'no action',
+      });
+      expect(await auditIngress.handleEvent(e)).toBe(true);
+      expect(auditLogs.recordBestEffort).not.toHaveBeenCalled();
+    });
+  });
+
   describe('git.op → task_events 落库（T6 审计）', () => {
     it('完整 payload → taskEvent.create（eventType=git.op + metadata Json）', async () => {
       const e = event('w_1', 'evw_13', 'git.op', {

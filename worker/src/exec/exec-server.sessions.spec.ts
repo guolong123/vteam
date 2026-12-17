@@ -127,7 +127,7 @@ function request(
 async function startExec(
   driver: OpenCodeDriver,
 ): Promise<{ port: number; stop: () => Promise<void> }> {
-  const exec = new ExecServer({
+  const exec = new ExecServer({ errorPolicy: 'abort',
     port: 0,
     driver,
     sender: createSender(),
@@ -886,7 +886,7 @@ describe('T10 会话/模型端点（决策 D3：控制面不再直连 opencode�
   describe('未配置 workerToken → 一律 401（fail closed）', () => {
     it('五个端点全部拒绝', async () => {
       const { driver } = mockDriver();
-      const exec = new ExecServer({
+      const exec = new ExecServer({ errorPolicy: 'abort',
         port: 0,
         driver,
         sender: createSender(),

@@ -80,20 +80,34 @@ export interface EventSignal {
   firstToken?(): boolean;
 }
 
+/** 模型错误处理策略：audit=只记录审计日志、不主动中止（默认）；abort=旧行为（兼容/测试）。 */
+export type WorkerErrorPolicy = 'audit' | 'abort';
+
+/** 审计回调事件（worker 模型错误；ExecServer 包装后经 audit.log 上送 server）。 */
+export interface PromptAwaitAuditEvent {
+  action: string;
+  severity: 'warning' | 'error';
+  summary: string;
+  metadata?: Record<string, unknown>;
+}
+
 export interface AwaitCompletionOptions {
   /**
-   * 首字超时 ms（时限内既无非空 text part、也无 reasoning part → abort + 抛
-   * CompletionTimeoutError）；缺省 0=禁用首字超时，长脚本/等权限不误杀。
-   * reasoning part 存在即算已响应（空壳也算：思考期 opencode 不落文本），长时间思考不被误杀。
-   * 首字出现后无完成超时（持续等待 step-finish，不 abort）。
+   * 模型错误处理策略（默认 'audit'）：'audit' 只记录审计日志、不 abort；
+   * 'abort' 保留旧的超时/关键词提前中止行为（测试与回退用）。
+   */
+  errorPolicy?: WorkerErrorPolicy;
+  /** 审计事件回调（audit 模式下与 logger.warn 同步触发；异常不影响主链路）。 */
+  onAudit?: (event: PromptAwaitAuditEvent) => void;
+  /**
+   * 首字阈值 ms：audit 模式（默认）下只记录 `[prompt-await][audit]` 审计日志一次，
+   * 不 abort；abort 模式下时限内无非空 text/reasoning → abort + CompletionTimeoutError。
+   * 缺省 0=禁用该阈值。reasoning part 存在即算已响应（空壳也算，避免误杀长思考）。
    */
   firstTokenTimeoutMs?: number;
   /**
-   * 执行总时长上限 ms（opt-in，默认禁用）。自 awaitCompletion 开始计时；**首字出现后**
-   * 若到期限仍无 step-finish（无完成）→ abort + 抛 CompletionTimeoutError（文案前缀
-   * 「执行总时长超限」）。与首字超时独立：首字超时管「模型完全没响应」，本项管「模型有
-   * 响应但整体跑太久」。<=0/缺省 = 禁用（保持既有「首字后无完成超时」契约，判死仍由上层
-   * server 空闲 watchdog 负责）。
+   * 执行总时长阈值 ms（默认禁用）。audit 模式只记录审计日志；abort 模式到期限仍无
+   * step-finish → abort + 抛 CompletionTimeoutError（「执行总时长超限」）。
    */
   totalTimeoutMs?: number;
   /** 轮询间隔 ms；默认 500（计划 D8） */
@@ -109,10 +123,8 @@ export interface AwaitCompletionOptions {
   baselineIds?: Set<string>;
   /**
    * T17 serve 日志模型错误检测：每轮轮询在 extractMessageError 检测之后调用。
-   * 参数 = serve 最近错误日志行（serveErrorReader 提供）。返回 true = 应提前失败
-   * （abort + 抛 CompletionTimeoutError，错误文案用 serve 错误文本而非「模型无任何输出」）；
-   * false = 忽略（防止误杀正常日志）。serve 对 Rate limit / Free usage 等 APIError
-   * 只写 stderr 不透传 message.info.error——本回调是这些错误的唯一感知通道。
+   * 参数 = serve 最近错误日志行（serveErrorReader 提供）。返回 true 表示命中模型错误：
+   * audit 模式只记录审计日志；abort 模式提前失败（旧行为）。
    */
   onServeError?: (errorText: string) => boolean;
   /**
@@ -925,6 +937,8 @@ export async function awaitCompletion(
   options: AwaitCompletionOptions = {},
 ): Promise<CompletionResult> {
   const {
+    errorPolicy = 'audit',
+    onAudit,
     firstTokenTimeoutMs = 0,
     totalTimeoutMs = 0,
     pollMs = 500,
@@ -945,6 +959,18 @@ export async function awaitCompletion(
   let serveErrorText: string | null = null;
   /** 兜底证据：最近一次轮询读到的原始 serve 日志尾部（无模型错误可提取时附进原因） */
   let serveLogTail: string[] = [];
+  /** 审计去重：首字慢/总时长超限每轮只记录一次；info.error 按错误文本变化记录 */
+  let firstTokenSlowAudited = false;
+  let totalTimeoutAudited = false;
+  let lastMessageErrorAudited: string | null = null;
+  const emitAudit = (event: PromptAwaitAuditEvent): void => {
+    if (!onAudit) return;
+    try {
+      onAudit(event);
+    } catch {
+      // 审计回调失败不影响模型执行主链路
+    }
+  };
   /** T17 去重 + 陈旧隔离：基线（本轮开始前已存在，永不触发）与本轮已检查过的行。
    * 同一行永不重复判定——新追加行才走 onServeError。 */
   const seenServeErrorLines = new Set<string>(options.baselineServeErrorLines ?? []);
@@ -1054,24 +1080,32 @@ export async function awaitCompletion(
       logger?.info(`[prompt-await] 会话 ${sessionID} 事件路判定完成（证据=event）`);
       break;
     }
-    // T15：模型调用错误（info.error 非 Aborted）提前失败——serve 实测 APIError 消息
-    // parts=[]（首字永不出现，也无 step-finish），等满 firstTokenTimeoutMs 超时无意义；
-    // 立即走超时路径（abort + 抛 CompletionTimeoutError，文案带 info.error 详情）
-    if (extractMessageError(collected) !== null) {
-      // 事件路已给出失败判定时用它（证据更全：带 HTTP 码与响应体），否则用轮询路自己的抽取。
-      const failed = eventSignal?.peek() ?? null;
-      if (failed !== null && failed.verdict !== 'succeeded') {
-        eventFailure = failed;
+    // T15：模型调用错误（info.error 非 Aborted）在 audit 模式只记录审计日志、不 abort；
+    // abort 模式保留旧行为（立即失败并带 info.error 详情）。
+    const messageError = extractMessageError(collected);
+    if (messageError !== null) {
+      if (errorPolicy === 'abort') {
+        const failed = eventSignal?.peek() ?? null;
+        if (failed !== null && failed.verdict !== 'succeeded') {
+          eventFailure = failed;
+        }
+        break;
       }
-      break;
+      if (messageError !== lastMessageErrorAudited) {
+        lastMessageErrorAudited = messageError;
+        logger?.warn(
+          `[prompt-await][audit] 会话 ${sessionID} 检测到模型调用错误（仅记录，不中止）：${messageError}`,
+        );
+        emitAudit({
+          action: 'worker.model.info_error',
+          severity: 'error',
+          summary: `模型调用错误：${messageError}`,
+          metadata: { sessionId: sessionID, error: messageError },
+        });
+      }
     }
-    // T17：serve 日志模型错误提前失败——serve 对 Rate limit/Free usage 等 APIError 只写
-    // stderr（`message="stream error" ... error.error="AI_APICallError: ..."`）不透传
-    // message.info.error，extractMessageError 检测不到；经 serveErrorReader 读最近错误日志，
-    // onServeError 判定命中（匹配模型 API 错误关键词）→ 记录错误文本 → 提前 break（快速
-    // abort + 抛 CompletionTimeoutError，文案用 serve 错误文本而非「模型无任何输出」）。
-    // 陈旧隔离：基线内（本轮开始前已存在）的行直接跳过——只有运行中新追加的行能触发，
-    // 否则上一轮的错误行会秒杀复用会话上的每一轮新派发。
+    // T17：serve 日志模型错误。audit 模式只记录审计；abort 模式保留旧提前失败。
+    // 陈旧隔离：基线内（本轮开始前已存在）的行直接跳过，只有本轮新追加的行生效。
     if (hasServeErrorDetection) {
       for (const line of serveErrorReader!(sessionID)) {
         if (seenServeErrorLines.has(line)) {
@@ -1079,11 +1113,23 @@ export async function awaitCompletion(
         }
         seenServeErrorLines.add(line);
         if (onServeError!(line)) {
-          serveErrorText = extractServeError(line);
-          break;
+          const extracted = extractServeError(line);
+          serveErrorText = extracted;
+          if (errorPolicy === 'abort') {
+            break;
+          }
+          logger?.warn(
+            `[prompt-await][audit] 会话 ${sessionID} 检测到 serve 模型错误（仅记录，不中止）：${extracted}`,
+          );
+          emitAudit({
+            action: 'worker.model.serve_error',
+            severity: 'error',
+            summary: `serve 模型错误：${extracted}`,
+            metadata: { sessionId: sessionID, error: extracted },
+          });
         }
       }
-      if (serveErrorText !== null) {
+      if (errorPolicy === 'abort' && serveErrorText !== null) {
         break;
       }
     }
@@ -1109,16 +1155,65 @@ export async function awaitCompletion(
       lastActivitySignature = signature;
       lastActivityAt = Date.now();
     }
-    // 首字（text 或 reasoning）出现后无完成超时（继续轮询，判死由上层负责）；
-    // 仅「时限内 text/reasoning 均未出现**且**无任何新输出」才 abort；firstTokenTimeoutMs<=0 视为禁用
-    if (firstTokenTimeoutMs > 0 && firstTokenAt === null && !hasInFlightTool(collected) && Date.now() - Math.max(startedAt, lastActivityAt) >= firstTokenTimeoutMs) {
-      break;
+    // 首字/总时长阈值：audit 模式只记录审计日志不中止；abort 模式保留旧行为。
+    const inactivityMs = Date.now() - Math.max(startedAt, lastActivityAt);
+    if (
+      firstTokenTimeoutMs > 0 &&
+      firstTokenAt === null &&
+      !hasInFlightTool(collected) &&
+      inactivityMs >= firstTokenTimeoutMs
+    ) {
+      if (errorPolicy === 'abort') {
+        break;
+      }
+      if (!firstTokenSlowAudited) {
+        firstTokenSlowAudited = true;
+        const auditReason = describeTimeoutReason(
+          collected,
+          serveErrorText ?? undefined,
+        );
+        logger?.warn(
+          `[prompt-await][audit] 会话 ${sessionID} 首字超过 ${firstTokenTimeoutMs}ms 无输出（仅记录，不中止；交由 opencode 自行重试/收敛）：` +
+            auditReason,
+        );
+        emitAudit({
+          action: 'worker.model.first_token_slow',
+          severity: 'warning',
+          summary: `模型首字超过 ${firstTokenTimeoutMs}ms 无输出（仅记录，不中止）`,
+          metadata: {
+            sessionId: sessionID,
+            thresholdMs: firstTokenTimeoutMs,
+            reason: auditReason,
+          },
+        });
+      }
     }
-    // 总时长上限（opt-in）：首字已出现但到期限仍无 step-finish → 触发（复用下方 !finish 的
-    // abort + CompletionTimeoutError 路径）。无 hasInFlightTool 豁免——上限是硬预算。
     if (totalTimeoutMs > 0 && Date.now() - startedAt >= totalTimeoutMs) {
-      totalTimedOut = true;
-      break;
+      if (errorPolicy === 'abort') {
+        totalTimedOut = true;
+        break;
+      }
+      if (!totalTimeoutAudited) {
+        totalTimeoutAudited = true;
+        const auditReason = describeTimeoutReason(
+          collected,
+          serveErrorText ?? undefined,
+        );
+        logger?.warn(
+          `[prompt-await][audit] 会话 ${sessionID} 超过执行总时长 ${totalTimeoutMs}ms 仍未完成（仅记录，不中止；交由 opencode 自行收敛）：` +
+            auditReason,
+        );
+        emitAudit({
+          action: 'worker.model.total_timeout',
+          severity: 'warning',
+          summary: `模型执行超过总时长 ${totalTimeoutMs}ms 仍未完成（仅记录，不中止）`,
+          metadata: {
+            sessionId: sessionID,
+            totalTimeoutMs,
+            reason: auditReason,
+          },
+        });
+      }
     }
     await sleep(pollMs);
   }
@@ -1134,12 +1229,24 @@ export async function awaitCompletion(
     throw new RunTerminalError(sessionID, eventFailure, result);
   }
   if (!completed) {
-    try {
-      await driver.abort(sessionID);
-    } catch {
-      // abort 失败不掩盖超时错误（双保险中 HTTP abort 已尽力）
+    if (errorPolicy === 'abort') {
+      try {
+        await driver.abort(sessionID);
+      } catch {
+        // abort 失败不掩盖超时错误（双保险中 HTTP abort 已尽力）
+      }
+      throw new CompletionTimeoutError(
+        sessionID,
+        result,
+        collected,
+        serveErrorText ?? undefined,
+        serveLogTail,
+        totalTimedOut ? 'total' : 'first-token',
+      );
     }
-    throw new CompletionTimeoutError(sessionID, result, collected, serveErrorText ?? undefined, serveLogTail, totalTimedOut ? 'total' : 'first-token');
+    logger?.warn(
+      `[prompt-await][audit] 会话 ${sessionID} 轮询结束但未取得完成终态（仅记录，不中止）`,
+    );
   }
   logger?.info(
     `[prompt-await] 会话 ${sessionID} 判定完成（证据=${terminalEvidence ?? 'polling'}）`,

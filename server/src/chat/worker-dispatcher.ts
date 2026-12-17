@@ -75,6 +75,8 @@ import {
   MessageDispatcher,
 } from './message-dispatcher';
 import { inferErrorType, isQuotaError } from '../workers/infer-error-type';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { AUDIT_LOG_ACTIONS } from '../audit-logs/audit-logs.constants';
 import {
   hasRenderableContent,
   isStaleToolOnlyContent,
@@ -1755,6 +1757,9 @@ export class WorkerDispatcher
    */
   private readonly silentWakeAttempts = new Map<string, number>();
 
+  /** 空闲超时审计去重（sessionId → 本轮已记录）：只记录一次，不判死、不中止。 */
+  private readonly idleAuditLogged = new Set<string>();
+
   /**
    * 岗位纪律固定提示：席位 × 岗位 的用户消息计数器（key = `${teamMemberId}|${roleId}`）。
    * 仅真·用户消息（DispatchRequest.isUserMessage）递增；每 N 条注入一次 reminder。
@@ -1900,10 +1905,15 @@ export class WorkerDispatcher
 
   /** F3 MINOR-3：回流超时 ms（env DISPATCH_TIMEOUT_MS，缺省 DISPATCH_TIMEOUT_MS=120s）。 */
   public dispatchTimeoutMs: number;
-  /** 事件静默窗口 ms（env SILENT_SESSION_WAKE_MS，缺省 600s，滑动重武装）：距最近事件超窗 → 唤醒/判败。 */
+  /** 事件静默审计窗口 ms（env SILENT_SESSION_WAKE_MS，缺省 600s，滑动重武装）：默认只记录审计（不唤醒/不判败）。 */
   public silentSessionWakeMs: number;
-  /** 空闲判死 ms（env AGENT_IDLE_TIMEOUT_MS，缺省 0=关闭扫描）：running 后无输出活动超时 → 判死。 */
+  /** 空闲审计阈值 ms（env AGENT_IDLE_TIMEOUT_MS，缺省 0=关闭扫描）：默认只记录审计（WATCHDOG_AUDIT_ONLY=false 才判死）。 */
   public agentIdleTimeoutMs: number;
+  /**
+   * 静默/空闲看门狗是否审计模式（env WATCHDOG_AUDIT_ONLY，默认 true）：
+   * true=只记录审计日志，不唤醒、不判死、不中止；false=旧行为（唤醒×3/判死/abort）。
+   */
+  public watchdogAuditOnly: boolean;
   /** F3 MINOR-3：任务工作目录根（env WORK_DIR，缺省 /data/vteam-worker-tasks）。 */
   public taskWorkDirRoot: string;
   /** F3 MAJOR-1：增量 poll 游标（sessionId → 已消费到的最新消息 id），复用会话跨轮续接。 */
@@ -1949,6 +1959,9 @@ export class WorkerDispatcher
     // 生产装配经 ChatModule（已 import PlatformConfigModule）提供。
     @Optional()
     private readonly platformConfig?: PlatformConfigService,
+    /** 通用审计日志服务（默认审计模式写入 audit_logs；@Optional 兼容既有单测构造）。 */
+    @Optional()
+    private readonly auditLogs?: AuditLogsService,
   ) {
     super();
     const maxBytes = config.get<number>('DOCLIB_MAX_BYTES');
@@ -1985,6 +1998,13 @@ export class WorkerDispatcher
       idleTimeout,
       DEFAULT_AGENT_IDLE_TIMEOUT_MS,
     );
+    // 静默/空闲看门狗审计模式（WATCHDOG_AUDIT_ONLY，默认 true）：只记审计日志不终止。
+    // 显式设为 false/0/no 时才回到旧行为（唤醒×3/判死/abort）。
+    const auditRaw = config.get('WATCHDOG_AUDIT_ONLY');
+    this.watchdogAuditOnly =
+      auditRaw === undefined || auditRaw === null || auditRaw === ''
+        ? true
+        : !/^(0|false|no)$/i.test(String(auditRaw).trim());
     // F3 MINOR-3：任务工作目录根（WORK_DIR），任务目录 = <根>/tasks/<taskId>
     const workDir = config.get<string>('WORK_DIR');
     this.taskWorkDirRoot =
@@ -2039,6 +2059,7 @@ export class WorkerDispatcher
     this.pending.clear();
     this.pendingBySession.clear();
     this.silentWakeAttempts.clear();
+    this.idleAuditLogged.clear();
     this.autoContinueAttempts.clear();
     for (const timer of this.autoContinueTimers.values()) {
       clearTimeout(timer);
@@ -5872,9 +5893,11 @@ export class WorkerDispatcher
     teamMemberId: string;
   }): Promise<void> {
     const { key, scope, agentId, sessionId, workerId, teamMemberId } = args;
-    // scope 恒 `team:<teamId>`（toExecutionScope）；截取回 teamId 供回执收口用。
-    const teamId = scope.startsWith('team:') ? scope.slice(5) : null;
-    // 已判败（空闲判死/轮询快速失败/前次收割）→ 清残余 pending，不重复广播。
+    if (!this.watchdogAuditOnly) {
+      await this.reapSilenceDeadlineLegacy(args);
+      return;
+    }
+    // 已判败（空闲/前次收割）→ 清残余 pending，不重复审计。
     if (this.failedSessions.has(sessionId)) {
       if (key !== undefined) {
         this.pending.delete(key);
@@ -5882,122 +5905,37 @@ export class WorkerDispatcher
       this.pendingBySession.delete(sessionId);
       return;
     }
-    const fail = async (error: string): Promise<void> => {
-      runtimeMetrics.incCounter(
-        'vteam_watchdog_events_total',
-        '会话看门狗事件次数（按类型）',
-        { kind: 'silent_failure' },
-      );
-      if (key !== undefined) {
-        this.pending.delete(key);
-      }
-      this.pendingBySession.delete(sessionId);
-      this.silentWakeAttempts.delete(sessionId);
-      // F2 MINOR：超时标记失败会话——迟到的回流（ingress/轮询）跳过落库仅记日志
-      this.failedSessions.add(sessionId);
-      this.unregisterExecution(workerId, scope, teamMemberId);
-      // 履职收口（v1.0.3 D2）：静默判败同样结清该成员名下 fan-out 回执
-      //（fire-and-forget；settleReceiptsOnDutyEnd 自吞异常，不重复 catch）。
-      if (teamId) {
-        void this.settleReceiptsOnDutyEnd(teamId, teamMemberId);
-      }
-      // 异常终止通知（缺陷 5）：静默判败此前只有 SSE agent.error（不落库、用户看不到），
-      // 平台表面只剩一个静默的 failed 状态 → 主动落一条带原因与 sessionId 的群聊通知。
-      if (teamId) {
-        await this.publishTerminationNotice({
-          sessionId,
-          teamId,
-          teamMemberId,
-          agentId,
-          reason: error,
-          reasonType: 'silent_session_timeout',
-        });
-      }
-      this.logger.error(`agent ${agentId} ${error}`);
-      this.emitError({ taskId: scope, agentId, error });
-      void this.broadcastAgentError({
-        taskId: scope,
-        agentId,
+    // 审计模式：静默只记录异常日志/指标，不主动唤醒、不判死、不通知。
+    // 重新武装窗口以便持续静默时每个窗口留一条审计；会话恢复事件/终态会清零。
+    runtimeMetrics.incCounter(
+      'vteam_watchdog_events_total',
+      '会话看门狗事件次数（按类型）',
+      { kind: 'silent_audit' },
+    );
+    this.logger.warn(
+      `agent ${agentId} 事件静默超过 ${this.silentSessionWakeMs / 1000}s 无业务回流事件` +
+        `（仅记录审计：不自动唤醒、不判死；worker=${workerId} session=${sessionId}）`,
+    );
+    await this.recordWatchdogAudit({
+      action: AUDIT_LOG_ACTIONS.WATCHDOG_SILENT_SESSION,
+      sessionId,
+      summary: `agent ${agentId} 事件静默超过 ${this.silentSessionWakeMs / 1000}s 无业务回流事件（仅记录审计）`,
+      metadata: {
         sessionId,
-        level: 'retry',
-        errorType: 'silent_session_timeout',
-        message: error,
-      });
-    };
-    // ① 心跳快速失败：探活走心跳路径（WORKER_HEARTBEAT_INTERVAL_MS=10s / 30s 判离线）。
-    let workerRow: { status?: string } | null = null;
-    let workerLookupFailed = false;
-    try {
-      workerRow = await this.prisma.worker.findUnique({
-        where: { id: workerId },
-        select: { status: true },
-      });
-    } catch (err) {
-      void err; // 故意忽略：降级路径，错误原因不改变语义
-      this.logger.warn(
-        `worker ${workerId} 心跳状态查询失败（fail-open 按在线继续）: ${this.describeError(err)}`,
-      );
-      workerLookupFailed = true;
-    }
-    if (
-      !workerLookupFailed &&
-      (!workerRow || workerRow.status === WORKER_STATUS.OFFLINE)
-    ) {
-      await fail(
-        `agent 无响应（${this.silentSessionWakeMs / 1000}s 无事件回流，worker 心跳已离线），不再唤醒直接失败，请检查 worker 状态`,
-      );
-      return;
-    }
-    const attempts = this.silentWakeAttempts.get(sessionId) ?? 0;
-    if (attempts < MAX_SILENT_WAKE_ATTEMPTS) {
-      runtimeMetrics.incCounter(
-        'vteam_watchdog_events_total',
-        '会话看门狗事件次数（按类型）',
-        { kind: 'silent_wake' },
-      );
-      this.silentWakeAttempts.set(sessionId, attempts + 1);
-      this.armSilenceWatchdog({
-        scope,
         agentId,
-        sessionId,
         workerId,
         teamMemberId,
-      });
-      this.logger.warn(
-        `agent ${agentId} 事件静默（第 ${attempts + 1}/${MAX_SILENT_WAKE_ATTEMPTS} 次自动唤醒） session=${sessionId}`,
-      );
-      void this.attemptSilenceWake(sessionId).catch((err: unknown) =>
-        this.logger.error(
-          `事件静默唤醒失败 session=${sessionId}: ${this.describeError(err)}`,
-        ),
-      );
-      return;
-    }
-    await fail(
-      `agent 无响应（${this.silentSessionWakeMs / 1000}s 无事件回流，worker 心跳正常），已尝试 ${MAX_SILENT_WAKE_ATTEMPTS} 次自动唤醒仍未恢复，请稍后重试或检查 worker 状态`,
-    );
-  }
-
-  /**
-   * 事件静默唤醒（fire-and-forget）：按平台会话主键解析归属任务/团队/成员（与空闲判死
-   * markSessionIdleDead 同一口径）后经既有 tryAutoRestart 走 dispatchAgentMention
-   * kind='wake'（【自动恢复】文案复用，不新增唤醒机制）。teamId/teamMemberId 不可解析 →
-   * 跳过唤醒（计数与重武装照常）；异常由调用方 catch 记日志，永不外抛。
-   */
-  private async attemptSilenceWake(sessionId: string): Promise<void> {
-    const row = await this.prisma.session.findUnique({
-      where: { id: sessionId },
-      select: { taskId: true, teamId: true, teamMemberId: true },
+        scope,
+        silentSessionWakeMs: this.silentSessionWakeMs,
+      },
     });
-    const teamId = row?.teamId ?? null;
-    const teamMemberId = row?.teamMemberId ?? null;
-    if (!teamId || !teamMemberId) {
-      this.logger.warn(
-        `事件静默唤醒跳过：会话 ${sessionId} 无团队归属（重试计数与重武装照常）`,
-      );
-      return;
-    }
-    await this.tryAutoRestart(teamId, teamMemberId, row?.taskId ?? null);
+    this.armSilenceWatchdog({
+      scope,
+      agentId,
+      sessionId,
+      workerId,
+      teamMemberId,
+    });
   }
 
   /**
@@ -6236,6 +6174,7 @@ export class WorkerDispatcher
     if (!sessionId) {
       return;
     }
+    this.idleAuditLogged.delete(sessionId);
     const terminal =
       payload.type === 'task.completed' ||
       (payload.type === 'session.updated' &&
@@ -6389,7 +6328,184 @@ export class WorkerDispatcher
     return this.pendingBySession.has(sessionId);
   }
 
-  private async markSessionIdleDead(sessionId: string): Promise<void> {
+  /** 看门狗审计落库（best-effort；后台定时器无请求上下文时显式解析会话所属空间）。 */
+  private async recordWatchdogAudit(input: {
+    action: string;
+    sessionId: string;
+    workspaceId?: string;
+    summary: string;
+    metadata: Record<string, unknown>;
+  }): Promise<void> {
+    if (!this.auditLogs) {
+      return;
+    }
+    let workspaceId = input.workspaceId;
+    if (!workspaceId) {
+      try {
+        const row = (await (this.prisma as any).session.findUnique({
+          where: { id: input.sessionId },
+          select: { workspaceId: true },
+        })) as { workspaceId?: string } | null;
+        workspaceId = row?.workspaceId;
+      } catch {
+        workspaceId = undefined;
+      }
+    }
+    await this.auditLogs.recordBestEffort({
+      workspaceId,
+      category: 'session_watchdog',
+      action: input.action,
+      severity: 'warning',
+      actorType: 'system',
+      actorId: 'worker-dispatcher',
+      target: `session:${input.sessionId}`,
+      summary: input.summary,
+      metadata: input.metadata,
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // 旧行为（WATCHDOG_AUDIT_ONLY=false 回退路径）
+  // ------------------------------------------------------------------
+
+  private async reapSilenceDeadlineLegacy(args: {
+    key?: string;
+    scope: string;
+    agentId: string;
+    sessionId: string;
+    workerId: string;
+    teamMemberId: string;
+  }): Promise<void> {
+    const { key, scope, agentId, sessionId, workerId, teamMemberId } = args;
+    // scope 恒 `team:<teamId>`（toExecutionScope）；截取回 teamId 供回执收口用。
+    const teamId = scope.startsWith('team:') ? scope.slice(5) : null;
+    // 已判败（空闲判死/轮询快速失败/前次收割）→ 清残余 pending，不重复广播。
+    if (this.failedSessions.has(sessionId)) {
+      if (key !== undefined) {
+        this.pending.delete(key);
+      }
+      this.pendingBySession.delete(sessionId);
+      return;
+    }
+    const fail = async (error: string): Promise<void> => {
+      runtimeMetrics.incCounter(
+        'vteam_watchdog_events_total',
+        '会话看门狗事件次数（按类型）',
+        { kind: 'silent_failure' },
+      );
+      if (key !== undefined) {
+        this.pending.delete(key);
+      }
+      this.pendingBySession.delete(sessionId);
+      this.silentWakeAttempts.delete(sessionId);
+      // F2 MINOR：超时标记失败会话——迟到的回流（ingress/轮询）跳过落库仅记日志
+      this.failedSessions.add(sessionId);
+      this.unregisterExecution(workerId, scope, teamMemberId);
+      // 履职收口（v1.0.3 D2）：静默判败同样结清该成员名下 fan-out 回执
+      //（fire-and-forget；settleReceiptsOnDutyEnd 自吞异常，不重复 catch）。
+      if (teamId) {
+        void this.settleReceiptsOnDutyEnd(teamId, teamMemberId);
+      }
+      // 异常终止通知（缺陷 5）：静默判败此前只有 SSE agent.error（不落库、用户看不到），
+      // 平台表面只剩一个静默的 failed 状态 → 主动落一条带原因与 sessionId 的群聊通知。
+      if (teamId) {
+        await this.publishTerminationNotice({
+          sessionId,
+          teamId,
+          teamMemberId,
+          agentId,
+          reason: error,
+          reasonType: 'silent_session_timeout',
+        });
+      }
+      this.logger.error(`agent ${agentId} ${error}`);
+      this.emitError({ taskId: scope, agentId, error });
+      void this.broadcastAgentError({
+        taskId: scope,
+        agentId,
+        sessionId,
+        level: 'retry',
+        errorType: 'silent_session_timeout',
+        message: error,
+      });
+    };
+    // ① 心跳快速失败：探活走心跳路径（WORKER_HEARTBEAT_INTERVAL_MS=10s / 30s 判离线）。
+    let workerRow: { status?: string } | null = null;
+    let workerLookupFailed = false;
+    try {
+      workerRow = await this.prisma.worker.findUnique({
+        where: { id: workerId },
+        select: { status: true },
+      });
+    } catch (err) {
+      void err; // 故意忽略：降级路径，错误原因不改变语义
+      this.logger.warn(
+        `worker ${workerId} 心跳状态查询失败（fail-open 按在线继续）: ${this.describeError(err)}`,
+      );
+      workerLookupFailed = true;
+    }
+    if (
+      !workerLookupFailed &&
+      (!workerRow || workerRow.status === WORKER_STATUS.OFFLINE)
+    ) {
+      await fail(
+        `agent 无响应（${this.silentSessionWakeMs / 1000}s 无事件回流，worker 心跳已离线），不再唤醒直接失败，请检查 worker 状态`,
+      );
+      return;
+    }
+    const attempts = this.silentWakeAttempts.get(sessionId) ?? 0;
+    if (attempts < MAX_SILENT_WAKE_ATTEMPTS) {
+      runtimeMetrics.incCounter(
+        'vteam_watchdog_events_total',
+        '会话看门狗事件次数（按类型）',
+        { kind: 'silent_wake' },
+      );
+      this.silentWakeAttempts.set(sessionId, attempts + 1);
+      this.armSilenceWatchdog({
+        scope,
+        agentId,
+        sessionId,
+        workerId,
+        teamMemberId,
+      });
+      this.logger.warn(
+        `agent ${agentId} 事件静默（第 ${attempts + 1}/${MAX_SILENT_WAKE_ATTEMPTS} 次自动唤醒） session=${sessionId}`,
+      );
+      void this.attemptSilenceWake(sessionId).catch((err: unknown) =>
+        this.logger.error(
+          `事件静默唤醒失败 session=${sessionId}: ${this.describeError(err)}`,
+        ),
+      );
+      return;
+    }
+    await fail(
+      `agent 无响应（${this.silentSessionWakeMs / 1000}s 无事件回流，worker 心跳正常），已尝试 ${MAX_SILENT_WAKE_ATTEMPTS} 次自动唤醒仍未恢复，请稍后重试或检查 worker 状态`,
+    );
+  }
+
+  /**
+   * 事件静默唤醒（fire-and-forget）：按平台会话主键解析归属任务/团队/成员（与空闲判死
+   * markSessionIdleDead 同一口径）后经既有 tryAutoRestart 走 dispatchAgentMention
+   * kind='wake'（【自动恢复】文案复用，不新增唤醒机制）。teamId/teamMemberId 不可解析 →
+   * 跳过唤醒（计数与重武装照常）；异常由调用方 catch 记日志，永不外抛。
+   */
+  private async attemptSilenceWake(sessionId: string): Promise<void> {
+    const row = await this.prisma.session.findUnique({
+      where: { id: sessionId },
+      select: { taskId: true, teamId: true, teamMemberId: true },
+    });
+    const teamId = row?.teamId ?? null;
+    const teamMemberId = row?.teamMemberId ?? null;
+    if (!teamId || !teamMemberId) {
+      this.logger.warn(
+        `事件静默唤醒跳过：会话 ${sessionId} 无团队归属（重试计数与重武装照常）`,
+      );
+      return;
+    }
+    await this.tryAutoRestart(teamId, teamMemberId, row?.taskId ?? null);
+  }
+
+  private async markSessionIdleDeadLegacy(sessionId: string): Promise<void> {
     try {
       const row = await this.prisma.session.findUnique({
         where: { id: sessionId },
@@ -6577,6 +6693,51 @@ export class WorkerDispatcher
    * stop-first：空闲判死后 best-effort 中止 worker 侧 stuck 会话。
    * 失败只记 warn、永不抛错，调用方恢复链（失败标记/广播/自动拉起）照常继续。
    */
+
+  private async markSessionIdleDead(sessionId: string): Promise<void> {
+    if (!this.watchdogAuditOnly) {
+      await this.markSessionIdleDeadLegacy(sessionId);
+      return;
+    }
+    try {
+      const row = await this.prisma.session.findUnique({
+        where: { id: sessionId },
+        select: { status: true, workspaceId: true },
+      });
+      if (!row || row.status !== SESSION_STATUS.running) {
+        return;
+      }
+      if (this.idleAuditLogged.has(sessionId)) {
+        return;
+      }
+      this.idleAuditLogged.add(sessionId);
+      runtimeMetrics.incCounter(
+        'vteam_watchdog_events_total',
+        '会话看门狗事件次数（按类型）',
+        { kind: 'idle_audit' },
+      );
+      this.logger.warn(
+        `session ${sessionId} 超过 ${this.agentIdleTimeoutMs / 60000}min 无活动` +
+          '（仅记录审计：不判死、不中止 worker 会话）',
+      );
+      await this.recordWatchdogAudit({
+        action: AUDIT_LOG_ACTIONS.WATCHDOG_IDLE_TIMEOUT,
+        sessionId,
+        workspaceId: (row as { workspaceId?: string }).workspaceId,
+        summary: `session ${sessionId} 超过 ${this.agentIdleTimeoutMs / 60000}min 无活动（仅记录审计）`,
+        metadata: {
+          sessionId,
+          idleTimeoutMs: this.agentIdleTimeoutMs,
+        },
+      });
+    } catch (err) {
+      void err; // 故意忽略：降级路径，错误原因不改变语义
+      this.logger.error(
+        `session ${sessionId} 空闲审计记录失败: ${this.describeError(err)}`,
+      );
+    }
+  }
+
   /**
    * P6：把 vteam agent 身份解析成 **DSH preset id**。
    *

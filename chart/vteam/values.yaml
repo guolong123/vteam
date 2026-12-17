@@ -102,8 +102,11 @@ server:
     port: 3000
     jwtAccessExpiresIn: 2h
     jwtRefreshExpiresIn: 7d
-    ## server 事件静默自愈窗口 ms（滑动，对齐 compose SILENT_SESSION_WAKE_MS=600000）
+    ## server 事件静默审计窗口 ms（滑动，对齐 compose SILENT_SESSION_WAKE_MS=600000）：
+    ## 默认审计模式只记录异常日志，不唤醒/不判死
     silentSessionWakeMs: "600000"
+    ## 静默/空闲看门狗审计模式（默认 true=只记录不终止；false=旧行为）
+    watchdogAuditOnly: "true"
     agentIdleTimeoutMs: "0"
     ## 记忆定时整理（Todo 9）：间隔 ms，**0 = 禁用**（不排期并取消既有行）。默认 7 天
     memoryMaintenanceIntervalMs: "604800000"
@@ -202,9 +205,11 @@ worker:
     servePort: "4000"
     ## 默认模型兜底（Agent 未配模型时用）；空 = 不指定（serve 默认）
     defaultModel: ""
-    ## worker 首字超时 ms（对齐 compose WORKER_FIRST_TOKEN_TIMEOUT_MS=300000；首字探测唯一归
-    ## worker，server 侧为 SILENT_SESSION_WAKE_MS 事件静默自愈）
+    ## worker 首字审计阈值 ms（对齐 compose WORKER_FIRST_TOKEN_TIMEOUT_MS=300000）：
+    ## audit 模式下只记录异常日志、不中止（由 opencode 自身重试/终态收敛）
     firstTokenTimeoutMs: "300000"
+    ## 模型错误处理策略：audit=只记录审计日志不主动中止（默认）；abort=旧行为
+    errorPolicy: audit
     workDir: /data/vteam-worker
     ## worker 唯一 id；空 = 自动按 pod 名生成（w_<pod 名>，downward API 注入，
     ## 多副本天然唯一）；显式设置时用该值（注意多副本下须自行保证唯一）

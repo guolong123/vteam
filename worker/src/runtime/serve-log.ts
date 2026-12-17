@@ -193,7 +193,7 @@ export function formatConfigNormalizationError(
 }
 
 /**
- * 顶层致命行判定（**abort 判据**，供 exec-server onServeError 使用）：
+ * 顶层模型错误行判定（默认 audit 模式用于记录审计日志；abort 模式作为 abort 判据）：
  *   1. 排除子域 `share subscriber failed` 行——子 agent 域失败，主循环存活可自恢复，
  *      **永不 abort**（线上 08:18 一行子域 Model-not-found 秒杀 PM+architect 根因）；
  *   2. 结构化错误门：`level=ERROR` 或显式 `error.<field>=` 字段（杜绝正常 INFO 行误触发）；
