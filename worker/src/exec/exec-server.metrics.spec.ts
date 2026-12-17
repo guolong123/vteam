@@ -34,7 +34,7 @@ function makeServer(metrics?: {
   token?: string;
   render: () => string;
 }): ExecServer {
-  return new ExecServer({
+  return new ExecServer({ errorPolicy: 'abort',
     port: 0,
     driver: {} as never,
     sender: {} as never,

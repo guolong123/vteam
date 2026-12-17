@@ -174,7 +174,11 @@ describe('WorkerDispatcher 异常终止通知（缺陷 5）', () => {
     artifactsService = {
       onArtifactSubmitted: jest.fn().mockResolvedValue({ status: 'archived' }),
     };
-    config = { get: jest.fn().mockReturnValue(undefined) };
+    config = {
+      get: jest.fn((key: string) =>
+        key === 'WATCHDOG_AUDIT_ONLY' ? 'false' : undefined,
+      ),
+    };
     ingress = {
       onTaskCompleted: jest.fn().mockReturnThis(),
       onAgentStatus: jest.fn().mockReturnThis(),

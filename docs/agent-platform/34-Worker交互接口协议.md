@@ -306,7 +306,7 @@ Worker 与 Server 之间共有 **5 条 HTTP 通道**（其中 ⑤ 已于 D3 / T1
 请求带 `X-Worker-Token`。**serve 端口不参与拨号**——控制面不与 opencode serve 通信（v1 期是按 `resolveBaseUrl` 连 serve 端口）。
 
 **执行流程**：Worker 驱动 serve 执行，事件经通道②回流；Server 不再自持轮询。
-首字超时（`WORKER_FIRST_TOKEN_TIMEOUT_MS`，缺省 0=禁用）abort；空闲判死由 `instance-tracker` 负责。
+首字超时（`WORKER_FIRST_TOKEN_TIMEOUT_MS`，缺省 0=禁用）在默认 `WORKER_ERROR_POLICY=audit` 下只记录审计日志、不 abort；`abort` 模式才回到旧行为。空闲/静默看门狗默认只记录审计（`WATCHDOG_AUDIT_ONLY=true`）。
 
 ### 6.2 `POST /question-reply` 请求体
 
@@ -530,4 +530,5 @@ Server ──SSE──▶ Web 前端
 | — | `WORKER_DEFAULT_MODEL` | 默认模型 id |
 | — | `WORKER_MAX_INSTANCES` | 最大并发（默认 5） |
 | — | `HEARTBEAT_INTERVAL_MS` | 心跳间隔（默认 10000） |
-| — | `WORKER_FIRST_TOKEN_TIMEOUT_MS` | 首字超时（默认 0=禁用，env 可 opt-in） |
+| — | `WORKER_FIRST_TOKEN_TIMEOUT_MS` | 首字审计阈值（默认 0=禁用；`WORKER_ERROR_POLICY=audit` 只记录不中止） |
+| — | `WORKER_ERROR_POLICY` | 模型错误策略：`audit`（默认，只记录）/ `abort`（旧中止行为） |

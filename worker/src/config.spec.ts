@@ -118,6 +118,25 @@ describe('WORKER_FIRST_TOKEN_TIMEOUT_MS（执行端点首字超时，缺省禁�
   });
 });
 
+describe('WORKER_ERROR_POLICY（模型错误处理策略，默认 audit）', () => {
+  it('缺省 / 非法值 → audit（只记录审计日志，不主动中止）', () => {
+    expect(loadConfig(BASE_ENV).workerErrorPolicy).toBe('audit');
+    expect(
+      loadConfig({ ...BASE_ENV, WORKER_ERROR_POLICY: 'unknown' }).workerErrorPolicy,
+    ).toBe('audit');
+  });
+
+  it('显式 abort / legacy-abort → abort（旧中止行为回退口）', () => {
+    expect(
+      loadConfig({ ...BASE_ENV, WORKER_ERROR_POLICY: 'abort' }).workerErrorPolicy,
+    ).toBe('abort');
+    expect(
+      loadConfig({ ...BASE_ENV, WORKER_ERROR_POLICY: 'legacy-abort' })
+        .workerErrorPolicy,
+    ).toBe('abort');
+  });
+});
+
 describe('WORKER_ADVERTISE_HOST 显式标记（外部/跨机 worker 可达地址引导）', () => {
   afterEach(() => {
     jest.clearAllMocks();

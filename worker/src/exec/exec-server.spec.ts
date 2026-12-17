@@ -344,7 +344,7 @@ describe('ExecServer：POST /execute（T10 执行端点）', () => {
   it('202 立即返回 + 驱动 serve（无 sessionId → createSession；parts 字符串归一）', async () => {
     const { driver, createSession, sendMessage } = mockDriver();
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       const res = await postExecute(bound, { taskId: 't_1', prompt: 'hello' });
@@ -369,7 +369,7 @@ describe('ExecServer：POST /execute（T10 执行端点）', () => {
   it('directory 存在时：执行前 mkdir -p 兜底创建（server/worker 文件系统可能不共享，is_0000000010）', async () => {
     const { driver, sendMessage } = mockDriver();
     const { sender } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
     const bound = await exec.start();
     const parent = join(os.tmpdir(), `keta-exec-wd-${process.pid}-${Date.now()}`);
     const workDir = join(parent, '深 开发');
@@ -389,7 +389,7 @@ describe('ExecServer：POST /execute（T10 执行端点）', () => {
     const { driver, sendMessage } = mockDriver();
     const { sender } = createSender();
     const profileRoot = fs.mkdtempSync(join(os.tmpdir(), 'keta-profroot-'));
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, browserProfileRoot: profileRoot, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, browserProfileRoot: profileRoot, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       await postExecute(bound, { taskId: 't_1', sessionId: 'ses_iso', prompt: 'go' });
@@ -404,7 +404,7 @@ describe('ExecServer：POST /execute（T10 执行端点）', () => {
   it('复用会话：请求带 sessionId 时不 createSession（端点按 opencode 会话 id 区分）', async () => {
     const { driver, createSession, sendMessage } = mockDriver();
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       await postExecute(bound, { taskId: 't_1', sessionId: 'ses_existing', prompt: 'go' });
@@ -425,7 +425,7 @@ describe('ExecServer：POST /execute（T10 执行端点）', () => {
   it('在飞直送（inFlight + sessionId）→ 仅追加 prompt 到同会话：无 createSession、无 completion 轮询、无任何事件上送', async () => {
     const { driver, createSession, sendMessage, getMessages } = mockDriver();
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
     const bound = await exec.start();
       // 前置：该会话确有常规执行在跑（否则防空转守卫会回退常规路径）
       seedActiveExecution(exec, 'ses_flight');
@@ -465,7 +465,7 @@ describe('ExecServer：POST /execute（T10 执行端点）', () => {
     const { driver, sendMessage } = mockDriver();
     sendMessage.mockRejectedValue(new DriverRequestError('prompt_async HTTP 500', 500));
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
     const bound = await exec.start();
       // 前置：该会话确有常规执行在跑（否则防空转守卫会回退常规路径）
       seedActiveExecution(exec, 'ses_flight');
@@ -484,7 +484,7 @@ describe('ExecServer：POST /execute（T10 执行端点）', () => {
   it('在飞直送不带附件文件（inFlight 缺 sessionId）→ 回退常规 runExecution（createSession + 完整终态事件）', async () => {
     const { driver, createSession } = mockDriver();
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       const res = await postExecute(bound, { taskId: 't_1', prompt: 'go', inFlight: true });
@@ -505,7 +505,7 @@ describe('ExecServer：POST /execute（T10 执行端点）', () => {
       .mockRejectedValueOnce(new DriverRequestError('prompt_async HTTP 404', 404))
       .mockResolvedValue(undefined);
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       await postExecute(bound, { taskId: 't_1', sessionId: 'ses_existing', prompt: 'go' });
@@ -530,7 +530,7 @@ describe('ExecServer：POST /execute（T10 执行端点）', () => {
     createSession.mockRejectedValue(new Error('serve 未就绪'));
     sendMessage.mockRejectedValue(new DriverRequestError('prompt_async HTTP 404', 404));
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       await postExecute(bound, { taskId: 't_1', agentId: 'a_1', sessionId: 'ses_existing', prompt: 'go' });
@@ -559,7 +559,7 @@ describe('ExecServer：POST /execute（T10 执行端点）', () => {
     const { driver, createSession, sendMessage } = mockDriver();
     sendMessage.mockRejectedValue(new DriverRequestError('prompt_async HTTP 404', 404));
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       await postExecute(bound, { taskId: 't_1', prompt: 'go' });
@@ -589,7 +589,7 @@ describe('ExecServer：POST /execute（T10 执行端点）', () => {
       .mockResolvedValueOnce(PARTIAL_MSGS)
       .mockResolvedValueOnce(FINISH_MSGS_2);
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, pollMs: 5, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, pollMs: 5, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       await postExecute(bound, { taskId: 't_1', agentId: 'a_1', channelId: 'ch_1', prompt: 'go' });
@@ -641,7 +641,7 @@ describe('ExecServer：POST /execute（T10 执行端点）', () => {
   it('usage-ctx：payload.model 透传——task.completed 事件体带 model=providerID/modelID', async () => {
     const { driver, createSession } = mockDriver();
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       await postExecute(bound, {
@@ -672,7 +672,7 @@ describe('ExecServer：POST /execute（T10 执行端点）', () => {
   it('usage-ctx：payload.model 缺失 → 事件体 model 落哨兵串 unknown（非空，下游无需判空）', async () => {
     const { driver, createSession } = mockDriver();
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       await postExecute(bound, { taskId: 't_1', prompt: 'go' });
@@ -688,7 +688,7 @@ describe('ExecServer：POST /execute（T10 执行端点）', () => {
   it('usage-ctx：payload.model=null 与空串字段同样落哨兵串 unknown', async () => {
     const { driver } = mockDriver();
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       await postExecute(bound, { taskId: 't_1', model: null, prompt: 'go' });
@@ -706,7 +706,7 @@ describe('ExecServer：POST /execute（T10 执行端点）', () => {
       finishMsgWithModel({ providerID: 'opencode', modelID: 'big-pickle' }),
     ]);
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       await postExecute(bound, { taskId: 't_1', prompt: 'go' });
@@ -724,7 +724,7 @@ describe('ExecServer：POST /execute（T10 执行端点）', () => {
       finishMsgWithModel({ providerID: 'serve-side', modelID: 'drifted' }),
     ]);
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       await postExecute(bound, {
@@ -752,7 +752,7 @@ describe('ExecServer：POST /execute（T10 执行端点）', () => {
       const { driver, getMessages } = mockDriver();
       serveMessages(getMessages, [finishMsgWithModel(modelInfo)]);
       const { sender, sent } = createSender();
-      const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
+      const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
       const bound = await exec.start();
       try {
         await postExecute(bound, { taskId: 't_1', prompt: 'go' });
@@ -777,7 +777,7 @@ describe('ExecServer：POST /execute（T10 执行端点）', () => {
     const { driver, getMessages, abort } = mockDriver();
     getMessages.mockResolvedValueOnce([]).mockResolvedValue(STEP_START_ONLY);
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 60, pollMs: 5, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 60, pollMs: 5, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       await postExecute(bound, { taskId: 't_1', agentId: 'a_1', prompt: 'go' });
@@ -819,7 +819,7 @@ describe('ExecServer：POST /execute（T10 执行端点）', () => {
     // 之后轮询才出现）——send 前已存在的旧行会被基线隔离，不触发快检
     let reads = 0;
     const serveErrorReader = jest.fn(() => (reads++ === 0 ? [] : serveLines));
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -866,7 +866,7 @@ describe('ExecServer：POST /execute（T10 执行端点）', () => {
     // T17-stale：本轮运行中新追加（send 前基线快照时尚无）
     let reads = 0;
     const serveErrorReader = jest.fn(() => (reads++ === 0 ? [] : [modelNotFoundLine]));
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -901,7 +901,7 @@ describe('ExecServer：POST /execute（T10 执行端点）', () => {
     const { sender, sent } = createSender();
     const subscriberLine =
       'timestamp=2026-09-21T08:18:15.258Z level=ERROR run=1879706f message="share subscriber failed" type=message.updated cause="Cause([Fail(ProviderModelNotFoundError: Model not found: opencode/gpt-5-nano.)])"';
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -935,7 +935,7 @@ describe('ExecServer：POST /execute（T10 执行端点）', () => {
       'timestamp=2026-09-22T10:17:00.000Z level=ERROR run=abc123 message="stream error" session.id=ses_1';
     let reads = 0;
     const serveErrorReader = jest.fn(() => (reads++ === 0 ? [] : [streamErrorLine]));
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -966,7 +966,7 @@ describe('ExecServer：POST /execute（T10 执行端点）', () => {
       'timestamp=2026-09-22T10:20:00.000Z level=ERROR run=def456 message="subscribe failed" session.id=ses_1';
     let reads = 0;
     const serveErrorReader = jest.fn(() => (reads++ === 0 ? [] : [subscribeLine]));
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -996,7 +996,7 @@ describe('ExecServer：POST /execute（T10 执行端点）', () => {
       'timestamp=2026-09-22T10:22:00.000Z level=ERROR run=ghi789 message="tool execute failed" session.id=ses_1 messageID=msg_0a429eb46001rGylqWhDPAJKL6';
     let reads = 0;
     const serveErrorReader = jest.fn(() => (reads++ === 0 ? [] : [idCollisionLine]));
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -1026,7 +1026,7 @@ describe('ExecServer：POST /execute（T10 执行端点）', () => {
       'timestamp=t level=INFO message=loading path=/root/.config/opencode/opencode.json',
       'timestamp=t level=INFO message=loop',
     ];
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -1056,7 +1056,7 @@ describe('ExecServer：POST /execute（T10 执行端点）', () => {
     const { driver, createSession } = mockDriver();
     createSession.mockRejectedValue(new Error('serve 未就绪'));
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       await postExecute(bound, { taskId: 't_1', prompt: 'go' });
@@ -1079,7 +1079,7 @@ describe('ExecServer：POST /execute（T10 执行端点）', () => {
       return msgCalls === 1 ? [] : FINISH_MSGS; // P1：基线（空）→ 轮询完成
     });
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       expect(getLoad().instances).toBe(0);
@@ -1095,7 +1095,7 @@ describe('ExecServer：POST /execute（T10 执行端点）', () => {
   it('请求校验：非 /execute 404、非 POST 405、缺 prompt 400', async () => {
     const { driver } = mockDriver();
     const { sender } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       const notFound = await new Promise<number>((resolve, reject) => {
@@ -1153,7 +1153,7 @@ describe('ExecServer：POST /execute 附件（图片进视觉，非图片落盘+
     const stub = stubDownload(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
     const { driver, sendMessage } = mockDriver();
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, serverBaseUrl: 'http://server:3000', logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, serverBaseUrl: 'http://server:3000', logger: SILENT_LOGGER });
     const bound = await exec.start();
     const workDir = fs.mkdtempSync(join(os.tmpdir(), 'exec-attach-'));
     try {
@@ -1182,7 +1182,7 @@ describe('ExecServer：POST /execute 附件（图片进视觉，非图片落盘+
     const stub = stubDownload(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
     const { driver, sendMessage } = mockDriver();
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, serverBaseUrl: 'http://server:3000', logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, serverBaseUrl: 'http://server:3000', logger: SILENT_LOGGER });
     const bound = await exec.start();
     const workDir = fs.mkdtempSync(join(os.tmpdir(), 'exec-attach-multi-'));
     try {
@@ -1216,7 +1216,7 @@ describe('ExecServer：POST /execute 附件（图片进视觉，非图片落盘+
     stubDownload(zipBytes);
     const { driver, sendMessage } = mockDriver();
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, serverBaseUrl: 'http://server:3000', logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, serverBaseUrl: 'http://server:3000', logger: SILENT_LOGGER });
     const bound = await exec.start();
     const workDir = fs.mkdtempSync(join(os.tmpdir(), 'exec-attach-zip-'));
     try {
@@ -1252,7 +1252,7 @@ describe('ExecServer：POST /execute 附件（图片进视觉，非图片落盘+
     stubDownload(zipBytes);
     const { driver, sendMessage } = mockDriver();
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, serverBaseUrl: 'http://server:3000', logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, serverBaseUrl: 'http://server:3000', logger: SILENT_LOGGER });
     const bound = await exec.start();
     const workDir = fs.mkdtempSync(join(os.tmpdir(), 'exec-attach-cjk-'));
     try {
@@ -1284,7 +1284,7 @@ describe('ExecServer：POST /execute 附件（图片进视觉，非图片落盘+
     stubDownload(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
     const { driver, sendMessage, getMessages } = mockDriver();
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, serverBaseUrl: 'http://server:3000', logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, serverBaseUrl: 'http://server:3000', logger: SILENT_LOGGER });
     const bound = await exec.start();
       // 前置：该会话确有常规执行在跑（否则防空转守卫会回退常规路径）
       seedActiveExecution(exec, 'ses_flight');
@@ -1318,7 +1318,7 @@ describe('ExecServer：POST /execute 附件（图片进视觉，非图片落盘+
     const stub = stubDownload(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
     const { driver, sendMessage } = mockDriver();
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, serverBaseUrl: 'http://server:3000', logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, serverBaseUrl: 'http://server:3000', logger: SILENT_LOGGER });
     const bound = await exec.start();
     const workDir = fs.mkdtempSync(join(os.tmpdir(), 'exec-attach-'));
     try {
@@ -1344,7 +1344,7 @@ describe('ExecServer：POST /execute 附件（图片进视觉，非图片落盘+
     const stub = stubDownload(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
     const { driver, sendMessage } = mockDriver();
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, serverBaseUrl: 'http://server:3000', logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, serverBaseUrl: 'http://server:3000', logger: SILENT_LOGGER });
     const bound = await exec.start();
     const workDir = fs.mkdtempSync(join(os.tmpdir(), 'exec-attach-bad-'));
     try {
@@ -1376,7 +1376,7 @@ describe('ExecServer：POST /execute 附件（图片进视觉，非图片落盘+
     stubDownload(Buffer.alloc(MAX_ATTACHMENT_BYTES + 1, 1));
     const { driver, sendMessage } = mockDriver();
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, serverBaseUrl: 'http://server:3000', logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, serverBaseUrl: 'http://server:3000', logger: SILENT_LOGGER });
     const bound = await exec.start();
     const workDir = fs.mkdtempSync(join(os.tmpdir(), 'exec-attach-'));
     try {
@@ -1404,7 +1404,7 @@ describe('ExecServer：POST /execute 附件（图片进视觉，非图片落盘+
     stubDownload(Buffer.alloc(MAX_ATTACHMENT_BYTES + 1, 2));
     const { driver, sendMessage } = mockDriver();
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, firstTokenTimeoutMs: 1000, serverBaseUrl: 'http://server:3000', logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, firstTokenTimeoutMs: 1000, serverBaseUrl: 'http://server:3000', logger: SILENT_LOGGER });
     const bound = await exec.start();
     const workDir = fs.mkdtempSync(join(os.tmpdir(), 'exec-attach-bigzip-'));
     try {
@@ -1437,7 +1437,7 @@ describe('ExecServer：GET /file（FR-41 文件拉取端点）', () => {
     tmpDir = fs.mkdtempSync(join(os.tmpdir(), 'exec-file-'));
     const { driver } = mockDriver();
     const { sender } = createSender();
-    exec = new ExecServer({
+    exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -1467,7 +1467,7 @@ describe('ExecServer：GET /file（FR-41 文件拉取端点）', () => {
   it('未配置 workerToken → 一律 401（宁可不暴露文件，绝不无鉴权放行）', async () => {
     const { driver } = mockDriver();
     const { sender } = createSender();
-    const noTokenServer = new ExecServer({ port: 0, driver, sender, logger: SILENT_LOGGER });
+    const noTokenServer = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, logger: SILENT_LOGGER });
     const noTokenBound = await noTokenServer.start();
     try {
       const file = join(tmpDir, 'secret.txt');
@@ -1610,7 +1610,7 @@ describe('ExecServer：GET /agents（opencode 原生 agent 清单端点）', () 
     const { driver } = mockDriver();
     const { sender } = createSender();
     (driver as any).listAgents = listAgents;
-    return new ExecServer({
+    return new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -1638,7 +1638,7 @@ describe('ExecServer：GET /agents（opencode 原生 agent 清单端点）', () 
     const { driver } = mockDriver();
     const { sender } = createSender();
     (driver as any).listAgents = listAgents;
-    const exec = new ExecServer({ port: 0, driver, sender, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       expect((await getAgents(bound, { token: 'anything' })).status).toBe(401);
@@ -1787,7 +1787,7 @@ describe('ExecServer：GET /todos（opencode 会话 todo 步骤端点）', () =>
     const { driver } = mockDriver();
     const { sender } = createSender();
     (driver as any).listTodos = listTodos;
-    return new ExecServer({
+    return new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -1913,7 +1913,7 @@ describe('ExecServer：question/权限确认旁路检测（onPoll 轮询 pending
       },
     ]);
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, pollMs: 5, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, pollMs: 5, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       const res = await postExecute(bound, { taskId: 't_1', prompt: 'hi' });
@@ -1945,7 +1945,7 @@ describe('ExecServer：question/权限确认旁路检测（onPoll 轮询 pending
       },
     ]);
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, pollMs: 5, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, pollMs: 5, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       await postExecute(bound, { taskId: 't_1', prompt: 'hi' });
@@ -1964,7 +1964,7 @@ describe('ExecServer：question/权限确认旁路检测（onPoll 轮询 pending
       { id: 'per_1', sessionID: 'ses_1', action: 'bash', resources: ['/data/*'] },
     ]);
     const { sender, sent } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, pollMs: 5, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, pollMs: 5, firstTokenTimeoutMs: 1000, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       await postExecute(bound, { taskId: 't_1', prompt: 'hi' });
@@ -2026,7 +2026,7 @@ describe('ExecServer：POST /question-reply（server 下行转发用户回复）
     const replyQuestion = jest.fn().mockResolvedValue(undefined);
     (driver as unknown as { replyQuestion: jest.Mock }).replyQuestion = replyQuestion;
     const { sender } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, workerToken: TOKEN, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, workerToken: TOKEN, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       const res = await questionReplyReq(
@@ -2047,7 +2047,7 @@ describe('ExecServer：POST /question-reply（server 下行转发用户回复）
     const rejectQuestion = jest.fn().mockResolvedValue(undefined);
     (driver as unknown as { rejectQuestion: jest.Mock }).rejectQuestion = rejectQuestion;
     const { sender } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, workerToken: TOKEN, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, workerToken: TOKEN, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       const res = await questionReplyReq(
@@ -2068,7 +2068,7 @@ describe('ExecServer：POST /question-reply（server 下行转发用户回复）
     const replyPermission = jest.fn().mockResolvedValue(undefined);
     (driver as unknown as { replyPermission: jest.Mock }).replyPermission = replyPermission;
     const { sender } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, workerToken: TOKEN, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, workerToken: TOKEN, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       const res = await questionReplyReq(
@@ -2097,7 +2097,7 @@ describe('ExecServer：POST /question-reply（server 下行转发用户回复）
     (driver as unknown as { listPermissions: jest.Mock }).listPermissions =
       listPermissions;
     const { sender } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, workerToken: TOKEN, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, workerToken: TOKEN, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       const res = await questionReplyReq(
@@ -2128,7 +2128,7 @@ describe('ExecServer：POST /question-reply（server 下行转发用户回复）
         { id: 'per_1', sessionId: 'ses_1', action: 'edit', resources: [] },
       ]);
     const { sender } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, workerToken: TOKEN, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, workerToken: TOKEN, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       const res = await questionReplyReq(
@@ -2155,7 +2155,7 @@ describe('ExecServer：POST /question-reply（server 下行转发用户回复）
       .fn()
       .mockRejectedValue(new Error('session not found'));
     const { sender } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, workerToken: TOKEN, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, workerToken: TOKEN, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       const res = await questionReplyReq(
@@ -2176,7 +2176,7 @@ describe('ExecServer：POST /question-reply（server 下行转发用户回复）
   it('鉴权：缺失/错误 token → 401（与 /file 一致，涉及 serve 会话状态写入不放行）', async () => {
     const { driver } = mockDriver();
     const { sender } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, workerToken: TOKEN, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, workerToken: TOKEN, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       const noToken = await questionReplyReq(bound, { sessionId: 'ses_1', requestId: 'que_1', answers: [] });
@@ -2191,7 +2191,7 @@ describe('ExecServer：POST /question-reply（server 下行转发用户回复）
   it('缺 sessionId → 400；question 缺 requestId/answers → 400；permission response 非法 → 400', async () => {
     const { driver } = mockDriver();
     const { sender } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, workerToken: TOKEN, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, workerToken: TOKEN, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       const noSession = await questionReplyReq(bound, { requestId: 'que_1', answers: [] }, TOKEN);
@@ -2214,7 +2214,7 @@ describe('ExecServer：POST /question-reply（server 下行转发用户回复）
   it('非 POST → 405', async () => {
     const { driver } = mockDriver();
     const { sender } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, workerToken: TOKEN, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, workerToken: TOKEN, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       const status = await new Promise<number>((resolve, reject) => {
@@ -2241,7 +2241,7 @@ describe('ExecServer：POST /question-reply（server 下行转发用户回复）
       .mockRejectedValue(new DriverRequestError('[v1-driver] /reply HTTP 404', 404));
     (driver as unknown as { replyQuestion: jest.Mock }).replyQuestion = replyQuestion;
     const { sender } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, workerToken: TOKEN, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, workerToken: TOKEN, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       const res = await questionReplyReq(
@@ -2264,7 +2264,7 @@ describe('ExecServer：POST /question-reply（server 下行转发用户回复）
       .mockRejectedValue(new DriverRequestError('[v1-driver] /reply HTTP 500', 500));
     (driver as unknown as { replyQuestion: jest.Mock }).replyQuestion = replyQuestion;
     const { sender } = createSender();
-    const exec = new ExecServer({ port: 0, driver, sender, workerToken: TOKEN, logger: SILENT_LOGGER });
+    const exec = new ExecServer({ errorPolicy: 'abort', port: 0, driver, sender, workerToken: TOKEN, logger: SILENT_LOGGER });
     const bound = await exec.start();
     try {
       const res = await questionReplyReq(
@@ -2350,7 +2350,7 @@ describe('ExecServer：GET /plan-files（计划文件同步端点）', () => {
   function serverWith(opts: { workDir?: string; workerToken?: string } = {}): ExecServer {
     const { driver } = mockDriver();
     const { sender } = createSender();
-    return new ExecServer({
+    return new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -2651,7 +2651,7 @@ describe('ExecServer：POST /plan-file（计划文件直传端点）', () => {
   function serverWith(opts: { workDir?: string; workerToken?: string } = {}): ExecServer {
     const { driver } = mockDriver();
     const { sender } = createSender();
-    return new ExecServer({
+    return new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -3007,7 +3007,7 @@ describe('ExecServer：POST /secret-command（token 保护的敏感命令同步�
   ): ExecServer {
     const { driver } = mockDriver();
     const { sender } = createSender();
-    return new ExecServer({
+    return new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -3527,7 +3527,7 @@ describe('ExecServer：v2 事件路（SSE → vteam 事件）', () => {
     const sse = await startFakeSseServer();
     driver.baseUrl = sse.baseUrl;
     const { sender, sent } = createSender();
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -3578,7 +3578,7 @@ describe('ExecServer：v2 事件路（SSE → vteam 事件）', () => {
     const sse = await startFakeSseServer();
     driver.baseUrl = sse.baseUrl;
     const { sender, sent } = createSender();
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -3642,7 +3642,7 @@ describe('ExecServer：v2 事件路（SSE → vteam 事件）', () => {
     driver.baseUrl = sse.baseUrl;
     const { sender, sent } = createSender();
     const { logger, lines } = captureLogger();
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -3691,7 +3691,7 @@ describe('ExecServer：v2 事件路（SSE → vteam 事件）', () => {
     const sse = await startFakeSseServer();
     driver.baseUrl = sse.baseUrl;
     const { sender, sent } = createSender();
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -3729,7 +3729,7 @@ describe('ExecServer：v2 事件路（SSE → vteam 事件）', () => {
     const sse = await startFakeSseServer();
     driver.baseUrl = sse.baseUrl;
     const { sender, sent } = createSender();
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -3816,7 +3816,7 @@ describe('ExecServer：question/权限事件路（v2 原生 permission.asked / f
     const sse = await startFakeSseServer();
     driver.baseUrl = sse.baseUrl;
     const { sender, sent } = createSender();
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -3890,7 +3890,7 @@ describe('ExecServer：question/权限事件路（v2 原生 permission.asked / f
     const sse = await startFakeSseServer();
     driver.baseUrl = sse.baseUrl;
     const { sender, sent } = createSender();
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -3977,7 +3977,7 @@ describe('ExecServer：终态协调（事件路 ↔ 轮询路合流，T14）', (
     });
     const { sender, sent } = createSender();
     const { logger, lines } = captureLogger();
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -4026,7 +4026,7 @@ describe('ExecServer：终态协调（事件路 ↔ 轮询路合流，T14）', (
     });
     const { sender, sent } = createSender();
     const { logger, lines } = captureLogger();
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -4080,7 +4080,7 @@ describe('ExecServer：终态协调（事件路 ↔ 轮询路合流，T14）', (
     });
     const { sender, sent } = createSender();
     const { logger, lines } = captureLogger();
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -4113,7 +4113,7 @@ describe('ExecServer：终态协调（事件路 ↔ 轮询路合流，T14）', (
     let calls = 0;
     getMessages.mockImplementation(async () => (calls++ === 0 ? [] : FINISH_MSGS));
     const { sender, sent } = createSender();
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -4158,7 +4158,7 @@ describe('ExecServer：终态协调（事件路 ↔ 轮询路合流，T14）', (
       }
       return rawSend(type as never, payload);
     }) as EventSender['send'];
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -4214,7 +4214,7 @@ describe('ExecServer：POST /config/reload 与 /config/restart（独立模式的
     const { sender } = createSender();
     const reloadServe = jest.fn().mockResolvedValue('reloaded');
     const restartServe = jest.fn().mockResolvedValue('executed');
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -4241,7 +4241,7 @@ describe('ExecServer：POST /config/reload 与 /config/restart（独立模式的
     const { driver } = mockDriver();
     const { sender } = createSender();
     const reloadServe = jest.fn().mockResolvedValue('deferred');
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -4263,7 +4263,7 @@ describe('ExecServer：POST /config/reload 与 /config/restart（独立模式的
   it('/config/reload：未注入热重载回调 → 503', async () => {
     const { driver } = mockDriver();
     const { sender } = createSender();
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -4284,7 +4284,7 @@ describe('ExecServer：POST /config/reload 与 /config/restart（独立模式的
     const { driver } = mockDriver();
     const { sender } = createSender();
     const reloadServe = jest.fn().mockResolvedValue('reloaded');
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -4307,7 +4307,7 @@ describe('ExecServer：POST /config/reload 与 /config/restart（独立模式的
     const { driver } = mockDriver();
     const { sender } = createSender();
     const reloadServe = jest.fn().mockResolvedValue('reloaded');
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -4331,7 +4331,7 @@ describe('ExecServer：POST /config/reload 与 /config/restart（独立模式的
     const { sender } = createSender();
     const reloadServe = jest.fn().mockResolvedValue('reloaded');
     const restartServe = jest.fn().mockResolvedValue('executed');
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -4357,7 +4357,7 @@ describe('ExecServer：POST /config/reload 与 /config/restart（独立模式的
     const { driver } = mockDriver();
     const { sender } = createSender();
     const reloadServe = jest.fn().mockResolvedValue('reloaded');
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -4451,7 +4451,7 @@ describe('ExecServer：/config/plugins（独立模式插件直接注册）', () 
     const pluginSync = fakePluginSync([
       { pluginId: 'plg_npm', status: 'active' },
     ]);
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -4476,7 +4476,7 @@ describe('ExecServer：/config/plugins（独立模式插件直接注册）', () 
       await exec.stop();
     }
 
-    const registered = new ExecServer({
+    const registered = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -4502,7 +4502,7 @@ describe('ExecServer：/config/plugins（独立模式插件直接注册）', () 
     const pluginSync = fakePluginSync([
       { pluginId: 'plg_npm', status: 'active' },
     ]);
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -4524,7 +4524,7 @@ describe('ExecServer：/config/plugins（独立模式插件直接注册）', () 
       await exec.stop();
     }
 
-    const noSync = new ExecServer({
+    const noSync = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -4553,7 +4553,7 @@ describe('ExecServer：/config/plugins（独立模式插件直接注册）', () 
       error: 'install failed',
       statuses: [{ pluginId: 'plg_npm', status: 'failed' }],
     });
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -4590,7 +4590,7 @@ describe('ExecServer：detectPendingRequests（配置热重载的安全闸门数
     (driver as unknown as { listQuestions: unknown }).listQuestions = listQuestions;
     (driver as unknown as { listPermissions: unknown }).listPermissions = listPermissions;
     const { sender } = createSender();
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -4649,7 +4649,7 @@ describe('ExecServer：detectPendingRequests（配置热重载的安全闸门数
       .fn()
       .mockResolvedValue([]);
     const { sender } = createSender();
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -4695,7 +4695,7 @@ describe('ExecServer：detectPendingRequests（配置热重载的安全闸门数
       .fn()
       .mockResolvedValue([]);
     const { sender } = createSender();
-    const exec = new ExecServer({
+    const exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,
@@ -4764,5 +4764,50 @@ describe('describePermission（权限请求可读标题）', () => {
 
   it('未知动作 → 保留原动作名', () => {
     expect(describePermission('custom_action', ['x'])).toBe('custom_action x');
+  });
+});
+
+describe('ExecServer：audit 错误策略（默认只记审计日志，不主动中止）', () => {
+  beforeEach(() => {
+    resetInstanceCount();
+  });
+
+  it('首字超过阈值 → 只写 audit 日志，不 abort；随后 step-finish 仍正常完成', async () => {
+    const { driver, abort, getMessages } = mockDriver();
+    let calls = 0;
+    getMessages.mockImplementation(async () => {
+      calls += 1;
+      if (calls <= 2) return [];
+      if (calls <= 10) return STEP_START_ONLY;
+      return FINISH_MSGS;
+    });
+    const { sender, sent } = createSender();
+    const warn = jest.fn();
+    const logger = { info: () => undefined, warn, error: () => undefined };
+    const exec = new ExecServer({
+      port: 0,
+      driver,
+      sender,
+      firstTokenTimeoutMs: 30,
+      pollMs: 5,
+      logger,
+    });
+    const bound = await exec.start();
+    try {
+      const res = await postExecute(bound, { taskId: 't_audit', prompt: 'hello' });
+      expect(res.status).toBe(202);
+      await waitFor(
+        () => sent.some((e) => e.type === 'task.completed'),
+        5000,
+      );
+      expect(abort).not.toHaveBeenCalled();
+      const auditLogs = warn.mock.calls
+        .map((c) => String(c[0]))
+        .filter((s) => s.includes('[prompt-await][audit]') && s.includes('首字超过'));
+      expect(auditLogs).toHaveLength(1);
+      expect(auditLogs[0]).toContain('仅记录，不中止');
+    } finally {
+      await exec.stop();
+    }
   });
 });

@@ -297,7 +297,11 @@ describe('WorkerDispatcher', () => {
     workRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'keta-wd-'));
     config = {
       get: jest.fn((key: string) =>
-        key === 'WORK_DIR' ? workRoot : undefined,
+        key === 'WATCHDOG_AUDIT_ONLY'
+          ? 'false'
+          : key === 'WORK_DIR'
+            ? workRoot
+            : undefined,
       ),
     };
     ingress = {
@@ -6447,11 +6451,15 @@ describe('WorkerDispatcher', () => {
       prisma.artifact.findMany.mockResolvedValue([]);
       // 缺省 0=扫描禁用：空闲判死行为用例显式 opt-in（逻辑覆盖不受默认改动影响）
       config.get.mockImplementation((key: string) =>
-        key === 'AGENT_IDLE_TIMEOUT_MS'
-          ? String(30 * 60_000)
-          : key === 'WORK_DIR'
-            ? workRoot
-            : undefined,
+        key === 'WATCHDOG_AUDIT_ONLY'
+          ? 'false'
+          : key === 'AGENT_IDLE_TIMEOUT_MS'
+            ? String(30 * 60_000)
+            : key === 'WATCHDOG_AUDIT_ONLY'
+              ? 'false'
+              : key === 'WORK_DIR'
+                ? workRoot
+                : undefined,
       );
       const d = createDispatcher();
       let staleReturned = false;
@@ -6540,11 +6548,15 @@ describe('WorkerDispatcher', () => {
       prisma.artifact.findMany.mockResolvedValue([]);
       // 缺省 0=扫描禁用：空闲判死行为用例显式 opt-in（逻辑覆盖不受默认改动影响）
       config.get.mockImplementation((key: string) =>
-        key === 'AGENT_IDLE_TIMEOUT_MS'
-          ? String(30 * 60_000)
-          : key === 'WORK_DIR'
-            ? workRoot
-            : undefined,
+        key === 'WATCHDOG_AUDIT_ONLY'
+          ? 'false'
+          : key === 'AGENT_IDLE_TIMEOUT_MS'
+            ? String(30 * 60_000)
+            : key === 'WATCHDOG_AUDIT_ONLY'
+              ? 'false'
+              : key === 'WORK_DIR'
+                ? workRoot
+                : undefined,
       );
       const d = createDispatcher();
       const errors: unknown[] = [];
@@ -6606,6 +6618,84 @@ describe('WorkerDispatcher', () => {
       );
       expect(JSON.stringify(errors)).not.toContain('处理超时（120s');
       jest.useRealTimers();
+    });
+
+    it('WATCHDOG_AUDIT_ONLY=true（默认）→ 静默只记审计日志：不唤醒、不 emitError、不判失败', async () => {
+      jest.useFakeTimers();
+      dispatchSetup();
+      (config.get as jest.Mock).mockImplementation((key: string) =>
+        key === 'WATCHDOG_AUDIT_ONLY'
+          ? 'true'
+          : key === 'WORK_DIR'
+            ? workRoot
+            : undefined,
+      );
+      prisma.task.findUnique.mockResolvedValue({
+        id: request.taskId,
+        status: 'in_progress',
+      });
+      prisma.chatChannel.findFirst.mockResolvedValue({ id: request.channelId });
+      const d = createDispatcher();
+      d.watchdogAuditOnly = true;
+      const errors: unknown[] = [];
+      d.onError((e) => errors.push(e));
+      const wakeSpy = jest
+        .spyOn(d as any, 'tryAutoRestart')
+        .mockResolvedValue(undefined);
+      const warnSpy = jest
+        .spyOn((d as any).logger, 'warn')
+        .mockImplementation(() => undefined);
+
+      await d.dispatch(request);
+      await jest.advanceTimersByTimeAsync(
+        DEFAULT_SILENT_SESSION_WAKE_MS * (MAX_SILENT_WAKE_ATTEMPTS + 3),
+      );
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(wakeSpy).not.toHaveBeenCalled();
+      expect(errors).toHaveLength(0);
+      expect(prisma.session.update).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ status: SESSION_STATUS.failed }),
+        }),
+      );
+      const auditLogs = warnSpy.mock.calls
+        .map((c) => String(c[0]))
+        .filter((s) => s.includes('仅记录审计'));
+      expect(auditLogs.length).toBeGreaterThanOrEqual(1);
+      expect(auditLogs[0]).toContain('不自动唤醒、不判死');
+      jest.useRealTimers();
+    });
+
+    it('WATCHDOG_AUDIT_ONLY=true → 空闲超时只记审计日志：不判死、不 update、不 abort worker', async () => {
+      (config.get as jest.Mock).mockImplementation((key: string) =>
+        key === 'WATCHDOG_AUDIT_ONLY'
+          ? 'true'
+          : key === 'AGENT_IDLE_TIMEOUT_MS'
+            ? '60000'
+            : key === 'WORK_DIR'
+              ? workRoot
+              : undefined,
+      );
+      prisma.session.findUnique.mockResolvedValue({
+        status: SESSION_STATUS.running,
+      });
+      const d = createDispatcher();
+      d.watchdogAuditOnly = true;
+      const warnSpy = jest
+        .spyOn((d as any).logger, 'warn')
+        .mockImplementation(() => undefined);
+
+      await (d as any).markSessionIdleDead('s_0000000001');
+      await (d as any).markSessionIdleDead('s_0000000001');
+
+      expect(prisma.session.update).not.toHaveBeenCalled();
+      expect(workerClient.abort).not.toHaveBeenCalled();
+      const auditLogs = warnSpy.mock.calls
+        .map((c) => String(c[0]))
+        .filter((s) => s.includes('仅记录审计'));
+      expect(auditLogs).toHaveLength(1);
+      expect(auditLogs[0]).toContain('不判死');
     });
   });
 
@@ -6947,11 +7037,15 @@ describe('WorkerDispatcher', () => {
     const scaledDispatcher = async () => {
       silenceSetup();
       config.get.mockImplementation((key: string) =>
-        key === 'WORK_DIR'
-          ? workRoot
-          : key === 'SILENT_SESSION_WAKE_MS'
-            ? String(wakeMs)
-            : undefined,
+        key === 'WATCHDOG_AUDIT_ONLY'
+          ? 'false'
+          : key === 'WORK_DIR'
+            ? workRoot
+            : key === 'WATCHDOG_AUDIT_ONLY'
+              ? 'false'
+              : key === 'SILENT_SESSION_WAKE_MS'
+                ? String(wakeMs)
+                : undefined,
       );
       const d = createDispatcher();
       const errors: unknown[] = [];
@@ -7238,11 +7332,15 @@ describe('WorkerDispatcher', () => {
     it('DB 侧检出：DB 有 stale running → 判死', async () => {
       // 缺省 0=扫描禁用：显式 opt-in 使扫描逻辑可测
       config.get.mockImplementation((key: string) =>
-        key === 'AGENT_IDLE_TIMEOUT_MS'
-          ? String(30 * 60_000)
-          : key === 'WORK_DIR'
-            ? workRoot
-            : undefined,
+        key === 'WATCHDOG_AUDIT_ONLY'
+          ? 'false'
+          : key === 'AGENT_IDLE_TIMEOUT_MS'
+            ? String(30 * 60_000)
+            : key === 'WATCHDOG_AUDIT_ONLY'
+              ? 'false'
+              : key === 'WORK_DIR'
+                ? workRoot
+                : undefined,
       );
       const d = createDispatcher();
       prisma.session.findMany.mockResolvedValue([{ id: 's_stale_1' }]);
@@ -7271,11 +7369,15 @@ describe('WorkerDispatcher', () => {
     it('DB 侧检出覆盖 NULL lastActivityAt：running + 旧 updatedAt 仍被返回并判死', async () => {
       // 缺省 0=扫描禁用：显式 opt-in 使扫描逻辑可测
       config.get.mockImplementation((key: string) =>
-        key === 'AGENT_IDLE_TIMEOUT_MS'
-          ? String(30 * 60_000)
-          : key === 'WORK_DIR'
-            ? workRoot
-            : undefined,
+        key === 'WATCHDOG_AUDIT_ONLY'
+          ? 'false'
+          : key === 'AGENT_IDLE_TIMEOUT_MS'
+            ? String(30 * 60_000)
+            : key === 'WATCHDOG_AUDIT_ONLY'
+              ? 'false'
+              : key === 'WORK_DIR'
+                ? workRoot
+                : undefined,
       );
       const d = createDispatcher();
       const oldUpdatedAt = new Date('2020-01-01T00:00:00.000Z');
@@ -7332,11 +7434,15 @@ describe('WorkerDispatcher', () => {
     it('DB 侧检出 + 首事件等待否决：pending 且 activitySeen=false 的会话不判死', async () => {
       // 缺省 0=扫描禁用：显式 opt-in 使否决覆盖真实生效（0=全跳过，非否决路径）
       config.get.mockImplementation((key: string) =>
-        key === 'AGENT_IDLE_TIMEOUT_MS'
-          ? String(30 * 60_000)
-          : key === 'WORK_DIR'
-            ? workRoot
-            : undefined,
+        key === 'WATCHDOG_AUDIT_ONLY'
+          ? 'false'
+          : key === 'AGENT_IDLE_TIMEOUT_MS'
+            ? String(30 * 60_000)
+            : key === 'WATCHDOG_AUDIT_ONLY'
+              ? 'false'
+              : key === 'WORK_DIR'
+                ? workRoot
+                : undefined,
       );
       const d = createDispatcher();
       (d as any).startPendingWatchdog(
@@ -7376,11 +7482,15 @@ describe('WorkerDispatcher', () => {
     it('DB 检出 fail-open：findMany 抛错 → 扫描不抛，继续返回', async () => {
       // 缺省 0=扫描禁用：显式 opt-in 使 fail-open 分支真实可达
       config.get.mockImplementation((key: string) =>
-        key === 'AGENT_IDLE_TIMEOUT_MS'
-          ? String(30 * 60_000)
-          : key === 'WORK_DIR'
-            ? workRoot
-            : undefined,
+        key === 'WATCHDOG_AUDIT_ONLY'
+          ? 'false'
+          : key === 'AGENT_IDLE_TIMEOUT_MS'
+            ? String(30 * 60_000)
+            : key === 'WATCHDOG_AUDIT_ONLY'
+              ? 'false'
+              : key === 'WORK_DIR'
+                ? workRoot
+                : undefined,
       );
       const d = createDispatcher();
       prisma.session.findMany.mockRejectedValueOnce(new Error('db down'));
@@ -8940,11 +9050,15 @@ describe('WorkerDispatcher', () => {
       expect(d.dispatchTimeoutMs).toBe(DISPATCH_TIMEOUT_MS);
       // env 可配 → 覆盖默认
       config.get.mockImplementation((key: string) =>
-        key === 'DISPATCH_TIMEOUT_MS'
-          ? 30_000
-          : key === 'WORK_DIR'
-            ? workRoot
-            : undefined,
+        key === 'WATCHDOG_AUDIT_ONLY'
+          ? 'false'
+          : key === 'DISPATCH_TIMEOUT_MS'
+            ? 30_000
+            : key === 'WATCHDOG_AUDIT_ONLY'
+              ? 'false'
+              : key === 'WORK_DIR'
+                ? workRoot
+                : undefined,
       );
       const configured = createDispatcher();
       expect(configured.dispatchTimeoutMs).toBe(30_000);
@@ -8960,13 +9074,19 @@ describe('WorkerDispatcher', () => {
       expect(d.agentIdleTimeoutMs).toBe(DEFAULT_AGENT_IDLE_TIMEOUT_MS);
       // env 可配 → 覆盖默认（plain ConfigModule 读到的是 STRING）
       config.get.mockImplementation((key: string) =>
-        key === 'SILENT_SESSION_WAKE_MS'
-          ? '10000'
-          : key === 'AGENT_IDLE_TIMEOUT_MS'
-            ? String(5 * 60_000)
-            : key === 'WORK_DIR'
-              ? workRoot
-              : undefined,
+        key === 'WATCHDOG_AUDIT_ONLY'
+          ? 'false'
+          : key === 'SILENT_SESSION_WAKE_MS'
+            ? '10000'
+            : key === 'WATCHDOG_AUDIT_ONLY'
+              ? 'false'
+              : key === 'AGENT_IDLE_TIMEOUT_MS'
+                ? String(5 * 60_000)
+                : key === 'WATCHDOG_AUDIT_ONLY'
+                  ? 'false'
+                  : key === 'WORK_DIR'
+                    ? workRoot
+                    : undefined,
       );
       const configured = createDispatcher();
       expect(configured.silentSessionWakeMs).toBe(10_000);
@@ -8987,57 +9107,85 @@ describe('WorkerDispatcher', () => {
     it('超时 env 解析：parse("0") → disabled；"600000" → 600000；未设/垃圾 → 600000；idle 同理', async () => {
       // parse("600000") → 600000
       config.get.mockImplementation((key: string) =>
-        key === 'SILENT_SESSION_WAKE_MS'
-          ? '600000'
-          : key === 'WORK_DIR'
-            ? workRoot
-            : undefined,
+        key === 'WATCHDOG_AUDIT_ONLY'
+          ? 'false'
+          : key === 'SILENT_SESSION_WAKE_MS'
+            ? '600000'
+            : key === 'WATCHDOG_AUDIT_ONLY'
+              ? 'false'
+              : key === 'WORK_DIR'
+                ? workRoot
+                : undefined,
       );
       expect(createDispatcher().silentSessionWakeMs).toBe(600_000);
       // parse("0") → disabled 路径（watchdog 不注册）
       config.get.mockImplementation((key: string) =>
-        key === 'SILENT_SESSION_WAKE_MS'
-          ? '0'
-          : key === 'WORK_DIR'
-            ? workRoot
-            : undefined,
+        key === 'WATCHDOG_AUDIT_ONLY'
+          ? 'false'
+          : key === 'SILENT_SESSION_WAKE_MS'
+            ? '0'
+            : key === 'WATCHDOG_AUDIT_ONLY'
+              ? 'false'
+              : key === 'WORK_DIR'
+                ? workRoot
+                : undefined,
       );
       expect(createDispatcher().silentSessionWakeMs).toBe(0);
       // 垃圾/空 → 回落默认 600000
       for (const garbage of ['garbage', '', '   ', '-5', '12.5', '0x10']) {
         config.get.mockImplementation((key: string) =>
-          key === 'SILENT_SESSION_WAKE_MS'
-            ? garbage
-            : key === 'WORK_DIR'
-              ? workRoot
-              : undefined,
+          key === 'WATCHDOG_AUDIT_ONLY'
+            ? 'false'
+            : key === 'SILENT_SESSION_WAKE_MS'
+              ? garbage
+              : key === 'WATCHDOG_AUDIT_ONLY'
+                ? 'false'
+                : key === 'WORK_DIR'
+                  ? workRoot
+                  : undefined,
         );
         expect(createDispatcher().silentSessionWakeMs).toBe(600_000);
       }
       // 未设 → 回落默认 600000
       config.get.mockImplementation((key: string) =>
-        key === 'WORK_DIR' ? workRoot : undefined,
+        key === 'WATCHDOG_AUDIT_ONLY'
+          ? 'false'
+          : key === 'WORK_DIR'
+            ? workRoot
+            : undefined,
       );
       expect(createDispatcher().silentSessionWakeMs).toBe(600_000);
       // idle 同理：未设 → 默认 0（disabled）；STRING "0" → disabled；垃圾 → 默认 0
       config.get.mockImplementation((key: string) =>
-        key === 'WORK_DIR' ? workRoot : undefined,
-      );
-      expect(createDispatcher().agentIdleTimeoutMs).toBe(0);
-      config.get.mockImplementation((key: string) =>
-        key === 'AGENT_IDLE_TIMEOUT_MS'
-          ? '0'
+        key === 'WATCHDOG_AUDIT_ONLY'
+          ? 'false'
           : key === 'WORK_DIR'
             ? workRoot
             : undefined,
       );
       expect(createDispatcher().agentIdleTimeoutMs).toBe(0);
       config.get.mockImplementation((key: string) =>
-        key === 'AGENT_IDLE_TIMEOUT_MS'
-          ? 'oops'
-          : key === 'WORK_DIR'
-            ? workRoot
-            : undefined,
+        key === 'WATCHDOG_AUDIT_ONLY'
+          ? 'false'
+          : key === 'AGENT_IDLE_TIMEOUT_MS'
+            ? '0'
+            : key === 'WATCHDOG_AUDIT_ONLY'
+              ? 'false'
+              : key === 'WORK_DIR'
+                ? workRoot
+                : undefined,
+      );
+      expect(createDispatcher().agentIdleTimeoutMs).toBe(0);
+      config.get.mockImplementation((key: string) =>
+        key === 'WATCHDOG_AUDIT_ONLY'
+          ? 'false'
+          : key === 'AGENT_IDLE_TIMEOUT_MS'
+            ? 'oops'
+            : key === 'WATCHDOG_AUDIT_ONLY'
+              ? 'false'
+              : key === 'WORK_DIR'
+                ? workRoot
+                : undefined,
       );
       expect(createDispatcher().agentIdleTimeoutMs).toBe(
         DEFAULT_AGENT_IDLE_TIMEOUT_MS,
@@ -9192,9 +9340,11 @@ describe('WorkerDispatcher', () => {
       config.get.mockImplementation((key: string) =>
         key === 'CHAT_HISTORY_MAX_BYTES'
           ? 100
-          : key === 'WORK_DIR'
-            ? workRoot
-            : undefined,
+          : key === 'WATCHDOG_AUDIT_ONLY'
+            ? 'false'
+            : key === 'WORK_DIR'
+              ? workRoot
+              : undefined,
       );
       prisma.message.findMany.mockResolvedValue([
         {

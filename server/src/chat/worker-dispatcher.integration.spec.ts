@@ -239,7 +239,11 @@ describe('WorkerDispatcher × WorkerEventIngress 集成（方案 A 主链路）'
     workRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'keta-int-'));
     config = {
       get: jest.fn((key: string) =>
-        key === 'WORK_DIR' ? workRoot : undefined,
+        key === 'WATCHDOG_AUDIT_ONLY'
+          ? 'false'
+          : key === 'WORK_DIR'
+            ? workRoot
+            : undefined,
       ),
     };
 

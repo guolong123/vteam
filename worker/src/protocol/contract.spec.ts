@@ -1105,7 +1105,7 @@ describe('T21 双端契约一致性（worker 侧副本 ↔ server 侧副本）',
             statusText: 'Accepted',
           }) as Response) as typeof fetch,
       });
-      const exec = new ExecServer({
+      const exec = new ExecServer({ errorPolicy: 'abort',
         port: 0,
         driver,
         sender,

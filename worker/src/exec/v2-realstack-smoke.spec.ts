@@ -356,7 +356,7 @@ describeMaybe('T21 真栈冒烟（真实 opencode v2 serve + 真实 worker 执�
       }) as typeof fetch,
     });
 
-    exec = new ExecServer({
+    exec = new ExecServer({ errorPolicy: 'abort',
       port: 0,
       driver,
       sender,

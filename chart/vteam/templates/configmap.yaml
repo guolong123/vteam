@@ -22,6 +22,7 @@ data:
   JWT_ACCESS_EXPIRES_IN: {{ .Values.server.env.jwtAccessExpiresIn | quote }}
   JWT_REFRESH_EXPIRES_IN: {{ .Values.server.env.jwtRefreshExpiresIn | quote }}
   SILENT_SESSION_WAKE_MS: {{ .Values.server.env.silentSessionWakeMs | quote }}
+  WATCHDOG_AUDIT_ONLY: {{ .Values.server.env.watchdogAuditOnly | default "true" | quote }}
   # 记忆定时整理（Todo 9）。0 = 禁用（不排期并取消既有行）；服务端零检测，只按
   # 「自上次整理以来的新记忆」派事实清单，判断/合并/归档在 agent 侧。
   MEMORY_MAINTENANCE_INTERVAL_MS: {{ .Values.server.env.memoryMaintenanceIntervalMs | quote }}
@@ -47,6 +48,7 @@ data:
   # 不依赖负载均衡。
   WORKER_DEFAULT_MODEL: {{ .Values.worker.env.defaultModel | quote }}
   WORKER_FIRST_TOKEN_TIMEOUT_MS: {{ .Values.worker.env.firstTokenTimeoutMs | quote }}
+  WORKER_ERROR_POLICY: {{ .Values.worker.env.errorPolicy | default "audit" | quote }}
   # 代码版本（worker/src/code-version.ts）：env 优先于 dist/version.js 文件戳。worker 镜像
   # 不经 pack-worker.sh 构建，镜像内无版本戳文件，故集群路径的版本来源即本项
   # （部署时 --set worker.env.codeVersion=<git sha> 与发布 tarball 对齐）。

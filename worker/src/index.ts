@@ -2868,6 +2868,7 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
     sender: eventSender,
     workerToken: config.workerToken,
     firstTokenTimeoutMs: config.workerFirstTokenTimeoutMs,
+    errorPolicy: config.workerErrorPolicy,
     totalTimeoutMs: config.workerTotalTimeoutMs,
     serverBaseUrl: config.serverUrl,
     browserProfileRoot: config.workDir,

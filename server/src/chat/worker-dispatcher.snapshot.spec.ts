@@ -150,7 +150,11 @@ describe('WorkerDispatcher dispatch snapshot (is_7)', () => {
     workRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'keta-snap-'));
     config = {
       get: jest.fn((key: string) =>
-        key === 'WORK_DIR' ? workRoot : undefined,
+        key === 'WATCHDOG_AUDIT_ONLY'
+          ? 'false'
+          : key === 'WORK_DIR'
+            ? workRoot
+            : undefined,
       ),
     };
     ingress = {
