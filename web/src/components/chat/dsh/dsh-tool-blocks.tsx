@@ -119,7 +119,7 @@ export const TERMINAL_LABELS: TerminalBlockLabels = {
   exitCode: (code) => `退出码 ${code}`,
   signal: (signal) => `信号 ${signal}`,
   noExitCode: "未正常退出",
-  running: "运行中",
+  running: "运行中…",
   failed: "失败",
   done: "已完成",
   noOutput: "无输出",
@@ -144,6 +144,8 @@ export interface DshToolBlocksProps {
   name: string;
   input: string;
   output: string;
+  /** 工具是否仍在运行（传给 TerminalBlock 显示运行中状态）。 */
+  running?: boolean;
 }
 
 /**
@@ -151,7 +153,7 @@ export interface DshToolBlocksProps {
  *
  * 解析不出来就退回 `CodeBlock`（与改造前一致，绝不丢内容）。
  */
-export function DshToolBlocks({ name, input, output }: DshToolBlocksProps) {
+export function DshToolBlocks({ name, input, output, running = false }: DshToolBlocksProps) {
   const kind = viewKindOf(name, output);
 
   if (kind === "terminal") {
@@ -161,6 +163,7 @@ export function DshToolBlocks({ name, input, output }: DshToolBlocksProps) {
         <TerminalBlock
           command={command}
           output={output}
+          running={running}
           labels={TERMINAL_LABELS}
         />
       );

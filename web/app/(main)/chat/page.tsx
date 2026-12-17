@@ -40,7 +40,6 @@ import {
   resolveMemberPresence,
   PRESENCE_COLOR,
   type MemberPresence,
-  type MemberSessionLike,
 } from "@/lib/member-presence";
 import { TeamSessionView } from "@/src/features/team-session/TeamSessionView";
 import {
@@ -487,20 +486,31 @@ function ChatPageContent() {
     if (!filterMemberId) return null;
     return (team?.members ?? []).find((m) => m.id === filterMemberId) ?? null;
   }, [filterMemberId, team]);
+  /**
+   * 团队席位的**唯一状态来源**：顶部头像点、黄色忙碌横幅、底部「会话运行中」
+   * 全部消费这一份 seatPresenceById，避免轮询态与 SSE 态各说各话。
+   */
+  const seatPresenceById = useMemo(() => {
+    const map: Record<string, MemberPresence> = {};
+    for (const seat of team?.members ?? []) {
+      const seatMemberSession =
+        memberById.get(seat.memberId ?? "")?.session ?? null;
+      map[seat.id] = resolveMemberPresence(
+        seat.sessionStatus,
+        seatMemberSession,
+        seatMemberSession?.currentTeamId &&
+          seatMemberSession.currentTeamId !== team?.id
+          ? "正在其他群执行"
+          : "正在执行",
+      );
+    }
+    return map;
+  }, [team?.members, team?.id, memberById]);
   /** 选中席位的状态（与成员切换条 chip 的角标同一判定来源，避免两处口径漂移）。 */
   const selectedSeatPresence: MemberPresence | null = useMemo(() => {
     if (!selectedSeat) return null;
-    const seatMemberSession =
-      memberById.get(selectedSeat.memberId ?? "")?.session ?? null;
-    return resolveMemberPresence(
-      selectedSeat.sessionStatus,
-      seatMemberSession,
-      seatMemberSession?.currentTeamId &&
-        seatMemberSession.currentTeamId !== team?.id
-        ? "正在其他群执行"
-        : "正在执行",
-    );
-  }, [selectedSeat, memberById, team?.id]);
+    return seatPresenceById[selectedSeat.id] ?? null;
+  }, [selectedSeat, seatPresenceById]);
   /** 选中席位的角色 key（复用 roleKeyById 的解析口径）。 */
   const selectedSeatRoleKey: RoleKey = selectedSeat
     ? toRoleKey(roleKeyById.get(selectedSeat.roleId ?? "") ?? null)
@@ -548,14 +558,21 @@ function ChatPageContent() {
   );
   const groupCount = items.filter((i) => i.type === "group").length;
   const dmCount = items.filter((i) => i.type === "dm").length;
-  /** 正在执行的席位（席级状态优先，成员库补充；老席位 memberId 为 null 也能命中）。 */
-  const busySeats = (team?.members ?? []).filter((seat) => {
-    const presence = resolveMemberPresence(
-      seat.sessionStatus,
-      memberById.get(seat.memberId ?? "")?.session ?? null,
-    );
-    return presence.running;
-  });
+  /** 正在执行的席位（与顶部头像点共享同一 seatPresenceById，老席位同样覆盖）。 */
+  const busySeats = useMemo(
+    () => (team?.members ?? []).filter((seat) => seatPresenceById[seat.id]?.running),
+    [team?.members, seatPresenceById],
+  );
+  /** 传给 TeamSessionView 底部状态行的同源运行席位（label 与顶部 chip 同口径）。 */
+  const sharedRunningSeats = useMemo(
+    () =>
+      busySeats.map((seat) => ({
+        teamMemberId: seat.id,
+        agentId: seat.agentId,
+        label: memberChipLabel(seat),
+      })),
+    [busySeats],
+  );
   /** DM 已发消息但还没等到对方回复：给用户「进行中」反馈（超 2 分钟不再显示）。 */
   const lastDmMessage = active?.lastMessage ?? null;
   const dmWaiting =
@@ -929,7 +946,7 @@ function ChatPageContent() {
             >
               <GroupMemberSwitcher
                 team={team}
-                memberById={memberById}
+                presenceBySeatId={seatPresenceById}
                 roleKeyById={roleKeyById}
                 filterMemberId={filterMemberId}
                 onFilterChange={setFilterMemberId}
@@ -939,10 +956,7 @@ function ChatPageContent() {
                 <span
                   data-testid="group-busy-banner"
                   title={busySeats
-                    .map(
-                      (s) =>
-                        `${memberById.get(s.memberId ?? "")?.name ?? s.alias} ${runningWhere(s)}`,
-                    )
+                    .map((s) => `${memberChipLabel(s)} ${runningWhere(s)}`)
                     .join("；")}
                   style={{
                     display: "inline-flex",
@@ -981,11 +995,7 @@ function ChatPageContent() {
                 <span>⏳</span>
                 <span style={{ fontWeight: 600 }}>
                   {busySeats
-                    .map((s) => {
-                      const name =
-                        memberById.get(s.memberId ?? "")?.name ?? s.alias;
-                      return `${name} ${runningWhere(s)}`;
-                    })
+                    .map((s) => `${memberChipLabel(s)} ${runningWhere(s)}`)
                     .join("；")}
                 </span>
                 <span style={{ color: "var(--color-warn-text)" }}>
@@ -1015,6 +1025,7 @@ function ChatPageContent() {
                 externalUserNameById={externalUserNameById}
                 organizeMode={organizing}
                 onOrganizeModeChange={setOrganizing}
+                sharedRunningSeats={sharedRunningSeats}
               />
             </div>
           </div>
@@ -2013,14 +2024,14 @@ function memberChipLabel(seat: TeamMemberDto): string {
 /** 群头成员切换条：头像 + 名字，横向滚动。 */
 function GroupMemberSwitcher({
   team,
-  memberById,
+  presenceBySeatId,
   roleKeyById,
   filterMemberId,
   onFilterChange,
   compactHeight,
 }: {
   team: TeamDto | undefined;
-  memberById: ReadonlyMap<string, { session?: MemberSessionLike | null }>;
+  presenceBySeatId: Record<string, MemberPresence>;
   roleKeyById: Map<string, string | null>;
   filterMemberId: string | null;
   onFilterChange: (id: string | null) => void;
@@ -2086,17 +2097,10 @@ function GroupMemberSwitcher({
         </span>
       </button>
       {(team?.members ?? []).map((seat) => {
-        const memberId = seat.memberId ?? "";
         const roleKey = toRoleKey(roleKeyById.get(seat.roleId ?? "") ?? null);
-        const memberSession = memberById.get(memberId)?.session ?? null;
-        const presence = resolveMemberPresence(
-          seat.sessionStatus,
-          memberSession,
-          memberSession?.currentTeamId &&
-            memberSession.currentTeamId !== team?.id
-            ? "正在其他群执行"
-            : "正在执行",
-        );
+        const presence =
+          presenceBySeatId[seat.id] ??
+          resolveMemberPresence(seat.sessionStatus, null, "正在执行");
         const selected = filterMemberId === seat.id;
         return (
           <button

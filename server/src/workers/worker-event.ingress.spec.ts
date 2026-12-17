@@ -1426,6 +1426,89 @@ describe('WorkerEventIngress', () => {
       });
     });
 
+    it('节流尾段定时自动 flush：长工具等待期间无后续 delta，DB 也会补齐 running tool 的 input', async () => {
+      jest.useFakeTimers();
+      try {
+        prisma.chatChannel.findUnique.mockResolvedValue({
+          id: 'c_dm',
+          type: 'private',
+        });
+        const createdAt = new Date('2026-08-10T00:00:00Z');
+        const rowOf = (content: unknown) => ({
+          id: 'm_timer',
+          channelId: 'c_dm',
+          senderType: SENDER_TYPE.agent,
+          senderId: 'a_1',
+          content,
+          mentions: null,
+          status: MESSAGE_STATUS.processing,
+          createdAt,
+        });
+        prisma.message.findFirst.mockResolvedValue(null);
+        prisma.message.create.mockImplementation(async (args: any) =>
+          rowOf(args.data.content),
+        );
+
+        // 工具开始（首帧落库）
+        await ingress.handleEvent(
+          deltaEvent(430, {
+            taskId: 't_1',
+            agentId: 'a_1',
+            sessionId: 's_1',
+            channelId: 'c_dm',
+            parts: [
+              {
+                id: 'msg:t:tool:call_1',
+                type: 'tool',
+                tool: 'shell',
+                state: { status: 'running' },
+              },
+            ],
+          }),
+        );
+        // 同窗口内 arrives input + 工具名为空的事件（节流跳过写库，只进缓存）
+        await ingress.handleEvent(
+          deltaEvent(431, {
+            taskId: 't_1',
+            agentId: 'a_1',
+            sessionId: 's_1',
+            channelId: 'c_dm',
+            parts: [
+              {
+                id: 'msg:t:tool:call_1',
+                type: 'tool',
+                tool: '',
+                state: { status: 'running', input: { command: 'sleep 60' } },
+              },
+            ],
+          }),
+        );
+        expect(prisma.message.updateMany).not.toHaveBeenCalled();
+
+        // 工具长时间等待、没有下一次 delta：窗口到期必须自动补写 DB
+        await jest.advanceTimersByTimeAsync(DELTA_PERSIST_INTERVAL_MS);
+        expect(prisma.message.updateMany).toHaveBeenCalledTimes(1);
+        expect(prisma.message.updateMany.mock.calls[0][0]).toMatchObject({
+          where: { id: 'm_timer', status: MESSAGE_STATUS.processing },
+          data: {
+            content: {
+              parts: [
+                expect.objectContaining({
+                  tool: 'shell',
+                  state: {
+                    status: 'running',
+                    input: { command: 'sleep 60' },
+                  },
+                }),
+              ],
+            },
+          },
+        });
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it('终态 flush①（task.completed）：回调前补写窗口内跳过的尾段，DB 内容不截断', async () => {
       prisma.chatChannel.findUnique.mockResolvedValue({
         id: 'c_dm',

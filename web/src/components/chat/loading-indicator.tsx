@@ -17,6 +17,9 @@ const chatCss = `
 @keyframes chat-bounce { 0%, 80%, 100% { transform: scale(.6); opacity: .45 } 40% { transform: scale(1); opacity: 1 } }
 `;
 
+/** 供独立复用 LoadingDots 的组件注入动画关键帧（工具运行中行等）。 */
+export const CHAT_LOADING_CSS = chatCss;
+
 export interface LoadingDotsProps {
   testid?: string;
   color?: string;

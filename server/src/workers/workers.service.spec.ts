@@ -1715,16 +1715,25 @@ describe('WorkersService', () => {
       expect(service['workerMcpStatus'].has('w_0000000001')).toBe(false);
     });
 
-    it('onModuleInit 启动自愈扫描并注册健康检查定时器（onModuleDestroy 清理）', async () => {
+    it('onModuleInit 先等 30s 宽限再启动自愈扫描与健康检查定时器（onModuleDestroy 清理）', async () => {
+      jest.useFakeTimers();
       const spy = jest
         .spyOn(service, 'markStaleWorkersOffline')
         .mockResolvedValue(0);
+      try {
+        await service.onModuleInit();
+        // 启动瞬间不扫描：server 重启窗口内仍在线 worker 不能被误标 offline→恢复 →
+        // 触发 reload-config（旧 worker 会重启 serve 打断在途会话）
+        expect(spy).not.toHaveBeenCalled();
 
-      await service.onModuleInit();
-      expect(spy).toHaveBeenCalled();
+        await jest.advanceTimersByTimeAsync(WORKER_OFFLINE_TIMEOUT_MS);
+        expect(spy).toHaveBeenCalledTimes(1);
 
-      service.onModuleDestroy();
-      spy.mockRestore();
+        service.onModuleDestroy();
+      } finally {
+        jest.useRealTimers();
+        spy.mockRestore();
+      }
     });
   });
 

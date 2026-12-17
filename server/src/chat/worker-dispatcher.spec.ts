@@ -5827,6 +5827,11 @@ describe('WorkerDispatcher', () => {
       await settle();
       expect(mentionSpy).toHaveBeenCalledTimes(1);
       const payload = mentionSpy.mock.calls[0][0] as any;
+      // 失败收口先把 sessions.status 复位 idle，否则延迟补发会被「已有新一轮在跑」误跳过
+      expect(prisma.session.updateMany).toHaveBeenCalledWith({
+        where: { id: 's_0000000001', status: SESSION_STATUS.running },
+        data: { status: SESSION_STATUS.idle, busyState: 'idle' },
+      });
       // 关键：目标仍是**同一席位/同一会话**，kind=wake（不重置自愈预算）
       expect(payload.targetInstanceId).toBe('tmm_0000000001');
       expect(payload.kind).toBe('wake');
@@ -6065,13 +6070,11 @@ describe('WorkerDispatcher', () => {
         }
         return Promise.resolve(null);
       });
-      prisma.message.findFirst.mockResolvedValue({
+      // 两段式取行：先只取 processing 消息 id，再按主键取 content（避免 MySQL 1038）
+      prisma.message.findFirst.mockResolvedValue({ id: 'm_proc' });
+      prisma.message.findUnique.mockResolvedValue({
         id: 'm_proc',
-        channelId: 'c_team_dm',
-        senderType: SENDER_TYPE.agent,
-        senderId: 'a_product',
         content: { text: '旧流式内容', parts: [] },
-        status: MESSAGE_STATUS.processing,
       });
       const updatedRow = {
         id: 'm_proc',
@@ -6098,6 +6101,21 @@ describe('WorkerDispatcher', () => {
         error: '执行失败：worker 无响应',
       });
 
+      expect(prisma.message.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          orderBy: { id: 'desc' },
+          select: { id: true },
+        }),
+      );
+      expect(prisma.message.findUnique).toHaveBeenCalledWith({
+        where: { id: 'm_proc' },
+        select: { id: true, content: true },
+      });
+      // 失败收口必须把 running 复位 idle（否则前端假运行 + 自动继续被误跳过）
+      expect(prisma.session.updateMany).toHaveBeenCalledWith({
+        where: { id: 's_0000000001', status: SESSION_STATUS.running },
+        data: { status: SESSION_STATUS.idle, busyState: 'idle' },
+      });
       expect(prisma.message.update).toHaveBeenCalledWith({
         where: { id: 'm_proc' },
         data: expect.objectContaining({

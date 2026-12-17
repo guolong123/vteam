@@ -92,6 +92,7 @@ import {
   resolveBrowserScopeId,
 } from '../browser/browser-tools';
 import {
+  touchInstanceActivity,
   trackInstanceEnd,
   trackInstanceRekey,
   trackInstanceStart,
@@ -3262,6 +3263,10 @@ export class ExecServer {
           // （重试同一模型必然继续失败，空等首字超时无意义）；子域形态由 isServeFatalLine 排除。
           onServeError: (text) => isServeFatalLine(text),
           onPoll: (messages: DriverMessage[], _elapsedMs: number) => {
+            // 长会话保活：轮询仍在跑说明执行未挂死，刷新 instance-tracker 活动时间，
+            // 避免 >30min 的长 shell/工具等待被陈旧护栏清零（导致心跳 load=0 +
+            // RestartCoordinator 误判无活跃会话而重启 serve 打断会话）。
+            touchInstanceActivity();
             // 内容 id 归一：让**轮询路**与**事件路**产出同一个 part id（否则 server 侧按
             // id 合并时同一段正文会存成两个 part）。
             enqueueDelta(normalizeV2ContentIds(messages));
@@ -3467,6 +3472,7 @@ export class ExecServer {
     // ⚠️ 本方法是**全部流式的唯一出口**：轮询路（enqueueDelta）、v2 SSE 事件路与
     // dsh 引擎事件路（都经 enqueueParts）三条路径全部汇聚到这里。函数体被清空
     // 等于两个引擎同时失去流式（commit 8a82c61 曾误删，2026-11-03 恢复）。
+    touchInstanceActivity();
     await this.sender.send(WORKER_EVENT_TYPES.MESSAGE_PART_DELTA, {
       ...ctx,
       parts,

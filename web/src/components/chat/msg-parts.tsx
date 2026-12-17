@@ -54,6 +54,10 @@ const secondaryRows: CSSProperties = {
   display: "flex",
   flexDirection: "column",
   gap: space.sm,
+  width: "100%",
+  maxWidth: "100%",
+  minWidth: 0,
+  boxSizing: "border-box",
   paddingLeft: 36,
 };
 
@@ -90,6 +94,20 @@ export const TOOL_IO_MAX_CHARS = 2000;
 export function formatToolIO(value: unknown, maxChars = TOOL_IO_MAX_CHARS): string {
   if (value === undefined || value === null) {
     return "";
+  }
+  // v2 流式工具入参事件把未完成的 JSON 文本包成 `{ text: '{"command":...' }`；
+  // 展开成原始文本（完整 JSON 再解析成对象）后，折叠摘要才能直接展示当前命令。
+  if (typeof value === "object" && !Array.isArray(value)) {
+    const rec = value as Record<string, unknown>;
+    const keys = Object.keys(rec);
+    if (keys.length === 1 && keys[0] === "text" && typeof rec.text === "string") {
+      const raw = rec.text;
+      try {
+        return formatToolIO(JSON.parse(raw), maxChars);
+      } catch {
+        return formatToolIO(raw, maxChars);
+      }
+    }
   }
   if (typeof value === "string") {
     return value.length > maxChars
@@ -480,7 +498,18 @@ export function MsgParts({ parts, bodyText, author, role, time, streaming, attac
   };
 
   return (
-    <div className={className} style={{ display: "flex", flexDirection: "column", gap: space.sm, ...style }}>
+    <div
+      className={className}
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: space.sm,
+        width: "100%",
+        maxWidth: "100%",
+        minWidth: 0,
+        ...style,
+      }}
+    >
       {!processOnly && !grouped && <MessageIdentity author={author} role={role} time={time} initials={initials} />}
       <div style={processOnly ? undefined : secondaryRows}>
         {leadingProcess}
@@ -619,7 +648,15 @@ function ProcessGroup({
     <div
       data-testid="msg-process-group"
       data-state={open ? "expanded" : "collapsed"}
-      style={{ display: "flex", flexDirection: "column", gap: 2 }}
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 2,
+        width: "100%",
+        maxWidth: "100%",
+        minWidth: 0,
+        alignSelf: "stretch",
+      }}
     >
       <button
         type="button"
@@ -632,7 +669,16 @@ function ProcessGroup({
         {streaming ? <span style={{ color: neutral[500] }}>· 进行中</span> : null}
       </button>
       {open && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 2,
+            width: "100%",
+            maxWidth: "100%",
+            minWidth: 0,
+          }}
+        >
           {items.map((x) => renderItem(x.part, x.i))}
         </div>
       )}

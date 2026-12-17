@@ -4481,6 +4481,14 @@ export class WorkerDispatcher
         resolvedAgentId,
         payload.error?.trim() || 'agent 处理失败',
       );
+      // 失败收口复位：worker 失败路径只上送 session.updated{failed}，而该事件按
+      // 「本轮失败 ≠ 会话不可用」设计只写 last_turn_outcome、不改 status；若不在此
+      // 复位，sessions.status 会停留在 running（前端黄点/横幅假运行 + 自动继续被
+      // 「已有新一轮在跑」误跳过，直到 30min stale converger 才收敛）。
+      // 仅 CAS status=running → idle，避免误伤并发新轮次。
+      if (emitSessionId) {
+        await this.resetSessionStatusAfterFailure(emitSessionId);
+      }
       // 异常终止通知（缺陷 5）：worker 上报的失败（v2 durable 事件 session.execution.failed
       // 经事件表映射为 agent.status{error}；权限被拒导致的失败亦走此路）此前只留一个
       // 内部 failed 状态，群聊/任务事件无痕 → 主动落一条带原因与 sessionId 的可见通知。
@@ -4741,6 +4749,30 @@ export class WorkerDispatcher
     }
   }
 
+  /**
+   * 失败收口：把仍在 running 的会话状态复位为 idle（保留 instanceRef 等上下文绑定）。
+   * 失败事实记在 last_turn_outcome=error，不回写 status=failed（避免下次派发重建会话）。
+   */
+  private async resetSessionStatusAfterFailure(
+    sessionId: string,
+  ): Promise<void> {
+    try {
+      const res = await this.prisma.session.updateMany({
+        where: { id: sessionId, status: SESSION_STATUS.running },
+        data: { status: SESSION_STATUS.idle, busyState: 'idle' },
+      });
+      if (res.count > 0) {
+        this.logger.log(
+          `[dispatcher] 会话 ${sessionId} 失败收口：status running → idle`,
+        );
+      }
+    } catch (err) {
+      this.logger.warn(
+        `[dispatcher] 会话 ${sessionId} 失败收口复位 status 失败: ${this.describeError(err)}`,
+      );
+    }
+  }
+
   /** team-mode 失败回流 → 团队频道内该 agent 最新 processing 消息标记 failed（无则新建）。 */
   private async failTeamProcessingMessage(
     teamId: string,
@@ -4753,16 +4785,26 @@ export class WorkerDispatcher
       if (!channel) {
         return;
       }
-      const processingRow = await this.prisma.message.findFirst({
+      // 两段式取行（与 findMessagePageIds / handleTaskCompleted 同款）：
+      // content JSON 可达数百 KB，若 findFirst 同时 select content + orderBy createdAt，
+      // MySQL 会把大行带入排序缓冲区报 1038 Out of sort memory（线上 s_0000000077
+      // 失败时即命中该错误，processing 消息未能标 failed）。先只取 id，再按主键取 content。
+      const processingId = await this.prisma.message.findFirst({
         where: {
           channelId: channel.id,
           senderType: SENDER_TYPE.agent,
           senderId: agentId,
           status: MESSAGE_STATUS.processing,
         },
-        orderBy: { createdAt: 'desc' },
-        select: { id: true, content: true },
+        orderBy: { id: 'desc' },
+        select: { id: true },
       });
+      const processingRow = processingId
+        ? await this.prisma.message.findUnique({
+            where: { id: processingId.id },
+            select: { id: true, content: true },
+          })
+        : null;
       // ⚠️ **保留已生成的流式内容**，只在末尾追加一条 error part。
       //
       // 原先这里是 `content = { text: errorText, parts: [] }` —— 整轮已流式展示的

@@ -26,6 +26,7 @@ import {
 import { diffOfInput } from "@/lib/edit-diff";
 import { viewKindOf } from "./dsh/dsh-tool-parse";
 import { EditDiffView } from "./edit-diff-view";
+import { CHAT_LOADING_CSS, LoadingDots } from "./loading-indicator";
 
 const baseFont: CSSProperties = { fontFamily: fontFamily.body };
 
@@ -34,7 +35,7 @@ const toolStatus: Record<
   "running" | "success" | "failed" | "awaiting-input",
   { label: string; color: string; symbol: string }
 > = {
-  running: { label: "运行中", color: "var(--color-primary)", symbol: "●" },
+  running: { label: "运行中…", color: "var(--color-primary)", symbol: "●" },
   success: { label: "", color: neutral[500], symbol: "✓" },
   failed: { label: "失败", color: "var(--color-danger-text)", symbol: "×" },
   "awaiting-input": { label: "等待填写敏感信息", color: "var(--color-warn-text)", symbol: "!" },
@@ -88,6 +89,7 @@ function nonEmptyDetail(raw: string): string {
 export function MsgTool({ name, status, input, output, style, className }: MsgToolProps) {
   const st = toolStatus[status];
   const failed = status === "failed";
+  const running = status === "running";
   const [open, setOpen] = useState(false);
   // 执行结束后自动收起，历史消息只保留一行摘要。
   useEffect(() => {
@@ -95,6 +97,7 @@ export function MsgTool({ name, status, input, output, style, className }: MsgTo
   }, [status]);
 
   const title = toolTitleOf(name, input);
+  const runningLabel = title === "运行命令" ? "等待返回…" : st.label;
   const summary = summarizeToolInput(input) || summarizeToolOutput(output);
   const outputLines = toolOutputLineCount(output);
   const detailInput = nonEmptyDetail(input);
@@ -125,11 +128,15 @@ export function MsgTool({ name, status, input, output, style, className }: MsgTo
         flexDirection: "column",
         alignItems: "flex-start",
         width: "100%",
+        maxWidth: "100%",
         minWidth: 0,
+        alignSelf: "stretch",
+        boxSizing: "border-box",
         ...baseFont,
         ...style,
       }}
     >
+      {running ? <style>{CHAT_LOADING_CSS}</style> : null}
       <button
         type="button"
         aria-expanded={open}
@@ -141,7 +148,7 @@ export function MsgTool({ name, status, input, output, style, className }: MsgTo
           width: "100%",
           minWidth: 0,
           minHeight: 24,
-          padding: `2px ${space.sm}px`,
+          padding: `2px ${space.md}px 2px ${space.sm}px`,
           borderRadius: radius.sm,
           backgroundColor: "transparent",
           border: "none",
@@ -154,9 +161,18 @@ export function MsgTool({ name, status, input, output, style, className }: MsgTo
         <span aria-hidden style={{ flexShrink: 0, fontSize: fontSize.xs, color: neutral[500] }}>
           {open ? "▾" : "▸"}
         </span>
-        <span aria-hidden style={{ flexShrink: 0, fontSize: fontSize.xs, lineHeight: 1, color: st.color }}>
-          {st.symbol}
-        </span>
+        {running ? (
+          <span
+            data-testid="msg-tool-loading"
+            style={{ display: "inline-flex", alignItems: "center", flexShrink: 0 }}
+          >
+            <LoadingDots testid="msg-tool-loading-dots" color={st.color} />
+          </span>
+        ) : (
+          <span aria-hidden style={{ flexShrink: 0, fontSize: fontSize.xs, lineHeight: 1, color: st.color }}>
+            {st.symbol}
+          </span>
+        )}
         <span
           title={name}
           style={{ flexShrink: 0, color: neutral[700], fontWeight: 600, whiteSpace: "nowrap" }}
@@ -168,7 +184,7 @@ export function MsgTool({ name, status, input, output, style, className }: MsgTo
             data-testid="msg-tool-summary"
             title={summary}
             style={{
-              flex: 1,
+              flex: "1 1 auto",
               minWidth: 0,
               fontFamily: fontFamily.mono,
               fontSize: fontSize.xs,
@@ -201,7 +217,7 @@ export function MsgTool({ name, status, input, output, style, className }: MsgTo
               whiteSpace: "nowrap",
             }}
           >
-            {st.label}
+            {running ? runningLabel : st.label}
           </span>
         ) : null}
       </button>
@@ -246,7 +262,11 @@ export function MsgTool({ name, status, input, output, style, className }: MsgTo
                     color: failed ? "var(--color-danger-text)" : neutral[600],
                   }}
                 >
-                  {detailOutput.length > 0 ? detailOutput : "（无输出）"}
+                  {detailOutput.length > 0
+                    ? detailOutput
+                    : running
+                      ? "等待返回…"
+                      : "（无输出）"}
                 </pre>
               </div>
             </>

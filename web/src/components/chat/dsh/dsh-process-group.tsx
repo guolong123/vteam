@@ -61,7 +61,10 @@ export function DshProcessGroup({
       style={{
         display: "flex",
         flexDirection: "column",
+        width: "100%",
+        maxWidth: "100%",
         minWidth: 0,
+        alignSelf: "stretch",
         ...(open
           ? {}
           : { contain: "size layout", height: "calc(24px + var(--dsh-content-font-delta, 0px))" }),
@@ -105,7 +108,10 @@ export function DshProcessGroup({
               display: "flex",
               flexDirection: "column",
               gap: 2,
+              width: "100%",
+              maxWidth: "100%",
               minWidth: 0,
+              boxSizing: "border-box",
             }}
           >
             {children}
