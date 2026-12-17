@@ -9,7 +9,7 @@ import path from "node:path";
  *  - A1 正文：900 字符正文出现 chat-bubble-toggle，折叠态 WebkitLineClamp=10 / maxHeight=16em
  *    （= 10 行 × 行高 1.6，几何换算与实际裁剪高度双重断言），点击展开后 clamp 清除；
  *    恰好 800 字符不触发折叠。
- *  - A2 tool I/O：折叠态只显示 ≤96 字符参数摘要与输出行数；展开态 3000 字符 payload
+ *  - A2 tool I/O：折叠态只显示单行参数摘要（不硬截断，超宽由 CSS 省略）与输出行数；展开态 3000 字符 payload
  *    （字符串路径 + JSON 路径）只把前 2000 字符放进 DOM，第 2001 字符起不出现。
  *  - A3 thinking：折叠摘录恰好 200 字符；展开态 DOM 恰好为完整 2000 字符摘录，
  *    第 2001 字符起（含 title 属性）不进入 DOM；既有折叠文案保留。
@@ -592,7 +592,7 @@ async function measureBodyExpanded(content: Locator): Promise<BodyExpandedMetric
   });
 }
 
-/** A2：紧凑工具行折叠态只显示 ≤96 字符摘要；展开态完整 I/O 仍严格封顶 2000。 */
+/** A2：紧凑工具行折叠态只显示单行摘要（不按字符数硬截断）；展开态完整 I/O 仍严格封顶 2000。 */
 interface ToolMetrics {
   aria: string;
   summaryLen: number;
@@ -639,10 +639,14 @@ async function measureToolJson(
   return card.evaluate((el: HTMLElement, exp) => {
     const text = el.textContent ?? "";
     const summary = el.querySelector('[data-testid="msg-tool-summary"]')?.textContent ?? "";
-    const spans = Array.from(el.querySelectorAll("span, pre")).map((node) => node.textContent ?? "");
+    // 只在展开区里检查完整输入/输出，避免折叠摘要（现在不硬截断）误命中 summary span。
+    const ioRoot = el.querySelector('[data-testid="msg-tool-io"]');
+    const spans = ioRoot
+      ? Array.from(ioRoot.querySelectorAll("span, pre")).map((node) => node.textContent ?? "")
+      : [];
     return {
       aria: el.querySelector("button[aria-expanded]")?.getAttribute("aria-expanded") ?? "",
-      summaryIsInputPrefix: summary === `${exp.inputFirst.slice(0, 96)}…`,
+      summaryIsInputPrefix: summary === exp.inputFirst,
       summaryLen: summary.length,
       inputSpanIs2000: spans.includes(exp.inputFirst),
       outputSpanIs2000: spans.includes(exp.outputFirst),
@@ -762,7 +766,7 @@ test("A2 tool I/O 字符串路径 3000 字符：折叠只显示行数，展开�
   });
 });
 
-test("A2 tool I/O JSON 路径 3000 字符：折叠只显示 96 字符摘要，展开仍 2000 封顶", async ({
+test("A2 tool I/O JSON 路径 3000 字符：折叠显示完整单行摘要，展开仍 2000 封顶", async ({
   page,
 }) => {
   await mountHarness(page);
@@ -787,7 +791,7 @@ test("A2 tool I/O JSON 路径 3000 字符：折叠只显示 96 字符摘要，�
   expect(collapsed).toEqual({
     aria: "false",
     summaryIsInputPrefix: true,
-    summaryLen: 97, // 96 字符 + 省略号
+    summaryLen: 2000, // input 已按展开上限 2000 截断，摘要不再二次硬截断
     inputSpanIs2000: false, // 折叠态不展示完整输入
     outputSpanIs2000: false,
     hasAfter2000: false,
@@ -795,7 +799,7 @@ test("A2 tool I/O JSON 路径 3000 字符：折叠只显示 96 字符摘要，�
   expect(expanded).toEqual({
     aria: "true",
     summaryIsInputPrefix: true,
-    summaryLen: 97,
+    summaryLen: 2000,
     inputSpanIs2000: true, // 序列化输入恰好 2000
     outputSpanIs2000: true, // 序列化输出恰好 2000
     hasAfter2000: false, // 第 2001 字符起不进 DOM

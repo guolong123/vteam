@@ -319,6 +319,12 @@ type AssemblingEntry = {
   lastFlushAt: number;
   /** 上次成功落库返回的行（广播 DTO 的 DB 侧字段来源）。 */
   row: MessageRow;
+  /**
+   * 节流窗口到期后的延迟落库定时器：长工具调用期间后续 delta 可能长时间不来，
+   * 只靠「下一次 delta」补写会让 DB 长期停在旧快照（刷新/历史读到缺 input 的
+   * running 工具卡）。到期后自动把 dirty 尾段落库。
+   */
+  flushTimer?: ReturnType<typeof setTimeout>;
 };
 
 /**
@@ -1077,11 +1083,13 @@ export class WorkerEventIngress {
         // 落库由「窗口到期后的下一次 delta / 终态 flush / 淘汰前 flush」补上
         // ——DB 不会永久滞后于内存（见 flushAndDropDeltaStream / flushEvictedStream）。
         if (Date.now() - cached.lastFlushAt < DELTA_PERSIST_INTERVAL_MS) {
-          this.cacheAssembled(streamKey, {
+          const nextEntry: AssemblingEntry = {
             ...cached,
             parts: merged,
             dirty: true,
-          });
+          };
+          this.scheduleThrottledFlush(streamKey, nextEntry);
+          this.cacheAssembled(streamKey, nextEntry);
           this.logger.debug(
             `[ingress] message.part.delta(cached) 节流跳过落库 message=${cached.messageId} parts=${kept.length}（${DELTA_PERSIST_INTERVAL_MS}ms 窗口内，未落库尾段待 flush，workerId=${dto.workerId}）`,
           );
@@ -1091,6 +1099,10 @@ export class WorkerEventIngress {
             ...cached.row,
             content: content as Prisma.JsonValue,
           };
+        }
+        if (cached.flushTimer) {
+          clearTimeout(cached.flushTimer);
+          cached.flushTimer = undefined;
         }
         const updated = await this.prisma.message.update({
           where: { id: cached.messageId },
@@ -1321,6 +1333,47 @@ export class WorkerEventIngress {
     return run;
   }
 
+  /**
+   * 节流窗口到期后自动补写 dirty 尾段（长工具/长等待期间没有后续 delta 也不会永久滞后）。
+   * 回调内从 map 取最新条目并走该键的串行链，保证不与并发 delta / 终态 flush 乱序。
+   */
+  private scheduleThrottledFlush(
+    streamKey: string,
+    entry: AssemblingEntry,
+  ): void {
+    if (entry.flushTimer) {
+      return;
+    }
+    const elapsed = Math.max(0, Date.now() - entry.lastFlushAt);
+    const delay = Math.max(1, DELTA_PERSIST_INTERVAL_MS - elapsed);
+    const timer = setTimeout(() => {
+      const currentAtFire = this.assemblingMessages.get(streamKey);
+      if (currentAtFire && currentAtFire.flushTimer === timer) {
+        currentAtFire.flushTimer = undefined;
+      }
+      void this.runPartDeltaExclusive(streamKey, async () => {
+        const latest = this.assemblingMessages.get(streamKey);
+        if (!latest || !latest.dirty) {
+          return;
+        }
+        try {
+          await this.flushAssembled(latest, true);
+          latest.dirty = false;
+          latest.lastFlushAt = Date.now();
+          this.logger.debug(
+            `[ingress] 节流尾段定时 flush message=${latest.messageId} parts=${latest.parts.length}（stream=${streamKey}）`,
+          );
+        } catch (err) {
+          this.logger.error(
+            `[ingress] 节流尾段定时 flush 失败 message=${latest.messageId}（stream=${streamKey}）: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      });
+    }, delay);
+    timer.unref?.();
+    entry.flushTimer = timer;
+  }
+
   private cacheAssembled(streamKey: string, entry: AssemblingEntry): void {
     this.assemblingMessages.set(streamKey, entry);
     if (this.assemblingMessages.size > ASSEMBLING_CACHE_MAX) {
@@ -1386,6 +1439,10 @@ export class WorkerEventIngress {
       if (!entry) {
         return;
       }
+      if (entry.flushTimer) {
+        clearTimeout(entry.flushTimer);
+        entry.flushTimer = undefined;
+      }
       if (entry.dirty) {
         try {
           await this.flushAssembled(entry, false);
@@ -1417,6 +1474,10 @@ export class WorkerEventIngress {
    * 绝不用流式内容覆盖已 failed 行。
    */
   private flushEvictedStream(streamKey: string, entry: AssemblingEntry): void {
+    if (entry.flushTimer) {
+      clearTimeout(entry.flushTimer);
+      entry.flushTimer = undefined;
+    }
     if (!entry.dirty) {
       return;
     }
@@ -1463,6 +1524,10 @@ export class WorkerEventIngress {
     const streamKey = `${channelId}|${agentId ?? ''}`;
     const entry = this.assemblingMessages.get(streamKey);
     this.assemblingMessages.delete(streamKey);
+    if (entry?.flushTimer) {
+      clearTimeout(entry.flushTimer);
+      entry.flushTimer = undefined;
+    }
     if (!entry?.dirty) {
       return;
     }

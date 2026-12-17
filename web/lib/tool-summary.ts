@@ -117,6 +117,12 @@ function pickFromJson(raw: string): string | null {
       return parsed.length > 0 ? parsed.map(String).join(" ") : "";
     }
     const object = parsed as Record<string, unknown>;
+    // v2 流式工具入参：未完成/完成的 JSON 文本包在 `{text: string}` 里 → 递归拆一层。
+    const keys = Object.keys(object);
+    if (keys.length === 1 && keys[0] === "text" && typeof object.text === "string") {
+      const nested = pickFromJson(object.text);
+      if (nested !== null) return nested;
+    }
     for (const key of SUMMARY_KEYS) {
       const value = object[key];
       if (typeof value === "string" && value.trim().length > 0) return value;
@@ -132,12 +138,17 @@ function pickFromJson(raw: string): string | null {
   return null;
 }
 
-/** 折叠行只显示最能说明调用意图的一小段参数，不展示整段 JSON。 */
-export function summarizeToolInput(input: string, maxChars = 96): string {
+/**
+ * 折叠行提取最能说明调用意图的参数，不展示整段 JSON。
+ * 默认不按字符数硬截断：由 CSS 根据实际可用宽度做单行省略，宽屏可以展示更完整；
+ * 仅在调用方显式传 maxChars 时才截断（兼容既有测试/调用）。
+ */
+export function summarizeToolInput(input: string, maxChars?: number): string {
   if (input.trim().length === 0) return "";
   const picked = pickFromJson(input) ?? input.split("\n")[0] ?? "";
   const line = picked.replace(/\s+/g, " ").trim();
-  return line.length > maxChars ? `${line.slice(0, maxChars)}…` : line;
+  if (maxChars !== undefined && line.length > maxChars) return `${line.slice(0, maxChars)}…`;
+  return line;
 }
 
 /** opencode 风格的工具输出摘要：有输出时只显示实际行数。 */
@@ -151,7 +162,7 @@ export function toolOutputLineCount(output: string): number {
  * 没有输入摘要时，从输出里提炼一行关键结果。
  * 优先取最后一条汇总/成功/失败/错误语义行，否则取第一条非空行。
  */
-export function summarizeToolOutput(output: string, maxChars = 96): string {
+export function summarizeToolOutput(output: string, maxChars?: number): string {
   let text = output.trim();
   if (text.length === 0) return "";
   const content = /<content>([\s\S]*?)<\/content>/i.exec(text);
@@ -165,7 +176,8 @@ export function summarizeToolOutput(output: string, maxChars = 96): string {
   const hint = /(汇总|总结|summary|result|passed|failed|failure|error|成功|失败|完成|通过|pass|fail)/i;
   const hinted = lines.some((line) => hint.test(line));
   // 超长单行纯载荷没有可读语义时仍只显示行数，避免把 3000 字符前缀塞回过程行。
-  if (!hinted && lines.length === 1 && lines[0].length > maxChars * 3) return "";
+  const payloadLimit = maxChars !== undefined ? maxChars * 3 : 288;
+  if (!hinted && lines.length === 1 && lines[0].length > payloadLimit) return "";
   let picked = lines[0];
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     if (hint.test(lines[index])) {
@@ -173,5 +185,6 @@ export function summarizeToolOutput(output: string, maxChars = 96): string {
       break;
     }
   }
-  return picked.length > maxChars ? `${picked.slice(0, maxChars)}…` : picked;
+  if (maxChars !== undefined && picked.length > maxChars) return `${picked.slice(0, maxChars)}…`;
+  return picked;
 }

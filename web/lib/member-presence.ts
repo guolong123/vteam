@@ -1,8 +1,9 @@
 /**
  * 成员工作状态（头像状态点）判定的单一来源。
  *
- * 产品语义（2026-11-10 用户确认）：
- * - **黄点** = 正在执行（`session.busyState === "running"`，此刻还在产出）
+ * 产品语义：
+ * - **黄点** = 正在执行（`session.status === "running"` 或 `busyState === "running"`；
+ *   包含等待 shell / 长工具返回等暂时无流式输出的正常执行阶段）
  * - **绿点** = 有新消息输出、且已不在执行（跑完一轮、处于空闲）
  * - **无点** = 没有会话 / 从未工作过
  *
@@ -68,22 +69,13 @@ export interface MemberSessionLike {
 export const DONE_FRESH_WINDOW_MS = 30 * 60 * 1000;
 
 /**
- * 「status=running 仍算执行中」的**时效窗口**（毫秒，默认 5 分钟）。
+ * `status=running` 不再叠加活动新鲜度窗口：
+ * 团队直聊/长工具执行（例如等待 shell 返回）期间没有流式输出，`lastActivityAt` 可能
+ * 长时间不更新，但会话确实仍在执行，黄色状态点与「正在本群处理消息」横幅必须保持显示。
  *
- * 为什么需要：`session.status` 的收敛依赖成功完成路径或 watchdog，而
- * `AGENT_IDLE_TIMEOUT_MS` **默认 0 = 关闭**（docker-compose / 部分部署显式设 0），
- * 一旦某个会话异常退出（worker 崩溃/进程重启/超时未收口），`status` 会永久停在
- * `running` —— 只按 status 判「执行中」会让头像**永远亮黄点**（用户实测：
- * 「现在已经没在工作了，状态还一直显示」）。
- *
- * 因此 status=running 必须叠加「最近活动足够新」才作数：
- * - 真在跑的会话会有 delta / agent.status / session.updated 事件持续滑动
- *   `lastActivityAt`，间隔通常在秒级，5 分钟窗口留足长推理/慢模型的余量；
- * - 僵尸会话没有新活动，超过窗口即自动熄灭，无需人工干预。
- *
- * 注意与 `DONE_FRESH_WINDOW_MS`（30 分钟，绿点语义）区分：两者语义不同，不要合并。
+ * 异常残留的 `status=running` 由服务端 `StaleSessionConverger`（30min 无活动温和收敛
+ * 为 idle）与 watchdog 兜底，前端不能把「正常的长时间等待」误判成空闲。
  */
-export const RUNNING_FRESH_WINDOW_MS = 5 * 60 * 1000;
 
 /** 取「最近活动时间」时间戳（毫秒）；两路来源都看，取较新者；无效返回 NaN。 */
 function latestActivityMs(
@@ -121,13 +113,9 @@ export function resolveMemberPresence(
   // status 是生命周期态且可能僵尸不收敛，必须叠加「最近活动新鲜」才作数。
   const seatBusy = seatStatus?.busyState === "running";
   const memberBusy = memberSession?.busyState === "running";
-  let seatStatusRunning = false;
-  if (seatStatus?.status === "running") {
-    const activity = latestActivityMs(seatStatus, memberSession);
-    // 活动时间缺失 → 保守不判执行中（宁可漏一个黄点，也不要永久误亮）
-    seatStatusRunning =
-      Number.isFinite(activity) && nowMs - activity <= RUNNING_FRESH_WINDOW_MS;
-  }
+  // status=running 本身就是「正在执行」权威信号：长工具/shell 等待期间没有流式输出，
+  // 不能因 lastActivityAt 陈旧而熄灯（见上方说明）。
+  const seatStatusRunning = seatStatus?.status === "running";
   const running = seatBusy || memberBusy || seatStatusRunning;
 
   if (running) {

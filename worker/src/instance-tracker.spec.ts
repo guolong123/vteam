@@ -3,6 +3,7 @@ import {
   onActiveSessionsIdle,
   resetInstanceCount,
   trackInstanceEnd,
+  touchInstanceActivity,
   trackInstanceRekey,
   trackInstanceStart,
 } from './instance-tracker';
@@ -119,11 +120,32 @@ describe('instance-tracker（F2 M4：去重活跃会话计数）', () => {
     expect(getLoad(0).instances).toBe(9);
   });
 
-  it('护栏：lastStartAt 距今 > 30 分钟 → 清空重置', () => {
+  it('护栏：超过 30 分钟无任何活动 → 清空重置', () => {
     const nowSpy = jest.spyOn(Date, 'now');
     nowSpy.mockReturnValue(1_000_000);
     trackInstanceStart('ses_a');
     nowSpy.mockReturnValue(1_000_000 + 30 * 60 * 1000 + 1);
+    expect(getLoad().instances).toBe(0);
+  });
+
+  it('回归：长会话（>30min）持续 touch 活动 → 不被陈旧护栏清零', () => {
+    const nowSpy = jest.spyOn(Date, 'now');
+    const base = 1_000_000;
+    nowSpy.mockReturnValue(base);
+    trackInstanceStart('ses_long');
+    // 每 25 分钟模拟一次轮询保活，跨过 2 小时
+    for (let i = 1; i <= 5; i++) {
+      nowSpy.mockReturnValue(base + i * 25 * 60 * 1000);
+      touchInstanceActivity();
+      expect(getLoad().instances).toBe(1);
+    }
+    // 超过 30 分钟无活动（轮询也停了）才清空
+    nowSpy.mockReturnValue(base + 5 * 25 * 60 * 1000 + 30 * 60 * 1000 + 1);
+    expect(getLoad().instances).toBe(0);
+  });
+
+  it('touch 在无活跃会话时不清零/不报错', () => {
+    expect(() => touchInstanceActivity()).not.toThrow();
     expect(getLoad().instances).toBe(0);
   });
 

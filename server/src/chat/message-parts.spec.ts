@@ -439,3 +439,109 @@ describe('存储形态边界 normalizeParts（v1 形 parts[] / v2 形 content[] 
     );
   });
 });
+
+describe('mergePartsById tool state 合并（运行中进度不丢 input）', () => {
+  it('progress 快照不带 input → 保留已到达的 command input', () => {
+    const running = {
+      id: 'm1:tool:call_1',
+      type: 'tool',
+      tool: 'bash',
+      state: {
+        status: 'running',
+        input: { command: 'kubectl -n perf get pod' },
+      },
+    };
+    const progress = {
+      id: 'm1:tool:call_1',
+      type: 'tool',
+      tool: 'bash',
+      state: { status: 'running', output: 'partial' },
+    };
+    const merged = mergePartsById([running], [progress], {
+      monotonicText: true,
+    });
+    expect(merged[0].state).toMatchObject({
+      status: 'running',
+      input: { command: 'kubectl -n perf get pod' },
+      output: 'partial',
+    });
+  });
+
+  it("后续事件 tool 名为空 → 保留已有工具名；{text:''} 视为空不覆盖旧 command", () => {
+    const started = {
+      id: 'm1:tool:call_1',
+      type: 'tool',
+      tool: 'shell',
+      state: { status: 'running' },
+    };
+    const endedEmpty = {
+      id: 'm1:tool:call_1',
+      type: 'tool',
+      tool: '',
+      state: { status: 'running', input: { text: '' } },
+    };
+    const withInput = {
+      id: 'm1:tool:call_1',
+      type: 'tool',
+      tool: '',
+      state: { status: 'running', input: { command: 'kubectl get pod' } },
+    };
+    const merged1 = mergePartsById([started], [endedEmpty], {
+      monotonicText: true,
+    });
+    expect(merged1[0]).toMatchObject({
+      tool: 'shell',
+      state: { status: 'running' },
+    });
+    expect((merged1[0].state as Record<string, unknown>).input).toBeUndefined();
+
+    const merged2 = mergePartsById(merged1, [withInput], {
+      monotonicText: true,
+    });
+    expect(merged2[0]).toMatchObject({
+      tool: 'shell',
+      state: { status: 'running', input: { command: 'kubectl get pod' } },
+    });
+    // 空名字的 progress 快照不回退已到达的 command
+    const progress = {
+      id: 'm1:tool:call_1',
+      type: 'tool',
+      tool: '',
+      state: { status: 'running' },
+    };
+    const merged3 = mergePartsById(merged2, [progress], {
+      monotonicText: true,
+    });
+    expect(merged3[0]).toMatchObject({
+      tool: 'shell',
+      state: { status: 'running', input: { command: 'kubectl get pod' } },
+    });
+  });
+
+  it('空 input 快照不覆盖已有 input；新 input 正常覆盖', () => {
+    const base = {
+      id: 'm1:tool:call_1',
+      type: 'tool',
+      tool: 'bash',
+      state: { status: 'running', input: { text: '{"command":"old"}' } },
+    };
+    const empty = {
+      id: 'm1:tool:call_1',
+      type: 'tool',
+      tool: 'bash',
+      state: { status: 'running', input: {} },
+    };
+    const fresh = {
+      id: 'm1:tool:call_1',
+      type: 'tool',
+      tool: 'bash',
+      state: { status: 'running', input: { command: 'new' } },
+    };
+    expect(
+      mergePartsById([base], [empty], { monotonicText: true })[0].state,
+    ).toMatchObject({ input: { text: '{"command":"old"}' } });
+    expect(
+      mergePartsById([base], [fresh], { monotonicText: true })[0].state,
+    ).toMatchObject({ input: { command: 'new' } });
+  });
+});

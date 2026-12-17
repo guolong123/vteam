@@ -235,6 +235,18 @@ export function resolveV2SessionId(frame: V2EventFrame): string {
  */
 export class V2StreamAccumulator {
   private readonly buffers = new Map<string, string>();
+  /** `${messageID}:tool:${callID}` → 工具名（input.started 帧带 name，其余 tool 帧不带）。 */
+  private readonly toolNames = new Map<string, string>();
+
+  setToolName(key: string, name: string): void {
+    if (key !== '' && name !== '') {
+      this.toolNames.set(key, name);
+    }
+  }
+
+  getToolName(key: string): string {
+    return this.toolNames.get(key) ?? '';
+  }
 
   /** 追加一段增量，返回累积后的全文。 */
   append(key: string, delta: string): string {
@@ -692,16 +704,24 @@ function toolPart(
 }
 
 /** 工具事件的公共字段读取。 */
-function toolFields(data: Record<string, unknown>): {
+function toolFields(
+  data: Record<string, unknown>,
+  accumulator?: V2StreamAccumulator,
+): {
   messageID: string;
   callID: string;
   name: string;
 } {
-  return {
-    messageID: str(data, 'assistantMessageID'),
-    callID: str(data, 'id'),
-    name: str(data, 'name'),
-  };
+  const messageID = str(data, 'assistantMessageID');
+  const callID = str(data, 'id');
+  const key = `${messageID}:tool:${callID}`;
+  let name = str(data, 'name');
+  if (name === '' && accumulator) {
+    name = accumulator.getToolName(key);
+  } else if (name !== '' && accumulator) {
+    accumulator.setToolName(key, name);
+  }
+  return { messageID, callID, name };
 }
 
 /**
@@ -891,7 +911,7 @@ export const V2_EVENT_MAP: Readonly<Record<string, V2EventMapping>> = {
   'session.tool.input.started': {
     durable: true,
     derive: (frame, ctx) => {
-      const { messageID, callID, name } = toolFields(frame.data);
+      const { messageID, callID, name } = toolFields(frame.data, ctx.accumulator);
       if (messageID === '' || callID === '') {
         return [];
       }
@@ -905,7 +925,7 @@ export const V2_EVENT_MAP: Readonly<Record<string, V2EventMapping>> = {
   'session.tool.input.delta': {
     durable: false,
     derive: (frame, ctx) => {
-      const { messageID, callID, name } = toolFields(frame.data);
+      const { messageID, callID, name } = toolFields(frame.data, ctx.accumulator);
       if (messageID === '' || callID === '') {
         return [];
       }
@@ -924,12 +944,17 @@ export const V2_EVENT_MAP: Readonly<Record<string, V2EventMapping>> = {
   'session.tool.input.ended': {
     durable: true,
     derive: (frame, ctx) => {
-      const { messageID, callID, name } = toolFields(frame.data);
+      const { messageID, callID, name } = toolFields(frame.data, ctx.accumulator);
       if (messageID === '' || callID === '') {
         return [];
       }
       const key = `${messageID}:tool:${callID}:input`;
-      const input = ctx.accumulator.get(key);
+      // 实机抓帧（opencode 2.4.x）：input.ended 带**权威全文** `data.text`；
+      // input.delta 可能完全不发（模型一次性给出完整 arguments）→ 累积器为空。
+      // 忽略 data.text 会把它映射成 {text:''}（前端「无输入输出」的直接根因）。
+      const authoritative =
+        typeof frame.data.text === 'string' ? frame.data.text : '';
+      const input = authoritative !== '' ? authoritative : ctx.accumulator.get(key);
       return [
         partOutcome([
           toolPart(ctx.sessionId, messageID, callID, name, {
@@ -943,7 +968,7 @@ export const V2_EVENT_MAP: Readonly<Record<string, V2EventMapping>> = {
   'session.tool.called': {
     durable: true,
     derive: (frame, ctx) => {
-      const { messageID, callID, name } = toolFields(frame.data);
+      const { messageID, callID, name } = toolFields(frame.data, ctx.accumulator);
       if (messageID === '' || callID === '') {
         return [];
       }
@@ -963,7 +988,7 @@ export const V2_EVENT_MAP: Readonly<Record<string, V2EventMapping>> = {
   'session.tool.progress': {
     durable: false,
     derive: (frame, ctx) => {
-      const { messageID, callID, name } = toolFields(frame.data);
+      const { messageID, callID, name } = toolFields(frame.data, ctx.accumulator);
       if (messageID === '' || callID === '') {
         return [];
       }
@@ -978,7 +1003,7 @@ export const V2_EVENT_MAP: Readonly<Record<string, V2EventMapping>> = {
   'session.tool.success': {
     durable: true,
     derive: (frame, ctx) => {
-      const { messageID, callID, name } = toolFields(frame.data);
+      const { messageID, callID, name } = toolFields(frame.data, ctx.accumulator);
       if (messageID === '' || callID === '') {
         return [];
       }
@@ -998,7 +1023,7 @@ export const V2_EVENT_MAP: Readonly<Record<string, V2EventMapping>> = {
   'session.tool.failed': {
     durable: true,
     derive: (frame, ctx) => {
-      const { messageID, callID, name } = toolFields(frame.data);
+      const { messageID, callID, name } = toolFields(frame.data, ctx.accumulator);
       if (messageID === '' || callID === '') {
         return [];
       }

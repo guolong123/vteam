@@ -483,6 +483,49 @@ export function mergePartsById(
         if (options.monotonicText && !mayReplaceTextualPart(merged[at], p)) {
           continue;
         }
+        // tool part 状态快照可能乱序/缺字段（如 session.tool.progress 不带 input，
+        // 运行中会用 {status:'running'} 覆盖掉已到达的 command/input）。同 id 工具
+        // 快照按 state 字段合并：新值覆盖旧值，缺失/空 input 保留旧值。
+        const prev = merged[at];
+        const prevState = prev.state;
+        const nextState = p.state;
+        if (
+          String(prev.type) === 'tool' &&
+          String(p.type) === 'tool' &&
+          prevState !== null &&
+          typeof prevState === 'object' &&
+          !Array.isArray(prevState) &&
+          nextState !== null &&
+          typeof nextState === 'object' &&
+          !Array.isArray(nextState)
+        ) {
+          const ps = prevState as Record<string, unknown>;
+          const ns = nextState as Record<string, unknown>;
+          const mergedState: Record<string, unknown> = { ...ps, ...ns };
+          if (isEmptyToolIO(ns.input)) {
+            if (!isEmptyToolIO(ps.input)) {
+              mergedState.input = ps.input;
+            } else {
+              delete mergedState.input;
+            }
+          }
+          const mergedPart: Record<string, unknown> = {
+            ...prev,
+            ...p,
+            state: mergedState,
+          };
+          // 事件路后续帧（called/progress/success）不带工具名 → 映射层 tool=''；
+          // 不让空名覆盖已到达的真实工具名（否则前端标题退化成「工具」）。
+          if (
+            (typeof p.tool !== 'string' || p.tool === '') &&
+            typeof prev.tool === 'string' &&
+            prev.tool !== ''
+          ) {
+            mergedPart.tool = prev.tool;
+          }
+          merged[at] = mergedPart;
+          continue;
+        }
         merged[at] = p;
         continue;
       }
@@ -537,7 +580,20 @@ function isEmptyToolIO(value: unknown): boolean {
   if (value === undefined || value === null) return true;
   if (typeof value === 'string') return value.trim().length === 0;
   if (Array.isArray(value)) return value.length === 0;
-  if (typeof value === 'object') return Object.keys(value).length === 0;
+  if (typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    const keys = Object.keys(record);
+    if (keys.length === 0) return true;
+    // v2 流式工具入参包装 `{ text: '<json>' }`：空串等价于无输入，避免覆盖已到达的 command
+    if (
+      keys.length === 1 &&
+      keys[0] === 'text' &&
+      typeof record.text === 'string'
+    ) {
+      return record.text.trim().length === 0;
+    }
+    return false;
+  }
   return false;
 }
 

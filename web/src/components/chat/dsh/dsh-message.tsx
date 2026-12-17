@@ -48,6 +48,10 @@ const secondaryRows: CSSProperties = {
   display: "flex",
   flexDirection: "column",
   gap: space.sm,
+  width: "100%",
+  maxWidth: "100%",
+  minWidth: 0,
+  boxSizing: "border-box",
   paddingLeft: 36,
 };
 
@@ -132,7 +136,15 @@ export function DshMessage({
       <div
         data-testid="dsh-message"
         className={className}
-        style={{ display: "flex", flexDirection: "column", gap: space.sm, ...style }}
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: space.sm,
+          width: "100%",
+          maxWidth: "100%",
+          minWidth: 0,
+          ...style,
+        }}
       >
         {!grouped && <MessageIdentity author={author} role={role} time={time} initials={initials} />}
         <div style={secondaryRows}>
@@ -149,7 +161,15 @@ export function DshMessage({
       data-testid="dsh-message"
       data-streaming={streaming ? "true" : undefined}
       className={className}
-      style={{ display: "flex", flexDirection: "column", gap: space.sm, ...style }}
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: space.sm,
+        width: "100%",
+        maxWidth: "100%",
+        minWidth: 0,
+        ...style,
+      }}
     >
       {!grouped && <MessageIdentity author={author} role={role} time={time} initials={initials} />}
       <div style={secondaryRows}>

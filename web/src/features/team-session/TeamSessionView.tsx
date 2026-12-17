@@ -300,6 +300,8 @@ export function TeamSessionView({
   privateMemberId = null,
   /** 隐藏消息区底部「操作中…停止」内联状态条（/chat 改为头像黄点表示进行中）。 */
   hideInlineStatus = false,
+  /** 同源运行席位（/chat 父级按 seatPresenceById 派生）：传入后底部状态行与其同源。 */
+  sharedRunningSeats,
   /** 外部用户目录 id→最新姓名：外部渠道消息的 senderId 只是入站时展示名快照，
    *  改名后应显示目录里的最新姓名（群聊身份行）。缺省时退回 senderId。 */
   externalUserNameById = {},
@@ -313,6 +315,12 @@ export function TeamSessionView({
   filterMemberId?: string | null;
   privateMemberId?: string | null;
   hideInlineStatus?: boolean;
+  /** 同源运行席位列表（undefined=旧行为回退本地 SSE 状态；[]=明确当前无运行席位）。 */
+  sharedRunningSeats?: Array<{
+    teamMemberId: string;
+    agentId: string;
+    label: string;
+  }>;
   externalUserNameById?: Record<string, string>;
   organizeMode?: boolean;
   onOrganizeModeChange?: (next: boolean) => void;
@@ -1208,6 +1216,35 @@ export function TeamSessionView({
     if (entries.length === 0) return null;
     return `${stateName(entries[0][0])} 会话运行中`;
   }, [sessionByAgent, loadingByAgent, stateName, knownStateKeys]);
+  /**
+   * 底部状态同源收口（/chat 群聊）：
+   * - 是否「运行中」与成员身份完全取自父级 seatPresenceById 派生的 sharedRunningSeats；
+   * - SSE loadingByAgent 只叠加当前阶段文案（思考中/操作中），不再单独决定显隐；
+   * - 未传 sharedRunningSeats 的旧入口（如 /teams/:id/session）保持原 sessionByAgent 回退。
+   */
+  const sharedStatus = useMemo(() => {
+    if (sharedRunningSeats === undefined) return null;
+    const running = sharedRunningSeats[0];
+    if (!running) return { loadingLabel: null as string | null, sessionLabel: null as string | null };
+    let phase: string | undefined;
+    for (const key of [running.teamMemberId, running.agentId]) {
+      if (key && key in loadingByAgent) {
+        phase = loadingByAgent[key];
+        break;
+      }
+    }
+    if (phase) {
+      return {
+        loadingLabel: `${running.label} ${phase === "operating" ? "操作中" : "思考中"}`,
+        sessionLabel: null as string | null,
+      };
+    }
+    return { loadingLabel: null as string | null, sessionLabel: `${running.label} 会话运行中` };
+  }, [sharedRunningSeats, loadingByAgent]);
+  const effectiveLoadingLabel =
+    sharedRunningSeats !== undefined ? (sharedStatus?.loadingLabel ?? null) : loadingLabel;
+  const effectiveSessionLabel =
+    sharedRunningSeats !== undefined ? (sharedStatus?.sessionLabel ?? null) : sessionLabel;
 
   /* ---------- 会话状态初始快照 ---------- */
   const sessionSeedRef = useRef(false);
@@ -3702,7 +3739,7 @@ export function TeamSessionView({
                   }
                 });
               })()}
-              {!hideInlineStatus && loadingLabel && (
+              {!hideInlineStatus && effectiveLoadingLabel && (
                 <div
                   style={{
                     display: "flex",
@@ -3710,7 +3747,7 @@ export function TeamSessionView({
                     gap: space.sm,
                   }}
                 >
-                  <LoadingIndicator label={loadingLabel} />
+                  <LoadingIndicator label={effectiveLoadingLabel} />
                   {/* P5：用户主动停止本轮（不是重置会话） */}
                   <button
                     type="button"
@@ -3742,9 +3779,9 @@ export function TeamSessionView({
                 />
               )}
               {/* B12：瞬态 session 状态行复用 LoadingIndicator 的容器（testid=session-status，指示点 testid=session-status-dots）；仍在 messages.map 之外追加，不进消息数组。 */}
-              {!hideInlineStatus && sessionLabel && (
+              {!hideInlineStatus && effectiveSessionLabel && (
                 <LoadingIndicator
-                  label={sessionLabel}
+                  label={effectiveSessionLabel}
                   testid="session-status"
                   dotsTestId="session-status-dots"
                 />

@@ -171,6 +171,8 @@ export interface DshToolIOProps {
   toolName: string;
   input: string;
   output: string;
+  /** 工具是否仍在运行（终端块显示运行中状态）。 */
+  running?: boolean;
 }
 
 /**
@@ -179,7 +181,7 @@ export interface DshToolIOProps {
  * 输出是图片时：缩略图 + 元信息（尺寸/大小），点击开灯箱。
  * 输出是文本时：用 `CodeBlock`（无 header）显示，拿到 DSH 的代码排版与复制能力。
  */
-export function DshToolIO({ toolName, input, output }: DshToolIOProps) {
+export function DshToolIO({ toolName, input, output, running = false }: DshToolIOProps) {
   const inputEntries = useMemo(() => parseToolInput(input), [input]);
   /**
    * 命令类工具（bash/pwsh）把命令**单独提出来**渲染成一行命令块 ——
@@ -203,7 +205,16 @@ export function DshToolIO({ toolName, input, output }: DshToolIOProps) {
   if (editDiffs !== null) return <EditDiffView hunks={editDiffs} />;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 8,
+        width: "100%",
+        maxWidth: "100%",
+        minWidth: 0,
+      }}
+    >
       {command !== null ? (
         <div data-testid="dsh-tool-input">
           <div style={{ opacity: 0.6, fontSize: 12, marginBottom: 2 }}>输入</div>
@@ -315,7 +326,7 @@ export function DshToolIO({ toolName, input, output }: DshToolIOProps) {
           <div style={{ opacity: 0.6, fontSize: 12, margin: "0 0 2px" }}>输出</div>
           {/* 专用视图（read/grep/bash/diff），解析不出来自动回退文本代码块 */}
           {/* 传**原始** output：专用视图要自己认 <type>file</type> 外壳 */}
-          <DshToolBlocks name={toolName} input={input} output={output} />
+          <DshToolBlocks name={toolName} input={input} output={output} running={running} />
         </div>
       ) : null}
     </div>

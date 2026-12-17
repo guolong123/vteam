@@ -2,7 +2,6 @@ import { test, expect } from "@playwright/test";
 import {
   DONE_FRESH_WINDOW_MS,
   PRESENCE_COLOR,
-  RUNNING_FRESH_WINDOW_MS,
   resolveMemberPresence,
 } from "./member-presence";
 
@@ -39,29 +38,29 @@ test.describe("resolveMemberPresence", () => {
   });
 
   /**
-   * 僵尸态回归锁：`AGENT_IDLE_TIMEOUT_MS` 默认 0（watchdog 关闭），会话异常退出后
-   * `status` 会永久停在 running。只按 status 判会让头像**一直亮黄点**
-   * （用户实测：「现在已经没在工作了，状态还一直显示」）。
+   * 等待 shell / 长工具回归锁：没有流式输出时 lastActivityAt 可能长时间不更新，
+   * 但会话 status 仍是 running，必须继续算「执行中」（顶部黄点 + 横幅显示）。
+   * 僵尸 running 由服务端 StaleSessionConverger（30min）收敛，不在前端按 5min 熄灯。
    */
-  test("席级 status=running 但活动已陈旧 → 不判执行中（僵尸态自愈）", () => {
-    const staleActivity = new Date(NOW - RUNNING_FRESH_WINDOW_MS - 60_000).toISOString();
+  test("席级 status=running 且活动陈旧 → 仍判黄点（等待 shell/长工具返回）", () => {
+    const staleActivity = new Date(NOW - DONE_FRESH_WINDOW_MS - 60_000).toISOString();
     const p = resolveMemberPresence(
       { busyState: "idle", status: "running", lastActivityAt: staleActivity },
       null,
       "正在执行",
       NOW,
     );
-    expect(p).toMatchObject({ tone: "idle", running: false });
+    expect(p).toMatchObject({ tone: "running", running: true, done: false });
   });
 
-  test("席级 status=running 且无任何活动时间 → 保守不判执行中", () => {
+  test("席级 status=running 且无任何活动时间 → 仍判执行中", () => {
     const p = resolveMemberPresence(
       { busyState: "idle", status: "running" },
       null,
       "正在执行",
       NOW,
     );
-    expect(p).toMatchObject({ tone: "idle", running: false });
+    expect(p).toMatchObject({ tone: "running", running: true });
   });
 
   test("busyState=running 不受时效约束（轮次台账权威，即使活动时间陈旧）", () => {

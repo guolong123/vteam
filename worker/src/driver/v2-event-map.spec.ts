@@ -153,6 +153,62 @@ describe('v2 事件 → vteam 事件映射', () => {
     expect(parts[0].text).toBe('完整正文，后缀片段');
   });
 
+  it('回归：input.ended 空累积器 → 用帧内权威 text，且后续事件无 name 仍保留工具名', () => {
+    const accumulator = new V2StreamAccumulator();
+    const started = eventsOf(
+      map(
+        'session.tool.input.started',
+        { sessionID: 'ses_1', assistantMessageID: 'msg_1', id: 'call_1', name: 'shell' },
+        {},
+        accumulator,
+      ),
+    );
+    const startedPart = (started[0].payload.parts as Array<Record<string, unknown>>)[0];
+    expect(startedPart).toMatchObject({ tool: 'shell', state: { status: 'running' } });
+
+    // opencode 2.4.x 实机：不保证发 input.delta，input.ended 自带权威 text
+    const ended = eventsOf(
+      map(
+        'session.tool.input.ended',
+        {
+          sessionID: 'ses_1',
+          assistantMessageID: 'msg_1',
+          id: 'call_1',
+          text: '{"command":"kubectl get pod"}',
+        },
+        {},
+        accumulator,
+      ),
+    );
+    const endedPart = (ended[0].payload.parts as Array<Record<string, unknown>>)[0];
+    expect(endedPart.tool).toBe('shell');
+    expect(endedPart.state).toMatchObject({
+      status: 'running',
+      input: { text: '{"command":"kubectl get pod"}' },
+    });
+
+    // called / progress 帧不带 name，需从 input.started 记住的映射回填
+    const called = eventsOf(
+      map(
+        'session.tool.called',
+        {
+          sessionID: 'ses_1',
+          assistantMessageID: 'msg_1',
+          id: 'call_1',
+          input: { command: 'kubectl get pod' },
+        },
+        {},
+        accumulator,
+      ),
+    );
+    const calledPart = (called[0].payload.parts as Array<Record<string, unknown>>)[0];
+    expect(calledPart.tool).toBe('shell');
+    expect(calledPart.state).toMatchObject({
+      status: 'running',
+      input: { command: 'kubectl get pod' },
+    });
+  });
+
   it('session.tool.called → message.part.delta（part=tool，state=running）', () => {
     const out = eventsOf(
       map('session.tool.called', {

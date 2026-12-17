@@ -87,10 +87,12 @@ test("非 JSON 取首行并压缩空白，空输入不占位", () => {
   expect(summarizeToolInput("   ")).toBe("");
 });
 
-test("超长摘要封顶 96 字符，避免过程行换行撑高", () => {
+test("默认摘要不按字符数硬截断，由容器宽度决定省略；显式 maxChars 才截断", () => {
   const summary = summarizeToolInput("x".repeat(120));
-  expect(summary).toHaveLength(97);
-  expect(summary.endsWith("…")).toBe(true);
+  expect(summary).toBe("x".repeat(120));
+  const capped = summarizeToolInput("x".repeat(120), 96);
+  expect(capped).toHaveLength(97);
+  expect(capped.endsWith("…")).toBe(true);
 });
 
 test("输出只统计实际行数，忽略首尾空行并兼容 CRLF", () => {
@@ -113,8 +115,24 @@ test("无输入摘要时优先提炼最后的汇总/成功/失败结果", () => 
   expect(summarizeToolOutput("x".repeat(3000))).toBe("");
 });
 
-test("输出摘要同样封顶 96 字符", () => {
+test("输出摘要默认不硬截断；显式 maxChars 才封顶", () => {
   const summary = summarizeToolOutput("x".repeat(120));
-  expect(summary).toHaveLength(97);
-  expect(summary.endsWith("…")).toBe(true);
+  expect(summary).toBe("x".repeat(120));
+  const capped = summarizeToolOutput("x".repeat(120), 96);
+  expect(capped).toHaveLength(97);
+  expect(capped.endsWith("…")).toBe(true);
+});
+
+test("v2 流式 {text: json} 入参能提取当前命令", () => {
+  expect(
+    summarizeToolInput(
+      JSON.stringify({ text: JSON.stringify({ command: "kubectl -n performance-ketad get pod" }) }),
+    ),
+  ).toBe("kubectl -n performance-ketad get pod");
+  // 未完成 JSON：仍显示已收到的命令片段
+  expect(
+    summarizeToolInput(
+      JSON.stringify({ text: '{"command":"kubectl -n performance-ketad get pod' }),
+    ),
+  ).toContain("kubectl -n performance-ketad get pod");
 });

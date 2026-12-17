@@ -29,6 +29,7 @@ import {
 } from "@deepseek-ai/dsh-client-ui-primitives";
 import type { StateDotState } from "@deepseek-ai/dsh-client-ui-primitives";
 import { DshToolIO } from "./dsh-tool-io";
+import { CHAT_LOADING_CSS, LoadingDots } from "../loading-indicator";
 import type { MsgToolStatus } from "@/src/components/chat/msg-tool";
 import {
   summarizeToolInput,
@@ -49,7 +50,7 @@ const STATUS_VIEW: Record<
   MsgToolStatus,
   { label: string; dot: StateDotState }
 > = {
-  running: { label: "运行中", dot: "ongoing" },
+  running: { label: "运行中…", dot: "ongoing" },
   success: { label: "", dot: "done" },
   failed: { label: "失败", dot: "error" },
   // 文案沿用 vteam 既有产品口径（MsgTool 的 awaiting-input 标签），不另造一套措辞
@@ -75,6 +76,7 @@ export function DshToolCard({ name, status, input, output }: DshToolCardProps) {
   const toggle = useCallback(() => setOpen((v) => !v), []);
   const view = STATUS_VIEW[status];
   const title = toolTitleOf(name, input);
+  const runningLabel = title === "运行命令" ? "等待返回…" : view.label;
   const summary = useMemo(
     () => summarizeToolInput(input) || summarizeToolOutput(output),
     [input, output],
@@ -95,10 +97,14 @@ export function DshToolCard({ name, status, input, output }: DshToolCardProps) {
       style={{
         display: "flex",
         flexDirection: "column",
+        width: "100%",
+        maxWidth: "100%",
         minWidth: 0,
+        alignSelf: "stretch",
         ...(open ? {} : { contain: "size layout", height: "calc(24px + var(--dsh-content-font-delta, 0px))" }),
       }}
     >
+      {status === "running" ? <style>{CHAT_LOADING_CSS}</style> : null}
       <DisclosureRow
         icon={
           status === "running" ? (
@@ -121,6 +127,19 @@ export function DshToolCard({ name, status, input, output }: DshToolCardProps) {
         keepContentWhenOpen
         collapsedContent={
           <>
+            {status === "running" ? (
+              <span
+                data-testid="dsh-tool-loading"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  marginLeft: 6,
+                  flex: "none",
+                }}
+              >
+                <LoadingDots testid="dsh-tool-loading-dots" color="var(--color-primary)" />
+              </span>
+            ) : null}
             {summary.length > 0 ? (
               // 单行 + 省略号：工具输入可能很长，不截断就会换行撑破 24px 行高
               <span
@@ -154,7 +173,7 @@ export function DshToolCard({ name, status, input, output }: DshToolCardProps) {
                 data-status={status}
                 style={{ flex: "none", whiteSpace: "nowrap" }}
               >
-                {" "}· {view.label}
+                {" "}· {status === "running" ? runningLabel : view.label}
               </span>
             ) : null}
           </>
@@ -176,9 +195,18 @@ export function DshToolCard({ name, status, input, output }: DshToolCardProps) {
         }
       >
         {open && expandable ? (
-          <div data-testid="dsh-tool-body" style={{ padding: "4px 0 8px 22px" }}>
+          <div
+            data-testid="dsh-tool-body"
+            style={{
+              padding: "4px 0 8px 22px",
+              width: "100%",
+              maxWidth: "100%",
+              minWidth: 0,
+              boxSizing: "border-box",
+            }}
+          >
             {/* 输入结构化 / 输出解包 / 读图渲染缩略图 —— 细节见 dsh-tool-io.tsx */}
-            <DshToolIO toolName={name} input={input} output={output} />
+            <DshToolIO toolName={name} input={input} output={output} running={status === "running"} />
           </div>
         ) : null}
       </DisclosureRow>

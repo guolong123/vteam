@@ -383,6 +383,8 @@ export function workerAgentPoliciesStale(
 export class WorkersService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(WorkersService.name);
   private healthTimer?: HealthTimer;
+  /** 启动宽限定时器：等在线 worker 在 server 重启窗口后先发一次心跳，再开始判离线。 */
+  private healthBootTimer?: ReturnType<typeof setTimeout>;
   /** T4a：待下发命令队列（workerId → commands），心跳取出即清空。 */
   private readonly pendingCommands = new Map<string, WorkerCommand[]>();
   /**
@@ -410,21 +412,37 @@ export class WorkersService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   /**
-   * 启动自愈（架构决策 T7 验收）：先扫描 `status != offline 且 lastHeartbeatAt 超过 30s`
-   * （或从未上报）的 worker 标 offline，再启动 10s 周期健康检查定时器。
-   * 用原生 setInterval 而非 `@Interval`（@nestjs/schedule 未安装），unref 防阻塞进程退出。
+   * 启动自愈（架构决策 T7 验收）：先给一个 WORKER_OFFLINE_TIMEOUT_MS 宽限，
+   * 再扫描 `status != offline 且 lastHeartbeatAt 超过 30s`（或从未上报）的 worker
+   * 标 offline，随后按 10s 周期健康检查。
+   *
+   * 为什么不在启动瞬间扫描：server 滚动/Recreate 重启窗口可能 >30s，立即扫描会把
+   * 仍在线的 worker 误标 offline → 它首个心跳走 offline→online 恢复分支回放
+   * reload-config（旧 worker 可能因此重启 serve 打断在途会话）。宽限期内在线 worker
+   * 的 10s 心跳会先刷新 lastHeartbeatAt，状态保持 online。
+   * 用原生 timer 而非 `@Interval`（@nestjs/schedule 未安装），unref 防阻塞进程退出。
    */
   async onModuleInit(): Promise<void> {
-    await this.markStaleWorkersOffline();
-    this.healthTimer = setInterval(() => {
+    this.healthBootTimer = setTimeout(() => {
+      this.healthBootTimer = undefined;
       void this.markStaleWorkersOffline().catch((err: unknown) =>
         this.logger.error(`健康检查失败: ${err}`),
       );
-    }, WORKER_HEARTBEAT_INTERVAL_MS);
-    this.healthTimer.unref?.();
+      this.healthTimer = setInterval(() => {
+        void this.markStaleWorkersOffline().catch((err: unknown) =>
+          this.logger.error(`健康检查失败: ${err}`),
+        );
+      }, WORKER_HEARTBEAT_INTERVAL_MS);
+      this.healthTimer.unref?.();
+    }, WORKER_OFFLINE_TIMEOUT_MS);
+    this.healthBootTimer.unref?.();
   }
 
   onModuleDestroy(): void {
+    if (this.healthBootTimer) {
+      clearTimeout(this.healthBootTimer);
+      this.healthBootTimer = undefined;
+    }
     if (this.healthTimer) {
       clearInterval(this.healthTimer);
       this.healthTimer = undefined;
