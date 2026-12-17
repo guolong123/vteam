@@ -87,6 +87,11 @@ describe('ServerMetricsService', () => {
         .fn()
         .mockResolvedValue([{ status: 'pending', _count: { _all: 2 } }]),
     },
+    mcpServer: {
+      findMany: jest
+        .fn()
+        .mockResolvedValue([{ id: 'ms_1', name: 'gitee-ent' }]),
+    },
     modelUsage: {
       groupBy: jest.fn().mockResolvedValue([
         {
@@ -181,6 +186,36 @@ describe('ServerMetricsService', () => {
       (f) => f.name === 'vteam_test_overview_total',
     );
     expect(runtime?.samples).toEqual([{ labels: { k: 'v' }, value: 1 }]);
+    runtimeMetrics.reset();
+  });
+
+  it('getMcpFailures：返回最近失败明细并映射 serverName；名称查询失败降级 null', async () => {
+    runtimeMetrics.reset();
+    runtimeMetrics.recordMcpProxyFailure({
+      timestamp: '2026-12-17T01:02:03.000Z',
+      serverId: 'ms_1',
+      method: 'tools/call',
+      tool: 'search',
+      outcome: 'error',
+      errorCode: 'MCP_PROXY_CREDENTIAL_MISSING',
+      errorMessage: '缺少凭证',
+      durationMs: 3.2,
+    });
+    const prisma = makePrisma();
+    const service = new ServerMetricsService(prisma as never);
+    const res = await service.getMcpFailures(50);
+    expect(res.failures).toHaveLength(1);
+    expect(res.failures[0]).toMatchObject({
+      serverId: 'ms_1',
+      serverName: 'gitee-ent',
+      method: 'tools/call',
+      tool: 'search',
+      errorCode: 'MCP_PROXY_CREDENTIAL_MISSING',
+      errorMessage: '缺少凭证',
+    });
+    prisma.mcpServer.findMany.mockRejectedValue(new Error('db down'));
+    const degraded = await service.getMcpFailures();
+    expect(degraded.failures[0].serverName).toBeNull();
     runtimeMetrics.reset();
   });
 });

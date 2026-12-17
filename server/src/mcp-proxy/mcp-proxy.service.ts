@@ -79,6 +79,57 @@ function rpcResponseHasError(body: unknown): boolean {
   );
 }
 
+/** 从请求体提取 tools/call 工具名（有界截断，供失败明细展示）。 */
+function proxyToolName(body: unknown): string | undefined {
+  const msg = asRecord(body);
+  const params = asRecord(msg.params);
+  const raw = params.name;
+  if (typeof raw !== 'string' || raw.trim() === '') return undefined;
+  return raw.trim().slice(0, 160);
+}
+
+/** 脱敏失败文案，避免把上游回显的 bearer/token 类内容带进监控页。 */
+function sanitizeFailureMessage(message: string): string {
+  return message
+    .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, '$1***')
+    .replace(
+      /((?:api[_-]?key|token|authorization)["']?\s*[:=]\s*["']?)[^\s,"'}]+/gi,
+      '$1***',
+    )
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 300);
+}
+
+/** 从 JSON-RPC 响应体提取首个错误（平台 code 优先，其次 JSON-RPC code）。 */
+function extractRpcError(body: unknown):
+  | {
+      code?: string | number;
+      message: string;
+    }
+  | undefined {
+  const items = Array.isArray(body) ? body : [body];
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    const err = (item as Record<string, unknown>).error;
+    if (!err || typeof err !== 'object') continue;
+    const e = err as { code?: unknown; message?: unknown; data?: unknown };
+    const data =
+      e.data && typeof e.data === 'object'
+        ? (e.data as { code?: unknown })
+        : {};
+    const platformCode = typeof data.code === 'string' ? data.code : undefined;
+    return {
+      code: platformCode ?? (typeof e.code === 'number' ? e.code : undefined),
+      message:
+        typeof e.message === 'string' && e.message
+          ? sanitizeFailureMessage(e.message)
+          : '未知错误',
+    };
+  }
+  return undefined;
+}
+
 @Injectable()
 export class McpProxyService {
   private readonly logger = new Logger(McpProxyService.name);
@@ -98,7 +149,11 @@ export class McpProxyService {
     const startedAt = process.hrtime.bigint();
     const serverId = ctx.serverId || 'unknown';
     const method = proxyMethodLabel(body);
-    const observe = (outcome: string): void => {
+    const tool = proxyToolName(body);
+    const observe = (
+      outcome: string,
+      errorInfo?: { code?: string | number; message: string },
+    ): void => {
       const elapsedSec = Number(process.hrtime.bigint() - startedAt) / 1e9;
       runtimeMetrics.incCounter(
         'vteam_mcp_proxy_requests_total',
@@ -111,6 +166,20 @@ export class McpProxyService {
         elapsedSec,
         { server_id: serverId, method },
       );
+      if (outcome !== 'ok') {
+        runtimeMetrics.recordMcpProxyFailure({
+          timestamp: new Date().toISOString(),
+          serverId,
+          method,
+          ...(tool ? { tool } : {}),
+          outcome: outcome === 'exception' ? 'exception' : 'error',
+          ...(errorInfo?.code !== undefined
+            ? { errorCode: errorInfo.code }
+            : {}),
+          errorMessage: errorInfo?.message ?? '未知错误',
+          durationMs: Math.round(elapsedSec * 10000) / 10,
+        });
+      }
     };
     try {
       if (Array.isArray(body)) {
@@ -123,17 +192,29 @@ export class McpProxyService {
           out.length > 0
             ? { status: 200, body: out }
             : { status: 202, body: { accepted: true } };
-        observe(rpcResponseHasError(result.body) ? 'error' : 'ok');
+        if (rpcResponseHasError(result.body)) {
+          observe('error', extractRpcError(result.body));
+        } else {
+          observe('ok');
+        }
         return result;
       }
       const response = await this.handleOne(body, ctx);
       const result = response
         ? { status: 200, body: response }
         : { status: 202, body: { accepted: true } };
-      observe(rpcResponseHasError(result.body) ? 'error' : 'ok');
+      if (rpcResponseHasError(result.body)) {
+        observe('error', extractRpcError(result.body));
+      } else {
+        observe('ok');
+      }
       return result;
     } catch (err) {
-      observe('exception');
+      observe('exception', {
+        message: sanitizeFailureMessage(
+          err instanceof Error ? err.message : String(err),
+        ),
+      });
       throw err;
     }
   }

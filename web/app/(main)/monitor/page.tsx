@@ -70,6 +70,23 @@ interface MetricsOverview {
   families: PrometheusFamily[];
 }
 
+interface McpFailureItem {
+  timestamp: string;
+  serverId: string;
+  serverName: string | null;
+  method: string;
+  tool?: string;
+  outcome: "error" | "exception" | string;
+  errorCode?: string | number;
+  errorMessage: string;
+  durationMs: number;
+}
+
+interface McpFailuresResponse {
+  generatedAt: string;
+  failures: McpFailureItem[];
+}
+
 function findFamily(
   families: PrometheusFamily[],
   name: string,
@@ -125,6 +142,15 @@ function fmtDurationMs(value: number | null | undefined): string {
 function fmtCount(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "0";
   return Math.round(value).toLocaleString("en-US");
+}
+
+function fmtTimestamp(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(
+    d.getHours(),
+  )}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
 const WORKER_STATUS_META: Record<string, { label: string; color: string }> = {
@@ -384,6 +410,16 @@ function SectionTitle({
 export default function MonitoringPage() {
   const token = useAuthStore((s) => s.token);
   const [selectedWorkerId, setSelectedWorkerId] = useState("");
+  const [mcpFailuresOpen, setMcpFailuresOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mcpFailuresOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMcpFailuresOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mcpFailuresOpen]);
 
   const workersQuery = useQuery({
     queryKey: ["workers"],
@@ -396,6 +432,15 @@ export default function MonitoringPage() {
     queryFn: () => api.get<MetricsOverview>("/metrics/overview"),
     enabled: !!token,
     refetchInterval: 10_000,
+  });
+  const mcpFailuresQuery = useQuery({
+    queryKey: ["metrics", "mcp-failures"],
+    queryFn: () =>
+      api.get<McpFailuresResponse>("/metrics/mcp-failures", {
+        query: { limit: 50 },
+      }),
+    enabled: !!token && mcpFailuresOpen,
+    refetchInterval: mcpFailuresOpen ? 10_000 : false,
   });
 
   const workers = useMemo(() => workersQuery.data ?? [], [workersQuery.data]);
@@ -784,6 +829,29 @@ export default function MonitoringPage() {
                   )}
                 </>
               )}
+              <button
+                type="button"
+                data-testid="monitor-mcp-failures-open"
+                onClick={() => setMcpFailuresOpen(true)}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 3,
+                  padding: "2px 8px",
+                  borderRadius: radius.pill,
+                  border: `1px solid ${neutral[200]}`,
+                  backgroundColor: "transparent",
+                  color: "var(--color-primary)",
+                  fontSize: fontSize.xs,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  fontFamily: fontFamily.body,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                失败明细
+                {runtime.mcpErrors > 0 ? ` (${fmtCount(runtime.mcpErrors)})` : ""} ›
+              </button>
             </KpiCard>
           </div>
 
@@ -1046,6 +1114,219 @@ export default function MonitoringPage() {
           )}
         </section>
       </div>
+
+      {mcpFailuresOpen && (
+        <div
+          data-testid="mcp-failures-backdrop"
+          onClick={() => setMcpFailuresOpen(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1000,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: space.xl,
+            backgroundColor: "rgba(0,0,0,0.48)",
+            ...baseFont,
+          }}
+        >
+          <div
+            data-testid="mcp-failures-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="MCP 代理失败明细"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              width: "min(880px, 100%)",
+              maxHeight: "82vh",
+              borderRadius: radius.lg,
+              border: `1px solid ${neutral[200]}`,
+              backgroundColor: "var(--color-surface)",
+              boxShadow: "0 16px 48px rgba(0,0,0,0.32)",
+              overflow: "hidden",
+              ...baseFont,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: space.md,
+                padding: `${space.md}px ${space.lg}px`,
+                borderBottom: `1px solid ${neutral[200]}`,
+              }}
+            >
+              <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                <span style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[800] }}>
+                  MCP 代理失败明细
+                </span>
+                <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
+                  {fmtCount(runtime.mcpErrors)} 次失败 / {fmtCount(runtime.mcpTotal)} 次请求 ·
+                  错误率 {fmtRatio(runtime.mcpErrorRate)} · 滚动保留最近 200 条（重启归零）
+                </span>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
+                <button
+                  type="button"
+                  data-testid="mcp-failures-refresh"
+                  onClick={() => void mcpFailuresQuery.refetch()}
+                  style={{
+                    padding: "3px 10px",
+                    borderRadius: radius.md,
+                    border: `1px solid ${neutral[200]}`,
+                    backgroundColor: "var(--color-surface)",
+                    color: neutral[600],
+                    fontSize: fontSize.xs,
+                    cursor: "pointer",
+                    fontFamily: fontFamily.body,
+                  }}
+                >
+                  刷新
+                </button>
+                <button
+                  type="button"
+                  data-testid="mcp-failures-close"
+                  aria-label="关闭失败明细"
+                  onClick={() => setMcpFailuresOpen(false)}
+                  style={{
+                    width: 26,
+                    height: 26,
+                    borderRadius: radius.md,
+                    border: `1px solid ${neutral[200]}`,
+                    backgroundColor: "var(--color-surface)",
+                    color: neutral[600],
+                    fontSize: fontSize.md,
+                    cursor: "pointer",
+                    lineHeight: 1,
+                    fontFamily: fontFamily.body,
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+
+            <div
+              data-testid="mcp-failures-list"
+              style={{
+                flex: 1,
+                minHeight: 120,
+                overflowY: "auto",
+                padding: space.md,
+                display: "flex",
+                flexDirection: "column",
+                gap: space.sm,
+              }}
+            >
+              {mcpFailuresQuery.isPending ? (
+                <div style={{ padding: space.xl, textAlign: "center", fontSize: fontSize.sm, color: neutral[500] }}>
+                  加载失败明细中…
+                </div>
+              ) : mcpFailuresQuery.isError ? (
+                <div
+                  data-testid="mcp-failures-error"
+                  role="alert"
+                  style={{ padding: space.lg, textAlign: "center", fontSize: fontSize.sm, color: "var(--color-danger-text)" }}
+                >
+                  {isApiError(mcpFailuresQuery.error)
+                    ? mcpFailuresQuery.error.message
+                    : "加载失败明细失败"}
+                </div>
+              ) : (mcpFailuresQuery.data?.failures.length ?? 0) === 0 ? (
+                <div
+                  data-testid="mcp-failures-empty"
+                  style={{
+                    padding: `${space.xxl}px ${space.lg}px`,
+                    textAlign: "center",
+                    fontSize: fontSize.sm,
+                    color: neutral[500],
+                    lineHeight: 1.7,
+                  }}
+                >
+                  当前控制面进程启动以来暂无 MCP 代理失败记录
+                </div>
+              ) : (
+                mcpFailuresQuery.data!.failures.map((item, idx) => (
+                  <div
+                    key={`${item.timestamp}-${idx}`}
+                    data-testid="mcp-failure-item"
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 6,
+                      padding: `${space.sm}px ${space.md}px`,
+                      borderRadius: radius.md,
+                      border: `1px solid ${neutral[200]}`,
+                      backgroundColor: neutral[50],
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: space.xs,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontSize: fontSize.xs,
+                          color: neutral[500],
+                          fontVariantNumeric: "tabular-nums",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {fmtTimestamp(item.timestamp)}
+                      </span>
+                      <Pill
+                        label="服务"
+                        value={item.serverName || "未知 MCP 服务"}
+                        tone="primary"
+                      />
+                      <Pill
+                        label="方式"
+                        value={item.method + (item.tool ? ` · ${item.tool}` : "")}
+                      />
+                      {item.errorCode !== undefined && (
+                        <Pill
+                          label="错误码"
+                          value={String(item.errorCode)}
+                          tone="danger"
+                        />
+                      )}
+                      <span
+                        style={{
+                          marginLeft: "auto",
+                          fontSize: fontSize.xs,
+                          color: neutral[500],
+                          fontVariantNumeric: "tabular-nums",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {item.durationMs.toFixed(1)} ms
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        fontSize: fontSize.sm,
+                        color: "var(--color-danger-text)",
+                        lineHeight: 1.55,
+                        wordBreak: "break-word",
+                      }}
+                    >
+                      {item.errorMessage}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

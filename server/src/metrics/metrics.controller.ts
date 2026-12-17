@@ -1,4 +1,4 @@
-import { Controller, Get, Res, UseGuards } from '@nestjs/common';
+import { Controller, Get, Query, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Public } from '../auth/decorators/public.decorator';
@@ -30,6 +30,24 @@ export class MetricsController {
   @ApiOperation({ summary: '运行监控页指标快照（workers.view）' })
   getOverview() {
     return this.serverMetrics.getOverview();
+  }
+
+  /**
+   * GET /api/v1/metrics/mcp-failures?limit=50：MCP 代理最近失败明细
+   * （进程内滚动保留最近 200 条；应用重启清空）。
+   */
+  @Get('mcp-failures')
+  @ApiBearerAuth()
+  @UseGuards(PermissionGuard)
+  @RequirePermission('workers.view')
+  @ApiOperation({ summary: 'MCP 代理最近失败明细（workers.view）' })
+  getMcpFailures(@Query('limit') limit?: string) {
+    const parsed = Number(limit);
+    const safe =
+      Number.isFinite(parsed) && parsed > 0
+        ? Math.min(200, Math.floor(parsed))
+        : 50;
+    return this.serverMetrics.getMcpFailures(safe);
   }
 
   @Public()

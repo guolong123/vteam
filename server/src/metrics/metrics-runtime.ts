@@ -18,6 +18,20 @@ import {
 
 export type MetricLabels = Record<string, string | number | undefined | null>;
 
+/** MCP 代理失败明细（进程内滚动保留最近 MAX 条，供运行监控页下钻）。 */
+export interface McpProxyFailureRecord {
+  timestamp: string;
+  serverId: string;
+  method: string;
+  tool?: string;
+  outcome: 'error' | 'exception';
+  errorCode?: string | number;
+  errorMessage: string;
+  durationMs: number;
+}
+
+const MCP_PROXY_FAILURE_MAX = 200;
+
 type MetricType = 'gauge' | 'counter' | 'histogram';
 
 interface Descriptor {
@@ -64,6 +78,8 @@ function seriesKey(labels: Array<[string, string]>): string {
 export class MetricsRuntime {
   private readonly descriptors = new Map<string, Descriptor>();
   private readonly series = new Map<string, Map<string, SeriesState>>();
+  /** 最近失败请求明细（按写入顺序，读取时倒序）。 */
+  private readonly mcpProxyFailures: McpProxyFailureRecord[] = [];
 
   private ensure(
     name: string,
@@ -158,10 +174,38 @@ export class MetricsRuntime {
     state.count = (state.count ?? 0) + 1;
   }
 
+  /** 记录一条 MCP 代理失败请求（滚动保留最近 200 条）。 */
+  recordMcpProxyFailure(record: McpProxyFailureRecord): void {
+    this.mcpProxyFailures.push({
+      ...record,
+      serverId: record.serverId || 'unknown',
+      tool: record.tool ? record.tool.slice(0, 160) : undefined,
+      errorMessage: record.errorMessage
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 300),
+    });
+    if (this.mcpProxyFailures.length > MCP_PROXY_FAILURE_MAX) {
+      this.mcpProxyFailures.splice(
+        0,
+        this.mcpProxyFailures.length - MCP_PROXY_FAILURE_MAX,
+      );
+    }
+  }
+
+  /** 最近 MCP 代理失败明细（最新在前）。 */
+  listMcpProxyFailures(limit = 50): McpProxyFailureRecord[] {
+    const safe = Number.isFinite(limit)
+      ? Math.max(1, Math.min(MCP_PROXY_FAILURE_MAX, Math.floor(limit)))
+      : 50;
+    return this.mcpProxyFailures.slice(-safe).reverse();
+  }
+
   /** 测试辅助：清空全部指标。 */
   reset(): void {
     this.descriptors.clear();
     this.series.clear();
+    this.mcpProxyFailures.length = 0;
   }
 
   /** 转为 Prometheus family 列表（供 ServerMetricsService 每次抓取叠加渲染）。 */

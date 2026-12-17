@@ -48,4 +48,27 @@ describe('MetricsRuntime', () => {
     runtimeMetrics.reset();
     expect(runtimeMetrics.toFamilies()).toEqual([]);
   });
+
+  it('MCP 失败明细：最新在前、滚动保留最近 200 条、reset 清空', () => {
+    runtimeMetrics.reset();
+    for (let i = 0; i < 205; i++) {
+      runtimeMetrics.recordMcpProxyFailure({
+        timestamp: `2026-12-17T00:00:${String(i).padStart(2, '0')}.000Z`,
+        serverId: 'ms_1',
+        method: 'tools/call',
+        tool: 'search',
+        outcome: 'error',
+        errorCode: 'MCP_PROXY_CREDENTIAL_MISSING',
+        errorMessage: `bad   message\n${i}`,
+        durationMs: 2,
+      });
+    }
+    const list = runtimeMetrics.listMcpProxyFailures(500);
+    expect(list).toHaveLength(200);
+    expect(list[0].errorMessage).toBe('bad message 204');
+    expect(list[199].errorMessage).toBe('bad message 5');
+    expect(runtimeMetrics.listMcpProxyFailures(2)).toHaveLength(2);
+    runtimeMetrics.reset();
+    expect(runtimeMetrics.listMcpProxyFailures()).toEqual([]);
+  });
 });
