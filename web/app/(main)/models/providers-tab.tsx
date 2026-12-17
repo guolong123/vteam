@@ -285,6 +285,322 @@ export function ActionButton({
   );
 }
 
+/* ================================ 为已有 Provider 添加模型弹窗（admin 专属） ================================
+ * 解决「一个 Provider 只能有一个模型、换模型必须新建 Provider」的交互问题：
+ * 从展开的 Provider 模型面板直接进入，providerID / providerType / baseUrl 固定沿用该 Provider，
+ * 仅填模型 ID / 名称 → POST /models；凭据继续复用 Provider 级配置，不要求重复填 key。
+ * 后端仍按 providerID+modelID 唯一键校验，冲突时回显 409 错误。 */
+
+export interface AddModelPayload {
+  modelID: string;
+  name: string;
+}
+
+function AddModelModal({
+  open,
+  providerID,
+  providerType,
+  baseUrl,
+  submitting,
+  error,
+  onClose,
+  onSubmit,
+}: {
+  open: boolean;
+  providerID: string;
+  providerType?: string | null;
+  baseUrl?: string | null;
+  submitting: boolean;
+  error: string | null;
+  onClose: () => void;
+  onSubmit: (payload: AddModelPayload) => void;
+}) {
+  const [modelID, setModelID] = useState("");
+  const [name, setName] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    setModelID("");
+    setName("");
+  }, [open, providerID]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  const trimmedModel = modelID.trim();
+  const modelValid =
+    trimmedModel.length > 0 &&
+    trimmedModel.length <= 128 &&
+    MODEL_ID_PATTERN.test(trimmedModel);
+
+  const inputBase: CSSProperties = {
+    width: "100%",
+    boxSizing: "border-box",
+    padding: `${space.md}px ${space.lg}px`,
+    borderRadius: radius.md,
+    border: `1px solid ${neutral[200]}`,
+    backgroundColor: "var(--color-surface)",
+    fontSize: fontSize.md,
+    color: neutral[800],
+    fontFamily: fontFamily.body,
+  };
+  const labelStyle: CSSProperties = {
+    fontSize: fontSize.sm,
+    fontWeight: 500,
+    color: neutral[600],
+  };
+  const hintStyle: CSSProperties = {
+    fontSize: fontSize.xs,
+    color: neutral[500],
+  };
+  const providerTypeLabel =
+    providerType === "local"
+      ? "本地"
+      : providerType === "custom"
+        ? "自定义"
+        : providerType === "cloud"
+          ? "云端"
+          : "云端（默认）";
+
+  return (
+    <div
+      data-testid="provider-model-add-modal"
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 60,
+        display: "flex",
+        alignItems: "flex-start",
+        justifyContent: "center",
+        paddingTop: "9%",
+      }}
+    >
+      <div
+        aria-hidden
+        onClick={onClose}
+        style={{ position: "absolute", inset: 0, backgroundColor: "rgba(15,23,42,.32)" }}
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`为 ${providerID} 添加模型`}
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          position: "relative",
+          width: 460,
+          maxWidth: "calc(100% - 48px)",
+          maxHeight: "calc(100% - 64px)",
+          overflowY: "auto",
+          display: "flex",
+          flexDirection: "column",
+          gap: space.lg,
+          padding: `${space.xl}px`,
+          borderRadius: radius.lg,
+          backgroundColor: "var(--color-surface)",
+          border: `1px solid ${neutral[200]}`,
+          boxShadow: shadow.lg,
+          fontFamily: fontFamily.body,
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            justifyContent: "space-between",
+            gap: space.sm,
+          }}
+        >
+          <div>
+            <div style={{ fontSize: fontSize.xl, fontWeight: 600, color: neutral[900] }}>
+              为 {providerID} 添加模型
+            </div>
+            <div style={{ fontSize: fontSize.sm, color: neutral[500], marginTop: space.xs }}>
+              沿用该 Provider 的类型 / Base URL 与全局凭据，只需填写模型标识与名称
+            </div>
+          </div>
+          <button
+            type="button"
+            data-testid="provider-model-add-modal-cancel"
+            aria-label="关闭添加模型弹窗"
+            onClick={onClose}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: 26,
+              height: 26,
+              flexShrink: 0,
+              borderRadius: "50%",
+              border: "none",
+              cursor: "pointer",
+              backgroundColor: "transparent",
+              color: neutral[500],
+              fontSize: fontSize.lg,
+              lineHeight: 1,
+            }}
+          >
+            ✕
+          </button>
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: space.xs,
+            flexWrap: "wrap",
+            padding: `${space.sm}px ${space.md}px`,
+            borderRadius: radius.md,
+            border: `1px solid ${neutral[200]}`,
+            backgroundColor: neutral[50],
+            fontSize: fontSize.xs,
+            color: neutral[600],
+          }}
+        >
+          <span style={{ fontFamily: fontFamily.mono, fontWeight: 600, color: neutral[800] }}>
+            {providerID}
+          </span>
+          <span
+            style={{
+              padding: "0 7px",
+              borderRadius: radius.pill,
+              border: `1px solid ${neutral[200]}`,
+              backgroundColor: "var(--color-surface)",
+            }}
+          >
+            {providerTypeLabel}
+          </span>
+          {baseUrl && (
+            <span
+              title={baseUrl}
+              style={{
+                fontFamily: fontFamily.mono,
+                color: neutral[500],
+                maxWidth: 260,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {baseUrl}
+            </span>
+          )}
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
+          <span style={labelStyle}>
+            模型 ID <span aria-hidden style={{ color: "var(--color-danger-text)" }}>*</span>
+          </span>
+          <input
+            data-testid="provider-model-add-id-input"
+            autoComplete="off"
+            name="add-model-id"
+            value={modelID}
+            onChange={(e) => setModelID(e.target.value)}
+            disabled={submitting}
+            placeholder="如 qwen4-32b / llama3:8b"
+            style={{ ...inputBase, fontFamily: fontFamily.mono }}
+          />
+          {modelID.length > 0 && !modelValid ? (
+            <span style={{ ...hintStyle, color: "var(--color-danger-text)" }}>
+              需为小写字母/数字开头，可含连字符/下划线/点/冒号
+            </span>
+          ) : (
+            <span style={hintStyle}>最终模型引用为 {providerID}/{trimmedModel || "model-id"}</span>
+          )}
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
+          <span style={labelStyle}>模型名称</span>
+          <input
+            data-testid="provider-model-add-name-input"
+            autoComplete="off"
+            name="add-model-name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            disabled={submitting}
+            placeholder="可选，缺省同模型 ID"
+            style={inputBase}
+          />
+        </div>
+
+        {error && (
+          <div
+            data-testid="provider-model-add-modal-error"
+            role="alert"
+            style={{
+              fontSize: fontSize.sm,
+              color: "var(--color-danger-text)",
+              display: "flex",
+              alignItems: "center",
+              gap: space.xs,
+            }}
+          >
+            <span aria-hidden style={{ fontWeight: 700 }}>!</span>
+            {error}
+          </div>
+        )}
+
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: space.sm }}>
+          <button
+            type="button"
+            data-testid="provider-model-add-modal-cancel"
+            onClick={onClose}
+            disabled={submitting}
+            style={{
+              padding: `${space.sm + 2}px ${space.lg}px`,
+              borderRadius: radius.md,
+              border: `1px solid ${neutral[200]}`,
+              backgroundColor: "var(--color-surface)",
+              color: neutral[600],
+              fontSize: fontSize.md,
+              fontWeight: 500,
+              cursor: "pointer",
+              fontFamily: fontFamily.body,
+            }}
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            data-testid="provider-model-add-modal-save"
+            disabled={submitting || !modelValid}
+            onClick={() =>
+              onSubmit({
+                modelID: trimmedModel,
+                name: name.trim() || trimmedModel,
+              })
+            }
+            style={{
+              padding: `${space.sm + 2}px ${space.lg}px`,
+              borderRadius: radius.md,
+              border: "none",
+              backgroundColor: activeBlue,
+              color: "#FFFFFF",
+              fontSize: fontSize.md,
+              fontWeight: 500,
+              cursor: submitting || !modelValid ? "default" : "pointer",
+              opacity: submitting || !modelValid ? 0.6 : 1,
+              boxShadow: "0 6px 16px color-mix(in srgb, var(--color-primary) 30%, transparent)",
+              fontFamily: fontFamily.body,
+            }}
+          >
+            {submitting ? "保存中…" : "保存模型"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ================================ Provider 下钻模型列表（二级） ================================
  * 选用 agents 页 EffectivePermissionSection 的行内 expand/collapse 模式（而非 skills 页
  * McpServerSection + breadcrumb 下钻），原因：
@@ -299,10 +615,13 @@ export function ActionButton({
 
 function ProviderModels({
   providerID,
+  providerType,
   baseUrl,
   onEditModel,
 }: {
   providerID: string;
+  /** Provider 类型（新增模型时沿用，保持后端 baseUrl 一致性校验通过） */
+  providerType?: string | null;
   /** Provider 的 Base URL（探测 {baseUrl}/models 预填 context；null=无探测能力） */
   baseUrl?: string | null;
   /** admin 专属：打开模型能力配置弹窗（baseUrl 经本回调回传给弹窗探测用） */
@@ -310,6 +629,9 @@ function ProviderModels({
 }) {
   const user = useAuthStore((s) => s.user);
   const isAdmin = canManageCurrentSpace(user);
+  const queryClient = useQueryClient();
+  const [addOpen, setAddOpen] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
   const modelsQuery = useQuery({
     queryKey: ["models", { providerID }],
     queryFn: () =>
@@ -321,91 +643,207 @@ function ProviderModels({
   const models: ApiModel[] = (modelsQuery.data?.items ?? []).filter(
     (m) => m.providerID === providerID
   );
-  const queryClient = useQueryClient();
   /** 选中状态写操作：逐行勾选与本 Provider 全选/全关共用批量端点。 */
   const selectedMutation = useMutation({
     mutationFn: ({ ids, selected }: { ids: string[]; selected: boolean }) =>
       api.patch<{ count: number }>("/models/selected", { ids, selected }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["models"] }),
   });
+  /** 为已有 Provider 添加模型：沿用 providerType/baseUrl，不重复要求凭据 */
+  const addModelMutation = useMutation({
+    mutationFn: (payload: AddModelPayload) =>
+      api.post<ApiModel>("/models", {
+        providerID,
+        modelID: payload.modelID,
+        name: payload.name,
+        ...(providerType ? { providerType } : {}),
+        ...(baseUrl ? { baseUrl } : {}),
+      }),
+    onSuccess: () => {
+      setAddOpen(false);
+      setAddError(null);
+      queryClient.invalidateQueries({ queryKey: ["models"] });
+      queryClient.invalidateQueries({ queryKey: ["model-providers"] });
+    },
+    onError: (err) => {
+      setAddError(
+        isApiError(err)
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : "添加模型失败，请稍后重试"
+      );
+    },
+  });
+  /** 删除模型（物理删除，先确认）：后端口径 DELETE /models/:id */
+  const [deleteTarget, setDeleteTarget] = useState<ApiModel | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const deleteModelMutation = useMutation({
+    mutationFn: (modelId: string) => api.delete<unknown>(`/models/${modelId}`),
+    onSuccess: () => {
+      setDeleteTarget(null);
+      setDeleteError(null);
+      queryClient.invalidateQueries({ queryKey: ["models"] });
+      queryClient.invalidateQueries({ queryKey: ["model-providers"] });
+    },
+    onError: (err) => {
+      setDeleteTarget(null);
+      setDeleteError(
+        isApiError(err)
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : "删除模型失败，请稍后重试"
+      );
+    },
+  });
   const allSelected = models.length > 0 && models.every((m) => m.selected !== false);
 
-  if (modelsQuery.isPending) {
-    return (
-      <div
-        data-testid="provider-models-loading"
-        style={{ fontSize: fontSize.sm, color: neutral[500], padding: `${space.sm}px 0` }}
-      >
-        模型加载中…
-      </div>
-    );
-  }
-  if (modelsQuery.isError) {
-    return (
-      <div
-        data-testid="provider-models-error"
-        role="alert"
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: space.sm,
-          fontSize: fontSize.sm,
-          color: "var(--color-danger-text)",
-          padding: `${space.sm}px 0`,
-        }}
-      >
-        <span style={{ flex: 1, minWidth: 0 }}>加载该 Provider 的模型失败</span>
-        <button
-          type="button"
-          data-testid="provider-models-retry"
-          onClick={() => modelsQuery.refetch()}
-          style={{
-            padding: `${space.xs}px ${space.md}px`,
-            borderRadius: radius.md,
-            border: `1px solid ${neutral[200]}`,
-            backgroundColor: "var(--color-surface)",
-            color: neutral[600],
-            fontSize: fontSize.sm,
-            cursor: "pointer",
-            fontFamily: fontFamily.body,
-          }}
-        >
-          重试
-        </button>
-      </div>
-    );
-  }
-  if (models.length === 0) {
-    return (
-      <div
-        data-testid="provider-models-empty"
-        style={{ fontSize: fontSize.sm, color: neutral[500], padding: `${space.sm}px 0` }}
-      >
-        该 Provider 下暂无模型
-      </div>
-    );
-  }
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
       {isAdmin && (
-        <div style={{ display: "flex", alignItems: "center", gap: space.sm, padding: `${space.xs}px 0` }}>
-          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
-            选中 {models.filter((m) => m.selected !== false).length}/{models.length} · 未选中的模型不进团队/Agent 模型下拉
-          </span>
-          <ActionButton
-            testid="provider-models-select-all"
-            label="全选"
-            onClick={() => selectedMutation.mutate({ ids: models.map((m) => m.id), selected: true })}
-          />
-          <ActionButton
-            testid="provider-models-select-none"
-            label="全关"
-            onClick={() => selectedMutation.mutate({ ids: models.map((m) => m.id), selected: false })}
-          />
-          {allSelected && <span style={{ fontSize: fontSize.xs, color: "var(--color-success-text)" }}>已全选</span>}
+        <div
+          data-testid="provider-model-actions"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: space.sm,
+            flexWrap: "wrap",
+            padding: `${space.xs}px 0`,
+          }}
+        >
+          {models.length > 0 ? (
+            <>
+              <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
+                选中 {models.filter((m) => m.selected !== false).length}/{models.length} · 未选中的模型不进团队/Agent 模型下拉
+              </span>
+              <ActionButton
+                testid="provider-models-select-all"
+                label="全选"
+                onClick={() => selectedMutation.mutate({ ids: models.map((m) => m.id), selected: true })}
+              />
+              <ActionButton
+                testid="provider-models-select-none"
+                label="全关"
+                onClick={() => selectedMutation.mutate({ ids: models.map((m) => m.id), selected: false })}
+              />
+              {allSelected && <span style={{ fontSize: fontSize.xs, color: "var(--color-success-text)" }}>已全选</span>}
+            </>
+          ) : (
+            <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
+              该 Provider 下暂无模型，可直接添加模型（凭据沿用 Provider 级配置）
+            </span>
+          )}
+          <button
+            type="button"
+            data-testid="provider-model-add-button"
+            onClick={() => {
+              setAddError(null);
+              setAddOpen(true);
+            }}
+            style={{
+              marginLeft: "auto",
+              padding: `${space.xs + 1}px ${space.md}px`,
+              borderRadius: radius.md,
+              border: `1px solid color-mix(in srgb, var(--color-primary) 28%, transparent)`,
+              backgroundColor: "var(--color-accent-soft)",
+              color: activeBlue,
+              fontSize: fontSize.xs,
+              fontWeight: 600,
+              cursor: "pointer",
+              fontFamily: fontFamily.body,
+              whiteSpace: "nowrap",
+            }}
+          >
+            ＋ 添加模型
+          </button>
         </div>
       )}
-      {models.map((m) => {
+
+      {deleteError && (
+        <div
+          data-testid="provider-model-delete-error"
+          role="alert"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: space.sm,
+            padding: `${space.xs + 2}px ${space.sm}px`,
+            borderRadius: radius.md,
+            border: "1px solid rgba(239,68,68,0.22)",
+            backgroundColor: "rgba(239,68,68,0.10)",
+            color: "var(--color-danger-text)",
+            fontSize: fontSize.xs,
+          }}
+        >
+          <span style={{ flex: 1, minWidth: 0 }}>{deleteError}</span>
+          <button
+            type="button"
+            aria-label="关闭删除错误提示"
+            onClick={() => setDeleteError(null)}
+            style={{
+              border: "none",
+              background: "transparent",
+              color: "inherit",
+              cursor: "pointer",
+              fontFamily: fontFamily.body,
+              fontSize: fontSize.xs,
+            }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {modelsQuery.isPending ? (
+        <div
+          data-testid="provider-models-loading"
+          style={{ fontSize: fontSize.sm, color: neutral[500], padding: `${space.sm}px 0` }}
+        >
+          模型加载中…
+        </div>
+      ) : modelsQuery.isError ? (
+        <div
+          data-testid="provider-models-error"
+          role="alert"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: space.sm,
+            fontSize: fontSize.sm,
+            color: "var(--color-danger-text)",
+            padding: `${space.sm}px 0`,
+          }}
+        >
+          <span style={{ flex: 1, minWidth: 0 }}>加载该 Provider 的模型失败</span>
+          <button
+            type="button"
+            data-testid="provider-models-retry"
+            onClick={() => modelsQuery.refetch()}
+            style={{
+              padding: `${space.xs}px ${space.md}px`,
+              borderRadius: radius.md,
+              border: `1px solid ${neutral[200]}`,
+              backgroundColor: "var(--color-surface)",
+              color: neutral[600],
+              fontSize: fontSize.sm,
+              cursor: "pointer",
+              fontFamily: fontFamily.body,
+            }}
+          >
+            重试
+          </button>
+        </div>
+      ) : models.length === 0 ? (
+        <div
+          data-testid="provider-models-empty"
+          style={{ fontSize: fontSize.sm, color: neutral[500], padding: `${space.sm}px 0` }}
+        >
+          该 Provider 下暂无模型
+        </div>
+      ) : (
+        <>
+          {models.map((m) => {
         const modelRef = `${m.providerID}/${m.modelID}`;
         return (
           <div
@@ -507,9 +945,54 @@ function ProviderModels({
                 onClick={() => onEditModel(m, baseUrl)}
               />
             )}
+            {isAdmin && (
+              <ActionButton
+                testid="provider-model-delete-button"
+                label="删除"
+                disabled={deleteModelMutation.isPending}
+                onClick={() => {
+                  setDeleteError(null);
+                  setDeleteTarget(m);
+                }}
+              />
+            )}
           </div>
         );
       })}
+        </>
+      )}
+
+      <AddModelModal
+        open={addOpen}
+        providerID={providerID}
+        providerType={providerType}
+        baseUrl={baseUrl}
+        submitting={addModelMutation.isPending}
+        error={addError}
+        onClose={() => {
+          setAddOpen(false);
+          setAddError(null);
+        }}
+        onSubmit={(payload) => addModelMutation.mutate(payload)}
+      />
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        testid="provider-model-delete-confirm"
+        title="删除模型"
+        description={
+          deleteTarget
+            ? `确认删除模型 ${deleteTarget.providerID}/${deleteTarget.modelID}（${deleteTarget.name}）？删除后不可恢复；该 Provider 的凭据仍保留。`
+            : undefined
+        }
+        confirmLabel="确认删除"
+        pendingLabel="删除中…"
+        submitting={deleteModelMutation.isPending}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => {
+          if (deleteTarget) deleteModelMutation.mutate(deleteTarget.id);
+        }}
+      />
     </div>
   );
 }
@@ -3788,9 +4271,9 @@ export default function ProvidersTab() {
                         data-testid="provider-models-panel"
                         data-provider={p.providerID}
                         style={{
-                          padding: `0 ${space.xl}px ${space.lg}px ${space.xl}`,
+                          padding: `${space.md}px ${space.xxl}px ${space.xl}px ${space.xxl}px`,
                           borderRadius: `0 0 ${radius.lg} ${radius.lg}`,
-                          backgroundColor: "var(--color-surface)",
+                          backgroundColor: neutral[50],
                           border: `1px solid ${neutral[200]}`,
                           borderTop: `1px dashed ${neutral[200]}`,
                           boxShadow: shadow.sm,
@@ -3802,7 +4285,7 @@ export default function ProvidersTab() {
                             display: "flex",
                             alignItems: "center",
                             gap: space.sm,
-                            padding: `${space.sm}px 0`,
+                            padding: `${space.xs}px 0 ${space.sm}px`,
                           }}
                         >
                           <span style={{ fontSize: fontSize.xs, fontWeight: 600, color: neutral[500], letterSpacing: "0.03em" }}>
@@ -3824,6 +4307,7 @@ export default function ProvidersTab() {
                         </div>
                         <ProviderModels
                           providerID={p.providerID}
+                          providerType={p.providerType ?? null}
                           baseUrl={p.baseUrl ?? null}
                           onEditModel={(m, b) => {
                             setModelEditError(null);
