@@ -11380,7 +11380,11 @@ describe('PlatformMcpService', () => {
       };
       const watchdogConfig = {
         get: jest.fn((key: string) =>
-          key === 'SILENT_SESSION_WAKE_MS' ? String(wakeMs) : undefined,
+          key === 'SILENT_SESSION_WAKE_MS'
+            ? String(wakeMs)
+            : key === 'WATCHDOG_AUDIT_ONLY'
+              ? 'false'
+              : undefined,
         ),
       };
       const watchdogIngress = {

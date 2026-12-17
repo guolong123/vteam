@@ -372,8 +372,8 @@ describe('workers 协议 DTO（T1 契约基座）', () => {
     });
   });
 
-  it('WORKER_EVENT_TYPES 10 事件点号命名（无下划线变体）', () => {
-    expect(Object.values(WORKER_EVENT_TYPES)).toHaveLength(10);
+  it('WORKER_EVENT_TYPES 11 事件点号命名（无下划线变体）', () => {
+    expect(Object.values(WORKER_EVENT_TYPES)).toHaveLength(11);
     for (const name of Object.values(WORKER_EVENT_TYPES)) {
       expect(name.includes('_')).toBe(false);
     }
@@ -381,6 +381,7 @@ describe('workers 协议 DTO（T1 契约基座）', () => {
     expect(WORKER_EVENT_TYPES.SESSION_QUESTION).toBe('session.question');
     expect(WORKER_EVENT_TYPES.SESSION_PERMISSION).toBe('session.permission');
     expect(WORKER_EVENT_TYPES.SESSION_COMPACT).toBe('session.compact');
+    expect(WORKER_EVENT_TYPES.AUDIT_LOG).toBe('audit.log');
   });
 
   it('worker 协议事件与 server EVENT_TYPES 同名事件值对齐', () => {
