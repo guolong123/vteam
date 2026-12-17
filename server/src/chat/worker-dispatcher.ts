@@ -75,6 +75,8 @@ import {
   MessageDispatcher,
 } from './message-dispatcher';
 import { inferErrorType, isQuotaError } from '../workers/infer-error-type';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { AUDIT_LOG_ACTIONS } from '../audit-logs/audit-logs.constants';
 import {
   hasRenderableContent,
   isStaleToolOnlyContent,
@@ -1957,6 +1959,9 @@ export class WorkerDispatcher
     // 生产装配经 ChatModule（已 import PlatformConfigModule）提供。
     @Optional()
     private readonly platformConfig?: PlatformConfigService,
+    /** 通用审计日志服务（默认审计模式写入 audit_logs；@Optional 兼容既有单测构造）。 */
+    @Optional()
+    private readonly auditLogs?: AuditLogsService,
   ) {
     super();
     const maxBytes = config.get<number>('DOCLIB_MAX_BYTES');
@@ -5911,6 +5916,19 @@ export class WorkerDispatcher
       `agent ${agentId} 事件静默超过 ${this.silentSessionWakeMs / 1000}s 无业务回流事件` +
         `（仅记录审计：不自动唤醒、不判死；worker=${workerId} session=${sessionId}）`,
     );
+    await this.recordWatchdogAudit({
+      action: AUDIT_LOG_ACTIONS.WATCHDOG_SILENT_SESSION,
+      sessionId,
+      summary: `agent ${agentId} 事件静默超过 ${this.silentSessionWakeMs / 1000}s 无业务回流事件（仅记录审计）`,
+      metadata: {
+        sessionId,
+        agentId,
+        workerId,
+        teamMemberId,
+        scope,
+        silentSessionWakeMs: this.silentSessionWakeMs,
+      },
+    });
     this.armSilenceWatchdog({
       scope,
       agentId,
@@ -6310,6 +6328,42 @@ export class WorkerDispatcher
     return this.pendingBySession.has(sessionId);
   }
 
+  /** 看门狗审计落库（best-effort；后台定时器无请求上下文时显式解析会话所属空间）。 */
+  private async recordWatchdogAudit(input: {
+    action: string;
+    sessionId: string;
+    workspaceId?: string;
+    summary: string;
+    metadata: Record<string, unknown>;
+  }): Promise<void> {
+    if (!this.auditLogs) {
+      return;
+    }
+    let workspaceId = input.workspaceId;
+    if (!workspaceId) {
+      try {
+        const row = (await (this.prisma as any).session.findUnique({
+          where: { id: input.sessionId },
+          select: { workspaceId: true },
+        })) as { workspaceId?: string } | null;
+        workspaceId = row?.workspaceId;
+      } catch {
+        workspaceId = undefined;
+      }
+    }
+    await this.auditLogs.recordBestEffort({
+      workspaceId,
+      category: 'session_watchdog',
+      action: input.action,
+      severity: 'warning',
+      actorType: 'system',
+      actorId: 'worker-dispatcher',
+      target: `session:${input.sessionId}`,
+      summary: input.summary,
+      metadata: input.metadata,
+    });
+  }
+
   // ------------------------------------------------------------------
   // 旧行为（WATCHDOG_AUDIT_ONLY=false 回退路径）
   // ------------------------------------------------------------------
@@ -6648,7 +6702,7 @@ export class WorkerDispatcher
     try {
       const row = await this.prisma.session.findUnique({
         where: { id: sessionId },
-        select: { status: true },
+        select: { status: true, workspaceId: true },
       });
       if (!row || row.status !== SESSION_STATUS.running) {
         return;
@@ -6666,6 +6720,16 @@ export class WorkerDispatcher
         `session ${sessionId} 超过 ${this.agentIdleTimeoutMs / 60000}min 无活动` +
           '（仅记录审计：不判死、不中止 worker 会话）',
       );
+      await this.recordWatchdogAudit({
+        action: AUDIT_LOG_ACTIONS.WATCHDOG_IDLE_TIMEOUT,
+        sessionId,
+        workspaceId: (row as { workspaceId?: string }).workspaceId,
+        summary: `session ${sessionId} 超过 ${this.agentIdleTimeoutMs / 60000}min 无活动（仅记录审计）`,
+        metadata: {
+          sessionId,
+          idleTimeoutMs: this.agentIdleTimeoutMs,
+        },
+      });
     } catch (err) {
       void err; // 故意忽略：降级路径，错误原因不改变语义
       this.logger.error(

@@ -83,12 +83,22 @@ export interface EventSignal {
 /** 模型错误处理策略：audit=只记录审计日志、不主动中止（默认）；abort=旧行为（兼容/测试）。 */
 export type WorkerErrorPolicy = 'audit' | 'abort';
 
+/** 审计回调事件（worker 模型错误；ExecServer 包装后经 audit.log 上送 server）。 */
+export interface PromptAwaitAuditEvent {
+  action: string;
+  severity: 'warning' | 'error';
+  summary: string;
+  metadata?: Record<string, unknown>;
+}
+
 export interface AwaitCompletionOptions {
   /**
    * 模型错误处理策略（默认 'audit'）：'audit' 只记录审计日志、不 abort；
    * 'abort' 保留旧的超时/关键词提前中止行为（测试与回退用）。
    */
   errorPolicy?: WorkerErrorPolicy;
+  /** 审计事件回调（audit 模式下与 logger.warn 同步触发；异常不影响主链路）。 */
+  onAudit?: (event: PromptAwaitAuditEvent) => void;
   /**
    * 首字阈值 ms：audit 模式（默认）下只记录 `[prompt-await][audit]` 审计日志一次，
    * 不 abort；abort 模式下时限内无非空 text/reasoning → abort + CompletionTimeoutError。
@@ -928,6 +938,7 @@ export async function awaitCompletion(
 ): Promise<CompletionResult> {
   const {
     errorPolicy = 'audit',
+    onAudit,
     firstTokenTimeoutMs = 0,
     totalTimeoutMs = 0,
     pollMs = 500,
@@ -952,6 +963,14 @@ export async function awaitCompletion(
   let firstTokenSlowAudited = false;
   let totalTimeoutAudited = false;
   let lastMessageErrorAudited: string | null = null;
+  const emitAudit = (event: PromptAwaitAuditEvent): void => {
+    if (!onAudit) return;
+    try {
+      onAudit(event);
+    } catch {
+      // 审计回调失败不影响模型执行主链路
+    }
+  };
   /** T17 去重 + 陈旧隔离：基线（本轮开始前已存在，永不触发）与本轮已检查过的行。
    * 同一行永不重复判定——新追加行才走 onServeError。 */
   const seenServeErrorLines = new Set<string>(options.baselineServeErrorLines ?? []);
@@ -1077,6 +1096,12 @@ export async function awaitCompletion(
         logger?.warn(
           `[prompt-await][audit] 会话 ${sessionID} 检测到模型调用错误（仅记录，不中止）：${messageError}`,
         );
+        emitAudit({
+          action: 'worker.model.info_error',
+          severity: 'error',
+          summary: `模型调用错误：${messageError}`,
+          metadata: { sessionId: sessionID, error: messageError },
+        });
       }
     }
     // T17：serve 日志模型错误。audit 模式只记录审计；abort 模式保留旧提前失败。
@@ -1096,6 +1121,12 @@ export async function awaitCompletion(
           logger?.warn(
             `[prompt-await][audit] 会话 ${sessionID} 检测到 serve 模型错误（仅记录，不中止）：${extracted}`,
           );
+          emitAudit({
+            action: 'worker.model.serve_error',
+            severity: 'error',
+            summary: `serve 模型错误：${extracted}`,
+            metadata: { sessionId: sessionID, error: extracted },
+          });
         }
       }
       if (errorPolicy === 'abort' && serveErrorText !== null) {
@@ -1137,10 +1168,24 @@ export async function awaitCompletion(
       }
       if (!firstTokenSlowAudited) {
         firstTokenSlowAudited = true;
+        const auditReason = describeTimeoutReason(
+          collected,
+          serveErrorText ?? undefined,
+        );
         logger?.warn(
           `[prompt-await][audit] 会话 ${sessionID} 首字超过 ${firstTokenTimeoutMs}ms 无输出（仅记录，不中止；交由 opencode 自行重试/收敛）：` +
-            describeTimeoutReason(collected, serveErrorText ?? undefined),
+            auditReason,
         );
+        emitAudit({
+          action: 'worker.model.first_token_slow',
+          severity: 'warning',
+          summary: `模型首字超过 ${firstTokenTimeoutMs}ms 无输出（仅记录，不中止）`,
+          metadata: {
+            sessionId: sessionID,
+            thresholdMs: firstTokenTimeoutMs,
+            reason: auditReason,
+          },
+        });
       }
     }
     if (totalTimeoutMs > 0 && Date.now() - startedAt >= totalTimeoutMs) {
@@ -1150,10 +1195,24 @@ export async function awaitCompletion(
       }
       if (!totalTimeoutAudited) {
         totalTimeoutAudited = true;
+        const auditReason = describeTimeoutReason(
+          collected,
+          serveErrorText ?? undefined,
+        );
         logger?.warn(
           `[prompt-await][audit] 会话 ${sessionID} 超过执行总时长 ${totalTimeoutMs}ms 仍未完成（仅记录，不中止；交由 opencode 自行收敛）：` +
-            describeTimeoutReason(collected, serveErrorText ?? undefined),
+            auditReason,
         );
+        emitAudit({
+          action: 'worker.model.total_timeout',
+          severity: 'warning',
+          summary: `模型执行超过总时长 ${totalTimeoutMs}ms 仍未完成（仅记录，不中止）`,
+          metadata: {
+            sessionId: sessionID,
+            totalTimeoutMs,
+            reason: auditReason,
+          },
+        });
       }
     }
     await sleep(pollMs);

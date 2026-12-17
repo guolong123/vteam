@@ -23,6 +23,7 @@ export const SYSTEM_NAV_ITEMS: SystemNavItem[] = [
   { key: "roles", label: "角色权限", href: "/system/roles", icon: "roles" },
   { key: "memories", label: "记忆管理", href: "/system/memories", icon: "memories" },
   { key: "feedback", label: "平台反馈", href: "/system/feedback", icon: "feedback" },
+  { key: "audit-logs", label: "审计日志", href: "/system/audit-logs", icon: "audit" },
   { key: "settings", label: "全局设置", href: "/system/settings", icon: "settings" },
 ];
 

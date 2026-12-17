@@ -97,7 +97,7 @@ import {
   trackInstanceStart,
 } from '../instance-tracker';
 import { UNKNOWN_MODEL_KEY, WORKER_EVENT_TYPES } from '../protocol/worker-protocol';
-import type { UpstreamEventIdentity, WorkerEventType } from '../protocol/worker-protocol';
+import type { UpstreamEventIdentity, WorkerAuditPayload, WorkerEventType } from '../protocol/worker-protocol';
 import type {
   CreateSessionRequestPayload,
   SecretCommandRequestPayload,
@@ -293,6 +293,8 @@ export interface ExecServerOptions {
    * abort=旧的超时/关键词提前 abort 行为（兼容/测试）。
    */
   errorPolicy?: WorkerErrorPolicy;
+  /** 审计事件回调（index.ts 接入 EventSender → audit.log 事件上送 server）。 */
+  onAudit?: (event: WorkerAuditPayload) => void;
   /**
    * 执行总时长阈值 ms（透传 awaitCompletion；opt-in，默认 0 = 禁用）。audit 模式只记录
    * 审计日志；abort 模式到期限仍无完成（step-finish）→ abort + 抛「执行总时长超限」。
@@ -718,6 +720,7 @@ export class ExecServer {
   private readonly workerToken: string;
   private readonly firstTokenTimeoutMs: number;
   private readonly errorPolicy: WorkerErrorPolicy;
+  private readonly onAudit?: (event: WorkerAuditPayload) => void;
   private readonly totalTimeoutMs: number;
   private readonly pollMs: number;
   private readonly serveErrorReader: ((sessionID: string) => string[]) | undefined;
@@ -782,6 +785,7 @@ export class ExecServer {
     this.workerToken = options.workerToken ?? '';
     this.firstTokenTimeoutMs = options.firstTokenTimeoutMs ?? 0;
     this.errorPolicy = options.errorPolicy ?? 'audit';
+    this.onAudit = options.onAudit;
     this.totalTimeoutMs = options.totalTimeoutMs ?? 0;
     this.pollMs = options.pollMs ?? 500;
     this.serveErrorReader = options.serveErrorReader;
@@ -3220,6 +3224,27 @@ export class ExecServer {
         },
         {
           errorPolicy: this.errorPolicy,
+          ...(this.onAudit
+            ? {
+                onAudit: (event) => {
+                  this.onAudit?.({
+                    category: 'worker_error',
+                    action: event.action,
+                    severity: event.severity,
+                    target: `session:${sessionID}`,
+                    sessionId: sessionID,
+                    summary: event.summary,
+                    metadata: {
+                      ...(event.metadata ?? {}),
+                      sessionId: sessionID,
+                      ...(ctx.taskId ? { taskId: ctx.taskId } : {}),
+                      ...(ctx.agentId ? { agentId: ctx.agentId } : {}),
+                      ...(ctx.channelId ? { channelId: ctx.channelId } : {}),
+                    },
+                  });
+                },
+              }
+            : {}),
           firstTokenTimeoutMs: this.firstTokenTimeoutMs,
           totalTimeoutMs: this.totalTimeoutMs,
           pollMs: this.pollMs,

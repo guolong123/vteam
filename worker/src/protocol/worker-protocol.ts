@@ -27,9 +27,22 @@ export const WORKER_EVENT_TYPES = {
   SESSION_PERMISSION: 'session.permission',
   /** 会话上下文压缩开始/完成（用户可见系统消息 + 可审计日志）。 */
   SESSION_COMPACT: 'session.compact',
+  /** 审计日志事件（worker 模型错误审计；server 落 audit_logs 表） */
+  AUDIT_LOG: 'audit.log',
 } as const;
 
 export type WorkerEventType = (typeof WORKER_EVENT_TYPES)[keyof typeof WORKER_EVENT_TYPES];
+
+/** audit.log 事件负载（与 server AuditLogsService 入参对齐；扩展上下文放 metadata）。 */
+export interface WorkerAuditPayload {
+  category: string;
+  action: string;
+  severity: 'info' | 'warning' | 'error' | 'critical';
+  target: string;
+  sessionId?: string;
+  summary: string;
+  metadata?: Record<string, unknown>;
+}
 
 /** 心跳健康状态（与 server HeartbeatWorkerDto.health 对齐）。 */
 export type WorkerHealth = 'ok' | 'degraded';

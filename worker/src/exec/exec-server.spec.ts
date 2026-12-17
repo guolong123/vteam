@@ -4783,6 +4783,7 @@ describe('ExecServer：audit 错误策略（默认只记审计日志，不主动
     });
     const { sender, sent } = createSender();
     const warn = jest.fn();
+    const onAudit = jest.fn();
     const logger = { info: () => undefined, warn, error: () => undefined };
     const exec = new ExecServer({
       port: 0,
@@ -4791,6 +4792,7 @@ describe('ExecServer：audit 错误策略（默认只记审计日志，不主动
       firstTokenTimeoutMs: 30,
       pollMs: 5,
       logger,
+      onAudit,
     });
     const bound = await exec.start();
     try {
@@ -4806,6 +4808,20 @@ describe('ExecServer：audit 错误策略（默认只记审计日志，不主动
         .filter((s) => s.includes('[prompt-await][audit]') && s.includes('首字超过'));
       expect(auditLogs).toHaveLength(1);
       expect(auditLogs[0]).toContain('仅记录，不中止');
+      expect(onAudit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          category: 'worker_error',
+          action: 'worker.model.first_token_slow',
+          severity: 'warning',
+          target: 'session:ses_1',
+          sessionId: 'ses_1',
+          summary: expect.stringContaining('首字超过'),
+          metadata: expect.objectContaining({
+            sessionId: 'ses_1',
+            thresholdMs: 30,
+          }),
+        }),
+      );
     } finally {
       await exec.stop();
     }

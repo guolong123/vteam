@@ -6,6 +6,7 @@ import { PlatformConfigModule } from '../platform-config/platform-config.module'
 import { RealtimeModule } from '../realtime/realtime.module';
 import { TimersModule } from '../timers/timers.module';
 import { WorkersModule } from '../workers/workers.module';
+import { AuditLogsModule } from '../audit-logs/audit-logs.module';
 import { ChatController } from './chat.controller';
 import { HooksController } from './hooks.controller';
 import { ChatService } from './chat.service';
@@ -44,6 +45,7 @@ import { WorkerDispatcher } from './worker-dispatcher';
     TimersModule,
     ExecutionPoliciesModule,
     PlatformConfigModule,
+    AuditLogsModule,
   ],
   controllers: [ChatController, HooksController],
   providers: [

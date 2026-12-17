@@ -6637,6 +6637,10 @@ describe('WorkerDispatcher', () => {
       prisma.chatChannel.findFirst.mockResolvedValue({ id: request.channelId });
       const d = createDispatcher();
       d.watchdogAuditOnly = true;
+      const auditLogsMock = {
+        recordBestEffort: jest.fn().mockResolvedValue(undefined),
+      };
+      (d as any).auditLogs = auditLogsMock;
       const errors: unknown[] = [];
       d.onError((e) => errors.push(e));
       const wakeSpy = jest
@@ -6664,6 +6668,16 @@ describe('WorkerDispatcher', () => {
         .filter((s) => s.includes('仅记录审计'));
       expect(auditLogs.length).toBeGreaterThanOrEqual(1);
       expect(auditLogs[0]).toContain('不自动唤醒、不判死');
+      expect(auditLogsMock.recordBestEffort).toHaveBeenCalledWith(
+        expect.objectContaining({
+          category: 'session_watchdog',
+          action: 'watchdog.silent_session',
+          severity: 'warning',
+          actorType: 'system',
+          actorId: 'worker-dispatcher',
+          target: 'session:s_0000000001',
+        }),
+      );
       jest.useRealTimers();
     });
 

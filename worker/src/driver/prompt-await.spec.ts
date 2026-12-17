@@ -2361,3 +2361,44 @@ describe('audit 策略（默认：只记录审计日志，不主动中止）', (
     expect(auditLogs[0]).toContain('仅记录，不中止');
   });
 });
+
+describe('audit 回调（onAudit）', () => {
+  it('首字慢 + info.error 均触发审计回调（只记录不中止），且不再 abort', async () => {
+    const { driver, getMessages, abort } = mockDriver();
+    const onAudit = jest.fn();
+    let calls = 0;
+    getMessages.mockImplementation(async () => {
+      calls += 1;
+      if (calls <= 8) return [asstMsg('a1', [{ id: 'p1', type: 'step-start' }])];
+      if (calls === 9) {
+        return [
+          asstErrMsg('a1', {
+            name: 'APIError',
+            data: { message: 'Rate limit exceeded.', statusCode: 429 },
+          }),
+        ];
+      }
+      return [asstMsg('a2', [textPart('ok', 100), stepFinishPart()])];
+    });
+
+    const result = await awaitCompletionRaw(driver, 'ses_audit_cb', {
+      errorPolicy: 'audit',
+      firstTokenTimeoutMs: 20,
+      pollMs: 5,
+      onAudit,
+    });
+    expect(result.text).toBe('ok');
+    expect(abort).not.toHaveBeenCalled();
+    const actions = onAudit.mock.calls.map((c) => (c[0] as { action: string }).action);
+    expect(actions).toContain('worker.model.first_token_slow');
+    expect(actions).toContain('worker.model.info_error');
+    const first = onAudit.mock.calls.find(
+      (c) => (c[0] as { action: string }).action === 'worker.model.first_token_slow',
+    )?.[0] as { severity: string; summary: string; metadata?: Record<string, unknown> };
+    expect(first.severity).toBe('warning');
+    expect(first.summary).toContain('首字超过');
+    expect(first.metadata).toEqual(
+      expect.objectContaining({ sessionId: 'ses_audit_cb', thresholdMs: 20 }),
+    );
+  });
+});

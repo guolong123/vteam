@@ -141,6 +141,7 @@ model Workspace {
   externalUsers              ExternalUser[]
   modelUsages                ModelUsage[]
   workerMetricSamples        WorkerMetricSample[]
+  auditLogs                  AuditLog[]
 
   @@index([ownerUserId], map: "idx_workspaces_owner")
   @@index([isSystem], map: "idx_workspaces_is_system")
@@ -1950,4 +1951,38 @@ model Feedback {
   @@index([dedupeKey, status], map: "idx_feedback_dedupe")
   @@index([taskId], map: "idx_feedback_task")
   @@map("feedbacks")
+}
+
+/// 平台审计日志（通用留痕；错误审计与后续用户操作共用）。
+/// - 扩展点：`metadata` Json 承载任意结构化上下文；`category` / `action` 采用点号/蛇形命名。
+/// - 租户隔离：登记在 TENANT_PRIVATE_MODELS，按 workspaceId 隔离读写。
+model AuditLog {
+  id          String   @id // aud_ 前缀，IdGeneratorService 生成
+  workspaceId String   @default("ws_default") @map("workspace_id")
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// 操作者类型：user | agent | worker | system
+  actorType   String   @map("actor_type") @db.VarChar(24)
+  /// 操作者 id（用户 u_ / Agent a_ / Worker w_ / system 组件名）
+  actorId     String   @map("actor_id") @db.VarChar(191)
+  /// 动作编码，扩展性主键：worker.model.first_token_slow / watchdog.silent_session / user.role.update
+  action      String   @db.VarChar(128)
+  /// 归属大类：worker_error | session_watchdog | user_operation | security | system
+  category    String   @db.VarChar(32)
+  /// 级别：info | warning | error | critical
+  severity    String   @default("info") @db.VarChar(16)
+  /// 操作对象（资源类型 + id，如 session:s_xxx / user:u_xxx / model:md_xxx）
+  target      String   @db.VarChar(255)
+  /// 人类可读摘要（列表主文案）
+  summary     String   @db.VarChar(1024)
+  /// 扩展结构化上下文（具体错误、参数、请求摘要等；不得写入密钥明文）
+  metadata    Json?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([workspaceId, createdAt], map: "idx_audit_logs_workspace_time")
+  @@index([category, createdAt], map: "idx_audit_logs_category_time")
+  @@index([severity, createdAt], map: "idx_audit_logs_severity_time")
+  @@index([action, createdAt], map: "idx_audit_logs_action_time")
+  @@index([actorType, actorId, createdAt], map: "idx_audit_logs_actor_time")
+  @@index([target], map: "idx_audit_logs_target")
+  @@map("audit_logs")
 }
