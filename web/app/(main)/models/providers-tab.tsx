@@ -270,16 +270,24 @@ export function ActionButton({
   onClick,
   disabled,
   primary,
+  title,
 }: {
   testid: string;
   label: string;
   onClick: () => void;
   disabled?: boolean;
   primary?: boolean;
+  title?: string;
 }) {
   // 统一到 RowAction（视觉优化清单 AES-01）：Provider 行操作不再用胶囊
   return (
-    <RowAction testid={testid} onClick={onClick} disabled={disabled} tone={primary ? "accent" : "default"}>
+    <RowAction
+      testid={testid}
+      onClick={onClick}
+      disabled={disabled}
+      title={title}
+      tone={primary ? "accent" : "default"}
+    >
       {label}
     </RowAction>
   );
@@ -698,6 +706,9 @@ function ProviderModels({
     },
   });
   const allSelected = models.length > 0 && models.every((m) => m.selected !== false);
+  /** 仅本地/自定义 Provider 的模型允许物理删除；云端/在线 Provider（如 opencode）
+   *  的模型由 worker 实时上报，删除后会被 sync 重新写回，禁用删除入口。 */
+  const canDeleteModels = providerType === "local" || providerType === "custom";
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
@@ -949,8 +960,14 @@ function ProviderModels({
               <ActionButton
                 testid="provider-model-delete-button"
                 label="删除"
-                disabled={deleteModelMutation.isPending}
+                disabled={!canDeleteModels || deleteModelMutation.isPending}
+                title={
+                  !canDeleteModels
+                    ? "云端 / 在线 Provider 的模型由上游同步，删除后会被重新同步回来；可改用取消选中或停用"
+                    : undefined
+                }
                 onClick={() => {
+                  if (!canDeleteModels) return;
                   setDeleteError(null);
                   setDeleteTarget(m);
                 }}
