@@ -2605,7 +2605,7 @@ export class ChatService {
           select: { currentTaskId: true },
         });
         if (curTeam?.currentTaskId) {
-          task = await (this.prisma as any).task.findUnique({
+          const pointerTask = await (this.prisma as any).task.findUnique({
             where: { id: curTeam.currentTaskId },
             select: {
               id: true,
@@ -2613,12 +2613,25 @@ export class ChatService {
               teamId: true,
             },
           });
+          // currentTaskId 可能是早已 completed/archived 的历史指针（并行任务/未手工切换时）。
+          // 终态任务不再承接新群聊消息，否则会把当前对话错误分区到旧任务并插入旧任务分隔。
+          if (
+            pointerTask &&
+            NON_TERMINAL_TASK_STATUSES.includes(
+              pointerTask.status as (typeof NON_TERMINAL_TASK_STATUSES)[number],
+            )
+          ) {
+            task = pointerTask;
+          }
         }
         if (!task) {
-          // F-B：fallback 跳过 archived，最新为归档时不再用归档任务占位；
-          // 无可用任务则走下方团队直聊合成上下文（createMessage 同步降级）。
+          // fallback 只取非终态任务（最新创建优先）；全为终态/归档时走下方团队直聊
+          // 合成上下文，不留旧 completed 任务占位，也不触发旧任务分隔。
           task = await (this.prisma as any).task.findFirst({
-            where: { teamId, status: { not: TASK_STATUS.archived } },
+            where: {
+              teamId,
+              status: { in: [...NON_TERMINAL_TASK_STATUSES] },
+            },
             orderBy: { createdAt: 'desc' },
             select: {
               id: true,
