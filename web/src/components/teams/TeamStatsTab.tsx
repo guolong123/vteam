@@ -10,8 +10,8 @@
  *   前端因此可以把卡片、表尾合计、Top 条三处数字对到同一口径上（同一份 teamTotal/members 派生）。
  * - **全员可见，无 admin 门**：服务端成员门在 service（非成员且非平台管理员 → 403），
  *   本组件不做任何权限判断，只用 isApiError 把 403 呈现出来（对齐 memories 的错误面写法）。
- * - **纯累计口径**：服务端不提供时间序列与分页，本组件同样**不做分页、不做区间筛选**
- *   （成员数量级小，一次全量）。
+ * - **时间范围**：支持全部 / 1天 / 1周 / 1月（服务端按 model_usages.created_at 滚动窗口过滤）；
+ *   不做时间序列与分页（成员数量级小，一次全量）。
  *
  * 三层汇总（全由 teamTotal / members[] 前端派生，不额外发请求）：
  *   ① 顶部四指标卡：Token 总数 / 输入·输出 / 缓存读·写（附命中率）/ 总费用；
@@ -34,8 +34,10 @@ import { useMemo, useState, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { isApiError } from "@/lib/errors";
 import {
+  STATS_RANGE_OPTIONS,
   statsApi,
   statsQueryKey,
+  type StatsRange,
   type TeamStatsResponse,
   type UsageTotals,
 } from "@/src/api/stats";
@@ -59,6 +61,13 @@ const baseFont: CSSProperties = { fontFamily: fontFamily.body };
 
 /** 透视维度：按成员（默认）/ 按模型。 */
 type Dimension = "member" | "model";
+
+const RANGE_HINT: Record<StatsRange, string> = {
+  all: "统计自用量开始累积起算（不回填历史）",
+  "1d": "统计最近 1 天（24 小时）的用量与费用",
+  "7d": "统计最近 1 周（7 天）的用量与费用",
+  "30d": "统计最近 1 月（30 天）的用量与费用",
+};
 
 /** 迷你分布条最多列出的条目数（Top3 条之后仍需一眼看到长尾，占位过密反而失真）。 */
 const MINI_BAR_LIMIT = 6;
@@ -298,13 +307,14 @@ export interface TeamStatsTabProps {
 export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
   /* ---------- 状态 ---------- */
   const [dimension, setDimension] = useState<Dimension>("member");
+  const [range, setRange] = useState<StatsRange>("all");
   /** 已展开的主行 key 集合（切维度不清空：两维度 key 空间不相交，互不污染）。 */
   const [expandedKeys, setExpandedKeys] = useState<string[]>([]);
 
   /* ---------- 数据查询（进入 tab 即查；不做轮询，仅手动刷新） ---------- */
   const query = useQuery({
-    queryKey: statsQueryKey(teamId),
-    queryFn: () => statsApi.summary(teamId),
+    queryKey: statsQueryKey(teamId, range),
+    queryFn: () => statsApi.summary(teamId, range),
     enabled: !!teamId,
   });
 
@@ -475,6 +485,42 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
             {query.isFetching ? "刷新中…" : "刷新"}
           </button>
         </div>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 6,
+          }}
+        >
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              fontSize: 10.5,
+              color: neutral[500],
+              flexShrink: 0,
+            }}
+          >
+            <PanelIcon name="calendar" size={11} />
+            时间范围
+          </span>
+          <SegmentedTabs
+            items={STATS_RANGE_OPTIONS.map((opt) => ({
+              key: opt.key,
+              label: opt.label,
+            }))}
+            active={range}
+            onChange={(key) => {
+              const next = STATS_RANGE_OPTIONS.find((o) => o.key === key);
+              if (next) setRange(next.key);
+            }}
+            testId="team-stats-range"
+            optionTestId="team-stats-range-tab"
+            style={{ padding: 3, maxWidth: "100%", overflowX: "auto" }}
+          />
+        </div>
       </PanelCard>
 
       {teamName && (
@@ -491,8 +537,7 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
           <span style={{ display: "inline-flex", marginTop: 1 }}>
             <PanelIcon name="info" size={12} />
           </span>
-          「{teamName}」的 Token
-          用量与费用累计：统计自用量开始累积起算（不回填历史）。
+          「{teamName}」的 Token 用量与费用：{RANGE_HINT[range]}。
         </div>
       )}
 
@@ -523,8 +568,16 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
 
       {isEmpty && (
         <EmptyState
-          title="暂无用量数据——新调用产生后自动统计"
-          description="用量自统计上线后开始累计，不回填历史调用；团队成员产生新的调用后，点「刷新」即可看到分布。"
+          title={
+            range === "all"
+              ? "暂无用量数据——新调用产生后自动统计"
+              : "所选时间范围内暂无用量数据"
+          }
+          description={
+            range === "all"
+              ? "用量自统计上线后开始累计，不回填历史调用；团队成员产生新的调用后，点「刷新」即可看到分布。"
+              : `当前范围为「${STATS_RANGE_OPTIONS.find((o) => o.key === range)?.label ?? range}」，可切换到更长时间范围或点击「刷新」重试。`
+          }
           style={{ padding: `${space.lg}px` }}
         />
       )}

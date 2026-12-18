@@ -144,6 +144,19 @@ describe('UsageController', () => {
         }),
       );
     });
+
+  it('?range= 透传为 createdAt 时间范围过滤', async () => {
+    await controller.getTeamUsage(
+      'tm_1',
+      { id: 'u_member' } as never,
+      undefined,
+      '7d',
+    );
+
+    const call = prisma.modelUsage.groupBy.mock.calls.at(-1)?.[0];
+    expect(call.where.teamId).toBe('tm_1');
+    expect(call.where.createdAt?.gte).toBeInstanceOf(Date);
+  });
   });
 
   describe('成员过滤 403（跨团队 / 无归属）', () => {

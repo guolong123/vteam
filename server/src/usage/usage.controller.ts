@@ -35,11 +35,12 @@ export class UsageController {
 
   /**
    * 团队用量聚合（成员 × 模型 + 团队合计，一次算好三层）。
-   * GET /api/v1/teams/:teamId/usage[?model=providerID/modelID]
+   * GET /api/v1/teams/:teamId/usage[?model=providerID/modelID&range=1d|7d|30d|all]
    *   → 200 {members: [{teamMemberId, agentName, roleName, totalTokens, inputTokens,
    *      outputTokens, cacheReadTokens, cacheWriteTokens, cost, models: [{model, …同 6 字段}]}],
    *      teamTotal: {totalTokens, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, cost}}。
-   * `?model=` 精确匹配（缺省/空串 = 不过滤）；空团队返回 `{members: [], teamTotal: 全 0}`。
+   * `?model=` 精确匹配（缺省/空串 = 不过滤）；`?range=` 时间范围（1d/7d/30d/all）；
+   * 空团队返回 `{members: [], teamTotal: 全 0}`。
    * 非团队成员且非平台管理员 → 403 PERMISSION_TEAM_NOT_MEMBER。
    */
   @Get('teams/:teamId/usage')
@@ -52,12 +53,20 @@ export class UsageController {
     required: false,
     description: '模型精确过滤（providerID/modelID；缺省/空串 = 不过滤）',
   })
+  @ApiQuery({
+    name: 'range',
+    required: false,
+    enum: ['1d', '7d', '30d', 'all'],
+    description:
+      '时间范围：1d=最近1天 / 7d=最近1周 / 30d=最近1月 / all=全部累计（缺省）',
+  })
   getTeamUsage(
     @Param('teamId') teamId: string,
     @CurrentUser() user: AuthenticatedUser,
     @Query('model') model?: string,
+    @Query('range') range?: string,
   ): Promise<TeamUsageResponse> {
     const viewer: UsageViewer = { id: user.id };
-    return this.usageService.getTeamUsage(teamId, viewer, model);
+    return this.usageService.getTeamUsage(teamId, viewer, model, range);
   }
 }
