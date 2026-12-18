@@ -154,9 +154,16 @@ describe('占位版本串不参与版本比对', () => {
     }
   });
 
-  it('占位串 vs 真实发布时间戳 → 不报可更新（没有可比基准）', () => {
-    expect(computeUpdateAvailable('manual-20261121', 'v1.6.26')).toBe(false);
+  it('manual-* 旧包 vs 真实发布版本 → 报可更新；其它占位串仍不报', () => {
+    // 旧手工/未注入 CODE_VERSION 的打包会写 manual-<date>；期望版本是真实发布版本时
+    // 必须给出更新入口，否则旧节点在 UI 上永久静默（用户反馈「worker 没有更新提示」）。
+    expect(computeUpdateAvailable('manual-20261121', 'v1.6.26')).toBe(true);
+    // 真正没有可比基准的占位串仍不报可更新
     expect(computeUpdateAvailable('local-compose', 'v1.6.26')).toBe(false);
+    expect(computeUpdateAvailable('dev', 'v1.6.26')).toBe(false);
+    expect(computeUpdateAvailable('container-unstamped', 'v1.6.26')).toBe(false);
+    // 期望版本本身是占位串时 manual-* 仍不报（保留 2026-11-21 防回归口径）
+    expect(computeUpdateAvailable('manual-20261121', 'local-compose')).toBe(false);
   });
 
   it('真实发布版本之间仍然正常比对（修复不能把功能一起关掉）', () => {

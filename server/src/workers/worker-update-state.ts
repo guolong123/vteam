@@ -131,14 +131,25 @@ export function isCodeVersionAligned(
 
 /**
  * GET /workers 出参 `updateAvailable`：是否值得按【更新】。
- * 两侧都可比对且不相等才为 true——`dev`/缺期望版本（未配置 CODE_VERSION 的部署）
- * 一律 false：那里没有「更新到哪个版本」的答案，凭空说「可更新」就是撒谎。
+ *
+ * - 期望版本必须是真实可比的发布版本（`dev`/`local-compose`/`manual-*` 等占位串 → false，
+ *   没有「更新到哪个版本」的答案时不凭空报可更新）；
+ * - 两侧都是可比版本且不相等 → true；
+ * - worker 上报 `manual-*`（早期手工打包/安装写的非发布戳）而期望版本是真实发布版本
+ *   → true：该节点确实跑着无法与发布版本对齐的旧包，必须给出更新入口；
+ *   更新后新发布包的 `dist/version.js` 会写成真实发布版本，自动收敛为已对齐。
+ *   若期望版本也是占位串（如 compose 的 local-compose）则仍为 false，保留 2026-11-21
+ *   「升完仍永久待更新」的防回归口径。
  */
 export function computeUpdateAvailable(
   codeVersion: string | null | undefined,
   expectedVersion: string | null | undefined,
 ): boolean {
-  if (!isComparableCodeVersion(codeVersion)) return false;
   if (!isComparableCodeVersion(expectedVersion)) return false;
-  return codeVersion.trim() !== expectedVersion.trim();
+  if (isComparableCodeVersion(codeVersion)) {
+    return codeVersion.trim() !== expectedVersion.trim();
+  }
+  return (
+    typeof codeVersion === 'string' && /^manual-/i.test(codeVersion.trim())
+  );
 }
