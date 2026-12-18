@@ -69,6 +69,7 @@ const KEY_LOOKUP: Record<string, string> = {
 
 /** 非导航页（无 Dock key）的标题兜底：全路径 → 页面标题 */
 const EXTRA_PAGE_TITLE: Record<string, { title: string; subtitle: string }> = {
+  "/tasks": { title: "历史任务", subtitle: "全部可见团队的历史任务 · 支持按团队筛选" },
   "/tasks/new": { title: "创建任务", subtitle: "提交需求，组建虚拟 AI 团队" },
   "/workers/[id]": { title: "Worker 详情", subtitle: "查看节点能力与运行状态" },
 };

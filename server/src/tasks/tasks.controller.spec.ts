@@ -38,6 +38,8 @@ describe('TasksController', () => {
   };
   let prisma: {
     teamUserMember: { findUnique: jest.Mock; findMany: jest.Mock };
+    team: { findMany: jest.Mock };
+    user: { findUnique: jest.Mock };
   };
 
   beforeEach(async () => {
@@ -55,6 +57,12 @@ describe('TasksController', () => {
     };
     prisma = {
       teamUserMember: { findUnique: jest.fn(), findMany: jest.fn() },
+      team: { findMany: jest.fn().mockResolvedValue([]) },
+      user: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ enabled: true, role: { permissions: {} } }),
+      },
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -167,6 +175,30 @@ describe('TasksController', () => {
       expect(service.findAll).not.toHaveBeenCalled();
     });
 
+    it('GET tasks?teamId= 平台管理员非成员也可查看（与团队列表可见性一致）', async () => {
+      prisma.teamUserMember.findUnique.mockResolvedValue(null);
+      prisma.user.findUnique.mockResolvedValue({
+        enabled: true,
+        role: { permissions: { all: true } },
+      });
+      service.findAll.mockResolvedValue({
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 20,
+      });
+      await controller.findAll(
+        { id: 'u_admin', username: 'admin', roleId: 'r_admin' },
+        { page: 1, pageSize: 20 },
+        'tm_other',
+      );
+      expect(service.findAll).toHaveBeenCalledWith({
+        page: 1,
+        pageSize: 20,
+        teamId: 'tm_other',
+      });
+    });
+
     it('GET tasks 无 teamId 按可见团队聚合分页（createdAt desc）', async () => {
       prisma.teamUserMember.findMany.mockResolvedValue([
         { teamId: 'tm_1' },
@@ -182,6 +214,11 @@ describe('TasksController', () => {
         pageSize: 100,
       }));
 
+      prisma.user.findUnique.mockResolvedValue({
+        enabled: true,
+        role: { permissions: { all: true } },
+      });
+      prisma.team.findMany.mockResolvedValue([{ id: 'tm_1' }, { id: 'tm_2' }]);
       const out = (await controller.findAll(
         { id: 'u_admin', username: 'admin', roleId: 'r_admin' },
         { page: 1, pageSize: 20 },

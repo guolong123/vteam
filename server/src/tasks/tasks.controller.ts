@@ -36,6 +36,7 @@ import { BlockTaskDto } from './dto/block-task.dto';
 import { UpdateTaskDto } from './dto/update-task.dto';
 import { UpdateTaskTeamDto } from './dto/update-team.dto';
 import { UpdateInstanceDto } from './dto/update-instance.dto';
+import { isPlatformAdminByUserId } from '../users/admin-permission';
 import { TasksService } from './tasks.service';
 
 /**
@@ -83,29 +84,43 @@ export class TasksController {
     @Query() query: QueryTasksDto,
     @Query('teamId') teamId?: string,
   ) {
+    const isAdmin = await isPlatformAdminByUserId(this.prisma as any, user.id);
     if (typeof teamId === 'string' && teamId.length > 0) {
-      const member = await (this.prisma as any).teamUserMember.findUnique({
-        where: { teamId_userId: { teamId, userId: user.id } },
-      });
-      if (!member) {
-        throw new ForbiddenException({
-          code: TEAM_MEMBERSHIP_ERRORS.NOT_MEMBER,
-          message: '您不是该团队成员',
+      if (!isAdmin) {
+        const member = await (this.prisma as any).teamUserMember.findUnique({
+          where: { teamId_userId: { teamId, userId: user.id } },
         });
+        if (!member) {
+          throw new ForbiddenException({
+            code: TEAM_MEMBERSHIP_ERRORS.NOT_MEMBER,
+            message: '您不是该团队成员',
+          });
+        }
       }
       return this.tasksService.findAll({ ...query, teamId });
     }
-    const memberships = await (this.prisma as any).teamUserMember.findMany({
-      where: { userId: user.id },
-      select: { teamId: true },
-    });
-    const teamIds = [
-      ...new Set(
-        ((memberships as { teamId?: unknown }[]) ?? [])
-          .map((m) => m.teamId)
-          .filter((t): t is string => typeof t === 'string' && t.length > 0),
-      ),
-    ];
+    let teamIds: string[];
+    if (isAdmin) {
+      // 与 GET /teams 可见性口径一致：平台管理员可见当前空间全部团队。
+      const teams = await (this.prisma as any).team.findMany({
+        select: { id: true },
+      });
+      teamIds = ((teams as { id?: unknown }[]) ?? [])
+        .map((t) => t.id)
+        .filter((t): t is string => typeof t === 'string' && t.length > 0);
+    } else {
+      const memberships = await (this.prisma as any).teamUserMember.findMany({
+        where: { userId: user.id },
+        select: { teamId: true },
+      });
+      teamIds = [
+        ...new Set(
+          ((memberships as { teamId?: unknown }[]) ?? [])
+            .map((m) => m.teamId)
+            .filter((t): t is string => typeof t === 'string' && t.length > 0),
+        ),
+      ];
+    }
     const page = normalizePage(query.page);
     const pageSize = normalizePageSize(query.pageSize);
     if (teamIds.length === 0) {

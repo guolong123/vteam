@@ -4045,7 +4045,7 @@ export function TeamSessionView({
                       router.push(
                         panelTask?.id
                           ? `/issues?teamId=${teamId}&taskId=${panelTask.id}`
-                          : `/teams/${teamId}/tasks`,
+                          : `/tasks?teamId=${teamId}`,
                       )
                     }
                     onToggleManagedMode={(v: boolean) => {

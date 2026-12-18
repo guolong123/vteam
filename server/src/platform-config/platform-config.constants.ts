@@ -22,6 +22,8 @@ export interface PlatformConfigSpec {
   defaultValue: string;
   /** 人可读说明（界面展示）。 */
   description: string;
+  /** 数字类型的最小值（缺省 0）。 */
+  minValue?: number;
 }
 
 /**
@@ -61,9 +63,43 @@ export const SESSION_COMPACT_CONFIG_SPECS: readonly PlatformConfigSpec[] = [
   },
 ] as const;
 
+/** 任务自动归档配置键（系统设置 → 任务自动归档）。 */
+export const TASK_AUTO_ARCHIVE_KEYS = {
+  enabled: 'TASK_AUTO_ARCHIVE_ENABLED',
+  afterDays: 'TASK_AUTO_ARCHIVE_AFTER_DAYS',
+} as const;
+
+/**
+ * 任务自动归档：
+ * - 开关打开后，仅对 status=completed 且 completedAt 早于「当前时间 - afterDays 天」的任务执行自动归档；
+ * - 计时起点为任务完成时间（completedAt，验收通过时写入），不是创建/开始时间；
+ * - `afterDays` 至少 1 天，避免误配置成立即归档。
+ */
+export const TASK_AUTO_ARCHIVE_CONFIG_SPECS: readonly PlatformConfigSpec[] = [
+  {
+    key: TASK_AUTO_ARCHIVE_KEYS.enabled,
+    valueType: 'bool',
+    defaultValue: 'false',
+    description: '任务自动归档开关：打开后，已完成任务超过设置天数自动归档',
+  },
+  {
+    key: TASK_AUTO_ARCHIVE_KEYS.afterDays,
+    valueType: 'number',
+    defaultValue: '7',
+    minValue: 1,
+    description: '任务验收完成后超过该天数自动归档（从完成时间开始计时）',
+  },
+] as const;
+
+/** 全部平台配置规格（按系统设置页展示顺序）。 */
+export const ALL_PLATFORM_CONFIG_SPECS: readonly PlatformConfigSpec[] = [
+  ...SESSION_COMPACT_CONFIG_SPECS,
+  ...TASK_AUTO_ARCHIVE_CONFIG_SPECS,
+] as const;
+
 /** 按键取规格；未知键返回 undefined。 */
 export function findPlatformConfigSpec(
   key: string,
 ): PlatformConfigSpec | undefined {
-  return SESSION_COMPACT_CONFIG_SPECS.find((s) => s.key === key);
+  return ALL_PLATFORM_CONFIG_SPECS.find((s) => s.key === key);
 }

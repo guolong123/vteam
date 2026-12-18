@@ -1758,7 +1758,7 @@ function TeamSubTabs({
               <button
                 type="button"
                 onClick={() =>
-                  (window.location.href = `/teams/${team?.id ?? ""}/tasks`)
+                  (window.location.href = `/tasks?teamId=${team?.id ?? ""}`)
                 }
                 style={{
                   display: "inline-flex",
