@@ -11,7 +11,7 @@
  *   留到下一步接入，当前 5s 轮询兜底。
  * - 路由：/chat?c=group:<teamId> | dm:<memberId>；URL 驱动选中态，可刷新/分享。
  */
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -2923,6 +2923,154 @@ function GroupContextPanel({
   );
 }
 
+type PanelIconName =
+  | "chat"
+  | "server"
+  | "cpu"
+  | "gauge"
+  | "percent"
+  | "layers"
+  | "message"
+  | "user"
+  | "bot"
+  | "database"
+  | "arrowDown"
+  | "arrowUp"
+  | "sparkles"
+  | "save"
+  | "dollar"
+  | "calendar"
+  | "clock"
+  | "refresh"
+  | "folder"
+  | "id"
+  | "activity";
+
+/** 成员信息面板的轻量线性图标（不引入额外依赖，跟随 currentColor）。 */
+function PanelIcon({ name, size = 14 }: { name: PanelIconName; size?: number }) {
+  const paths: Record<PanelIconName, ReactNode> = {
+    chat: <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />,
+    server: (
+      <>
+        <rect x="3" y="4" width="18" height="6" rx="2" />
+        <rect x="3" y="14" width="18" height="6" rx="2" />
+        <path d="M7 7h.01M7 17h.01" />
+      </>
+    ),
+    cpu: (
+      <>
+        <rect x="6" y="6" width="12" height="12" rx="2" />
+        <path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" />
+      </>
+    ),
+    gauge: (
+      <>
+        <path d="M12 14l4-4" />
+        <path d="M3.34 19a10 10 0 1 1 17.32 0" />
+      </>
+    ),
+    percent: (
+      <>
+        <path d="M19 5 5 19" />
+        <circle cx="6.5" cy="6.5" r="2.5" />
+        <circle cx="17.5" cy="17.5" r="2.5" />
+      </>
+    ),
+    layers: (
+      <>
+        <polygon points="12 2 2 7 12 12 22 7 12 2" />
+        <polyline points="2 17 12 22 22 17" />
+        <polyline points="2 12 12 17 22 12" />
+      </>
+    ),
+    message: (
+      <>
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+        <path d="M8 9h8M8 13h5" />
+      </>
+    ),
+    user: (
+      <>
+        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+        <circle cx="12" cy="7" r="4" />
+      </>
+    ),
+    bot: (
+      <>
+        <rect x="4" y="8" width="16" height="12" rx="2" />
+        <path d="M12 4v4M8 2h8" />
+        <circle cx="9" cy="14" r="1" />
+        <circle cx="15" cy="14" r="1" />
+      </>
+    ),
+    database: (
+      <>
+        <ellipse cx="12" cy="5" rx="9" ry="3" />
+        <path d="M3 5v6c0 1.66 4.03 3 9 3s9-1.34 9-3V5" />
+        <path d="M3 11v6c0 1.66 4.03 3 9 3s9-1.34 9-3v-6" />
+      </>
+    ),
+    arrowDown: <path d="M12 5v14M19 12l-7 7-7-7" />,
+    arrowUp: <path d="M12 19V5M5 12l7-7 7 7" />,
+    sparkles: (
+      <>
+        <path d="m12 3-1.9 5.1L5 10l5.1 1.9L12 17l1.9-5.1L19 10l-5.1-1.9z" />
+        <path d="M5 3v4M3 5h4M19 17v4M17 19h4" />
+      </>
+    ),
+    save: (
+      <>
+        <path d="M19 21H5a2 2 0 0 1-2-2v-5l3-7h12l3 7v5a2 2 0 0 1-2 2z" />
+        <circle cx="12" cy="15" r="2" />
+      </>
+    ),
+    dollar: <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />,
+    calendar: (
+      <>
+        <rect x="3" y="4" width="18" height="18" rx="2" />
+        <path d="M16 2v4M8 2v4M3 10h18" />
+      </>
+    ),
+    clock: (
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v5l3 2" />
+      </>
+    ),
+    refresh: (
+      <>
+        <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+        <path d="M21 3v6h-6" />
+      </>
+    ),
+    folder: <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />,
+    id: (
+      <>
+        <rect x="3" y="5" width="18" height="14" rx="2" />
+        <circle cx="8" cy="11" r="2" />
+        <path d="M5.5 16c.5-1.4 1.5-2 2.5-2s2 .6 2.5 2M13 10h5M13 14h4" />
+      </>
+    ),
+    activity: <path d="M22 12h-4l-3 9L9 3l-3 9H2" />,
+  };
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      style={{ flexShrink: 0 }}
+    >
+      {paths[name]}
+    </svg>
+  );
+}
+
 /**
  * 群聊「成员视角」右栏：选中某成员后显示**成员信息**（而非团队面板）。
  * =============================================
@@ -2991,20 +3139,64 @@ function GroupMemberContextPanel({
     const pad = (n: number) => String(n).padStart(2, "0");
     return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   };
-  const infoPair = (
+  /** 模型会话指标卡：图标 + 标签 + 加重数值，建立清晰层级。 */
+  const metricCard = (
     key: string,
     label: string,
     value: string | number,
+    icon: PanelIconName,
+    options?: { span?: boolean; accent?: string },
   ) => (
-    <div key={key} data-testid={`group-member-context-session-${key}`} style={{ minWidth: 0 }}>
-      <div style={{ fontSize: 11, color: neutral[500], lineHeight: 1.5 }}>
-        {label}
+    <div
+      key={key}
+      data-testid={`group-member-context-session-${key}`}
+      style={{
+        gridColumn: options?.span ? "1 / -1" : undefined,
+        minWidth: 0,
+        padding: "6px 8px",
+        borderRadius: radius.sm,
+        backgroundColor: "var(--color-surface)",
+        border: `1px solid ${neutral[100]}`,
+        display: "flex",
+        flexDirection: "column",
+        gap: 2,
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 4,
+          fontSize: 10.5,
+          color: neutral[500],
+          lineHeight: 1.3,
+          minWidth: 0,
+        }}
+      >
+        <span
+          style={{
+            display: "inline-flex",
+            color: options?.accent ?? neutral[500],
+          }}
+        >
+          <PanelIcon name={icon} size={11} />
+        </span>
+        <span
+          style={{
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {label}
+        </span>
       </div>
       <div
         style={{
           fontSize: 12,
+          fontWeight: 600,
           color: neutral[700],
-          lineHeight: 1.5,
+          lineHeight: 1.4,
           wordBreak: "break-all",
         }}
       >
@@ -3012,7 +3204,12 @@ function GroupMemberContextPanel({
       </div>
     </div>
   );
-  const infoRow = (label: string, value: string, testid?: string) => (
+  const infoRow = (
+    label: string,
+    value: string,
+    testid?: string,
+    icon?: PanelIconName,
+  ) => (
     <div
       key={label}
       style={{
@@ -3027,10 +3224,14 @@ function GroupMemberContextPanel({
         style={{
           fontSize: fontSize.xs,
           color: neutral[500],
-          width: 58,
+          width: 66,
           flexShrink: 0,
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 5,
         }}
       >
+        {icon ? <PanelIcon name={icon} size={12} /> : null}
         {label}
       </span>
       <span
@@ -3145,7 +3346,7 @@ function GroupMemberContextPanel({
                 : PRESENCE_COLOR[presence.tone],
           }}
         />
-        <span style={{ fontSize: fontSize.xs, color: neutral[700] }}>
+        <span style={{ fontSize: fontSize.xs, color: neutral[700], fontWeight: 600 }}>
           {presence.label}
         </span>
         {lastActive && (
@@ -3188,7 +3389,7 @@ function GroupMemberContextPanel({
               opacity: resetting ? 0.6 : 1,
             }}
           >
-            <span aria-hidden>↻</span>
+            <PanelIcon name="refresh" size={13} />
             {resetting ? "重置中…" : "重置会话"}
           </button>
           {resetFeedback && (
@@ -3228,7 +3429,17 @@ function GroupMemberContextPanel({
         >
           {presence.backgroundTasks.map((task) => (
             <div key={task.id} style={{ minWidth: 0 }}>
-              <div style={{ fontWeight: 600 }}>后台任务 · {task.id}</div>
+              <div
+                style={{
+                  fontWeight: 600,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 5,
+                }}
+              >
+                <PanelIcon name="layers" size={12} />
+                后台任务 · {task.id}
+              </div>
               {task.command ? (
                 <div
                   style={{
@@ -3246,7 +3457,7 @@ function GroupMemberContextPanel({
         </div>
       )}
 
-      {/* 当前模型会话统计（参考 opencode 上下文面板）：会话/模型/上下文/词元/成本/消息数 */}
+      {/* 当前模型会话统计（参考 opencode 上下文面板）：卡片分组 + 图标 + 主次层级 */}
       <div
         data-testid="group-member-context-session-info"
         style={{
@@ -3259,6 +3470,9 @@ function GroupMemberContextPanel({
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <span style={{ display: "inline-flex", color: neutral[500] }}>
+            <PanelIcon name="cpu" size={14} />
+          </span>
           <span
             style={{
               fontSize: fontSize.xs,
@@ -3276,122 +3490,259 @@ function GroupMemberContextPanel({
           <div
             data-testid="group-member-context-session-info-empty"
             title={sessionInfo?.reason}
-            style={{ fontSize: 12, color: neutral[500], lineHeight: 1.6 }}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              padding: `${space.md}px ${space.md}px`,
+              borderRadius: radius.md,
+              backgroundColor: neutral[50],
+              border: `1px dashed ${neutral[200]}`,
+              fontSize: 12,
+              color: neutral[500],
+              lineHeight: 1.6,
+            }}
           >
+            <PanelIcon name="database" size={14} />
             {sessionInfoQuery.isPending ? "加载中…" : "暂无会话信息"}
           </div>
         ) : (
           <div
             style={{
               display: "flex",
-              alignItems: "flex-start",
-              gap: space.md,
+              flexDirection: "column",
+              gap: 8,
+              padding: space.sm,
+              borderRadius: radius.lg,
+              backgroundColor: neutral[50],
+              border: `1px solid ${neutral[100]}`,
               minWidth: 0,
             }}
           >
+            {/* 会话标题（强调行） */}
             <div
+              data-testid="group-member-context-session-title"
               style={{
-                flex: 1,
-                minWidth: 0,
                 display: "flex",
-                flexDirection: "column",
-                gap: space.sm,
+                alignItems: "flex-start",
+                gap: 8,
+                padding: "7px 9px",
+                borderRadius: radius.md,
+                backgroundColor: "var(--color-surface)",
+                border: `1px solid ${neutral[200]}`,
+                minWidth: 0,
               }}
             >
-              {infoPair(
-                "title",
-                "会话",
-                sessionInfo.title ||
-                  (teamName ? `${teamName}-${name}` : name),
-              )}
-              {infoPair(
+              <span
+                style={{
+                  display: "inline-flex",
+                  color: "var(--color-accent-text)",
+                  marginTop: 1,
+                }}
+              >
+                <PanelIcon name="chat" size={14} />
+              </span>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ fontSize: 10.5, color: neutral[500], lineHeight: 1.3 }}>
+                  会话
+                </div>
+                <div
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 700,
+                    color: neutral[900],
+                    lineHeight: 1.45,
+                    wordBreak: "break-all",
+                  }}
+                >
+                  {sessionInfo.title || (teamName ? `${teamName}-${name}` : name)}
+                </div>
+              </div>
+            </div>
+
+            {/* 提供商 / 模型 */}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                gap: 8,
+              }}
+            >
+              {metricCard(
                 "provider",
                 "提供商",
                 sessionInfo.providerID || "—",
+                "server",
               )}
-              {infoPair(
-                "context-limit",
-                "上下文限制",
-                formatNumber(sessionInfo.contextLimit),
-              )}
-              {infoPair(
-                "usage",
-                "使用率",
-                typeof sessionInfo.usagePercent === "number"
-                  ? `${sessionInfo.usagePercent}%`
-                  : "—",
-              )}
-              {infoPair(
-                "output",
-                "输出词元",
-                formatNumber(tokens.output),
-              )}
-              {infoPair(
-                "cache",
-                "缓存词元（读/写）",
-                `${formatNumber(tokens.cache?.read ?? 0)} / ${formatNumber(tokens.cache?.write ?? 0)}`,
-              )}
-              {infoPair(
-                "assistant-count",
-                "助手消息",
-                formatNumber(sessionInfo.assistantMessageCount),
-              )}
-              {infoPair(
-                "created",
-                "创建时间",
-                formatSessionTime(sessionInfo.createdAt),
-              )}
-            </div>
-            <div
-              style={{
-                flex: 1,
-                minWidth: 0,
-                display: "flex",
-                flexDirection: "column",
-                gap: space.sm,
-              }}
-            >
-              {infoPair(
-                "message-count",
-                "消息数",
-                formatNumber(sessionInfo.messageCount),
-              )}
-              {infoPair(
+              {metricCard(
                 "model",
                 "模型",
                 sessionInfo.modelID || sessionInfo.modelName || "—",
+                "cpu",
+                { accent: "var(--color-accent-text)" },
               )}
-              {infoPair(
+            </div>
+
+            {/* 上下文窗口与使用率 */}
+            <div
+              style={{
+                padding: "8px 9px",
+                borderRadius: radius.md,
+                backgroundColor: "var(--color-surface)",
+                border: `1px solid ${neutral[200]}`,
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ display: "inline-flex", color: neutral[500] }}>
+                  <PanelIcon name="gauge" size={13} />
+                </span>
+                <span style={{ fontSize: 11, color: neutral[500] }}>上下文限制</span>
+                <span
+                  data-testid="group-member-context-session-context-limit"
+                  style={{
+                    marginLeft: "auto",
+                    fontSize: 12,
+                    fontWeight: 600,
+                    color: neutral[700],
+                  }}
+                >
+                  {formatNumber(sessionInfo.contextLimit)}
+                </span>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ display: "inline-flex", color: neutral[500] }}>
+                  <PanelIcon name="percent" size={13} />
+                </span>
+                <span style={{ fontSize: 11, color: neutral[500] }}>使用率</span>
+                <span
+                  data-testid="group-member-context-session-usage"
+                  style={{
+                    marginLeft: "auto",
+                    fontSize: 12,
+                    fontWeight: 700,
+                    color:
+                      typeof sessionInfo.usagePercent === "number"
+                        ? "var(--color-accent-text)"
+                        : neutral[500],
+                  }}
+                >
+                  {typeof sessionInfo.usagePercent === "number"
+                    ? `${sessionInfo.usagePercent}%`
+                    : "—"}
+                </span>
+              </div>
+              {typeof sessionInfo.usagePercent === "number" && (
+                <div
+                  style={{
+                    height: 4,
+                    borderRadius: radius.pill,
+                    backgroundColor: neutral[200],
+                    overflow: "hidden",
+                  }}
+                >
+                  <div
+                    style={{
+                      width: `${Math.max(0, Math.min(100, sessionInfo.usagePercent))}%`,
+                      height: "100%",
+                      borderRadius: radius.pill,
+                      backgroundColor: "var(--color-primary)",
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* 词元统计 */}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                gap: 8,
+              }}
+            >
+              {metricCard(
                 "total-tokens",
                 "词元总数",
                 formatNumber(sessionInfo.totalTokens),
+                "database",
+                { accent: "var(--color-accent-text)" },
               )}
-              {infoPair(
-                "input",
-                "输入词元",
-                formatNumber(tokens.input),
-              )}
-              {infoPair(
+              {metricCard("input", "输入词元", formatNumber(tokens.input), "arrowDown")}
+              {metricCard("output", "输出词元", formatNumber(tokens.output), "arrowUp")}
+              {metricCard(
                 "reasoning",
                 "推理词元",
                 formatNumber(tokens.reasoning),
+                "sparkles",
               )}
-              {infoPair(
+              {metricCard(
+                "cache",
+                "缓存词元（读/写）",
+                `${formatNumber(tokens.cache?.read ?? 0)} / ${formatNumber(tokens.cache?.write ?? 0)}`,
+                "save",
+                { span: true },
+              )}
+            </div>
+
+            {/* 消息与成本 */}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                gap: 8,
+              }}
+            >
+              {metricCard(
+                "message-count",
+                "消息数",
+                formatNumber(sessionInfo.messageCount),
+                "message",
+              )}
+              {metricCard(
                 "user-count",
                 "用户消息",
                 formatNumber(sessionInfo.userMessageCount),
+                "user",
               )}
-              {infoPair(
+              {metricCard(
+                "assistant-count",
+                "助手消息",
+                formatNumber(sessionInfo.assistantMessageCount),
+                "bot",
+              )}
+              {metricCard(
                 "cost",
                 "总成本",
                 typeof sessionInfo.cost === "number"
                   ? `US$${sessionInfo.cost.toFixed(2)}`
                   : "—",
+                "dollar",
+                { accent: "#059669" },
               )}
-              {infoPair(
+            </div>
+
+            {/* 时间 */}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                gap: 8,
+              }}
+            >
+              {metricCard(
+                "created",
+                "创建时间",
+                formatSessionTime(sessionInfo.createdAt),
+                "calendar",
+              )}
+              {metricCard(
                 "updated",
                 "最后活动",
                 formatSessionTime(sessionInfo.updatedAt),
+                "clock",
               )}
             </div>
           </div>
@@ -3400,9 +3751,11 @@ function GroupMemberContextPanel({
 
       {/* 席位/身份信息 */}
       <div style={{ display: "flex", flexDirection: "column" }}>
-        {infoRow("Agent", agentName, "group-member-context-agent")}
-        {infoRow("席位 ID", seat.id, "group-member-context-seat")}
-        {seat.workDir ? infoRow("工作目录", seat.workDir) : null}
+        {infoRow("Agent", agentName, "group-member-context-agent", "bot")}
+        {infoRow("席位 ID", seat.id, "group-member-context-seat", "id")}
+        {seat.workDir
+          ? infoRow("工作目录", seat.workDir, undefined, "folder")
+          : null}
       </div>
 
       <div style={{ fontSize: 12, color: neutral[500], lineHeight: 1.6 }}>
