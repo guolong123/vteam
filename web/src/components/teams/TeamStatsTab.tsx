@@ -41,7 +41,7 @@ import {
   type TeamStatsResponse,
   type UsageTotals,
 } from "@/src/api/stats";
-import { EmptyState, SegmentedTabs } from "@/src/components/ui";
+import { EmptyState } from "@/src/components/ui";
 import {
   PanelCard,
   PanelIcon,
@@ -55,6 +55,7 @@ import {
   fontSize,
   fontFamily,
   surface,
+  shadow,
 } from "@/src/theme/tokens";
 
 const baseFont: CSSProperties = { fontFamily: fontFamily.body };
@@ -291,6 +292,71 @@ function aggregateByModel(
 
 /* ------------------------------ 主组件 ------------------------------ */
 
+/** 紧凑分段控件：统计工具栏两行控件共用（窄面板下占满一行、字号/内边距收敛）。 */
+function StatsSegment({
+  items,
+  active,
+  onChange,
+  testId,
+  optionTestId,
+}: {
+  items: Array<{ key: string; label: string }>;
+  active: string;
+  onChange: (key: string) => void;
+  testId: string;
+  optionTestId: string;
+}) {
+  return (
+    <div
+      data-testid={testId}
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 3,
+        padding: 3,
+        borderRadius: radius.md,
+        backgroundColor: neutral[100],
+        border: `1px solid ${neutral[200]}`,
+        minWidth: 0,
+      }}
+    >
+      {items.map((item) => {
+        const isActive = active === item.key;
+        return (
+          <button
+            key={item.key}
+            type="button"
+            data-testid={optionTestId}
+            data-kind={item.key}
+            data-active={isActive ? "true" : "false"}
+            onClick={() => onChange(item.key)}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              padding: "4px 6px",
+              border: "none",
+              borderRadius: radius.sm,
+              backgroundColor: isActive
+                ? "var(--color-surface)"
+                : "transparent",
+              boxShadow: isActive ? shadow.sm : undefined,
+              color: isActive ? neutral[900] : neutral[600],
+              fontSize: 12,
+              fontWeight: isActive ? 600 : 500,
+              cursor: "pointer",
+              fontFamily: fontFamily.body,
+              lineHeight: "18px",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {item.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export interface TeamStatsTabProps {
   teamId: string;
   /** 团队名（仅用于提示文案；未加载到时留空不渲染）。 */
@@ -416,7 +482,7 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
       data-testid="team-stats-tab"
       style={{ display: "flex", flexDirection: "column", gap: space.lg }}
     >
-      {/* ---------- 工具条：透视切换 + 手动刷新（无轮询） ---------- */}
+      {/* ---------- 工具条：标题 + 刷新 / 透视与时间范围两行紧凑分段 ---------- */}
       <PanelCard
         style={{
           padding: "8px 9px",
@@ -427,21 +493,49 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
           borderColor: neutral[100],
         }}
       >
-        <PanelSectionHeader
-          icon="stats"
-          title="用量统计"
-          hint="全员可见 · 纯只读"
-        />
         <div
           style={{
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            flexWrap: "wrap",
-            gap: space.sm,
+            gap: 8,
           }}
         >
-          <SegmentedTabs
+          <PanelSectionHeader
+            icon="stats"
+            title="用量统计"
+            hint="全员可见 · 纯只读"
+          />
+          <button
+            type="button"
+            data-testid="team-stats-refresh"
+            disabled={query.isFetching}
+            title="重新拉取用量汇总（统计不自动轮询）"
+            onClick={() => void query.refetch()}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              flexShrink: 0,
+              padding: "4px 8px",
+              borderRadius: radius.md,
+              border: `1px solid ${neutral[200]}`,
+              backgroundColor: "var(--color-surface)",
+              color: neutral[600],
+              fontSize: 11,
+              fontWeight: 500,
+              fontFamily: fontFamily.body,
+              cursor: query.isFetching ? "default" : "pointer",
+              opacity: query.isFetching ? 0.6 : 1,
+              whiteSpace: "nowrap",
+            }}
+          >
+            <PanelIcon name="refresh" size={12} />
+            {query.isFetching ? "刷新中…" : "刷新"}
+          </button>
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <StatsSegment
             items={[
               { key: "member", label: "按成员" },
               { key: "model", label: "按模型" },
@@ -453,60 +547,7 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
             testId="team-stats-pivot"
             optionTestId="team-stats-pivot-tab"
           />
-          <button
-            type="button"
-            data-testid="team-stats-refresh"
-            disabled={query.isFetching}
-            title="重新拉取用量汇总（统计不自动轮询）"
-            onClick={() => void query.refetch()}
-            style={
-              query.isFetching
-                ? {
-                    ...refreshButtonStyle,
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 4,
-                    padding: "5px 10px",
-                    fontSize: fontSize.xs,
-                    opacity: 0.6,
-                    cursor: "default",
-                  }
-                : {
-                    ...refreshButtonStyle,
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 4,
-                    padding: "5px 10px",
-                    fontSize: fontSize.xs,
-                  }
-            }
-          >
-            <PanelIcon name="refresh" size={12} />
-            {query.isFetching ? "刷新中…" : "刷新"}
-          </button>
-        </div>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: 6,
-          }}
-        >
-          <span
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 4,
-              fontSize: 10.5,
-              color: neutral[500],
-              flexShrink: 0,
-            }}
-          >
-            <PanelIcon name="calendar" size={11} />
-            时间范围
-          </span>
-          <SegmentedTabs
+          <StatsSegment
             items={STATS_RANGE_OPTIONS.map((opt) => ({
               key: opt.key,
               label: opt.label,
@@ -518,7 +559,6 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
             }}
             testId="team-stats-range"
             optionTestId="team-stats-range-tab"
-            style={{ padding: 3, maxWidth: "100%", overflowX: "auto" }}
           />
         </div>
       </PanelCard>
