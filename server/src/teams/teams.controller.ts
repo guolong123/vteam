@@ -199,6 +199,23 @@ export class TeamsController {
    * 成员当前模型会话统计（模型/上下文/词元/成本/消息数），供成员详情右侧面板展示。
    * GET /teams/:id/members/:memberId/session-info
    */
+  /**
+   * 手动压缩成员当前会话上下文（成员详情右栏「压缩会话」按钮）。
+   * POST /teams/:id/members/:memberId/session-compact
+   */
+  @Post(':id/members/:memberId/session-compact')
+  @UseGuards(PermissionGuard)
+  @RequirePermission('teams.edit')
+  @ApiOperation({
+    summary: '手动压缩成员当前会话上下文',
+  })
+  compactMemberSession(
+    @Param('id') id: string,
+    @Param('memberId') memberId: string,
+  ) {
+    return this.teamsService.compactMemberSession(id, memberId);
+  }
+
   @Get(':id/members/:memberId/session-info')
   @UseGuards(PermissionGuard)
   @RequirePermission('teams.view')

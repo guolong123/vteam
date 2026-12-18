@@ -1977,6 +1977,150 @@ export class TeamsService implements OnModuleInit {
   }
 
   /**
+   * 手动压缩成员当前会话上下文（成员详情右栏「压缩会话」按钮）。
+   *
+   * 与 getMemberSessionInfo 同一会话定位口径；调用 worker `POST /sessions/:id/compact`。
+   * 失败返回结构化 `{ok:false, code, message}`（HTTP 200），由面板直接展示原因。
+   */
+  async compactMemberSession(teamId: string, memberId: string) {
+    const member = await this.prisma.teamMember.findUnique({
+      where: { id: memberId },
+      select: { id: true, teamId: true },
+    });
+    if (!member || member.teamId !== teamId) {
+      throw new NotFoundException({
+        code: TEAM_ERRORS.MEMBER_NOT_FOUND,
+        message: '成员不存在',
+      });
+    }
+    const sessions = await this.prisma.session.findMany({
+      where: { teamMemberId: memberId },
+      orderBy: { updatedAt: 'desc' },
+      select: {
+        id: true,
+        teamId: true,
+        taskId: true,
+        instanceRef: true,
+        workerId: true,
+      },
+    });
+    const session =
+      sessions.find(
+        (s: any) =>
+          s.teamId === teamId &&
+          s.taskId === null &&
+          !!s.instanceRef &&
+          !!s.workerId,
+      ) ??
+      sessions.find((s: any) => !!s.instanceRef && !!s.workerId) ??
+      sessions[0] ??
+      null;
+    if (!session) {
+      return {
+        ok: false as const,
+        code: 'NO_SESSION',
+        message: '该成员尚未建立可压缩的会话',
+      };
+    }
+    if (!session.instanceRef || !session.workerId) {
+      return {
+        ok: false as const,
+        code: 'NO_SESSION_BOUND',
+        message: '该成员的会话尚未绑定执行节点，暂无可压缩内容',
+      };
+    }
+    const workerRow = await this.prisma.worker.findUnique({
+      where: { id: session.workerId },
+      select: { id: true, capabilities: true },
+    });
+    if (!workerRow) {
+      return {
+        ok: false as const,
+        code: 'WORKER_NOT_FOUND',
+        message: '成员所在执行节点不存在',
+      };
+    }
+    let result: Awaited<ReturnType<typeof this.workerClient.compactSession>>;
+    try {
+      result = await this.workerClient.compactSession(
+        { id: workerRow.id, capabilities: workerRow.capabilities },
+        session.instanceRef,
+      );
+    } catch (err) {
+      this.logger.warn(
+        `[teams] 压缩成员会话失败 team=${teamId} member=${memberId} session=${session.id}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+      const status =
+        typeof (err as { httpStatus?: unknown })?.httpStatus === 'number'
+          ? (err as { httpStatus: number }).httpStatus
+          : undefined;
+      if (status === 404) {
+        return {
+          ok: false as const,
+          code: 'WORKER_UNSUPPORTED',
+          message: '该成员所在节点版本较旧，暂不支持压缩会话，请先更新 Worker',
+        };
+      }
+      return {
+        ok: false as const,
+        code: 'WORKER_UNAVAILABLE',
+        message: '成员所在节点不可用，暂时无法压缩会话',
+      };
+    }
+    if (result.status === 'compacted') {
+      try {
+        await this.prisma.session.update({
+          where: { id: session.id },
+          data: {
+            compactedAt: new Date(),
+            compactTokenBefore:
+              typeof result.tokensBefore === 'number'
+                ? result.tokensBefore
+                : null,
+            compactTokenAfter:
+              typeof result.tokensAfter === 'number'
+                ? result.tokensAfter
+                : null,
+          },
+        });
+      } catch {
+        // 观测字段落库失败不影响压缩结果展示
+      }
+      return {
+        ok: true as const,
+        status: 'compacted',
+        tokensBefore: result.tokensBefore ?? null,
+        tokensAfter: result.tokensAfter ?? null,
+        message: '会话上下文已压缩',
+      };
+    }
+    if (result.status === 'unsupported') {
+      return {
+        ok: false as const,
+        status: 'unsupported',
+        code: 'UNSUPPORTED',
+        message: result.reason || '当前引擎不支持手动压缩会话',
+      };
+    }
+    if (result.status === 'timeout') {
+      return {
+        ok: false as const,
+        status: 'timeout',
+        code: 'TIMEOUT',
+        message: '压缩等待超时，可能仍在后台进行，请稍后查看会话信息',
+      };
+    }
+    return {
+      ok: false as const,
+      status: 'failed',
+      code: 'COMPACT_FAILED',
+      message: `压缩失败：${result.reason || 'opencode 压缩失败'}`,
+    };
+  }
+
+  /**
    * 成员 ⇄ 角色绑定解析（唯一优先级判定点，agent-role-entity todo 7 + opencode-native todo 7）。
    *
    * **优先级规则（全流程唯一事实来源）**：

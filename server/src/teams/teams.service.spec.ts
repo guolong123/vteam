@@ -25,7 +25,11 @@ describe('TeamsService', () => {
   let idGen: { nextId: jest.Mock; seed: jest.Mock };
   let realtime: { broadcast: jest.Mock };
   /** worker 可用性替身（默认无在线 worker → 依赖 worker 的增强特性走降级路径）。 */
-  let workerClient: { listAgents: jest.Mock; getSessionInfo: jest.Mock };
+  let workerClient: {
+    listAgents: jest.Mock;
+    getSessionInfo: jest.Mock;
+    compactSession: jest.Mock;
+  };
   let workersService: { assignWorker: jest.Mock };
 
   const userId = 'u_admin';
@@ -119,6 +123,7 @@ describe('TeamsService', () => {
       session: {
         groupBy: jest.fn().mockResolvedValue([]),
         findMany: jest.fn().mockResolvedValue([]),
+        update: jest.fn().mockResolvedValue({ id: 's_1' }),
       },
       worker: { findUnique: jest.fn() },
       model: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -149,6 +154,7 @@ describe('TeamsService', () => {
     workerClient = {
       listAgents: jest.fn().mockResolvedValue([]),
       getSessionInfo: jest.fn(),
+      compactSession: jest.fn(),
     };
     workersService = { assignWorker: jest.fn().mockResolvedValue(null) };
 
@@ -3368,6 +3374,110 @@ describe('TeamsService', () => {
         reason: 'NO_SESSION_BOUND',
         sessionId: 's_new',
       });
+    });
+  });
+
+  describe('compactMemberSession（手动压缩成员会话）', () => {
+    beforeEach(() => {
+      prisma.teamMember.findUnique.mockResolvedValue({
+        id: 'tmm_0000000001',
+        teamId: 'tm_0000000001',
+      });
+      prisma.session.findMany.mockResolvedValue([
+        {
+          id: 's_1',
+          teamId: 'tm_0000000001',
+          taskId: null,
+          instanceRef: 'ses_1',
+          workerId: 'w_1',
+        },
+      ]);
+      prisma.worker.findUnique.mockResolvedValue({
+        id: 'w_1',
+        capabilities: {},
+      });
+      prisma.session.update.mockResolvedValue({ id: 's_1' });
+    });
+
+    it('compacted：调用 worker compact 并落库压缩观测字段', async () => {
+      workerClient.compactSession.mockResolvedValue({
+        sessionId: 'ses_1',
+        status: 'compacted',
+        tokensBefore: 120000,
+        tokensAfter: 15000,
+      });
+      const result: any = await service.compactMemberSession(
+        'tm_0000000001',
+        'tmm_0000000001',
+      );
+      expect(workerClient.compactSession).toHaveBeenCalledWith(
+        { id: 'w_1', capabilities: {} },
+        'ses_1',
+      );
+      expect(prisma.session.update).toHaveBeenCalledWith({
+        where: { id: 's_1' },
+        data: expect.objectContaining({
+          compactedAt: expect.any(Date),
+          compactTokenBefore: 120000,
+          compactTokenAfter: 15000,
+        }),
+      });
+      expect(result).toMatchObject({
+        ok: true,
+        status: 'compacted',
+        tokensBefore: 120000,
+        tokensAfter: 15000,
+      });
+    });
+
+    it('failed / unsupported / timeout → 返回结构化失败原因', async () => {
+      workerClient.compactSession.mockResolvedValueOnce({
+        sessionId: 'ses_1',
+        status: 'failed',
+        reason: 'Nothing to compact yet',
+      });
+      expect(
+        await service.compactMemberSession('tm_0000000001', 'tmm_0000000001'),
+      ).toMatchObject({
+        ok: false,
+        code: 'COMPACT_FAILED',
+        message: expect.stringContaining('Nothing to compact yet'),
+      });
+
+      workerClient.compactSession.mockResolvedValueOnce({
+        sessionId: 'ses_1',
+        status: 'unsupported',
+        reason: '当前引擎不支持手动压缩会话',
+      });
+      expect(
+        await service.compactMemberSession('tm_0000000001', 'tmm_0000000001'),
+      ).toMatchObject({ ok: false, code: 'UNSUPPORTED' });
+
+      workerClient.compactSession.mockResolvedValueOnce({
+        sessionId: 'ses_1',
+        status: 'timeout',
+      });
+      expect(
+        await service.compactMemberSession('tm_0000000001', 'tmm_0000000001'),
+      ).toMatchObject({ ok: false, code: 'TIMEOUT' });
+    });
+
+    it('旧版 worker 不支持端点（404）→ WORKER_UNSUPPORTED；无会话 → NO_SESSION', async () => {
+      workerClient.compactSession.mockRejectedValueOnce(
+        Object.assign(new Error('404'), { httpStatus: 404 }),
+      );
+      expect(
+        await service.compactMemberSession('tm_0000000001', 'tmm_0000000001'),
+      ).toMatchObject({
+        ok: false,
+        code: 'WORKER_UNSUPPORTED',
+        message: expect.stringContaining('更新 Worker'),
+      });
+
+      prisma.session.findMany.mockResolvedValueOnce([]);
+      expect(
+        await service.compactMemberSession('tm_0000000001', 'tmm_0000000001'),
+      ).toMatchObject({ ok: false, code: 'NO_SESSION' });
     });
   });
 });

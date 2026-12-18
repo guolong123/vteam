@@ -1037,3 +1037,12 @@ export interface SessionInfoResponsePayload {
   /** 当前上下文 token 估算（最近上下文中 input + cache.read 峰值）。 */
   contextTokens: number | null;
 }
+
+/** POST /sessions/:id/compact 响应体（手动压缩会话上下文结果）。 */
+export interface SessionCompactResponsePayload {
+  sessionId: string;
+  status: 'compacted' | 'failed' | 'timeout' | 'unsupported';
+  reason?: string;
+  tokensBefore?: number | null;
+  tokensAfter?: number | null;
+}

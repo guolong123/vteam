@@ -107,6 +107,7 @@ import type {
   SecretCommandResponsePayload,
   SensitiveCommandOutput,
   SessionAbortResponsePayload,
+  SessionCompactResponsePayload,
   SessionMessagesQuery,
   SessionMessagesResponsePayload,
   SessionPromptRequestPayload,
@@ -2070,6 +2071,118 @@ export class ExecServer {
     }
   }
 
+  /**
+   * POST /sessions/:id/compact——手动压缩会话上下文（成员面板「压缩会话」按钮）。
+   *
+   * 复用驱动 compactSession + beginCompactionWatch：POST compact 默认会唤醒会话执行
+   * 压缩，因此先建立终态观察器再发请求，等待真实 ended/failed 信号（最长 45s，避免
+   * 超出 WorkerClient 60s 请求超时）；返回结构化结果供前端反馈。
+   */
+  private async handleSessionCompact(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    sessionId: string,
+  ): Promise<void> {
+    if (req.method !== 'POST') {
+      sendJson(res, 405, { error: `仅支持 POST，收到 ${req.method}` });
+      return;
+    }
+    if (!this.checkWorkerToken(req, res, 'session compact')) {
+      return;
+    }
+    const compactable = this.driver as unknown as {
+      compactSession?: (
+        sid: string,
+        delivery?: 'steer' | 'queue',
+      ) => Promise<void>;
+      beginCompactionWatch?: (
+        sid: string,
+        sinceMs: number,
+      ) => {
+        wait(timeoutMs: number): Promise<{
+          status: 'ended' | 'failed' | 'timeout' | 'cancelled';
+          reason?: string;
+        }>;
+        cancel(): void;
+      };
+      getContextInfo?: (sid: string) => Promise<{
+        tokenEstimate: number | null;
+      }>;
+    };
+    if (typeof compactable.compactSession !== 'function') {
+      const payload: SessionCompactResponsePayload = {
+        sessionId,
+        status: 'unsupported',
+        reason: '当前引擎不支持手动压缩会话',
+      };
+      sendJson(res, 200, payload);
+      return;
+    }
+    let watcher:
+      | {
+          wait(timeoutMs: number): Promise<{
+            status: 'ended' | 'failed' | 'timeout' | 'cancelled';
+            reason?: string;
+          }>;
+          cancel(): void;
+        }
+      | undefined;
+    try {
+      watcher = compactable.beginCompactionWatch?.(sessionId, Date.now());
+      const tokensBefore =
+        (await compactable.getContextInfo?.(sessionId))?.tokenEstimate ?? null;
+      this.logger.info(
+        `[compact] 手动压缩开始 session=${sessionId} tokensBefore=${tokensBefore ?? '-'}`,
+      );
+      await compactable.compactSession(sessionId, 'steer');
+      const waited = watcher
+        ? await watcher.wait(45_000)
+        : { status: 'timeout' as const };
+      const tokensAfter =
+        (await compactable.getContextInfo?.(sessionId))?.tokenEstimate ?? null;
+      let payload: SessionCompactResponsePayload;
+      if (waited.status === 'ended') {
+        this.logger.info(
+          `[compact] 手动压缩完成 session=${sessionId} tokensBefore=${tokensBefore ?? '-'} tokensAfter=${tokensAfter ?? '-'}`,
+        );
+        payload = {
+          sessionId,
+          status: 'compacted',
+          tokensBefore,
+          tokensAfter,
+        };
+      } else if (waited.status === 'failed') {
+        this.logger.warn(
+          `[compact] 手动压缩失败 session=${sessionId}: ${waited.reason ?? '-'}`,
+        );
+        payload = {
+          sessionId,
+          status: 'failed',
+          reason: waited.reason ?? 'opencode 压缩失败',
+          tokensBefore,
+          tokensAfter,
+        };
+      } else {
+        this.logger.warn(
+          `[compact] 手动压缩等待${waited.status === 'cancelled' ? '取消' : '超时'} session=${sessionId}`,
+        );
+        payload = {
+          sessionId,
+          status: 'timeout',
+          reason:
+            waited.status === 'cancelled' ? '压缩已取消' : '压缩等待超时',
+          tokensBefore,
+          tokensAfter,
+        };
+      }
+      sendJson(res, 200, payload);
+    } catch (err) {
+      this.sendDriverError(res, err, 'session compact');
+    } finally {
+      watcher?.cancel();
+    }
+  }
+
   /** 驱动未实现 getSessionInfo 时的通用回落：从 getMessages 汇总。 */
   private async fallbackSessionInfo(
     sessionId: string,
@@ -2218,6 +2331,10 @@ export class ExecServer {
     }
     if (route.action === 'info') {
       await this.handleSessionInfo(req, res, route.id);
+      return;
+    }
+    if (route.action === 'compact') {
+      await this.handleSessionCompact(req, res, route.id);
       return;
     }
     sendJson(res, 404, { error: `未支持的路径: /sessions/:id/${route.action}` });

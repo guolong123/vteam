@@ -423,6 +423,36 @@ function ChatPageContent() {
       setSeatResetFeedback({ kind: "error", text: errorText(err) });
     },
   });
+  /** 群聊成员视角右栏：手动压缩该席位的当前会话上下文。 */
+  const [seatCompactFeedback, setSeatCompactFeedback] = useState<{
+    kind: "success" | "error";
+    text: string;
+  } | null>(null);
+  const compactSeatSessionMutation = useMutation({
+    mutationFn: (seatId: string) =>
+      api.post<{
+        ok: boolean;
+        status?: string;
+        code?: string;
+        message?: string;
+        tokensBefore?: number | null;
+        tokensAfter?: number | null;
+      }>(`/teams/${teamId}/members/${seatId}/session-compact`, {}),
+    onSuccess: (res) => {
+      setSeatCompactFeedback({
+        kind: res.ok ? "success" : "error",
+        text:
+          res.message ??
+          (res.ok ? "会话上下文已压缩" : "会话压缩失败，请稍后重试"),
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["team-member-session-info", teamId],
+      });
+    },
+    onError: (err) => {
+      setSeatCompactFeedback({ kind: "error", text: errorText(err) });
+    },
+  });
 
   const createGroupMutation = useMutation({
     mutationFn: () =>
@@ -456,9 +486,10 @@ function ChatPageContent() {
     setFilterMemberId(null);
   }, [active?.id]);
 
-  // 切换选中成员时清空上一次重置结果提示。
+  // 切换选中成员时清空上一次重置/压缩结果提示。
   useEffect(() => {
     setSeatResetFeedback(null);
+    setSeatCompactFeedback(null);
   }, [filterMemberId]);
 
   // SSE：新消息自动 upsert 到 ["channel", channelId, "messages"]（hook 内建），
@@ -1192,6 +1223,17 @@ function ChatPageContent() {
                     resetSeatSessionMutation.variables === selectedSeat.id
                   }
                   resetFeedback={seatResetFeedback}
+                  onCompactSession={() => {
+                    if (compactSeatSessionMutation.isPending) return;
+                    const seat = selectedSeat;
+                    setSeatCompactFeedback(null);
+                    compactSeatSessionMutation.mutate(seat.id);
+                  }}
+                  compacting={
+                    compactSeatSessionMutation.isPending &&
+                    compactSeatSessionMutation.variables === selectedSeat.id
+                  }
+                  compactFeedback={seatCompactFeedback}
                 />
               )}
             </PanelShell>
@@ -2944,7 +2986,8 @@ type PanelIconName =
   | "refresh"
   | "folder"
   | "id"
-  | "activity";
+  | "activity"
+  | "compress";
 
 /** 成员信息面板的轻量线性图标（不引入额外依赖，跟随 currentColor）。 */
 function PanelIcon({ name, size = 14 }: { name: PanelIconName; size?: number }) {
@@ -3052,6 +3095,14 @@ function PanelIcon({ name, size = 14 }: { name: PanelIconName; size?: number }) 
       </>
     ),
     activity: <path d="M22 12h-4l-3 9L9 3l-3 9H2" />,
+    compress: (
+      <>
+        <path d="M8 3v3a2 2 0 0 1-2 2H3" />
+        <path d="M21 8h-3a2 2 0 0 1-2-2V3" />
+        <path d="M3 16h3a2 2 0 0 1 2 2v3" />
+        <path d="M16 21v-3a2 2 0 0 1 2-2h3" />
+      </>
+    ),
   };
   return (
     <svg
@@ -3091,6 +3142,9 @@ function GroupMemberContextPanel({
   onResetSession,
   resetting = false,
   resetFeedback,
+  onCompactSession,
+  compacting = false,
+  compactFeedback,
   width = 300,
 }: {
   seat: TeamMemberDto;
@@ -3105,6 +3159,12 @@ function GroupMemberContextPanel({
   resetting?: boolean;
   /** 最近一次重置请求的结果提示。 */
   resetFeedback?: { kind: "success" | "error"; text: string } | null;
+  /** 手动压缩该成员当前会话上下文。 */
+  onCompactSession?: () => void;
+  /** 压缩请求进行中。 */
+  compacting?: boolean;
+  /** 最近一次压缩请求的结果提示。 */
+  compactFeedback?: { kind: "success" | "error"; text: string } | null;
   /** 面板宽度（由外层 PanelShell 的可拖拽宽度驱动）。 */
   width?: number;
 }) {
@@ -3204,47 +3264,55 @@ function GroupMemberContextPanel({
       </div>
     </div>
   );
-  const infoRow = (
+  /** 基础信息卡：与模型会话指标卡同款白底卡片 + 图标标签 + 加重数值。 */
+  const infoCard = (
     label: string,
     value: string,
     testid?: string,
     icon?: PanelIconName,
   ) => (
     <div
-      key={label}
       style={{
+        minWidth: 0,
+        padding: "6px 9px",
+        borderRadius: radius.sm,
+        backgroundColor: "var(--color-surface)",
+        border: `1px solid ${neutral[100]}`,
         display: "flex",
-        alignItems: "flex-start",
-        gap: space.sm,
-        padding: `${space.sm}px 0`,
-        borderTop: `1px solid ${neutral[100]}`,
+        flexDirection: "column",
+        gap: 2,
       }}
     >
-      <span
+      <div
         style={{
-          fontSize: fontSize.xs,
-          color: neutral[500],
-          width: 66,
-          flexShrink: 0,
-          display: "inline-flex",
+          display: "flex",
           alignItems: "center",
-          gap: 5,
+          gap: 4,
+          fontSize: 10.5,
+          color: neutral[500],
+          lineHeight: 1.3,
+          minWidth: 0,
         }}
       >
-        {icon ? <PanelIcon name={icon} size={12} /> : null}
-        {label}
-      </span>
-      <span
+        {icon ? (
+          <span style={{ display: "inline-flex", color: neutral[500] }}>
+            <PanelIcon name={icon} size={11} />
+          </span>
+        ) : null}
+        <span>{label}</span>
+      </div>
+      <div
         data-testid={testid}
         style={{
-          fontSize: fontSize.xs,
+          fontSize: 12,
+          fontWeight: 500,
           color: neutral[700],
-          minWidth: 0,
+          lineHeight: 1.45,
           wordBreak: "break-all",
         }}
       >
         {value}
-      </span>
+      </div>
     </div>
   );
 
@@ -3363,35 +3431,94 @@ function GroupMemberContextPanel({
         )}
       </div>
 
-      {onResetSession && (
+      {(onCompactSession || onResetSession) && (
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <button
-            type="button"
-            data-testid="group-member-context-reset-session"
-            onClick={onResetSession}
-            disabled={resetting}
-            title="重置该成员的全局会话（消息/记忆保留）"
-            aria-label="重置会话"
+          <div
             style={{
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 6,
-              width: "100%",
-              padding: `${space.sm}px ${space.md}px`,
-              borderRadius: radius.md,
-              border: `1px solid ${neutral[200]}`,
-              backgroundColor: "var(--color-surface)",
-              color: neutral[700],
-              fontSize: fontSize.xs,
-              fontFamily: fontFamily.body,
-              cursor: resetting ? "not-allowed" : "pointer",
-              opacity: resetting ? 0.6 : 1,
+              display: "grid",
+              gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+              gap: 8,
             }}
           >
-            <PanelIcon name="refresh" size={13} />
-            {resetting ? "重置中…" : "重置会话"}
-          </button>
+            {onCompactSession && (
+              <button
+                type="button"
+                data-testid="group-member-context-compact-session"
+                onClick={onCompactSession}
+                disabled={compacting}
+                title="手动压缩该成员的会话上下文"
+                aria-label="压缩会话"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 6,
+                  width: "100%",
+                  minWidth: 0,
+                  padding: `${space.sm}px ${space.sm}px`,
+                  borderRadius: radius.md,
+                  border: `1px solid ${neutral[200]}`,
+                  backgroundColor: "var(--color-surface)",
+                  color: neutral[700],
+                  fontSize: fontSize.xs,
+                  fontFamily: fontFamily.body,
+                  cursor: compacting ? "not-allowed" : "pointer",
+                  opacity: compacting ? 0.6 : 1,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <PanelIcon name="compress" size={13} />
+                {compacting ? "压缩中…" : "压缩会话"}
+              </button>
+            )}
+            {onResetSession && (
+              <button
+                type="button"
+                data-testid="group-member-context-reset-session"
+                onClick={onResetSession}
+                disabled={resetting}
+                title="重置该成员的全局会话（消息/记忆保留）"
+                aria-label="重置会话"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 6,
+                  width: "100%",
+                  minWidth: 0,
+                  padding: `${space.sm}px ${space.sm}px`,
+                  borderRadius: radius.md,
+                  border: `1px solid ${neutral[200]}`,
+                  backgroundColor: "var(--color-surface)",
+                  color: neutral[700],
+                  fontSize: fontSize.xs,
+                  fontFamily: fontFamily.body,
+                  cursor: resetting ? "not-allowed" : "pointer",
+                  opacity: resetting ? 0.6 : 1,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <PanelIcon name="refresh" size={13} />
+                {resetting ? "重置中…" : "重置会话"}
+              </button>
+            )}
+          </div>
+          {compactFeedback && (
+            <div
+              data-testid="group-member-context-compact-feedback"
+              role={compactFeedback.kind === "error" ? "alert" : "status"}
+              style={{
+                fontSize: 12,
+                lineHeight: 1.5,
+                color:
+                  compactFeedback.kind === "error"
+                    ? "var(--color-danger-text)"
+                    : "#059669",
+              }}
+            >
+              {compactFeedback.text}
+            </div>
+          )}
           {resetFeedback && (
             <div
               data-testid="group-member-context-reset-feedback"
@@ -3749,18 +3876,74 @@ function GroupMemberContextPanel({
         )}
       </div>
 
-      {/* 席位/身份信息 */}
-      <div style={{ display: "flex", flexDirection: "column" }}>
-        {infoRow("Agent", agentName, "group-member-context-agent", "bot")}
-        {infoRow("席位 ID", seat.id, "group-member-context-seat", "id")}
-        {seat.workDir
-          ? infoRow("工作目录", seat.workDir, undefined, "folder")
-          : null}
-      </div>
-
-      <div style={{ fontSize: 12, color: neutral[500], lineHeight: 1.6 }}>
-        当前列表只显示该成员的完整会话（含思考与工具调用）。
-        点「返回团队」回到团队消息视图。
+      {/* 席位/身份信息：与上方「模型会话」同款图标标题 + 卡片分组 */}
+      <div
+        style={{
+          borderTop: `1px solid ${neutral[100]}`,
+          paddingTop: space.md,
+          display: "flex",
+          flexDirection: "column",
+          gap: space.sm,
+          minWidth: 0,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <span style={{ display: "inline-flex", color: neutral[500] }}>
+            <PanelIcon name="id" size={14} />
+          </span>
+          <span
+            style={{
+              fontSize: fontSize.xs,
+              fontWeight: 700,
+              color: neutral[700],
+            }}
+          >
+            席位信息
+          </span>
+        </div>
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+            padding: space.sm,
+            borderRadius: radius.lg,
+            backgroundColor: neutral[50],
+            border: `1px solid ${neutral[100]}`,
+            minWidth: 0,
+          }}
+        >
+          {infoCard("Agent", agentName, "group-member-context-agent", "bot")}
+          {infoCard("席位 ID", seat.id, "group-member-context-seat", "id")}
+          {seat.workDir
+            ? infoCard("工作目录", seat.workDir, undefined, "folder")
+            : null}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "flex-start",
+              gap: 6,
+              padding: "2px 2px 0",
+              fontSize: 12,
+              color: neutral[500],
+              lineHeight: 1.6,
+            }}
+          >
+            <span
+              style={{
+                display: "inline-flex",
+                color: neutral[500],
+                marginTop: 2,
+              }}
+            >
+              <PanelIcon name="message" size={13} />
+            </span>
+            <span>
+              当前列表只显示该成员的完整会话（含思考与工具调用）。
+              点「返回团队」回到团队消息视图。
+            </span>
+          </div>
+        </div>
       </div>
     </aside>
   );

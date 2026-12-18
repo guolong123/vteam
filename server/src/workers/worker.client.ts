@@ -12,6 +12,7 @@ import type {
   CreateSessionRequestPayload,
   CreateSessionResponsePayload,
   SessionAbortResponsePayload,
+  SessionCompactResponsePayload,
   SessionInfoResponsePayload,
   SessionMessage,
   SessionMessagesQuery,
@@ -1155,6 +1156,32 @@ export class WorkerClient {
       await this.failFromResponse(worker, res, 'getSessionInfo');
     }
     return (await res.json()) as SessionInfoResponsePayload;
+  }
+
+  /**
+   * POST /sessions/:id/compact：手动压缩会话上下文（成员面板「压缩会话」）。
+   * worker 内部等待终态最多 45s，此处沿用默认 60s 超时。
+   */
+  async compactSession(
+    worker: WorkerEndpointRef,
+    sessionId: string,
+  ): Promise<SessionCompactResponsePayload> {
+    const res = await this.requestExec(
+      worker,
+      `/sessions/${encodeURIComponent(sessionId)}/compact`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Worker-Token': this.workerToken,
+        },
+        body: '{}',
+      },
+    );
+    if (!res.ok) {
+      await this.failFromResponse(worker, res, 'compactSession');
+    }
+    return (await res.json()) as SessionCompactResponsePayload;
   }
 
   /**
