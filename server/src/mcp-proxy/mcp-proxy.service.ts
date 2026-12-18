@@ -7,8 +7,10 @@ import { runtimeMetrics } from '../metrics/metrics-runtime';
 import {
   MCP_PROXY_DEFAULT_TIMEOUT_MS,
   MCP_PROXY_ERRORS,
+  MCP_PROXY_SERVER_INFO_META_KEY,
   MCP_PROXY_SERVER_NAME,
   MCP_PROXY_SERVER_VERSION,
+  MCP_PROXY_SUPPORTED_PROTOCOL_VERSIONS,
   McpProxyError,
   readEngineSessionId,
   stripClientMeta,
@@ -55,6 +57,7 @@ function proxyMethodLabel(body: unknown): string {
   if (
     method === 'initialize' ||
     method === 'ping' ||
+    method === 'server/discover' ||
     method === 'tools/list' ||
     method === 'tools/call'
   ) {
@@ -237,6 +240,9 @@ export class McpProxyService {
       if (method === 'initialize') {
         return this.result(id, this.initialize(msg.params));
       }
+      if (method === 'server/discover') {
+        return this.result(id, this.discover());
+      }
       if (method === 'ping') {
         return this.result(id, {});
       }
@@ -298,6 +304,28 @@ export class McpProxyService {
       serverInfo: {
         name: MCP_PROXY_SERVER_NAME,
         version: MCP_PROXY_SERVER_VERSION,
+      },
+    };
+  }
+
+  /**
+   * MCP 2026-07-28 协议协商（`server/discover`）。
+   *
+   * 只声明代理实际支持的 legacy 版本 + tools 能力：新版客户端（opencode / dsh 的
+   * SDK）探测到没有 2026-07-28 重叠后会回退 legacy `initialize`，避免把探测请求
+   * 误记为 METHOD_NOT_FOUND 失败；同时带上 modern 结果要求的缓存字段与 serverInfo 元数据。
+   */
+  private discover(): unknown {
+    return {
+      supportedVersions: [...MCP_PROXY_SUPPORTED_PROTOCOL_VERSIONS],
+      capabilities: { tools: {} },
+      ttlMs: 0,
+      cacheScope: 'private',
+      _meta: {
+        [MCP_PROXY_SERVER_INFO_META_KEY]: {
+          name: MCP_PROXY_SERVER_NAME,
+          version: MCP_PROXY_SERVER_VERSION,
+        },
       },
     };
   }
