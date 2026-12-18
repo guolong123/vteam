@@ -194,4 +194,21 @@ export class TeamsController {
   ) {
     return this.teamsService.resetMemberSession(id, memberId);
   }
+
+  /**
+   * 成员当前模型会话统计（模型/上下文/词元/成本/消息数），供成员详情右侧面板展示。
+   * GET /teams/:id/members/:memberId/session-info
+   */
+  @Get(':id/members/:memberId/session-info')
+  @UseGuards(PermissionGuard)
+  @RequirePermission('teams.view')
+  @ApiOperation({
+    summary: '成员当前模型会话统计（模型/上下文/词元/成本/消息数）',
+  })
+  getMemberSessionInfo(
+    @Param('id') id: string,
+    @Param('memberId') memberId: string,
+  ) {
+    return this.teamsService.getMemberSessionInfo(id, memberId);
+  }
 }

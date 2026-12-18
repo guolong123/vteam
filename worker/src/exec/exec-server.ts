@@ -83,6 +83,7 @@ import {
 import {
   DriverModelRef,
   DriverRequestError,
+  DriverSessionInfo,
   Logger,
   DriverMessage,
   DriverContent,
@@ -2040,6 +2041,104 @@ export class ExecServer {
   }
 
   /**
+   * GET /sessions/:id/info——当前模型会话统计（成员详情右侧面板）。
+   *
+   * 优先用驱动 `getSessionInfo`（opencode v2：Session.Info + /context）；
+   * 不支持该能力的驱动（dsh 等）回落到 getMessages 汇总（模型/词元/成本/消息数），
+   * 保证右侧面板在所有引擎上都有可展示数据。
+   */
+  private async handleSessionInfo(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    sessionId: string,
+  ): Promise<void> {
+    if (req.method !== 'GET') {
+      sendJson(res, 405, { error: `仅支持 GET，收到 ${req.method}` });
+      return;
+    }
+    if (!this.checkWorkerToken(req, res, 'session info')) {
+      return;
+    }
+    try {
+      const info =
+        typeof this.driver.getSessionInfo === 'function'
+          ? await this.driver.getSessionInfo(sessionId)
+          : await this.fallbackSessionInfo(sessionId);
+      sendJson(res, 200, { sessionId, ...info });
+    } catch (err) {
+      this.sendDriverError(res, err, 'session info');
+    }
+  }
+
+  /** 驱动未实现 getSessionInfo 时的通用回落：从 getMessages 汇总。 */
+  private async fallbackSessionInfo(
+    sessionId: string,
+  ): Promise<DriverSessionInfo> {
+    const messages = await this.driver.getMessages(sessionId);
+    const tokens = {
+      input: 0,
+      output: 0,
+      reasoning: 0,
+      cache: { read: 0, write: 0 },
+    };
+    let cost: number | null = null;
+    let providerID: string | null = null;
+    let modelID: string | null = null;
+    let createdAt: number | null = null;
+    let updatedAt: number | null = null;
+    let userMessageCount = 0;
+    let assistantMessageCount = 0;
+    let contextTokens: number | null = null;
+    for (const msg of messages) {
+      if (msg.info.role === 'user') userMessageCount += 1;
+      if (msg.info.role === 'assistant') assistantMessageCount += 1;
+      if (msg.info.providerID && msg.info.modelID) {
+        providerID = msg.info.providerID;
+        modelID = msg.info.modelID;
+      }
+      const created = msg.info.time?.created;
+      if (typeof created === 'number' && Number.isFinite(created)) {
+        createdAt = createdAt === null ? created : Math.min(createdAt, created);
+        updatedAt = updatedAt === null ? created : Math.max(updatedAt, created);
+      }
+      for (const part of msg.parts ?? []) {
+        if (typeof part.cost === 'number' && Number.isFinite(part.cost)) {
+          cost = (cost ?? 0) + part.cost;
+        }
+        const pt = part.tokens;
+        if (!pt) continue;
+        const input = Math.max(0, pt.input ?? 0);
+        const output = Math.max(0, pt.output ?? 0);
+        const reasoning = Math.max(0, pt.reasoning ?? 0);
+        const cacheRead = Math.max(0, pt.cache?.read ?? 0);
+        const cacheWrite = Math.max(0, pt.cache?.write ?? 0);
+        tokens.input += input;
+        tokens.output += output;
+        tokens.reasoning += reasoning;
+        tokens.cache.read += cacheRead;
+        tokens.cache.write += cacheWrite;
+        const est = input + cacheRead;
+        contextTokens =
+          contextTokens === null ? est : Math.max(contextTokens, est);
+      }
+    }
+    return {
+      title: null,
+      agent: null,
+      providerID,
+      modelID,
+      cost,
+      tokens,
+      createdAt,
+      updatedAt,
+      messageCount: messages.length,
+      userMessageCount,
+      assistantMessageCount,
+      contextTokens,
+    };
+  }
+
+  /**
    * GET /models——模型目录（vteam 自有形状）。
    *
    * ⚠️ 刻意**不返回**被驱动端的原始包装（v2 是 `{location, data}`）——那是被驱动端的
@@ -2115,6 +2214,10 @@ export class ExecServer {
     }
     if (route.action === 'messages') {
       await this.handleSessionMessages(req, res, route.id, url);
+      return;
+    }
+    if (route.action === 'info') {
+      await this.handleSessionInfo(req, res, route.id);
       return;
     }
     sendJson(res, 404, { error: `未支持的路径: /sessions/:id/${route.action}` });

@@ -32,6 +32,21 @@ import { isMemberSessionScope } from '../workers/session-scope';
 import { tenantUniqueWhere } from '../common/tenant/tenant-unique';
 import { isPlatformAdminByUserId } from '../users/admin-permission';
 
+/** 从模型 capabilities JSON 解析上下文窗口大小（limit.context）。 */
+function parseContextLimit(capabilities: unknown): number | null {
+  if (
+    !capabilities ||
+    typeof capabilities !== 'object' ||
+    Array.isArray(capabilities)
+  ) {
+    return null;
+  }
+  const limit = (capabilities as Record<string, unknown>).limit;
+  if (!limit || typeof limit !== 'object' || Array.isArray(limit)) return null;
+  const context = Number((limit as Record<string, unknown>).context);
+  return Number.isFinite(context) && context > 0 ? Math.floor(context) : null;
+}
+
 /** 归一 Session.backgroundTasks JSON（供团队 DTO 的 sessionStatus 投影）。 */
 function parseBackgroundTasks(raw: unknown): Array<{
   id: string;
@@ -1801,6 +1816,164 @@ export class TeamsService implements OnModuleInit {
       { type: 'team', id: teamId },
     );
     return { teamId, memberId, session };
+  }
+
+  /**
+   * 成员当前模型会话统计（群聊成员详情右侧面板）：
+   * 平台 Session（按 teamMemberId 取绑定 worker 的会话）→ worker `GET /sessions/:id/info`
+   * → 关联本地 models 表取上下文窗口大小并计算上下文使用率。
+   *
+   * 失败/未绑定时返回 `{available:false, reason}`（HTTP 200），避免面板因节点离线整块报错。
+   */
+  async getMemberSessionInfo(teamId: string, memberId: string) {
+    const member = await this.prisma.teamMember.findUnique({
+      where: { id: memberId },
+      select: { id: true, teamId: true },
+    });
+    if (!member || member.teamId !== teamId) {
+      throw new NotFoundException({
+        code: TEAM_ERRORS.MEMBER_NOT_FOUND,
+        message: '成员不存在',
+      });
+    }
+    const sessions = await this.prisma.session.findMany({
+      where: { teamMemberId: memberId },
+      orderBy: { updatedAt: 'desc' },
+      select: {
+        id: true,
+        teamId: true,
+        taskId: true,
+        instanceRef: true,
+        workerId: true,
+        createdAt: true,
+        updatedAt: true,
+        status: true,
+      },
+    });
+    const session =
+      sessions.find(
+        (s: any) =>
+          s.teamId === teamId &&
+          s.taskId === null &&
+          !!s.instanceRef &&
+          !!s.workerId,
+      ) ??
+      sessions.find((s: any) => !!s.instanceRef && !!s.workerId) ??
+      sessions[0] ??
+      null;
+    if (!session) {
+      return {
+        available: false as const,
+        reason: 'NO_SESSION',
+        sessionId: null,
+      };
+    }
+    if (!session.instanceRef || !session.workerId) {
+      return {
+        available: false as const,
+        reason: 'NO_SESSION_BOUND',
+        sessionId: session.id,
+      };
+    }
+    const workerRow = await this.prisma.worker.findUnique({
+      where: { id: session.workerId },
+      select: { id: true, capabilities: true },
+    });
+    if (!workerRow) {
+      return {
+        available: false as const,
+        reason: 'WORKER_NOT_FOUND',
+        sessionId: session.id,
+      };
+    }
+    let info: Awaited<ReturnType<typeof this.workerClient.getSessionInfo>>;
+    try {
+      info = await this.workerClient.getSessionInfo(
+        { id: workerRow.id, capabilities: workerRow.capabilities },
+        session.instanceRef,
+      );
+    } catch (err) {
+      this.logger.warn(
+        `[teams] 取成员会话信息失败 team=${teamId} member=${memberId} session=${session.id}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+      return {
+        available: false as const,
+        reason: 'WORKER_UNAVAILABLE',
+        sessionId: session.id,
+      };
+    }
+    let modelRow: { name?: string; capabilities?: unknown } | null = null;
+    try {
+      if (info.providerID && info.modelID) {
+        const candidates = [info.modelID];
+        if (info.modelID.startsWith(`${info.providerID}/`)) {
+          candidates.push(info.modelID.slice(info.providerID.length + 1));
+        }
+        for (const candidate of candidates) {
+          modelRow = await this.prisma.model.findFirst({
+            where: { providerID: info.providerID, modelID: candidate },
+            select: { name: true, capabilities: true },
+          });
+          if (modelRow) break;
+        }
+      }
+    } catch (err) {
+      this.logger.warn(
+        `[teams] 会话模型能力查询失败 session=${session.id}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
+    const tokens = info.tokens ?? {
+      input: 0,
+      output: 0,
+      reasoning: 0,
+      cache: { read: 0, write: 0 },
+    };
+    const totalTokens =
+      (tokens.input ?? 0) +
+      (tokens.output ?? 0) +
+      (tokens.reasoning ?? 0) +
+      (tokens.cache?.read ?? 0) +
+      (tokens.cache?.write ?? 0);
+    const contextLimit = parseContextLimit(modelRow?.capabilities);
+    const contextTokens =
+      typeof info.contextTokens === 'number' &&
+      Number.isFinite(info.contextTokens)
+        ? info.contextTokens
+        : null;
+    const usagePercent =
+      contextLimit !== null && contextTokens !== null
+        ? Math.round((contextTokens / contextLimit) * 1000) / 10
+        : null;
+    return {
+      available: true as const,
+      sessionId: session.id,
+      title: info.title ?? null,
+      agent: info.agent ?? null,
+      providerID: info.providerID ?? null,
+      modelID: info.modelID ?? null,
+      modelName: modelRow?.name ?? null,
+      contextLimit,
+      contextTokens,
+      usagePercent,
+      cost: typeof info.cost === 'number' ? info.cost : null,
+      tokens,
+      totalTokens,
+      createdAt:
+        typeof info.createdAt === 'number'
+          ? info.createdAt
+          : (session.createdAt?.getTime?.() ?? null),
+      updatedAt:
+        typeof info.updatedAt === 'number'
+          ? info.updatedAt
+          : (session.updatedAt?.getTime?.() ?? null),
+      messageCount: info.messageCount ?? 0,
+      userMessageCount: info.userMessageCount ?? 0,
+      assistantMessageCount: info.assistantMessageCount ?? 0,
+    };
   }
 
   /**

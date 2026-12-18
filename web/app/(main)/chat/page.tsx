@@ -415,6 +415,9 @@ function ChatPageContent() {
       queryClient.invalidateQueries({ queryKey: ["team", teamId] });
       queryClient.invalidateQueries({ queryKey: ["teams"] });
       queryClient.invalidateQueries({ queryKey: ["conversations"] });
+      queryClient.invalidateQueries({
+        queryKey: ["team-member-session-info", teamId],
+      });
     },
     onError: (err) => {
       setSeatResetFeedback({ kind: "error", text: errorText(err) });
@@ -1164,6 +1167,7 @@ function ChatPageContent() {
               {(width) => (
                 <GroupMemberContextPanel
                   width={width}
+                  teamName={team?.name}
                   seat={selectedSeat}
                   presence={selectedSeatPresence}
                   isMainAgent={team?.mainAgentMemberId === selectedSeat.id}
@@ -2931,6 +2935,7 @@ function GroupContextPanel({
  */
 function GroupMemberContextPanel({
   seat,
+  teamName,
   presence,
   isMainAgent,
   roleKey,
@@ -2941,6 +2946,7 @@ function GroupMemberContextPanel({
   width = 300,
 }: {
   seat: TeamMemberDto;
+  teamName?: string | null;
   presence: MemberPresence;
   isMainAgent: boolean;
   roleKey: RoleKey;
@@ -2958,6 +2964,54 @@ function GroupMemberContextPanel({
   const roleLabel = roles[roleKey]?.label ?? "成员";
   const agentName = seat.agent?.name ?? seat.agentId ?? "—";
   const lastActive = seat.sessionStatus?.lastActivityAt ?? null;
+  /** 当前模型会话统计（模型/上下文/词元/成本/消息数）。 */
+  const sessionInfoQuery = useQuery({
+    queryKey: ["team-member-session-info", seat.teamId, seat.id],
+    queryFn: () => teamsApi.getMemberSessionInfo(seat.teamId, seat.id),
+    enabled: !!seat.teamId && !!seat.id,
+    refetchInterval: 15_000,
+    staleTime: 5_000,
+  });
+  const sessionInfo = sessionInfoQuery.data;
+  const tokens = sessionInfo?.tokens ?? {
+    input: 0,
+    output: 0,
+    reasoning: 0,
+    cache: { read: 0, write: 0 },
+  };
+  const formatNumber = (value: number | null | undefined): string =>
+    typeof value === "number" && Number.isFinite(value)
+      ? value.toLocaleString("en-US")
+      : "—";
+  const formatSessionTime = (value: number | null | undefined): string => {
+    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+      return "—";
+    }
+    const d = new Date(value);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+  const infoPair = (
+    key: string,
+    label: string,
+    value: string | number,
+  ) => (
+    <div key={key} data-testid={`group-member-context-session-${key}`} style={{ minWidth: 0 }}>
+      <div style={{ fontSize: 11, color: neutral[500], lineHeight: 1.5 }}>
+        {label}
+      </div>
+      <div
+        style={{
+          fontSize: 12,
+          color: neutral[700],
+          lineHeight: 1.5,
+          wordBreak: "break-all",
+        }}
+      >
+        {value}
+      </div>
+    </div>
+  );
   const infoRow = (label: string, value: string, testid?: string) => (
     <div
       key={label}
@@ -3191,6 +3245,158 @@ function GroupMemberContextPanel({
           ))}
         </div>
       )}
+
+      {/* 当前模型会话统计（参考 opencode 上下文面板）：会话/模型/上下文/词元/成本/消息数 */}
+      <div
+        data-testid="group-member-context-session-info"
+        style={{
+          borderTop: `1px solid ${neutral[100]}`,
+          paddingTop: space.md,
+          display: "flex",
+          flexDirection: "column",
+          gap: space.sm,
+          minWidth: 0,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <span
+            style={{
+              fontSize: fontSize.xs,
+              fontWeight: 700,
+              color: neutral[700],
+            }}
+          >
+            模型会话
+          </span>
+          {sessionInfoQuery.isFetching && (
+            <span style={{ fontSize: 11, color: neutral[500] }}>刷新中…</span>
+          )}
+        </div>
+        {!sessionInfo?.available ? (
+          <div
+            data-testid="group-member-context-session-info-empty"
+            title={sessionInfo?.reason}
+            style={{ fontSize: 12, color: neutral[500], lineHeight: 1.6 }}
+          >
+            {sessionInfoQuery.isPending ? "加载中…" : "暂无会话信息"}
+          </div>
+        ) : (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "flex-start",
+              gap: space.md,
+              minWidth: 0,
+            }}
+          >
+            <div
+              style={{
+                flex: 1,
+                minWidth: 0,
+                display: "flex",
+                flexDirection: "column",
+                gap: space.sm,
+              }}
+            >
+              {infoPair(
+                "title",
+                "会话",
+                sessionInfo.title ||
+                  (teamName ? `${teamName}-${name}` : name),
+              )}
+              {infoPair(
+                "provider",
+                "提供商",
+                sessionInfo.providerID || "—",
+              )}
+              {infoPair(
+                "context-limit",
+                "上下文限制",
+                formatNumber(sessionInfo.contextLimit),
+              )}
+              {infoPair(
+                "usage",
+                "使用率",
+                typeof sessionInfo.usagePercent === "number"
+                  ? `${sessionInfo.usagePercent}%`
+                  : "—",
+              )}
+              {infoPair(
+                "output",
+                "输出词元",
+                formatNumber(tokens.output),
+              )}
+              {infoPair(
+                "cache",
+                "缓存词元（读/写）",
+                `${formatNumber(tokens.cache?.read ?? 0)} / ${formatNumber(tokens.cache?.write ?? 0)}`,
+              )}
+              {infoPair(
+                "assistant-count",
+                "助手消息",
+                formatNumber(sessionInfo.assistantMessageCount),
+              )}
+              {infoPair(
+                "created",
+                "创建时间",
+                formatSessionTime(sessionInfo.createdAt),
+              )}
+            </div>
+            <div
+              style={{
+                flex: 1,
+                minWidth: 0,
+                display: "flex",
+                flexDirection: "column",
+                gap: space.sm,
+              }}
+            >
+              {infoPair(
+                "message-count",
+                "消息数",
+                formatNumber(sessionInfo.messageCount),
+              )}
+              {infoPair(
+                "model",
+                "模型",
+                sessionInfo.modelID || sessionInfo.modelName || "—",
+              )}
+              {infoPair(
+                "total-tokens",
+                "词元总数",
+                formatNumber(sessionInfo.totalTokens),
+              )}
+              {infoPair(
+                "input",
+                "输入词元",
+                formatNumber(tokens.input),
+              )}
+              {infoPair(
+                "reasoning",
+                "推理词元",
+                formatNumber(tokens.reasoning),
+              )}
+              {infoPair(
+                "user-count",
+                "用户消息",
+                formatNumber(sessionInfo.userMessageCount),
+              )}
+              {infoPair(
+                "cost",
+                "总成本",
+                typeof sessionInfo.cost === "number"
+                  ? `US$${sessionInfo.cost.toFixed(2)}`
+                  : "—",
+              )}
+              {infoPair(
+                "updated",
+                "最后活动",
+                formatSessionTime(sessionInfo.updatedAt),
+              )}
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* 席位/身份信息 */}
       <div style={{ display: "flex", flexDirection: "column" }}>

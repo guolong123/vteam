@@ -508,4 +508,31 @@ export interface OpenCodeDriver {
     lastActivityAt: number | null;
     messageCount: number;
   }>;
+
+  /**
+   * 取会话统计信息（模型/词元/成本/消息数等，用于成员详情面板）。
+   * 可选能力：opencode v2 驱动实现；dsh 等不支持的驱动由执行端点走通用回落。
+   */
+  getSessionInfo?(sessionID: string): Promise<DriverSessionInfo>;
+}
+
+/** 会话统计信息（vteam 口径；对齐 worker `SessionInfoResponsePayload` 去掉 sessionId）。 */
+export interface DriverSessionInfo {
+  title: string | null;
+  agent: string | null;
+  providerID: string | null;
+  modelID: string | null;
+  cost: number | null;
+  tokens: {
+    input: number;
+    output: number;
+    reasoning: number;
+    cache: { read: number; write: number };
+  };
+  createdAt: number | null;
+  updatedAt: number | null;
+  messageCount: number;
+  userMessageCount: number;
+  assistantMessageCount: number;
+  contextTokens: number | null;
 }

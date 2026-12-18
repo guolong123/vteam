@@ -3946,7 +3946,7 @@ describe('WorkerEventIngress', () => {
     });
   });
 
-  describe('session.background_task → Session.backgroundTasks + SSE 广播', () => {
+  describe('session.background → Session.backgroundTasks + SSE 广播', () => {
     it('started：按 shell id 幂等写入 backgroundTasks，emit 带 teamId/taskId 与 team scope', async () => {
       prisma.session.findUnique.mockResolvedValue({
         id: 's_1',
@@ -3955,7 +3955,7 @@ describe('WorkerEventIngress', () => {
         taskId: null,
         backgroundTasks: [],
       });
-      const e = event('w_1', 'evw_bg_1', 'session.background_task', {
+      const e = event('w_1', 'evw_bg_1', 'session.background', {
         sessionId: 's_1',
         taskId: 'team:tm_1',
         agentId: 'a_1',
@@ -4015,7 +4015,7 @@ describe('WorkerEventIngress', () => {
           { id: 'sh_1', command: 'bash install-all.sh', status: 'running' },
         ],
       });
-      const e = event('w_1', 'evw_bg_2', 'session.background_task', {
+      const e = event('w_1', 'evw_bg_2', 'session.background', {
         sessionId: 's_1',
         taskId: 'team:tm_1',
         action: 'ended',
@@ -4045,7 +4045,7 @@ describe('WorkerEventIngress', () => {
         taskId: null,
         backgroundTasks: [],
       });
-      const e = event('w_1', 'evw_bg_3', 'session.background_task', {
+      const e = event('w_1', 'evw_bg_3', 'session.background', {
         sessionId: 's_1',
         action: 'ended',
         shell: { id: 'sh_missing', status: 'exited' },

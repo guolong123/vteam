@@ -6,7 +6,7 @@
  *   真正的完成信号 `session.shell.ended` 往往在轮次结束、SSE 订阅关闭之后才到达。
  * - 逐轮 SSE（exec-server.handleV2Event）在轮次结束时关闭，无法再接收 ended；因此需要
  *   一条 worker 进程级持久 `/api/event` 订阅，在后台任务存活期间持续跟踪并上送
- *   `session.background_task`（started/ended），供平台展示「后台任务运行中」状态。
+ *   `session.background`（started/ended），供平台展示「后台任务运行中」状态。
  * - 事件总线是 volatile 契约：断线重连可能丢 ended；重连后用会话历史中的 shell 消息
  *   （driver.listSessionShells）做权威重同步，补齐缺失/已结束的任务。
  *

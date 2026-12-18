@@ -64,7 +64,7 @@ function buildTracker(overrides: Partial<BackgroundShellTrackerOptions> = {}) {
 describe('BackgroundShellTracker', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it('started 事件：记录任务、透传 ctx 上送 session.background_task，并懒启动持久事件流', () => {
+  it('started 事件：记录任务、透传 ctx 上送 session.background，并懒启动持久事件流', () => {
     const { tracker, sent, start } = buildTracker();
     tracker.registerSessionContext('ses_a', {
       taskId: 'team:tm_1',
@@ -76,7 +76,7 @@ describe('BackgroundShellTracker', () => {
     expect(tracker.activeCount).toBe(1);
     expect(start).toHaveBeenCalledTimes(1);
     expect(sent).toHaveLength(1);
-    expect(sent[0].type).toBe('session.background_task');
+    expect(sent[0].type).toBe('session.background');
     expect(sent[0].payload).toMatchObject({
       taskId: 'team:tm_1',
       agentId: 'a_1',

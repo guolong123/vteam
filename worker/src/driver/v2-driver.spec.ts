@@ -786,6 +786,110 @@ describe('V2Driver 逐消息 blob 的载体选择（D6 (f) 插件交接 vs 文�
   });
 });
 
+describe('V2Driver.getSessionInfo（模型会话统计）', () => {
+  it('聚合 Session.Info + /context：tokens/cost/time/模型/上下文消息数与 token 峰值', async () => {
+    const server = await startFakeV2Server({
+      'GET /api/session/ses_info/context': {
+        body: {
+          data: [
+            { type: 'user', time: { created: 1000 } },
+            {
+              type: 'assistant',
+              agent: 'vteam-developer',
+              model: { id: 'deepseek/deepseek-v4.1-flash', providerID: 'commandcode' },
+              tokens: { input: 100, output: 10, reasoning: 5, cache: { read: 900, write: 0 } },
+              time: { created: 1100 },
+            },
+            {
+              type: 'assistant',
+              model: { id: 'deepseek/deepseek-v4.1-flash', providerID: 'commandcode' },
+              tokens: { input: 200, output: 20, reasoning: 8, cache: { read: 1800, write: 4 } },
+              time: { created: 1200 },
+            },
+          ],
+        },
+      },
+      'GET /api/session/ses_info': {
+        body: {
+          data: {
+            id: 'ses_info',
+            title: '运维群-项目经理',
+            agent: 'vteam-project_manager',
+            model: { id: 'deepseek/deepseek-v4.1-flash', providerID: 'commandcode' },
+            cost: 14.34,
+            tokens: {
+              input: 2339,
+              output: 617,
+              reasoning: 510,
+              cache: { read: 29184, write: 0 },
+            },
+            time: { created: 1791537420000, updated: 1797070980000 },
+          },
+        },
+      },
+    });
+    try {
+      const driver = new V2Driver({ baseUrl: server.baseUrl });
+      const info = await driver.getSessionInfo('ses_info');
+      expect(info).toEqual({
+        title: '运维群-项目经理',
+        agent: 'vteam-project_manager',
+        providerID: 'commandcode',
+        modelID: 'deepseek/deepseek-v4.1-flash',
+        cost: 14.34,
+        tokens: {
+          input: 2339,
+          output: 617,
+          reasoning: 510,
+          cache: { read: 29184, write: 0 },
+        },
+        createdAt: 1791537420000,
+        updatedAt: 1797070980000,
+        messageCount: 3,
+        userMessageCount: 1,
+        assistantMessageCount: 2,
+        contextTokens: 2000,
+      });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('context 端点失败仍返回会话信息（计数/上下文降级为 0/null）', async () => {
+    const server = await startFakeV2Server({
+      'GET /api/session/ses_fail/context': { status: 500, body: { error: 'boom' } },
+      'GET /api/session/ses_fail': {
+        body: {
+          data: {
+            id: 'ses_fail',
+            cost: 0,
+            tokens: { input: 1, output: 2, reasoning: 3, cache: { read: 4, write: 5 } },
+            time: { created: 10, updated: 20 },
+          },
+        },
+      },
+    });
+    try {
+      const driver = new V2Driver({
+        baseUrl: server.baseUrl,
+        logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+      });
+      const info = await driver.getSessionInfo('ses_fail');
+      expect(info).toMatchObject({
+        messageCount: 0,
+        userMessageCount: 0,
+        assistantMessageCount: 0,
+        contextTokens: null,
+        cost: 0,
+        createdAt: 10,
+        updatedAt: 20,
+      });
+    } finally {
+      await server.close();
+    }
+  });
+});
+
 describe('V2Driver.getMessages（消息联合体 → vteam 消息）', () => {
   const userMessage = {
     id: 'msg_u1',

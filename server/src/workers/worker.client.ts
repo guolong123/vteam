@@ -12,6 +12,7 @@ import type {
   CreateSessionRequestPayload,
   CreateSessionResponsePayload,
   SessionAbortResponsePayload,
+  SessionInfoResponsePayload,
   SessionMessage,
   SessionMessagesQuery,
   SessionMessagesResponsePayload,
@@ -1132,6 +1133,28 @@ export class WorkerClient {
     }
     const body = (await res.json()) as Partial<SessionMessagesResponsePayload>;
     return Array.isArray(body.messages) ? body.messages : [];
+  }
+
+  /**
+   * GET /sessions/:id/info：取当前模型会话统计（模型/词元/成本/消息数）。
+   * 成员详情右侧「模型会话」面板使用。
+   */
+  async getSessionInfo(
+    worker: WorkerEndpointRef,
+    sessionId: string,
+  ): Promise<SessionInfoResponsePayload> {
+    const res = await this.requestExec(
+      worker,
+      `/sessions/${encodeURIComponent(sessionId)}/info`,
+      {
+        method: 'GET',
+        headers: { 'X-Worker-Token': this.workerToken },
+      },
+    );
+    if (!res.ok) {
+      await this.failFromResponse(worker, res, 'getSessionInfo');
+    }
+    return (await res.json()) as SessionInfoResponsePayload;
   }
 
   /**

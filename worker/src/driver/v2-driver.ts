@@ -64,6 +64,7 @@ import {
   DriverQuestionRequest,
   DriverTokenUsage,
   DriverRequestError,
+  DriverSessionInfo,
   Logger,
   OpenCodeDriver,
 } from './opencode-driver';
@@ -107,6 +108,35 @@ const V2_BUILTIN_AGENT_IDS = new Set([
 interface V2SessionInfo {
   id?: string;
   location?: { directory?: string };
+}
+
+/** v2 wire：`GET /api/session/{id}` 的 Session.Info 统计字段子集。 */
+interface V2SessionDetail extends V2SessionInfo {
+  title?: string;
+  agent?: string;
+  model?: { id?: string; providerID?: string; variant?: string };
+  cost?: number;
+  tokens?: {
+    input?: number;
+    output?: number;
+    reasoning?: number;
+    cache?: { read?: number; write?: number };
+  };
+  time?: { created?: number; updated?: number };
+}
+
+/** v2 wire：`GET /api/session/{id}/context` 的 Session.Message.Info 统计字段子集。 */
+interface V2ContextMessage {
+  type?: string;
+  model?: { id?: string; providerID?: string };
+  agent?: string;
+  tokens?: {
+    input?: number;
+    output?: number;
+    reasoning?: number;
+    cache?: { read?: number; write?: number };
+  };
+  time?: { created?: number };
 }
 
 /** v2 wire：消息（按 `type` 判别的联合体；只声明本驱动读取的字段）。 */
@@ -1387,6 +1417,100 @@ export class V2Driver implements OpenCodeDriver {
         return empty;
       }
     }
+  }
+
+  /**
+   * 取会话统计信息（成员详情右侧「模型会话」面板）：
+   * - `GET /api/session/{id}` → title/agent/model/cost/tokens/time.created/updated；
+   * - `GET /api/session/{id}/context` → 活跃上下文消息数（总/user/assistant）与当前上下文
+   *   token 估算（input + cache.read 峰值）；context 端点失败时降级为 0/null，不阻断会话本身。
+   */
+  async getSessionInfo(sessionID: string): Promise<DriverSessionInfo> {
+    const path = `/api/session/${encodeURIComponent(sessionID)}`;
+    const res = await this.request(path);
+    const payload = await this.readJson<{ data?: V2SessionDetail }>(res, path);
+    const raw = (payload.data ?? {}) as V2SessionDetail;
+
+    let rows: V2ContextMessage[] = [];
+    try {
+      const cpath = `/api/session/${encodeURIComponent(sessionID)}/context`;
+      const cres = await this.request(cpath);
+      const cpayload = await this.readJson<{ data?: V2ContextMessage[] }>(
+        cres,
+        cpath,
+      );
+      rows = Array.isArray(cpayload.data) ? cpayload.data : [];
+    } catch (err) {
+      this.logger.warn(
+        `[v2-driver] getSessionInfo context 拉取失败 session=${sessionID}: ${
+          (err as Error).message
+        }`,
+      );
+    }
+
+    const finite = (v: unknown): number | null =>
+      typeof v === 'number' && Number.isFinite(v) ? v : null;
+    const nonNeg = (v: unknown): number => Math.max(0, finite(v) ?? 0);
+
+    const tokens = {
+      input: nonNeg(raw.tokens?.input),
+      output: nonNeg(raw.tokens?.output),
+      reasoning: nonNeg(raw.tokens?.reasoning),
+      cache: {
+        read: nonNeg(raw.tokens?.cache?.read),
+        write: nonNeg(raw.tokens?.cache?.write),
+      },
+    };
+
+    let userCount = 0;
+    let assistantCount = 0;
+    let contextTokens: number | null = null;
+    let lastModel: { id?: string; providerID?: string } | undefined;
+    let lastAgent: string | undefined;
+    let lastActivity: number | null = null;
+    for (const row of rows) {
+      if (row.type === 'user') userCount += 1;
+      if (row.type === 'assistant') {
+        assistantCount += 1;
+        if (row.model?.id && row.model?.providerID) {
+          lastModel = row.model;
+        }
+        if (typeof row.agent === 'string' && row.agent) {
+          lastAgent = row.agent;
+        }
+        if (row.tokens) {
+          const est =
+            nonNeg(row.tokens.input) + nonNeg(row.tokens.cache?.read);
+          contextTokens =
+            contextTokens === null ? est : Math.max(contextTokens, est);
+        }
+      }
+      const created = finite(row.time?.created);
+      if (created !== null) {
+        lastActivity =
+          lastActivity === null ? created : Math.max(lastActivity, created);
+      }
+    }
+
+    const model =
+      raw.model?.id && raw.model?.providerID ? raw.model : lastModel;
+    return {
+      title: typeof raw.title === 'string' ? raw.title : null,
+      agent:
+        typeof raw.agent === 'string' && raw.agent
+          ? raw.agent
+          : (lastAgent ?? null),
+      providerID: model?.providerID ?? null,
+      modelID: model?.id ?? null,
+      cost: finite(raw.cost),
+      tokens,
+      createdAt: finite(raw.time?.created),
+      updatedAt: finite(raw.time?.updated) ?? lastActivity,
+      messageCount: rows.length,
+      userMessageCount: userCount,
+      assistantMessageCount: assistantCount,
+      contextTokens,
+    };
   }
 
   // ---- 内部实现 ----

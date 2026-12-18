@@ -62,6 +62,34 @@ export interface TeamMemberDto {
   createdAt?: string;
 }
 
+/** 成员当前模型会话统计（GET /teams/:id/members/:memberId/session-info）。 */
+export interface MemberSessionInfo {
+  available: boolean;
+  reason?: string;
+  sessionId?: string | null;
+  title?: string | null;
+  agent?: string | null;
+  providerID?: string | null;
+  modelID?: string | null;
+  modelName?: string | null;
+  contextLimit?: number | null;
+  contextTokens?: number | null;
+  usagePercent?: number | null;
+  cost?: number | null;
+  tokens?: {
+    input: number;
+    output: number;
+    reasoning: number;
+    cache: { read: number; write: number };
+  };
+  totalTokens?: number;
+  createdAt?: number | null;
+  updatedAt?: number | null;
+  messageCount?: number;
+  userMessageCount?: number;
+  assistantMessageCount?: number;
+}
+
 export interface TeamUserMemberDto {
   id: string;
   userId: string;
@@ -229,5 +257,10 @@ export const teamsApi = {
   },
   resetSessions(teamId: string): Promise<{ reset: number; teamId: string }> {
     return api.post<{ reset: number; teamId: string }>(`/teams/${teamId}/reset-sessions`);
+  },
+  getMemberSessionInfo(teamId: string, memberId: string): Promise<MemberSessionInfo> {
+    return api.get<MemberSessionInfo>(
+      `/teams/${teamId}/members/${memberId}/session-info`,
+    );
   },
 };

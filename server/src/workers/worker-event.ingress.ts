@@ -580,13 +580,13 @@ export class WorkerEventIngress {
             );
           })
           .then(() => true);
-      case 'session.background_task':
+      case 'session.background':
         // 后台 shell 任务开始/结束：维护 Session.backgroundTasks + SSE 广播，供前端显示
         // 「后台任务运行中」状态；best-effort 不阻断主事件链。
         return this.handleSessionBackgroundTask(dto)
           .catch((err: unknown) => {
             this.logger.error(
-              `[ingress] session.background_task 处理失败: ${err instanceof Error ? err.message : String(err)}`,
+              `[ingress] session.background 处理失败: ${err instanceof Error ? err.message : String(err)}`,
             );
           })
           .then(() => true);
@@ -702,7 +702,7 @@ export class WorkerEventIngress {
   }
 
   /**
-   * session.background_task：后台 shell 任务开始/结束。
+   * session.background：后台 shell 任务开始/结束。
    *
    * 维护 `sessions.background_tasks` JSON 列表（仅存运行中项，按 shell id 幂等增删），
    * 并通过 `session.updated` SSE 广播最新列表（含 teamId/taskId 归属，便于前端按团队域过滤）。
@@ -733,7 +733,7 @@ export class WorkerEventIngress {
     const shellId = shellRaw ? this.str(shellRaw.id) : '';
     if (!action || !shellId) {
       this.logger.warn(
-        `[ingress] session.background_task 非法 payload（action=${String(raw.action)} shellId=${shellId || '-'}），忽略`,
+        `[ingress] session.background 非法 payload（action=${String(raw.action)} shellId=${shellId || '-'}），忽略`,
       );
       return;
     }
@@ -745,7 +745,7 @@ export class WorkerEventIngress {
     );
     if (!platformSessionId) {
       this.logger.warn(
-        `[ingress] session.background_task 无法解析平台会话（session=${this.str(raw.sessionId) || '-'} worker=${dto.workerId}），忽略`,
+        `[ingress] session.background 无法解析平台会话（session=${this.str(raw.sessionId) || '-'} worker=${dto.workerId}），忽略`,
       );
       return;
     }
@@ -769,7 +769,7 @@ export class WorkerEventIngress {
       })) as typeof row;
     } catch (err) {
       this.logger.warn(
-        `[ingress] session.background_task 读会话失败 session=${platformSessionId}: ${
+        `[ingress] session.background 读会话失败 session=${platformSessionId}: ${
           err instanceof Error ? err.message : String(err)
         }`,
       );
@@ -809,7 +809,7 @@ export class WorkerEventIngress {
       });
     } catch (err) {
       this.logger.warn(
-        `[ingress] session.background_task 落库失败 session=${platformSessionId}: ${
+        `[ingress] session.background 落库失败 session=${platformSessionId}: ${
           err instanceof Error ? err.message : String(err)
         }`,
       );
