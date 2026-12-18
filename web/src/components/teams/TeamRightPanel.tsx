@@ -1,6 +1,6 @@
 "use client";
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import React, { useState, type CSSProperties } from "react";
+import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { isApiError } from "@/lib/errors";
@@ -48,6 +48,15 @@ import {
   ISSUE_STATUS_BADGE,
 } from "@/src/components/tasks/task-detail-types";
 import { formatDateOnly } from "@/lib/datetime-format";
+import {
+  PanelIcon,
+  PanelCard,
+  PanelGroup,
+  PanelSectionHeader,
+  panelTabStyle,
+  panelTabBarStyle,
+  type PanelIconName,
+} from "@/src/components/teams/panel-ui";
 
 /* ------------------------------------------------------------------ */
 /* 团队任务列表卡片（任务 Tab · 状态子页；并行化替代原团队队列卡）          */
@@ -225,10 +234,10 @@ export function TeamTaskListCard({
       data-testid="team-task-list-card"
       style={{
         position: "relative",
-        padding: `${space.md}px ${space.lg}px`,
-        borderRadius: radius.md,
+        padding: "10px",
+        borderRadius: radius.lg,
         backgroundColor: neutral[50],
-        border: `1px solid ${neutral[200]}`,
+        border: `1px solid ${neutral[100]}`,
         display: "flex",
         flexDirection: "column",
         gap: space.sm,
@@ -244,20 +253,11 @@ export function TeamTaskListCard({
           minWidth: 0,
         }}
       >
+        <PanelSectionHeader icon="task" title="团队任务" />
         <span
           style={{
-            fontSize: fontSize.sm,
-            fontWeight: 600,
-            color: neutral[700],
-            flexShrink: 0,
-          }}
-        >
-          团队任务
-        </span>
-        <span
-          style={{
-            fontSize: fontSize.xs,
-            color: neutral[400],
+            fontSize: 10.5,
+            color: neutral[500],
             minWidth: 0,
             overflow: "hidden",
             textOverflow: "ellipsis",
@@ -580,9 +580,7 @@ export function TeamTaskListCard({
                       color: "var(--color-danger-text)",
                       fontSize: 10,
                       fontWeight: 600,
-                      cursor: deleteMutation.isPending
-                        ? "default"
-                        : "pointer",
+                      cursor: deleteMutation.isPending ? "default" : "pointer",
                       fontFamily: fontFamily.body,
                       flexShrink: 0,
                     }}
@@ -603,9 +601,7 @@ export function TeamTaskListCard({
         confirmLabel="确认删除"
         submitting={deleteMutation.isPending}
         onClose={() => setDeleteTarget(null)}
-        onConfirm={() =>
-          deleteTarget && deleteMutation.mutate(deleteTarget.id)
-        }
+        onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
       />
       {actionError && (
         <div
@@ -727,16 +723,13 @@ export function TeamMemoryCard({
   const reuse = !!team.reuseSession;
   const interactive = !!onToggleReuse;
   return (
-    <div
-      data-testid="team-memory-card"
+    <PanelCard
+      testid="team-memory-card"
       style={{
-        padding: `${space.md}px ${space.lg}px`,
-        borderRadius: radius.md,
-        backgroundColor: "var(--color-surface)",
-        border: `1px solid ${neutral[200]}`,
+        padding: "8px 9px",
         display: "flex",
         flexDirection: "column",
-        gap: space.sm,
+        gap: 6,
       }}
     >
       <div
@@ -747,24 +740,16 @@ export function TeamMemoryCard({
           gap: space.sm,
         }}
       >
-        <span
-          style={{
-            fontSize: fontSize.sm,
-            fontWeight: 600,
-            color: neutral[700],
-          }}
-        >
-          记忆开关
-        </span>
+        <PanelSectionHeader icon="memory" title="记忆开关" />
         <span
           style={{
             fontSize: 10,
-            color: reuse ? "#0D9488" : "#D97706",
+            color: reuse ? "var(--color-accent-text)" : "#D97706",
             backgroundColor: reuse
-              ? "rgba(13,148,136,0.08)"
+              ? "var(--color-accent-soft)"
               : "rgba(245,158,11,0.10)",
-            border: `1px solid ${reuse ? "rgba(13,148,136,0.14)" : "rgba(245,158,11,0.22)"}`,
-            padding: "0 6px",
+            border: `1px solid ${reuse ? "color-mix(in srgb, var(--color-primary) 22%, transparent)" : "rgba(245,158,11,0.22)"}`,
+            padding: "1px 6px",
             borderRadius: radius.pill,
             fontWeight: 600,
             flexShrink: 0,
@@ -776,30 +761,42 @@ export function TeamMemoryCard({
       <div
         data-testid="reuse-explain"
         style={{
+          display: "flex",
+          alignItems: "flex-start",
+          gap: 6,
           fontSize: fontSize.xs,
           color: neutral[500],
           lineHeight: 1.6,
           backgroundColor: neutral[50],
-          border: `1px solid ${neutral[200]}`,
+          border: `1px solid ${neutral[100]}`,
           borderRadius: radius.md,
-          padding: `${space.sm}px ${space.md}px`,
+          padding: `6px 8px`,
         }}
       >
-        {reuse ? (
-          <span>
-            <span style={{ fontWeight: 600, color: "#0D9488" }}>
-              团队默认保留
-            </span>
-            ：会话跨任务复用，上下文与历史延续。
-          </span>
-        ) : (
-          <span>
-            <span style={{ fontWeight: 600, color: "#D97706" }}>
-              团队每任务新会话
-            </span>
-            ：每任务独立会话，历史隔离。
-          </span>
-        )}
+        <span
+          style={{ display: "inline-flex", color: neutral[500], marginTop: 2 }}
+        >
+          <PanelIcon name="info" size={12} />
+        </span>
+        <span>
+          {reuse ? (
+            <>
+              <span
+                style={{ fontWeight: 600, color: "var(--color-accent-text)" }}
+              >
+                团队默认保留
+              </span>
+              ：会话跨任务复用，上下文与历史延续。
+            </>
+          ) : (
+            <>
+              <span style={{ fontWeight: 600, color: "#D97706" }}>
+                团队每任务新会话
+              </span>
+              ：每任务独立会话，历史隔离。
+            </>
+          )}
+        </span>
       </div>
       {interactive && (
         <div
@@ -808,6 +805,7 @@ export function TeamMemoryCard({
             alignItems: "center",
             justifyContent: "space-between",
             gap: space.sm,
+            paddingTop: 2,
           }}
         >
           <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
@@ -866,7 +864,7 @@ export function TeamMemoryCard({
             backgroundColor: "rgba(245,158,11,0.08)",
             border: "1px solid rgba(245,158,11,0.22)",
             borderRadius: radius.md,
-            padding: `${space.sm}px ${space.md}px`,
+            padding: `6px 8px`,
           }}
         >
           <span style={{ fontWeight: 600 }}>
@@ -883,26 +881,9 @@ export function TeamMemoryCard({
           {error}
         </span>
       )}
-    </div>
+    </PanelCard>
   );
 }
-
-/* ------------------------------------------------------------------ */
-/* 子 Tab 通用样式                                                     */
-/* ------------------------------------------------------------------ */
-const subTabStyle = (active: boolean): CSSProperties => ({
-  padding: `${space.sm}px ${space.md}px`,
-  border: "none",
-  borderBottom: `2px solid ${active ? "#0D9488" : "transparent"}`,
-  backgroundColor: active ? "var(--color-surface)" : "transparent",
-  color: active ? "#0D9488" : neutral[500],
-  fontSize: fontSize.sm,
-  fontWeight: active ? 600 : 400,
-  cursor: "pointer",
-  fontFamily: fontFamily.body,
-  whiteSpace: "nowrap",
-  flexShrink: 0,
-});
 
 /* ------------------------------------------------------------------ */
 /* 团队子 Tab                                                          */
@@ -995,12 +976,9 @@ function ChannelBindingCard({
       JSON.stringify([...boundIds].sort());
 
   return (
-    <div
+    <PanelCard
       style={{
-        padding: `${space.md}px`,
-        borderRadius: radius.md,
-        backgroundColor: "var(--color-surface)",
-        border: `1px solid ${neutral[200]}`,
+        padding: space.md,
         display: "flex",
         flexDirection: "column",
         gap: space.sm,
@@ -1011,29 +989,45 @@ function ChannelBindingCard({
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
+          gap: space.sm,
         }}
       >
+        <PanelSectionHeader
+          icon={kind === "message" ? "message" : "bell"}
+          title={title}
+        />
         <span
           style={{
-            fontSize: fontSize.sm,
+            fontSize: 10.5,
             fontWeight: 600,
-            color: neutral[700],
+            color:
+              current.length > 0 ? "var(--color-accent-text)" : neutral[500],
+            backgroundColor:
+              current.length > 0 ? "var(--color-accent-soft)" : neutral[100],
+            border: `1px solid ${current.length > 0 ? "color-mix(in srgb, var(--color-primary) 22%, transparent)" : neutral[200]}`,
+            padding: "1px 7px",
+            borderRadius: radius.pill,
+            flexShrink: 0,
           }}
         >
-          {title}
-        </span>
-        <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
-          {current.length} 个
+          {current.length} 个已绑定
         </span>
       </div>
-      <div
-        style={{ fontSize: fontSize.xs, color: neutral[400], lineHeight: 1.5 }}
-      >
+      <div style={{ fontSize: 11, color: neutral[500], lineHeight: 1.5 }}>
         {hint}
       </div>
 
       {allQuery.isPending ? (
-        <div style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+        <div
+          style={{
+            fontSize: fontSize.xs,
+            color: neutral[500],
+            padding: space.md,
+            borderRadius: radius.md,
+            backgroundColor: neutral[50],
+            border: `1px solid ${neutral[100]}`,
+          }}
+        >
           加载中…
         </div>
       ) : allQuery.isError ? (
@@ -1056,20 +1050,24 @@ function ChannelBindingCard({
       ) : all.length === 0 ? (
         <div
           style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 6,
             fontSize: fontSize.xs,
-            color: neutral[400],
-            padding: `${space.sm}px`,
+            color: neutral[500],
+            padding: space.md,
             border: `1px dashed ${neutral[200]}`,
-            borderRadius: radius.sm,
+            borderRadius: radius.md,
+            backgroundColor: neutral[50],
             textAlign: "center",
           }}
         >
+          <PanelIcon name="channel" size={14} />
           暂无可用渠道
         </div>
       ) : (
-        <div
-          style={{ display: "flex", flexDirection: "column", gap: space.xs }}
-        >
+        <PanelGroup style={{ padding: 6, gap: 6 }}>
           {all.map((ch: any) => (
             <label
               key={ch.id}
@@ -1077,13 +1075,13 @@ function ChannelBindingCard({
                 display: "flex",
                 alignItems: "center",
                 gap: space.sm,
-                padding: `${space.xs}px ${space.sm}px`,
-                borderRadius: radius.sm,
+                padding: `7px 9px`,
+                borderRadius: radius.md,
                 cursor: "pointer",
-                border: `1px solid ${current.includes(ch.id) ? "rgba(13,148,136,0.22)" : neutral[200]}`,
+                border: `1px solid ${current.includes(ch.id) ? "color-mix(in srgb, var(--color-primary) 28%, transparent)" : neutral[200]}`,
                 backgroundColor: current.includes(ch.id)
-                  ? "rgba(13,148,136,0.06)"
-                  : "transparent",
+                  ? "color-mix(in srgb, var(--color-primary) 6%, var(--color-surface))"
+                  : "var(--color-surface)",
               }}
             >
               <input
@@ -1113,7 +1111,8 @@ function ChannelBindingCard({
               >
                 <span
                   style={{
-                    fontSize: fontSize.sm,
+                    fontSize: 12,
+                    fontWeight: 600,
                     color: neutral[800],
                     overflow: "hidden",
                     textOverflow: "ellipsis",
@@ -1122,14 +1121,14 @@ function ChannelBindingCard({
                 >
                   {ch.name}
                 </span>
-                <span style={{ fontSize: 10, color: neutral[400] }}>
+                <span style={{ fontSize: 10.5, color: neutral[500] }}>
                   {ch.type}
                   {ch.enabled === false ? " · 已停用" : ""}
                 </span>
               </span>
             </label>
           ))}
-        </div>
+        </PanelGroup>
       )}
 
       <div
@@ -1147,32 +1146,42 @@ function ChannelBindingCard({
             saveMutation.mutate({ ids: current, replaceExisting: false })
           }
           style={{
-            padding: `${space.xs}px ${space.md}px`,
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 5,
+            padding: `6px ${space.md}px`,
             borderRadius: radius.md,
             border: "none",
-            backgroundColor: dirty ? "#0D9488" : neutral[200],
-            color: dirty ? "#FFF" : neutral[400],
+            backgroundColor: dirty ? "var(--color-primary)" : neutral[200],
+            color: dirty ? "#FFF" : neutral[500],
             fontSize: fontSize.xs,
-            fontWeight: 500,
+            fontWeight: 600,
             cursor: dirty && !saveMutation.isPending ? "pointer" : "default",
             fontFamily: fontFamily.body,
           }}
         >
+          <PanelIcon name="save" size={12} />
           {saveMutation.isPending ? "保存中…" : "保存绑定"}
         </button>
         <button
           type="button"
           onClick={() => (window.location.href = managePath)}
           style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 4,
             fontSize: fontSize.xs,
-            color: "#0D9488",
+            color: "var(--color-accent-text)",
             background: "none",
             border: "none",
             cursor: "pointer",
             fontFamily: fontFamily.body,
+            marginLeft: "auto",
           }}
         >
-          新增 / 管理渠道 →
+          新增 / 管理渠道
+          <PanelIcon name="chevronRight" size={12} />
         </button>
         {saveMutation.isError && (
           <span
@@ -1208,7 +1217,7 @@ function ChannelBindingCard({
             saveMutation.mutate({ ids: pendingIds, replaceExisting: true });
         }}
       />
-    </div>
+    </PanelCard>
   );
 }
 
@@ -1260,21 +1269,17 @@ function TeamSubTabs({
         minHeight: 0,
       }}
     >
-      <div
-        style={{
-          display: "flex",
-          borderBottom: `1px solid ${neutral[200]}`,
-          backgroundColor: neutral[50],
-          flexShrink: 0,
-          overflowX: "auto",
-        }}
-      >
+      <div style={panelTabBarStyle}>
         {[
-          { key: "overview" as const, label: "概览" },
-          { key: "members" as const, label: "成员" },
-          { key: "channels" as const, label: "渠道" },
-          { key: "memories" as const, label: "记忆" },
-          { key: "stats" as const, label: "统计" },
+          {
+            key: "overview" as const,
+            label: "概览",
+            icon: "overview" as const,
+          },
+          { key: "members" as const, label: "成员", icon: "users" as const },
+          { key: "channels" as const, label: "渠道", icon: "channel" as const },
+          { key: "memories" as const, label: "记忆", icon: "memory" as const },
+          { key: "stats" as const, label: "统计", icon: "stats" as const },
         ].map((tab) => (
           <button
             key={tab.key}
@@ -1283,8 +1288,9 @@ function TeamSubTabs({
               setSettingError(null);
               setSubTab(tab.key);
             }}
-            style={subTabStyle(subTab === tab.key)}
+            style={{ ...panelTabStyle(subTab === tab.key), flex: 1 }}
           >
+            <PanelIcon name={tab.icon} size={13} />
             {tab.label}
           </button>
         ))}
@@ -1295,10 +1301,10 @@ function TeamSubTabs({
           flex: 1,
           minHeight: 0,
           overflowY: "auto",
-          padding: `${space.md}px ${space.lg}px`,
+          padding: space.md,
           display: "flex",
           flexDirection: "column",
-          gap: space.lg,
+          gap: space.md,
         }}
       >
         {/*
@@ -1311,15 +1317,21 @@ function TeamSubTabs({
             role="status"
             data-testid="team-subtab-notice"
             style={{
-              padding: `${space.xs}px ${space.sm}px`,
-              borderRadius: radius.sm,
-              backgroundColor: "rgba(13,148,136,0.08)",
-              border: "1px solid rgba(13,148,136,0.22)",
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              padding: `6px ${space.sm}px`,
+              borderRadius: radius.md,
+              backgroundColor:
+                "color-mix(in srgb, var(--color-primary) 8%, transparent)",
+              border:
+                "1px solid color-mix(in srgb, var(--color-primary) 22%, transparent)",
               color: "var(--color-accent-text)",
               fontSize: fontSize.xs,
               lineHeight: 1.5,
             }}
           >
+            <PanelIcon name="info" size={13} />
             {settingError}
           </div>
         )}
@@ -1327,29 +1339,23 @@ function TeamSubTabs({
           <div
             style={{ display: "flex", flexDirection: "column", gap: space.md }}
           >
-            <div
+            {/* 团队信息 */}
+            <PanelCard
               style={{
-                padding: `${space.md}px`,
-                borderRadius: radius.md,
-                backgroundColor: "var(--color-surface)",
-                border: `1px solid ${neutral[200]}`,
+                padding: space.md,
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
               }}
             >
+              <PanelSectionHeader icon="overview" title="团队信息" />
               <div
                 style={{
-                  fontSize: fontSize.sm,
-                  fontWeight: 600,
-                  color: neutral[700],
-                  marginBottom: space.sm,
-                }}
-              >
-                团队信息
-              </div>
-              <div
-                style={{
-                  fontSize: fontSize.md,
-                  fontWeight: 600,
+                  fontSize: 15,
+                  fontWeight: 700,
                   color: neutral[900],
+                  lineHeight: 1.4,
+                  wordBreak: "break-word",
                 }}
               >
                 {team?.name ?? "未命名团队"}
@@ -1357,333 +1363,387 @@ function TeamSubTabs({
               {team?.description && (
                 <div
                   style={{
-                    fontSize: fontSize.xs,
+                    display: "flex",
+                    alignItems: "flex-start",
+                    gap: 6,
+                    fontSize: 12,
                     color: neutral[500],
-                    marginTop: space.xs,
                     lineHeight: 1.6,
                   }}
                 >
-                  {team.description}
-                </div>
-              )}
-            </div>
-            <div
-              style={{
-                padding: `${space.md}px`,
-                borderRadius: radius.md,
-                backgroundColor: "var(--color-surface)",
-                border: `1px solid ${neutral[200]}`,
-              }}
-            >
-              <div
-                style={{
-                  fontSize: fontSize.sm,
-                  fontWeight: 600,
-                  color: neutral[700],
-                  marginBottom: space.sm,
-                }}
-              >
-                主 Agent（团队 Leader）
-              </div>
-              {mainMember ? (
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: space.sm,
-                  }}
-                >
-                  <AgentAvatar
-                    role={toRoleKey(mainMember.agent?.role)}
-                    size="md"
-                  />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div
-                      style={{
-                        fontSize: fontSize.md,
-                        fontWeight: 600,
-                        color: neutral[800],
-                      }}
-                    >
-                      {mainMember.alias ?? mainMember.agent?.name ?? "未命名"}
-                    </div>
-                    <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
-                      {roles[toRoleKey(mainMember.agent?.role)]?.label ??
-                        "开发者"}
-                    </div>
-                  </div>
                   <span
                     style={{
-                      fontSize: 10,
-                      color: "#FFF",
-                      backgroundColor: "#F59E0B",
-                      padding: "0 5px",
-                      borderRadius: radius.pill,
-                      fontWeight: 700,
-                      flexShrink: 0,
+                      display: "inline-flex",
+                      color: neutral[400],
+                      marginTop: 2,
                     }}
                   >
-                    ★ 主 Agent
+                    <PanelIcon name="message" size={12} />
                   </span>
+                  <span>{team.description}</span>
                 </div>
+              )}
+            </PanelCard>
+
+            {/* 主 Agent */}
+            <PanelCard
+              style={{
+                padding: space.md,
+                display: "flex",
+                flexDirection: "column",
+                gap: space.sm,
+              }}
+            >
+              <PanelSectionHeader icon="bot" title="主 Agent（团队 Leader）" />
+              {mainMember ? (
+                <PanelGroup style={{ padding: 8 }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: space.sm,
+                    }}
+                  >
+                    <AgentAvatar
+                      role={toRoleKey(mainMember.agent?.role)}
+                      size="md"
+                    />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div
+                        style={{
+                          fontSize: 13,
+                          fontWeight: 700,
+                          color: neutral[900],
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {mainMember.alias ?? mainMember.agent?.name ?? "未命名"}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: 11,
+                          color: neutral[500],
+                          marginTop: 1,
+                        }}
+                      >
+                        {roles[toRoleKey(mainMember.agent?.role)]?.label ??
+                          "开发者"}
+                      </div>
+                    </div>
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 3,
+                        fontSize: 10,
+                        color: "#FFF",
+                        backgroundColor: "#F59E0B",
+                        padding: "2px 7px",
+                        borderRadius: radius.pill,
+                        fontWeight: 700,
+                        flexShrink: 0,
+                      }}
+                    >
+                      <PanelIcon name="star" size={10} />主 Agent
+                    </span>
+                  </div>
+                </PanelGroup>
               ) : (
-                <div style={{ fontSize: fontSize.sm, color: neutral[400] }}>
+                <div style={{ fontSize: 12, color: neutral[500] }}>
                   未指定主 Agent
                 </div>
               )}
-            </div>
-            <div
+            </PanelCard>
+
+            {/* 运行配置 */}
+            <TeamRuntimeConfig team={team} />
+
+            {/* 会话设置 */}
+            <PanelCard
               style={{
-                padding: `${space.md}px`,
-                borderRadius: radius.md,
-                backgroundColor: "var(--color-surface)",
-                border: `1px solid ${neutral[200]}`,
+                padding: space.md,
+                display: "flex",
+                flexDirection: "column",
+                gap: space.sm,
               }}
             >
-              <div
-                style={{
-                  fontSize: fontSize.sm,
-                  fontWeight: 600,
-                  color: neutral[700],
-                  marginBottom: space.sm,
-                }}
-              >
-                <TeamRuntimeConfig team={team} />
-                会话设置
-              </div>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: space.sm,
-                  padding: `${space.xs}px 0`,
-                }}
-              >
-                <div style={{ minWidth: 0 }}>
+              <PanelSectionHeader icon="settings" title="会话设置" />
+              <PanelGroup style={{ padding: 6, gap: 6 }}>
+                <PanelCard style={{ padding: "7px 9px" }}>
                   <div
                     style={{
-                      fontSize: fontSize.sm,
-                      fontWeight: 600,
-                      color: neutral[700],
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: space.sm,
                     }}
                   >
-                    托管模式
-                  </div>
-                  <div
-                    style={{
-                      fontSize: fontSize.xs,
-                      color: neutral[400],
-                      lineHeight: 1.5,
-                    }}
-                  >
-                    {team?.managedMode
-                      ? "已开启：由主 Agent 自动响应群聊消息"
-                      : "已关闭：@ 消息由人工确认后再执行"}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={team?.managedMode ?? false}
-                  aria-label="托管模式"
-                  tabIndex={0}
-                  onClick={() =>
-                    onToggleManagedMode(!(team?.managedMode ?? false))
-                  }
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      onToggleManagedMode(!(team?.managedMode ?? false));
-                    }
-                  }}
-                  style={{
-                    width: 36,
-                    height: 20,
-                    borderRadius: 10,
-                    backgroundColor:
-                      (team?.managedMode ?? false) ? "#0D9488" : neutral[300],
-                    position: "relative",
-                    cursor: "pointer",
-                    border: "none",
-                    padding: 0,
-                    flexShrink: 0,
-                  }}
-                >
-                  <span
-                    aria-hidden
-                    style={{
-                      position: "absolute",
-                      top: 2,
-                      left: (team?.managedMode ?? false) ? 18 : 2,
-                      width: 16,
-                      height: 16,
-                      borderRadius: "50%",
-                      backgroundColor: "#FFF",
-                      transition: "left .2s",
-                    }}
-                  />
-                </button>
-              </div>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: space.sm,
-                  padding: `${space.xs}px 0`,
-                }}
-              >
-                <div style={{ minWidth: 0 }}>
-                  <div
-                    style={{
-                      fontSize: fontSize.sm,
-                      fontWeight: 600,
-                      color: neutral[700],
-                    }}
-                  >
-                    完成后重置会话
-                  </div>
-                  <div
-                    style={{
-                      fontSize: fontSize.xs,
-                      color: neutral[400],
-                      lineHeight: 1.5,
-                    }}
-                  >
-                    {reuseSession
-                      ? "已关闭：任务完成后复用当前会话"
-                      : "已开启：任务完成后为下一任务开新会话"}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={!reuseSession}
-                  aria-label="完成后重置会话"
-                  tabIndex={0}
-                  disabled={reuseMutation.isPending}
-                  onClick={() => reuseMutation.mutate(!reuseSession)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      reuseMutation.mutate(!reuseSession);
-                    }
-                  }}
-                  style={{
-                    width: 36,
-                    height: 20,
-                    borderRadius: 10,
-                    backgroundColor: !reuseSession ? "#0D9488" : neutral[300],
-                    position: "relative",
-                    cursor: reuseMutation.isPending ? "default" : "pointer",
-                    border: "none",
-                    padding: 0,
-                    flexShrink: 0,
-                    opacity: reuseMutation.isPending ? 0.6 : 1,
-                  }}
-                >
-                  <span
-                    aria-hidden
-                    style={{
-                      position: "absolute",
-                      top: 2,
-                      left: !reuseSession ? 18 : 2,
-                      width: 16,
-                      height: 16,
-                      borderRadius: "50%",
-                      backgroundColor: "#FFF",
-                      transition: "left .2s",
-                    }}
-                  />
-                </button>
-              </div>
-              {onOrganizeModeChange && (
-                <div
-                  data-testid="team-settings-organize"
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: space.sm,
-                    padding: `${space.xs}px 0`,
-                  }}
-                >
-                  <div style={{ minWidth: 0 }}>
-                    <div
+                    <div style={{ minWidth: 0 }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 5,
+                          fontSize: 12,
+                          fontWeight: 600,
+                          color: neutral[700],
+                        }}
+                      >
+                        <PanelIcon name="shield" size={12} />
+                        托管模式
+                      </div>
+                      <div
+                        style={{
+                          fontSize: 11,
+                          color: neutral[500],
+                          lineHeight: 1.5,
+                          marginTop: 1,
+                        }}
+                      >
+                        {team?.managedMode
+                          ? "已开启：由主 Agent 自动响应群聊消息"
+                          : "已关闭：@ 消息由人工确认后再执行"}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={team?.managedMode ?? false}
+                      aria-label="托管模式"
+                      tabIndex={0}
+                      onClick={() =>
+                        onToggleManagedMode(!(team?.managedMode ?? false))
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          onToggleManagedMode(!(team?.managedMode ?? false));
+                        }
+                      }}
                       style={{
-                        fontSize: fontSize.sm,
-                        fontWeight: 600,
-                        color: neutral[700],
+                        width: 36,
+                        height: 20,
+                        borderRadius: 10,
+                        backgroundColor:
+                          (team?.managedMode ?? false)
+                            ? "#0D9488"
+                            : neutral[300],
+                        position: "relative",
+                        cursor: "pointer",
+                        border: "none",
+                        padding: 0,
+                        flexShrink: 0,
                       }}
                     >
-                      消息清理
-                    </div>
-                    <div
-                      style={{
-                        fontSize: fontSize.xs,
-                        color: neutral[400],
-                        lineHeight: 1.5,
-                      }}
-                    >
-                      进入清理模式后可勾选并物理删除群聊消息（不可恢复）
-                    </div>
+                      <span
+                        aria-hidden
+                        style={{
+                          position: "absolute",
+                          top: 2,
+                          left: (team?.managedMode ?? false) ? 18 : 2,
+                          width: 16,
+                          height: 16,
+                          borderRadius: "50%",
+                          backgroundColor: "#FFF",
+                          transition: "left .2s",
+                        }}
+                      />
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onOrganizeModeChange(!organizeMode)}
+                </PanelCard>
+
+                <PanelCard style={{ padding: "7px 9px" }}>
+                  <div
                     style={{
-                      padding: `${space.xs}px ${space.md}px`,
-                      borderRadius: radius.pill,
-                      border: `1px solid ${
-                        organizeMode
-                          ? "var(--color-danger-text)"
-                          : neutral[200]
-                      }`,
-                      backgroundColor: organizeMode
-                        ? "var(--color-danger-soft)"
-                        : "var(--color-surface)",
-                      color: organizeMode
-                        ? "var(--color-danger-text)"
-                        : neutral[600],
-                      cursor: "pointer",
-                      fontSize: fontSize.xs,
-                      fontFamily: fontFamily.body,
-                      whiteSpace: "nowrap",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: space.sm,
                     }}
                   >
-                    {organizeMode ? "退出清理" : "清理消息"}
-                  </button>
-                </div>
-              )}
-              {settingError && (
-                <div
-                  role="alert"
-                  style={{
-                    fontSize: fontSize.xs,
-                    color: "var(--color-danger-text)",
-                  }}
-                >
-                  {settingError}
-                </div>
-              )}
-              <div style={{ marginTop: space.sm }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 5,
+                          fontSize: 12,
+                          fontWeight: 600,
+                          color: neutral[700],
+                        }}
+                      >
+                        <PanelIcon name="refresh" size={12} />
+                        完成后重置会话
+                      </div>
+                      <div
+                        style={{
+                          fontSize: 11,
+                          color: neutral[500],
+                          lineHeight: 1.5,
+                          marginTop: 1,
+                        }}
+                      >
+                        {reuseSession
+                          ? "已关闭：任务完成后复用当前会话"
+                          : "已开启：任务完成后为下一任务开新会话"}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={!reuseSession}
+                      aria-label="完成后重置会话"
+                      tabIndex={0}
+                      disabled={reuseMutation.isPending}
+                      onClick={() => reuseMutation.mutate(!reuseSession)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          reuseMutation.mutate(!reuseSession);
+                        }
+                      }}
+                      style={{
+                        width: 36,
+                        height: 20,
+                        borderRadius: 10,
+                        backgroundColor: !reuseSession
+                          ? "#0D9488"
+                          : neutral[300],
+                        position: "relative",
+                        cursor: reuseMutation.isPending ? "default" : "pointer",
+                        border: "none",
+                        padding: 0,
+                        flexShrink: 0,
+                        opacity: reuseMutation.isPending ? 0.6 : 1,
+                      }}
+                    >
+                      <span
+                        aria-hidden
+                        style={{
+                          position: "absolute",
+                          top: 2,
+                          left: !reuseSession ? 18 : 2,
+                          width: 16,
+                          height: 16,
+                          borderRadius: "50%",
+                          backgroundColor: "#FFF",
+                          transition: "left .2s",
+                        }}
+                      />
+                    </button>
+                  </div>
+                </PanelCard>
+
+                {onOrganizeModeChange && (
+                  <div data-testid="team-settings-organize">
+                    <PanelCard style={{ padding: "7px 9px" }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: space.sm,
+                        }}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 5,
+                              fontSize: 12,
+                              fontWeight: 600,
+                              color: neutral[700],
+                            }}
+                          >
+                            <PanelIcon name="trash" size={12} />
+                            消息清理
+                          </div>
+                          <div
+                            style={{
+                              fontSize: 11,
+                              color: neutral[500],
+                              lineHeight: 1.5,
+                              marginTop: 1,
+                            }}
+                          >
+                            进入清理模式后可勾选并物理删除群聊消息（不可恢复）
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onOrganizeModeChange(!organizeMode)}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            padding: `4px ${space.sm + 2}px`,
+                            borderRadius: radius.pill,
+                            border: `1px solid ${
+                              organizeMode
+                                ? "var(--color-danger-text)"
+                                : neutral[200]
+                            }`,
+                            backgroundColor: organizeMode
+                              ? "var(--color-danger-soft)"
+                              : "var(--color-surface)",
+                            color: organizeMode
+                              ? "var(--color-danger-text)"
+                              : neutral[600],
+                            cursor: "pointer",
+                            fontSize: fontSize.xs,
+                            fontFamily: fontFamily.body,
+                            whiteSpace: "nowrap",
+                            flexShrink: 0,
+                          }}
+                        >
+                          {organizeMode ? "退出清理" : "清理消息"}
+                        </button>
+                      </div>
+                    </PanelCard>
+                  </div>
+                )}
+
                 <TeamMemoryCard
                   team={team}
                   taskResetAfterComplete={task?.resetAfterComplete ?? null}
                 />
-              </div>
-            </div>
+              </PanelGroup>
+              {settingError && (
+                <div
+                  role="alert"
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 5,
+                    fontSize: fontSize.xs,
+                    color: "var(--color-danger-text)",
+                  }}
+                >
+                  <PanelIcon name="alert" size={12} />
+                  {settingError}
+                </div>
+              )}
+            </PanelCard>
+
+            {/* 操作区 */}
             <button
               type="button"
               onClick={() =>
                 (window.location.href = `/tasks/new?teamId=${team?.id ?? ""}`)
               }
               style={{
-                padding: `${space.sm}px ${space.lg}px`,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 6,
+                width: "100%",
+                padding: `${space.sm + 2}px ${space.lg}px`,
                 borderRadius: radius.md,
                 border: "none",
-                backgroundColor: "#0D9488",
+                backgroundColor: "var(--color-primary)",
                 color: "#FFF",
                 fontSize: fontSize.sm,
                 fontWeight: 600,
@@ -1691,33 +1751,49 @@ function TeamSubTabs({
                 fontFamily: fontFamily.body,
               }}
             >
+              <PanelIcon name="plus" size={14} />
               创建任务
             </button>
-            <button
-              type="button"
-              onClick={() =>
-                (window.location.href = `/teams/${team?.id ?? ""}/tasks`)
-              }
-              style={{
-                fontSize: fontSize.xs,
-                color: "#0D9488",
-                background: "none",
-                border: "none",
-                cursor: "pointer",
-                fontFamily: fontFamily.body,
-                alignSelf: "flex-start",
-              }}
-            >
-              历史任务 →
-            </button>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <button
+                type="button"
+                onClick={() =>
+                  (window.location.href = `/teams/${team?.id ?? ""}/tasks`)
+                }
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                  fontSize: fontSize.xs,
+                  color: "var(--color-accent-text)",
+                  background: "none",
+                  border: "none",
+                  cursor: "pointer",
+                  fontFamily: fontFamily.body,
+                  padding: 0,
+                }}
+              >
+                <PanelIcon name="task" size={13} />
+                历史任务 →
+              </button>
+            </div>
             <div
               style={{
-                fontSize: 10,
-                color: neutral[400],
-                textAlign: "center",
+                display: "flex",
+                alignItems: "flex-start",
+                gap: 6,
+                padding: `7px 9px`,
+                borderRadius: radius.md,
+                backgroundColor: neutral[50],
+                border: `1px solid ${neutral[100]}`,
+                fontSize: 10.5,
+                color: neutral[500],
                 lineHeight: 1.5,
               }}
             >
+              <span style={{ display: "inline-flex", marginTop: 1 }}>
+                <PanelIcon name="info" size={11} />
+              </span>
               成员的新增/移除/模型与节点配置在「成员」子页
             </div>
           </div>
@@ -1758,7 +1834,6 @@ function TeamSubTabs({
     </div>
   );
 }
-
 
 /* ------------------------------------------------------------------ */
 /* 任务子 Tab                                                          */
@@ -1843,7 +1918,12 @@ function useTaskTriggers(taskId: string, teamId: string) {
         ? api.get<TriggersResponse>("/triggers", {
             // 成员调用必须同时带 teamId：服务端对非管理员强制要求团队作用域，
             // 即使已按 taskId 过滤也如此（否则 403 TRIGGER_TEAM_SCOPE_REQUIRED）。
-            query: { taskId, ...(teamId ? { teamId } : {}), page: 1, pageSize: 100 },
+            query: {
+              taskId,
+              ...(teamId ? { teamId } : {}),
+              page: 1,
+              pageSize: 100,
+            },
           })
         : api.get<TriggersResponse>("/triggers", {
             query: { teamId, page: 1, pageSize: 100 },
@@ -1957,6 +2037,10 @@ function TaskTriggersBlock({
         display: "flex",
         flexDirection: "column",
         gap: space.sm,
+        padding: "10px",
+        borderRadius: radius.lg,
+        backgroundColor: neutral[50],
+        border: `1px solid ${neutral[100]}`,
       }}
     >
       <div
@@ -1966,16 +2050,19 @@ function TaskTriggersBlock({
           justifyContent: "space-between",
         }}
       >
+        <PanelSectionHeader icon="zap" title="触发器" />
         <span
           style={{
-            fontSize: fontSize.sm,
+            fontSize: 10.5,
             fontWeight: 600,
-            color: neutral[700],
+            color: neutral[500],
+            backgroundColor: neutral[100],
+            border: `1px solid ${neutral[200]}`,
+            padding: "1px 7px",
+            borderRadius: radius.pill,
+            flexShrink: 0,
           }}
         >
-          触发器
-        </span>
-        <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
           {items.filter((t) => t.status === "pending").length} 待触发
         </span>
       </div>
@@ -2313,24 +2400,18 @@ function TaskSubTabs({
         minHeight: 0,
       }}
     >
-      <div
-        style={{
-          display: "flex",
-          borderBottom: `1px solid ${neutral[200]}`,
-          backgroundColor: neutral[50],
-          flexShrink: 0,
-          overflowX: "auto",
-        }}
-      >
+      <div style={panelTabBarStyle}>
         {[
           {
             key: "status" as const,
             label: "状态",
+            icon: "activity" as const,
             badge: null as string | null,
           },
           {
             key: "output" as const,
             label: "产出",
+            icon: "file" as const,
             badge: artifactsQuery.data?.total
               ? String(artifactsQuery.data.total)
               : null,
@@ -2338,6 +2419,7 @@ function TaskSubTabs({
           {
             key: "issues" as const,
             label: "Issue",
+            icon: "alert" as const,
             badge: issuesQuery.data?.total
               ? String(issuesQuery.data.total)
               : null,
@@ -2345,6 +2427,7 @@ function TaskSubTabs({
           {
             key: "triggers" as const,
             label: "触发",
+            icon: "zap" as const,
             badge: pendingTriggers > 0 ? String(pendingTriggers) : null,
           },
         ].map((tab) => (
@@ -2355,8 +2438,9 @@ function TaskSubTabs({
               tab.key === "triggers" ? "task-subtab-triggers" : undefined
             }
             onClick={() => setSubTab(tab.key)}
-            style={subTabStyle(subTab === tab.key)}
+            style={{ ...panelTabStyle(subTab === tab.key), flex: 1 }}
           >
+            <PanelIcon name={tab.icon} size={13} />
             {tab.label}
             {tab.badge && (
               <span
@@ -2367,7 +2451,6 @@ function TaskSubTabs({
                   padding: "0 5px",
                   borderRadius: radius.pill,
                   fontWeight: 700,
-                  marginLeft: space.xs,
                 }}
               >
                 {tab.badge}
@@ -2382,10 +2465,10 @@ function TaskSubTabs({
           flex: 1,
           minHeight: 0,
           overflowY: "auto",
-          padding: `${space.md}px ${space.lg}px`,
+          padding: space.md,
           display: "flex",
           flexDirection: "column",
-          gap: space.lg,
+          gap: space.md,
         }}
       >
         {subTab !== "status" && (
@@ -2424,12 +2507,12 @@ function TaskSubTabs({
                 display: "flex",
                 flexDirection: "column",
                 gap: space.sm,
-                padding: `${space.md}px ${space.lg}px`,
-                borderRadius: radius.md,
+                padding: "10px",
+                borderRadius: radius.lg,
                 backgroundColor: isCurrent
-                  ? "rgba(13,148,136,0.06)"
+                  ? "color-mix(in srgb, var(--color-primary) 5%, var(--color-surface))"
                   : "var(--color-surface)",
-                border: `1px solid ${isCurrent ? "rgba(13,148,136,0.14)" : neutral[200]}`,
+                border: `1px solid ${isCurrent ? "color-mix(in srgb, var(--color-primary) 24%, transparent)" : neutral[200]}`,
               }}
             >
               {/*
@@ -2439,18 +2522,37 @@ function TaskSubTabs({
               */}
               <div
                 style={{
-                  fontSize: fontSize.md,
-                  fontWeight: 600,
-                  color: neutral[800],
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  minWidth: 0,
                 }}
-                title={task.title}
-                data-testid="panel-task-title"
-                data-task-id={taskId}
               >
-                {task.title}
+                <span
+                  style={{
+                    display: "inline-flex",
+                    color: "var(--color-accent-text)",
+                    flexShrink: 0,
+                  }}
+                >
+                  <PanelIcon name="task" size={14} />
+                </span>
+                <div
+                  style={{
+                    fontSize: 13,
+                    fontWeight: 700,
+                    color: neutral[900],
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                    minWidth: 0,
+                  }}
+                  title={task.title}
+                  data-testid="panel-task-title"
+                  data-task-id={taskId}
+                >
+                  {task.title}
+                </div>
               </div>
               <div
                 style={{
@@ -2529,19 +2631,50 @@ function TaskSubTabs({
                 <div
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "1fr 1fr 1fr",
-                    gap: space.sm,
-                    borderTop: `1px dashed ${neutral[200]}`,
-                    paddingTop: space.sm,
-                    fontSize: 11,
+                    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                    gap: 6,
+                    padding: 6,
+                    borderRadius: radius.md,
+                    backgroundColor: neutral[50],
+                    border: `1px solid ${neutral[100]}`,
+                    fontSize: 10.5,
                   }}
                 >
                   {statusMetaRows.map((r) => (
-                    <div key={r.label} style={{ minWidth: 0 }}>
-                      <div style={{ color: neutral[400] }}>{r.label}</div>
+                    <div
+                      key={r.label}
+                      style={{
+                        minWidth: 0,
+                        padding: "4px 6px",
+                        borderRadius: radius.sm,
+                        backgroundColor: "var(--color-surface)",
+                        border: `1px solid ${neutral[100]}`,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 3,
+                          color: neutral[500],
+                        }}
+                      >
+                        <PanelIcon
+                          name={
+                            r.label === "优先级"
+                              ? "zap"
+                              : r.label === "创建人"
+                                ? "user"
+                                : "calendar"
+                          }
+                          size={10}
+                        />
+                        {r.label}
+                      </div>
                       <div
                         style={{
                           marginTop: 2,
+                          fontWeight: 600,
                           color: neutral[700],
                           overflow: "hidden",
                           textOverflow: "ellipsis",
@@ -2576,16 +2709,19 @@ function TaskSubTabs({
                   marginBottom: space.sm,
                 }}
               >
+                <PanelSectionHeader icon="file" title="产出物" />
                 <span
                   style={{
-                    fontSize: fontSize.sm,
+                    fontSize: 10.5,
                     fontWeight: 600,
-                    color: neutral[700],
+                    color: neutral[500],
+                    backgroundColor: neutral[100],
+                    border: `1px solid ${neutral[200]}`,
+                    padding: "1px 7px",
+                    borderRadius: radius.pill,
+                    flexShrink: 0,
                   }}
                 >
-                  产出物
-                </span>
-                <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
                   {artifactsQuery.data?.total ?? 0} 个
                 </span>
               </div>
@@ -2624,7 +2760,11 @@ function TaskSubTabs({
                   style={{
                     display: "flex",
                     flexDirection: "column",
-                    gap: space.xs,
+                    gap: 6,
+                    padding: 6,
+                    borderRadius: radius.lg,
+                    backgroundColor: neutral[50],
+                    border: `1px solid ${neutral[100]}`,
                   }}
                 >
                   {(artifactsQuery.data?.items ?? []).map((a: ArtifactItem) => {
@@ -2746,16 +2886,19 @@ function TaskSubTabs({
                   marginBottom: space.sm,
                 }}
               >
+                <PanelSectionHeader icon="alert" title="待办 Issue" />
                 <span
                   style={{
-                    fontSize: fontSize.sm,
+                    fontSize: 10.5,
                     fontWeight: 600,
-                    color: neutral[700],
+                    color: neutral[500],
+                    backgroundColor: neutral[100],
+                    border: `1px solid ${neutral[200]}`,
+                    padding: "1px 7px",
+                    borderRadius: radius.pill,
+                    flexShrink: 0,
                   }}
                 >
-                  待办 Issue
-                </span>
-                <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
                   {issuesQuery.data?.total ?? 0} 个
                 </span>
               </div>
@@ -2794,7 +2937,11 @@ function TaskSubTabs({
                   style={{
                     display: "flex",
                     flexDirection: "column",
-                    gap: space.xs,
+                    gap: 6,
+                    padding: 6,
+                    borderRadius: radius.lg,
+                    backgroundColor: neutral[50],
+                    border: `1px solid ${neutral[100]}`,
                   }}
                 >
                   {(issuesQuery.data?.items ?? []).map((it: TaskIssueItem) => {
@@ -2899,7 +3046,6 @@ function TaskSubTabs({
   );
 }
 
-
 /** 计划文件更新时间短标签（文件被 agent 反复覆盖写，绝对时间意义不大）。 */
 function planDocUpdatedLabel(iso: string): string {
   const t = new Date(iso).getTime();
@@ -2974,14 +3120,7 @@ export function TaskRightTabs({
       }}
     >
       {/* 一级 Tab：团队 / 任务 */}
-      <div
-        style={{
-          display: "flex",
-          borderBottom: `1px solid ${neutral[200]}`,
-          backgroundColor: neutral[50],
-          flexShrink: 0,
-        }}
-      >
+      <div style={panelTabBarStyle}>
         <button
           type="button"
           data-testid="main-tab-team"
@@ -2990,22 +3129,9 @@ export function TaskRightTabs({
             userPickedTabRef.current = true;
             setActiveMainTab("team");
           }}
-          style={{
-            flex: 1,
-            minWidth: 0,
-            padding: `${space.sm}px ${space.md}px`,
-            border: "none",
-            borderBottom: `2px solid ${activeMainTab === "team" ? "#0D9488" : "transparent"}`,
-            backgroundColor:
-              activeMainTab === "team" ? "var(--color-surface)" : "transparent",
-            color: activeMainTab === "team" ? "#0D9488" : neutral[500],
-            fontSize: fontSize.sm,
-            fontWeight: activeMainTab === "team" ? 600 : 400,
-            cursor: "pointer",
-            fontFamily: fontFamily.body,
-            whiteSpace: "nowrap",
-          }}
+          style={{ ...panelTabStyle(activeMainTab === "team"), flex: 1 }}
         >
+          <PanelIcon name="users" size={14} />
           团队
         </button>
         {hasTask && (
@@ -3017,24 +3143,9 @@ export function TaskRightTabs({
               userPickedTabRef.current = true;
               setActiveMainTab("task");
             }}
-            style={{
-              flex: 1,
-              minWidth: 0,
-              padding: `${space.sm}px ${space.md}px`,
-              border: "none",
-              borderBottom: `2px solid ${activeMainTab === "task" ? "#0D9488" : "transparent"}`,
-              backgroundColor:
-                activeMainTab === "task"
-                  ? "var(--color-surface)"
-                  : "transparent",
-              color: activeMainTab === "task" ? "#0D9488" : neutral[500],
-              fontSize: fontSize.sm,
-              fontWeight: activeMainTab === "task" ? 600 : 400,
-              cursor: "pointer",
-              fontFamily: fontFamily.body,
-              whiteSpace: "nowrap",
-            }}
+            style={{ ...panelTabStyle(activeMainTab === "task"), flex: 1 }}
           >
+            <PanelIcon name="task" size={14} />
             任务
           </button>
         )}
@@ -3136,142 +3247,200 @@ function TeamRuntimeConfig({ team }: { team: any }) {
       qc.invalidateQueries({ queryKey: ["teams"] });
     },
   });
-  return (
-    <div
+  const fieldLabel = (icon: PanelIconName, label: string) => (
+    <span
       style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: 8,
-        padding: "12px 14px",
-        borderRadius: 10,
-        border: `1px solid ${neutral[200]}`,
-        backgroundColor: "var(--color-surface)",
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 4,
+        fontSize: 10.5,
+        color: neutral[500],
+        lineHeight: 1.4,
       }}
     >
-      <div
-        style={{ fontSize: fontSize.sm, fontWeight: 700, color: neutral[800] }}
-      >
-        运行配置
+      <PanelIcon name={icon} size={11} />
+      {label}
+    </span>
+  );
+  return (
+    <PanelCard
+      style={{
+        padding: space.md,
+        display: "flex",
+        flexDirection: "column",
+        gap: space.sm,
+      }}
+    >
+      <PanelSectionHeader icon="settings" title="运行配置" />
+      <div style={{ fontSize: 11, color: neutral[500], lineHeight: 1.5 }}>
+        群聊默认；成员单独配置的模型 / Worker 优先。
       </div>
-      <div style={{ fontSize: 10, color: neutral[400] }}>
-        群聊默认；成员单独配置的模型/Worker 优先。
-      </div>
-      <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-        <span style={{ fontSize: 10, color: neutral[400] }}>默认模型</span>
-        <SearchableSelect
-          testId="team-default-model"
-          value={team.defaultModelId ?? ""}
-          onChange={(v) => save.mutate({ defaultModelId: v || null })}
-          placeholder="跟随 Agent / Worker"
-          searchPlaceholder="搜索模型 / provider"
-          options={[
-            { value: "", label: "跟随 Agent / Worker" },
-            ...(modelsQuery.data ?? []).map((m) => ({
-              value: m.id,
-              label: `${m.providerID} · ${m.name}`,
-              keywords: `${m.providerID} ${m.name}`,
-            })),
-          ]}
-        />
-      </label>
-      <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-        <span style={{ fontSize: 10, color: neutral[400] }}>首选 Worker</span>
-        <SearchableSelect
-          testId="team-default-worker"
-          value={team.preferredWorkerId ?? ""}
-          onChange={(v) => save.mutate({ preferredWorkerId: v || null })}
-          placeholder="自动调度"
-          searchPlaceholder="搜索 Worker"
-          options={[
-            { value: "", label: "自动调度" },
-            ...(workersQuery.data ?? []).map((w) => ({
-              value: w.id,
-              label: `${w.name ?? w.id}${w.status !== "online" ? "（离线）" : ""}`,
-              keywords: w.name ?? w.id,
-            })),
-          ]}
-        />
-      </label>
-      <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-        <span style={{ fontSize: 10, color: neutral[400] }}>
-          MCP 固定身份（无轮次时兜底）
-        </span>
-        <SearchableSelect
-          testId="team-mcp-identity"
-          value={team.mcpIdentityUserId ?? ""}
-          onChange={(v) =>
-            canEditTeam
-              ? save.mutate({ mcpIdentityUserId: v || null })
-              : saveSelf.mutate(v || null)
-          }
-          placeholder="不固定（按调用者解析）"
-          searchPlaceholder="搜索团队成员"
-          options={[
-            ...(!canEditTeam &&
-            team.mcpIdentityUserId &&
-            team.mcpIdentityUserId !== selfId
-              ? []
-              : [{ value: "", label: "不固定（按调用者解析）" }]),
-            ...(team.mcpIdentityUserId &&
-            !teamUsers.some((m) => m.userId === team.mcpIdentityUserId)
-              ? [
-                  {
-                    value: team.mcpIdentityUserId,
-                    label: team.mcpIdentityUserId,
-                  },
-                ]
-              : []),
-            ...(canEditTeam
-              ? teamUsers.map((m) => ({
-                  value: m.userId,
-                  label: userLabel(m),
-                  keywords: `${m.user?.username ?? ""} ${userLabel(m)}`,
-                }))
-              : teamUsers
-                  .filter((m) => m.userId === selfId)
-                  .map((m) => ({
+      <PanelGroup style={{ padding: 6, gap: 8 }}>
+        <label
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+            padding: "7px 9px",
+            borderRadius: radius.md,
+            backgroundColor: "var(--color-surface)",
+            border: `1px solid ${neutral[100]}`,
+          }}
+        >
+          {fieldLabel("models", "默认模型")}
+          <SearchableSelect
+            testId="team-default-model"
+            value={team.defaultModelId ?? ""}
+            onChange={(v) => save.mutate({ defaultModelId: v || null })}
+            placeholder="跟随 Agent / Worker"
+            searchPlaceholder="搜索模型 / provider"
+            options={[
+              { value: "", label: "跟随 Agent / Worker" },
+              ...(modelsQuery.data ?? []).map((m) => ({
+                value: m.id,
+                label: `${m.providerID} · ${m.name}`,
+                keywords: `${m.providerID} ${m.name}`,
+              })),
+            ]}
+          />
+        </label>
+        <label
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+            padding: "7px 9px",
+            borderRadius: radius.md,
+            backgroundColor: "var(--color-surface)",
+            border: `1px solid ${neutral[100]}`,
+          }}
+        >
+          {fieldLabel("server", "首选 Worker")}
+          <SearchableSelect
+            testId="team-default-worker"
+            value={team.preferredWorkerId ?? ""}
+            onChange={(v) => save.mutate({ preferredWorkerId: v || null })}
+            placeholder="自动调度"
+            searchPlaceholder="搜索 Worker"
+            options={[
+              { value: "", label: "自动调度" },
+              ...(workersQuery.data ?? []).map((w) => ({
+                value: w.id,
+                label: `${w.name ?? w.id}${w.status !== "online" ? "（离线）" : ""}`,
+                keywords: w.name ?? w.id,
+              })),
+            ]}
+          />
+        </label>
+        <label
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+            padding: "7px 9px",
+            borderRadius: radius.md,
+            backgroundColor: "var(--color-surface)",
+            border: `1px solid ${neutral[100]}`,
+          }}
+        >
+          {fieldLabel("id", "MCP 固定身份（无轮次时兜底）")}
+          <SearchableSelect
+            testId="team-mcp-identity"
+            value={team.mcpIdentityUserId ?? ""}
+            onChange={(v) =>
+              canEditTeam
+                ? save.mutate({ mcpIdentityUserId: v || null })
+                : saveSelf.mutate(v || null)
+            }
+            placeholder="不固定（按调用者解析）"
+            searchPlaceholder="搜索团队成员"
+            options={[
+              ...(!canEditTeam &&
+              team.mcpIdentityUserId &&
+              team.mcpIdentityUserId !== selfId
+                ? []
+                : [{ value: "", label: "不固定（按调用者解析）" }]),
+              ...(team.mcpIdentityUserId &&
+              !teamUsers.some((m) => m.userId === team.mcpIdentityUserId)
+                ? [
+                    {
+                      value: team.mcpIdentityUserId,
+                      label: team.mcpIdentityUserId,
+                    },
+                  ]
+                : []),
+              ...(canEditTeam
+                ? teamUsers.map((m) => ({
                     value: m.userId,
-                    label: `${userLabel(m)}（我）`,
-                  }))),
-            ...(!canEditTeam &&
-            team.mcpIdentityUserId &&
-            team.mcpIdentityUserId !== selfId &&
-            teamUsers.some((m) => m.userId === team.mcpIdentityUserId)
-              ? [
-                  {
-                    value: team.mcpIdentityUserId,
-                    label: `${userLabel(
-                      teamUsers.find(
-                        (m) => m.userId === team.mcpIdentityUserId,
-                      )!,
-                    )}（当前）`,
-                  },
-                ]
-              : []),
-          ]}
-        />
-        {!canEditTeam && (
-          <span style={{ fontSize: 9, color: neutral[400] }}>
-            {selfIsMember
-              ? "你可以把自己设为固定身份；其他配置需团队管理员。"
-              : "只有团队成员才能设为固定身份。"}
-          </span>
-        )}
-      </label>
+                    label: userLabel(m),
+                    keywords: `${m.user?.username ?? ""} ${userLabel(m)}`,
+                  }))
+                : teamUsers
+                    .filter((m) => m.userId === selfId)
+                    .map((m) => ({
+                      value: m.userId,
+                      label: `${userLabel(m)}（我）`,
+                    }))),
+              ...(!canEditTeam &&
+              team.mcpIdentityUserId &&
+              team.mcpIdentityUserId !== selfId &&
+              teamUsers.some((m) => m.userId === team.mcpIdentityUserId)
+                ? [
+                    {
+                      value: team.mcpIdentityUserId,
+                      label: `${userLabel(
+                        teamUsers.find(
+                          (m) => m.userId === team.mcpIdentityUserId,
+                        )!,
+                      )}（当前）`,
+                    },
+                  ]
+                : []),
+            ]}
+          />
+          {!canEditTeam && (
+            <span
+              style={{ fontSize: 10, color: neutral[500], lineHeight: 1.5 }}
+            >
+              {selfIsMember
+                ? "你可以把自己设为固定身份；其他配置需团队管理员。"
+                : "只有团队成员才能设为固定身份。"}
+            </span>
+          )}
+        </label>
+      </PanelGroup>
       {(save.isError || saveSelf.isError) && (
-        <span style={{ fontSize: 10, color: "var(--color-danger-text)" }}>
+        <span
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 4,
+            fontSize: 10.5,
+            color: "var(--color-danger-text)",
+          }}
+        >
+          <PanelIcon name="alert" size={11} />
           {isApiError(save.error ?? saveSelf.error)
             ? (save.error ?? saveSelf.error)!.message
             : "保存失败"}
         </span>
       )}
-      <span style={{ fontSize: 9, color: neutral[400] }}>
+      <span
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 4,
+          fontSize: 10.5,
+          color: neutral[500],
+        }}
+      >
+        <PanelIcon name="save" size={11} />
         {save.isPending || saveSelf.isPending
           ? "保存中…"
           : canEditTeam
             ? "修改自动保存"
             : "成员可自助设置自己的固定身份"}
       </span>
-    </div>
+    </PanelCard>
   );
 }

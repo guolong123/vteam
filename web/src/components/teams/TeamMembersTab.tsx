@@ -30,7 +30,11 @@ import { teamsApi, type TeamDto, type TeamMemberDto } from "@/src/api/teams";
 import { agentRolesApi } from "@/src/api/agent-roles";
 import { fetchAllAvailableModels } from "@/src/api/models";
 import { membersApi, type MemberDto } from "@/src/api/members";
-import { AgentAvatar, ConfirmDialog, SearchableSelect } from "@/src/components/ui";
+import {
+  AgentAvatar,
+  ConfirmDialog,
+  SearchableSelect,
+} from "@/src/components/ui";
 import {
   type RoleKey,
   ROLE_KEYS,
@@ -42,6 +46,12 @@ import {
   fontFamily,
 } from "@/src/theme/tokens";
 import { PRESENCE_COLOR, resolveMemberPresence } from "@/lib/member-presence";
+import {
+  PanelCard,
+  PanelGroup,
+  PanelIcon,
+  PanelSectionHeader,
+} from "@/src/components/teams/panel-ui";
 
 /** 席位 → 角色 key（未知 roleId / agent.role 回退 developer，和会话页同口径）。 */
 function toRoleKey(value: string | null | undefined): RoleKey {
@@ -83,7 +93,9 @@ export function TeamMembersTab({
   const queryClient = useQueryClient();
   const teamId = team.id;
   const [addOpen, setAddOpen] = useState(false);
-  const [pendingRemove, setPendingRemove] = useState<TeamMemberDto | null>(null);
+  const [pendingRemove, setPendingRemove] = useState<TeamMemberDto | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null);
 
   const seats = team.members ?? [];
@@ -110,7 +122,10 @@ export function TeamMembersTab({
     return map;
   }, [roleQuery.data]);
 
-  const workers = useMemo<WorkerRow[]>(() => workersQuery.data ?? [], [workersQuery.data]);
+  const workers = useMemo<WorkerRow[]>(
+    () => workersQuery.data ?? [],
+    [workersQuery.data],
+  );
   // 在线优先 + 名称排序（与团队详情页/左侧面板同一口径）
   const workerOptions = useMemo(() => {
     const sorted = [...workers].sort((a, b) => {
@@ -225,18 +240,34 @@ export function TeamMembersTab({
   });
 
   return (
-    <div data-testid="team-members-tab" style={{ display: "flex", flexDirection: "column", gap: space.md }}>
+    <div
+      data-testid="team-members-tab"
+      style={{ display: "flex", flexDirection: "column", gap: space.md }}
+    >
       {/* 顶部工具条：计数 + 添加 */}
-      <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
-        <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: fontSize.sm, fontWeight: 700, color: neutral[800] }}>
-            成员 · {seats.length}
-          </div>
-          <div style={{ fontSize: 12, color: neutral[500], lineHeight: 1.5 }}>
+      <PanelCard
+        style={{
+          padding: "9px 10px",
+          display: "flex",
+          alignItems: "center",
+          gap: space.sm,
+          backgroundColor: neutral[50],
+          borderColor: neutral[100],
+        }}
+      >
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <PanelSectionHeader icon="users" title={`成员 · ${seats.length}`} />
+          <div
+            style={{
+              fontSize: 11,
+              color: neutral[500],
+              lineHeight: 1.5,
+              marginTop: 2,
+            }}
+          >
             模型 / 节点按席位生效，空白 = 跟随团队默认
           </div>
         </div>
-        <span style={{ flex: 1 }} />
         <button
           type="button"
           data-testid="members-tab-add"
@@ -245,8 +276,12 @@ export function TeamMembersTab({
             setAddOpen(true);
           }}
           style={{
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 4,
             flexShrink: 0,
-            padding: `5px ${space.md}px`,
+            padding: `6px ${space.sm + 2}px`,
             borderRadius: radius.md,
             border: "none",
             backgroundColor: "var(--color-primary)",
@@ -258,9 +293,10 @@ export function TeamMembersTab({
             whiteSpace: "nowrap",
           }}
         >
-          ＋ 添加成员
+          <PanelIcon name="plus" size={12} />
+          添加成员
         </button>
-      </div>
+      </PanelCard>
 
       {error && (
         <div
@@ -283,19 +319,25 @@ export function TeamMembersTab({
         <div
           data-testid="members-tab-empty"
           style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 6,
             padding: `${space.xl}px ${space.md}px`,
-            borderRadius: radius.md,
+            borderRadius: radius.lg,
             border: `1px dashed ${neutral[300]}`,
+            backgroundColor: neutral[50],
             textAlign: "center",
             fontSize: fontSize.xs,
             color: neutral[500],
             lineHeight: 1.7,
           }}
         >
-          还没有成员。点右上角「＋ 添加成员」把平台成员加进这个团队。
+          <PanelIcon name="users" size={20} />
+          还没有成员。点右上角「添加成员」把平台成员加进这个团队。
         </div>
       ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: space.sm }}>
+        <PanelGroup style={{ padding: 6, gap: 8 }}>
           {seats.map((seat) => (
             <SeatCard
               key={seat.id}
@@ -313,7 +355,9 @@ export function TeamMembersTab({
               workers={workers}
               busy={patchSeat.isPending}
               mainPending={setMainMutation.isPending}
-              onPatch={(payload) => patchSeat.mutate({ seatId: seat.id, payload })}
+              onPatch={(payload) =>
+                patchSeat.mutate({ seatId: seat.id, payload })
+              }
               onSetMain={() => {
                 if (!setMainMutation.isPending) setMainMutation.mutate(seat.id);
               }}
@@ -328,7 +372,7 @@ export function TeamMembersTab({
               resetPending={resetSessionMutation.isPending}
             />
           ))}
-        </div>
+        </PanelGroup>
       )}
 
       {addOpen && (
@@ -431,16 +475,19 @@ function SeatCard({
   const presence = resolveMemberPresence(
     seat.sessionStatus,
     member?.session ?? null,
-    member?.session?.currentTeamId && member.session.currentTeamId !== seat.teamId
+    member?.session?.currentTeamId &&
+      member.session.currentTeamId !== seat.teamId
       ? "正在其他群执行"
       : "正在执行",
   );
   const theme = roles[roleKey];
-  const displayName = seat.member?.name ?? seat.alias ?? seat.agent?.name ?? seat.agentId;
+  const displayName =
+    seat.member?.name ?? seat.alias ?? seat.agent?.name ?? seat.agentId;
 
   /** 生效模型：席位覆盖 → 团队默认 → 未指定（与左侧成员面板 chip 同口径）。 */
   const effectiveModelId = seat.overrideModelId ?? teamDefaultModelId ?? "";
-  const effectiveWorkerId = seat.preferredWorkerId ?? teamPreferredWorkerId ?? "";
+  const effectiveWorkerId =
+    seat.preferredWorkerId ?? teamPreferredWorkerId ?? "";
 
   return (
     <div
@@ -459,7 +506,13 @@ function SeatCard({
     >
       {/* 第 1 行：头像 + 名字/角色 + 状态 + 主 Agent + 操作 */}
       <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
-        <span style={{ position: "relative", flexShrink: 0, display: "inline-flex" }}>
+        <span
+          style={{
+            position: "relative",
+            flexShrink: 0,
+            display: "inline-flex",
+          }}
+        >
           <AgentAvatar role={roleKey} size="sm" />
           {presence.tone !== "idle" && (
             <span
@@ -563,21 +616,23 @@ function SeatCard({
               >
                 {seat.alias ?? displayName}
               </span>
-              {seat.alias && seat.member?.name && seat.alias !== seat.member.name && (
-                <span
-                  style={{
-                    fontSize: 12,
-                    color: neutral[500],
-                    maxWidth: "100%",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                  }}
-                  title={seat.member.name}
-                >
-                  （{seat.member.name}）
-                </span>
-              )}
+              {seat.alias &&
+                seat.member?.name &&
+                seat.alias !== seat.member.name && (
+                  <span
+                    style={{
+                      fontSize: 12,
+                      color: neutral[500],
+                      maxWidth: "100%",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                    title={seat.member.name}
+                  >
+                    （{seat.member.name}）
+                  </span>
+                )}
               <span
                 style={{
                   flexShrink: 0,
@@ -604,7 +659,15 @@ function SeatCard({
                     borderRadius: radius.pill,
                   }}
                 >
-                  ★ 主 Agent
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 3,
+                    }}
+                  >
+                    <PanelIcon name="star" size={10} />主 Agent
+                  </span>
                 </span>
               )}
             </div>
@@ -612,7 +675,10 @@ function SeatCard({
           <div
             style={{
               fontSize: 12,
-              color: presence.tone === "idle" ? neutral[500] : PRESENCE_COLOR[presence.tone],
+              color:
+                presence.tone === "idle"
+                  ? neutral[500]
+                  : PRESENCE_COLOR[presence.tone],
               marginTop: 1,
               overflow: "hidden",
               textOverflow: "ellipsis",
@@ -622,78 +688,143 @@ function SeatCard({
             #{seat.seq} · {presence.label}
           </div>
         </div>
-        <span style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
-        <button
-          type="button"
-          data-testid={`members-tab-edit-alias-${seat.id}`}
-          title="修改群内别名"
-          aria-label="修改群内别名"
-          onClick={() => setEditingAlias(true)}
-          style={iconBtn}
+        <span
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 4,
+            flexShrink: 0,
+          }}
         >
-          ✎
-        </button>
-        {seat.memberId && (
           <button
             type="button"
-            data-testid={`members-tab-reset-${seat.id}`}
-            title="重置会话（消息/记忆保留）"
-            aria-label="重置会话"
-            disabled={resetPending}
-            onClick={onResetSession}
-            style={{ ...iconBtn, opacity: resetPending ? 0.5 : 1 }}
+            data-testid={`members-tab-edit-alias-${seat.id}`}
+            title="修改群内别名"
+            aria-label="修改群内别名"
+            onClick={() => setEditingAlias(true)}
+            style={iconBtn}
           >
-            ↻
+            <PanelIcon name="edit" size={12} />
           </button>
-        )}
-        {!isMain && (
+          {seat.memberId && (
+            <button
+              type="button"
+              data-testid={`members-tab-reset-${seat.id}`}
+              title="重置会话（消息/记忆保留）"
+              aria-label="重置会话"
+              disabled={resetPending}
+              onClick={onResetSession}
+              style={{ ...iconBtn, opacity: resetPending ? 0.5 : 1 }}
+            >
+              <PanelIcon name="refresh" size={12} />
+            </button>
+          )}
+          {!isMain && (
+            <button
+              type="button"
+              data-testid={`members-tab-set-main-${seat.id}`}
+              title="设为主 Agent"
+              aria-label="设为主 Agent"
+              disabled={mainPending || busy}
+              onClick={onSetMain}
+              style={{ ...iconBtn, opacity: mainPending || busy ? 0.5 : 1 }}
+            >
+              <PanelIcon name="star" size={12} />
+            </button>
+          )}
           <button
             type="button"
-            data-testid={`members-tab-set-main-${seat.id}`}
-            title="设为主 Agent"
-            aria-label="设为主 Agent"
-            disabled={mainPending || busy}
-            onClick={onSetMain}
-            style={{ ...iconBtn, opacity: mainPending || busy ? 0.5 : 1 }}
+            data-testid={`members-tab-kick-${seat.id}`}
+            title="移出团队（不删除成员）"
+            aria-label="移出团队"
+            onClick={onKick}
+            style={{
+              ...iconBtn,
+              color: "var(--color-danger-text)",
+              borderColor: "rgba(185,28,28,0.28)",
+            }}
           >
-            ★
+            <PanelIcon name="trash" size={12} />
           </button>
-        )}
-        <button
-          type="button"
-          data-testid={`members-tab-kick-${seat.id}`}
-          title="移出团队（不删除成员）"
-          aria-label="移出团队"
-          onClick={onKick}
-          style={{ ...iconBtn, color: "var(--color-danger-text)", borderColor: "rgba(185,28,28,0.28)" }}
-        >
-          ⨯
-        </button>
         </span>
       </div>
 
       {/* 第 2 行：模型 / 节点（就地可改，空白=跟随团队） */}
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: space.sm }}>
-        <label style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-          <span style={{ fontSize: 12, color: neutral[500] }}>模型</span>
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
+          gap: 8,
+          padding: 6,
+          borderRadius: radius.md,
+          backgroundColor: neutral[50],
+          border: `1px solid ${neutral[100]}`,
+        }}
+      >
+        <label
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 3,
+            minWidth: 0,
+          }}
+        >
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              fontSize: 10.5,
+              color: neutral[500],
+            }}
+          >
+            <PanelIcon name="models" size={11} />
+            模型
+          </span>
           <SearchableSelect
             testId={`members-tab-model-${seat.id}`}
             value={seat.overrideModelId ?? ""}
             onChange={(v) => onPatch({ overrideModelId: v || null })}
-            placeholder={effectiveModelId ? modelLabelOf(models, effectiveModelId) : "跟随团队默认"}
+            placeholder={
+              effectiveModelId
+                ? modelLabelOf(models, effectiveModelId)
+                : "跟随团队默认"
+            }
             /* 未覆盖时不显示当前值，只显示"跟随团队默认"，实际生效值在 title 里 */
             searchPlaceholder="搜索模型 / provider"
             options={modelOptions}
             disabled={busy}
           />
         </label>
-        <label style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-          <span style={{ fontSize: 12, color: neutral[500] }}>节点</span>
+        <label
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 3,
+            minWidth: 0,
+          }}
+        >
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              fontSize: 10.5,
+              color: neutral[500],
+            }}
+          >
+            <PanelIcon name="server" size={11} />
+            节点
+          </span>
           <SearchableSelect
             testId={`members-tab-worker-${seat.id}`}
             value={seat.preferredWorkerId ?? ""}
             onChange={(v) => onPatch({ preferredWorkerId: v || null })}
-            placeholder={effectiveWorkerId ? workerLabelOf(workers, effectiveWorkerId) : "跟随团队"}
+            placeholder={
+              effectiveWorkerId
+                ? workerLabelOf(workers, effectiveWorkerId)
+                : "跟随团队"
+            }
             searchPlaceholder="搜索节点"
             options={workerOptions}
             disabled={busy}
@@ -705,9 +836,15 @@ function SeatCard({
       {seat.currentWorkerId &&
         seat.preferredWorkerId &&
         seat.currentWorkerId !== seat.preferredWorkerId && (
-          <div style={{ fontSize: 12, color: "var(--color-warn-text)", lineHeight: 1.4 }}>
-            当前运行在 {workerLabelOf(workers, seat.currentWorkerId)}，下次派发时切到{" "}
-            {workerLabelOf(workers, seat.preferredWorkerId)}
+          <div
+            style={{
+              fontSize: 12,
+              color: "var(--color-warn-text)",
+              lineHeight: 1.4,
+            }}
+          >
+            当前运行在 {workerLabelOf(workers, seat.currentWorkerId)}
+            ，下次派发时切到 {workerLabelOf(workers, seat.preferredWorkerId)}
           </div>
         )}
     </div>
@@ -735,17 +872,28 @@ function AddMemberPanel({
 
   const candidatesQuery = useQuery({
     queryKey: ["members", "team-add-candidates"],
-    queryFn: () => membersApi.list({ page: 1, pageSize: 200, status: "active" }),
+    queryFn: () =>
+      membersApi.list({ page: 1, pageSize: 200, status: "active" }),
   });
   const usedMemberIds = useMemo(
-    () => new Set((team.members ?? []).map((m) => m.memberId).filter((v): v is string => !!v)),
+    () =>
+      new Set(
+        (team.members ?? [])
+          .map((m) => m.memberId)
+          .filter((v): v is string => !!v),
+      ),
     [team.members],
   );
   const candidates = useMemo(() => {
     const kw = keyword.trim().toLowerCase();
     return (candidatesQuery.data?.items ?? [])
       .filter((m) => !usedMemberIds.has(m.id))
-      .filter((m) => !kw || m.name.toLowerCase().includes(kw) || (m.role?.name ?? "").toLowerCase().includes(kw));
+      .filter(
+        (m) =>
+          !kw ||
+          m.name.toLowerCase().includes(kw) ||
+          (m.role?.name ?? "").toLowerCase().includes(kw),
+      );
   }, [candidatesQuery.data, usedMemberIds, keyword]);
 
   const addMutation = useMutation({
@@ -771,11 +919,16 @@ function AddMemberPanel({
         backgroundColor: neutral[50],
       }}
     >
-      <div style={{ display: "flex", alignItems: "center" }}>
-        <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[700] }}>添加成员</span>
+      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <PanelSectionHeader icon="plus" title="添加成员" />
         <span style={{ flex: 1 }} />
-        <button type="button" onClick={onClose} aria-label="关闭添加成员" style={{ ...iconBtn, border: "none" }}>
-          ×
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="关闭添加成员"
+          style={{ ...iconBtn, border: "none" }}
+        >
+          <PanelIcon name="close" size={12} />
         </button>
       </div>
       <div style={{ fontSize: 12, color: neutral[500], lineHeight: 1.5 }}>
@@ -798,11 +951,20 @@ function AddMemberPanel({
         }}
       >
         {candidatesQuery.isPending ? (
-          <span style={{ fontSize: fontSize.xs, color: neutral[500], padding: 6 }}>加载中…</span>
+          <span
+            style={{ fontSize: fontSize.xs, color: neutral[500], padding: 6 }}
+          >
+            加载中…
+          </span>
         ) : candidates.length === 0 ? (
           <span
             data-testid="members-tab-add-empty"
-            style={{ fontSize: fontSize.xs, color: neutral[500], padding: 6, lineHeight: 1.6 }}
+            style={{
+              fontSize: fontSize.xs,
+              color: neutral[500],
+              padding: 6,
+              lineHeight: 1.6,
+            }}
           >
             没有可添加的成员（成员库为空，或都已在团队里）。
           </span>
@@ -823,7 +985,9 @@ function AddMemberPanel({
                   padding: `${space.xs + 2}px ${space.sm}px`,
                   borderRadius: radius.sm,
                   border: `1px solid ${active ? "var(--color-primary)" : "transparent"}`,
-                  backgroundColor: active ? "color-mix(in srgb, var(--color-primary) 10%, transparent)" : "transparent",
+                  backgroundColor: active
+                    ? "color-mix(in srgb, var(--color-primary) 10%, transparent)"
+                    : "transparent",
                   cursor: "pointer",
                   textAlign: "left",
                   fontFamily: fontFamily.body,
@@ -831,14 +995,34 @@ function AddMemberPanel({
               >
                 <AgentAvatar role={toRoleKey(m.role?.key ?? null)} size="sm" />
                 <span style={{ flex: 1, minWidth: 0 }}>
-                  <span style={{ display: "block", fontSize: fontSize.sm, color: neutral[700], fontWeight: active ? 600 : 500 }}>
+                  <span
+                    style={{
+                      display: "block",
+                      fontSize: fontSize.sm,
+                      color: neutral[700],
+                      fontWeight: active ? 600 : 500,
+                    }}
+                  >
                     {m.name}
                   </span>
-                  <span style={{ display: "block", fontSize: 12, color: neutral[500] }}>
+                  <span
+                    style={{
+                      display: "block",
+                      fontSize: 12,
+                      color: neutral[500],
+                    }}
+                  >
                     {m.role?.name ?? "成员"} · 已在 {m.groupCount} 个群
                   </span>
                 </span>
-                {active && <span aria-hidden style={{ color: "var(--color-primary)", fontWeight: 700 }}>✓</span>}
+                {active && (
+                  <span
+                    aria-hidden
+                    style={{ color: "var(--color-primary)", fontWeight: 700 }}
+                  >
+                    ✓
+                  </span>
+                )}
               </button>
             );
           })
@@ -885,7 +1069,8 @@ function AddMemberPanel({
             color: "#FFF",
             fontSize: fontSize.xs,
             fontWeight: 600,
-            cursor: !selectedId || addMutation.isPending ? "default" : "pointer",
+            cursor:
+              !selectedId || addMutation.isPending ? "default" : "pointer",
             opacity: addMutation.isPending ? 0.6 : 1,
             fontFamily: fontFamily.body,
           }}

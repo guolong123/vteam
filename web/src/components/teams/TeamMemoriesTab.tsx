@@ -38,12 +38,13 @@ import {
   type MemoriesListParams,
   type MemoryItem,
 } from "@/src/api/memories";
-import {
-  ConfirmDialog,
-  EmptyState,
-  SegmentedTabs,
-} from "@/src/components/ui";
+import { ConfirmDialog, EmptyState, SegmentedTabs } from "@/src/components/ui";
 import { TeamMemoryDetailModal } from "@/src/components/teams/TeamMemoryDetailModal";
+import {
+  PanelCard,
+  PanelIcon,
+  PanelSectionHeader,
+} from "@/src/components/teams/panel-ui";
 import {
   absoluteTime,
   AutoInjectBadge,
@@ -180,7 +181,7 @@ function MemoryRow({
       data-memory-id={memory.id}
       data-archived={archived ? "true" : "false"}
       style={{
-        padding: `${space.md}px`,
+        padding: "10px",
         borderRadius: radius.md,
         backgroundColor: surface,
         border: `1px solid ${neutral[200]}`,
@@ -190,7 +191,8 @@ function MemoryRow({
         transition: "border-color .15s ease, background-color .15s ease",
       }}
       onMouseEnter={(e) => {
-        e.currentTarget.style.borderColor = "color-mix(in srgb, var(--color-primary) 34%, transparent)";
+        e.currentTarget.style.borderColor =
+          "color-mix(in srgb, var(--color-primary) 34%, transparent)";
       }}
       onMouseLeave={(e) => {
         e.currentTarget.style.borderColor = neutral[200];
@@ -426,17 +428,29 @@ function MemorySection({
       <div
         style={{
           display: "flex",
-          alignItems: "baseline",
+          alignItems: "center",
           justifyContent: "space-between",
           gap: space.sm,
         }}
       >
-        <div style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[700] }}>
-          {title}
-        </div>
-        <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
+        <PanelSectionHeader
+          icon={archived ? "memory" : title === "本团队" ? "users" : "shield"}
+          title={title}
+        />
+        <span
+          style={{
+            fontSize: 10.5,
+            fontWeight: 600,
+            color: neutral[500],
+            backgroundColor: neutral[100],
+            border: `1px solid ${neutral[200]}`,
+            padding: "1px 7px",
+            borderRadius: radius.pill,
+            flexShrink: 0,
+          }}
+        >
           {hint ?? `共 ${total} 条`}
-        </div>
+        </span>
       </div>
 
       {error ? (
@@ -474,15 +488,23 @@ function MemorySection({
         />
       )}
 
-      <div style={{ display: "flex", flexDirection: "column", gap: space.md }}>
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 8,
+          padding: items.length ? 6 : 0,
+          borderRadius: radius.lg,
+          backgroundColor: items.length ? neutral[50] : "transparent",
+          border: items.length ? `1px solid ${neutral[100]}` : undefined,
+        }}
+      >
         {items.map((memory) => (
           <MemoryRow
             key={memory.id}
             memory={memory}
             archived={archived}
-            canOperate={
-              memory.level === "team" ? true : canOperateNonTeamRows
-            }
+            canOperate={memory.level === "team" ? true : canOperateNonTeamRows}
             pending={pendingId === memory.id}
             onOpenDetail={onOpenDetail}
             onArchive={onArchive}
@@ -689,7 +711,10 @@ export function TeamMemoriesTab({ teamId, teamName }: TeamMemoriesTabProps) {
       : "操作失败，请重试"
     : null;
 
-  const teamItems = useMemo(() => teamQuery.data?.items ?? [], [teamQuery.data]);
+  const teamItems = useMemo(
+    () => teamQuery.data?.items ?? [],
+    [teamQuery.data],
+  );
   const globalItems = useMemo(
     () => globalQuery.data?.items ?? [],
     [globalQuery.data],
@@ -723,11 +748,11 @@ export function TeamMemoriesTab({ teamId, teamName }: TeamMemoriesTabProps) {
 
   const archiveFromDetail = useCallback(
     (m: MemoryItem) => archiveMutation.mutate(m.id),
-    [archiveMutation]
+    [archiveMutation],
   );
   const restoreFromDetail = useCallback(
     (m: MemoryItem) => restoreMutation.mutate(m.id),
-    [restoreMutation]
+    [restoreMutation],
   );
 
   if (!teamId) {
@@ -751,60 +776,104 @@ export function TeamMemoriesTab({ teamId, teamName }: TeamMemoriesTabProps) {
       }}
     >
       {/* ---------- 工具条：活跃/已归档切换 + 关键词搜索 ---------- */}
-      <div
+      <PanelCard
         style={{
+          padding: "8px 9px",
           display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          flexWrap: "wrap",
-          gap: space.sm,
+          flexDirection: "column",
+          gap: 8,
+          backgroundColor: neutral[50],
+          borderColor: neutral[100],
         }}
       >
-        <SegmentedTabs
-          items={[
-            { key: "active", label: "活跃" },
-            { key: "archived", label: "已归档" },
-          ]}
-          active={archived ? "archived" : "active"}
-          onChange={(key) => setArchived(key === "archived")}
-          testId="team-memory-tabs"
-          optionTestId="team-memory-tab"
+        <PanelSectionHeader
+          icon="memory"
+          title="团队记忆"
+          hint="归档治理与只读浏览"
         />
-        <input
-          type="search"
-          value={keyword}
-          data-testid="team-memory-keyword"
-          placeholder="搜索记忆内容…"
-          onChange={(e) => setKeyword(e.target.value)}
+        <div
           style={{
-            flex: 1,
-            minWidth: 160,
-            padding: `${space.sm}px ${space.md}px`,
-            borderRadius: radius.md,
-            border: `1px solid ${neutral[200]}`,
-            backgroundColor: surface,
-            color: neutral[800],
-            fontSize: fontSize.sm,
-            fontFamily: fontFamily.body,
+            display: "flex",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: space.sm,
           }}
-        />
-        {isAdmin && (
-          <button
-            type="button"
-            data-testid="team-memory-maintain"
-            disabled={maintainMutation.isPending}
-            title="手动跑一轮记忆整理（仅本团队）：把自上次整理以来的新记忆列给本团队主 Agent，由它判断是否重复/过时/需归一标签并执行合并归档"
-            onClick={() => maintainMutation.mutate(teamId)}
-            style={
-              maintainMutation.isPending
-                ? { ...actionButtonStyle, ...disabledActionStyle }
-                : actionButtonStyle
-            }
+        >
+          <SegmentedTabs
+            items={[
+              { key: "active", label: "活跃" },
+              { key: "archived", label: "已归档" },
+            ]}
+            active={archived ? "archived" : "active"}
+            onChange={(key) => setArchived(key === "archived")}
+            testId="team-memory-tabs"
+            optionTestId="team-memory-tab"
+          />
+          <div
+            style={{
+              position: "relative",
+              flex: 1,
+              minWidth: 140,
+              display: "flex",
+              alignItems: "center",
+            }}
           >
-            {maintainMutation.isPending ? "正在整理…" : "整理记忆"}
-          </button>
-        )}
-      </div>
+            <span
+              style={{
+                position: "absolute",
+                left: 8,
+                display: "inline-flex",
+                color: neutral[400],
+                pointerEvents: "none",
+              }}
+            >
+              <PanelIcon name="search" size={13} />
+            </span>
+            <input
+              type="search"
+              value={keyword}
+              data-testid="team-memory-keyword"
+              placeholder="搜索记忆内容…"
+              onChange={(e) => setKeyword(e.target.value)}
+              style={{
+                width: "100%",
+                boxSizing: "border-box",
+                padding: `6px ${space.md}px 6px 28px`,
+                borderRadius: radius.md,
+                border: `1px solid ${neutral[200]}`,
+                backgroundColor: surface,
+                color: neutral[800],
+                fontSize: fontSize.xs,
+                fontFamily: fontFamily.body,
+              }}
+            />
+          </div>
+          {isAdmin && (
+            <button
+              type="button"
+              data-testid="team-memory-maintain"
+              disabled={maintainMutation.isPending}
+              title="手动跑一轮记忆整理（仅本团队）：把自上次整理以来的新记忆列给本团队主 Agent，由它判断是否重复/过时/需归一标签并执行合并归档"
+              onClick={() => maintainMutation.mutate(teamId)}
+              style={
+                maintainMutation.isPending
+                  ? { ...actionButtonStyle, ...disabledActionStyle }
+                  : {
+                      ...actionButtonStyle,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      padding: `5px ${space.sm + 2}px`,
+                      backgroundColor: "var(--color-surface)",
+                    }
+              }
+            >
+              <PanelIcon name="sparkles" size={12} />
+              {maintainMutation.isPending ? "正在整理…" : "整理记忆"}
+            </button>
+          )}
+        </div>
+      </PanelCard>
 
       {maintainNotice && (
         <div
@@ -831,7 +900,19 @@ export function TeamMemoriesTab({ teamId, teamName }: TeamMemoriesTabProps) {
       )}
 
       {teamName && (
-        <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            gap: 6,
+            fontSize: 11,
+            color: neutral[500],
+            lineHeight: 1.5,
+          }}
+        >
+          <span style={{ display: "inline-flex", marginTop: 1 }}>
+            <PanelIcon name="info" size={12} />
+          </span>
           浏览「{teamName}」的团队记忆与平台级记忆；编辑与合并请前往记忆管理页。
         </div>
       )}

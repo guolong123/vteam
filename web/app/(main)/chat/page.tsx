@@ -11,7 +11,14 @@
  *   留到下一步接入，当前 5s 轮询兜底。
  * - 路由：/chat?c=group:<teamId> | dm:<memberId>；URL 驱动选中态，可刷新/分享。
  */
-import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -623,13 +630,18 @@ function ChatPageContent() {
   const dmCount = items.filter((i) => i.type === "dm").length;
   /** 正在执行的席位（与顶部头像点共享同一 seatPresenceById，老席位同样覆盖）。 */
   const busySeats = useMemo(
-    () => (team?.members ?? []).filter((seat) => seatPresenceById[seat.id]?.running),
+    () =>
+      (team?.members ?? []).filter(
+        (seat) => seatPresenceById[seat.id]?.running,
+      ),
     [team?.members, seatPresenceById],
   );
   /** 本轮已结束、但后台 shell 仍在运行的席位（与头像蓝点/底部状态同源）。 */
   const backgroundSeats = useMemo(
     () =>
-      (team?.members ?? []).filter((seat) => seatPresenceById[seat.id]?.background),
+      (team?.members ?? []).filter(
+        (seat) => seatPresenceById[seat.id]?.background,
+      ),
     [team?.members, seatPresenceById],
   );
   /** 传给 TeamSessionView 底部状态行的同源运行席位（label 与顶部 chip 同口径）。 */
@@ -1008,179 +1020,165 @@ function ChatPageContent() {
 
       {isGroup && teamId ? (
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex" }}>
-          <div
-            style={{
-              flex: 1,
-              minWidth: 0,
-              minHeight: 0,
-              display: "flex",
-              flexDirection: "column",
-            }}
-          >
-            <header
-              style={{
-                padding: compactHeight
-                  ? `${space.sm}px ${space.md}px`
-                  : `${space.md}px ${space.lg}px`,
-                borderBottom: `1px solid ${neutral[200]}`,
-                backgroundColor: "var(--color-surface)",
-                display: "flex",
-                alignItems: "center",
-                gap: space.sm,
-              }}
-            >
-              <GroupMemberSwitcher
-                team={team}
-                presenceBySeatId={seatPresenceById}
-                roleKeyById={roleKeyById}
-                filterMemberId={filterMemberId}
-                onFilterChange={setFilterMemberId}
-                compactHeight={compactHeight}
-              />
-              {compactHeight && busySeats.length > 0 && (
-                <span
-                  data-testid="group-busy-banner"
-                  title={busySeats
-                    .map((s) => `${memberChipLabel(s)} ${runningWhere(s)}`)
-                    .join("；")}
+          <TeamSessionView
+            key={teamId}
+            teamId={teamId}
+            embedded
+            hideRightPanel={rightPanelMode !== "full" || !!selectedSeat}
+            filterMemberId={filterMemberId}
+            externalUserNameById={externalUserNameById}
+            organizeMode={organizing}
+            onOrganizeModeChange={setOrganizing}
+            sharedRunningSeats={sharedRunningSeats}
+            sharedBackgroundSeats={sharedBackgroundSeats}
+            embeddedHeader={
+              <>
+                <header
                   style={{
-                    display: "inline-flex",
+                    padding: compactHeight
+                      ? `${space.sm}px ${space.md}px`
+                      : `${space.md}px ${space.lg}px`,
+                    borderBottom: `1px solid ${neutral[200]}`,
+                    backgroundColor: "var(--color-surface)",
+                    display: "flex",
                     alignItems: "center",
-                    gap: 4,
-                    flexShrink: 0,
-                    padding: "1px 7px",
-                    borderRadius: radius.pill,
-                    backgroundColor: "#FFFBEB",
-                    border: "1px solid #FDE68A",
-                    fontSize: 12,
-                    color: "#92400E",
-                    whiteSpace: "nowrap",
+                    gap: space.sm,
                   }}
                 >
-                  <span style={{ color: "#F59E0B" }}>●</span>
-                  {busySeats.length} 执行中
-                </span>
-              )}
-              {compactHeight && backgroundSeats.length > 0 && (
-                <span
-                  data-testid="group-background-banner"
-                  title={backgroundSeats
-                    .map((s) => {
-                      const p = seatPresenceById[s.id];
-                      return `${memberChipLabel(s)} ${p?.label ?? "后台任务运行中"}`;
-                    })
-                    .join("；")}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 4,
-                    flexShrink: 0,
-                    padding: "1px 7px",
-                    borderRadius: radius.pill,
-                    backgroundColor: "#EFF6FF",
-                    border: "1px solid #BFDBFE",
-                    fontSize: 12,
-                    color: "#1D4ED8",
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  <span style={{ color: "#3B82F6" }}>●</span>
-                  后台任务 {backgroundSeats.reduce((n, s) => n + (seatPresenceById[s.id]?.backgroundTasks.length ?? 0), 0)}
-                </span>
-              )}
-            </header>
+                  <GroupMemberSwitcher
+                    team={team}
+                    presenceBySeatId={seatPresenceById}
+                    roleKeyById={roleKeyById}
+                    filterMemberId={filterMemberId}
+                    onFilterChange={setFilterMemberId}
+                    compactHeight={compactHeight}
+                  />
+                  {compactHeight && busySeats.length > 0 && (
+                    <span
+                      data-testid="group-busy-banner"
+                      title={busySeats
+                        .map((s) => `${memberChipLabel(s)} ${runningWhere(s)}`)
+                        .join("；")}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        flexShrink: 0,
+                        padding: "1px 7px",
+                        borderRadius: radius.pill,
+                        backgroundColor: "#FFFBEB",
+                        border: "1px solid #FDE68A",
+                        fontSize: 12,
+                        color: "#92400E",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      <span style={{ color: "#F59E0B" }}>●</span>
+                      {busySeats.length} 执行中
+                    </span>
+                  )}
+                  {compactHeight && backgroundSeats.length > 0 && (
+                    <span
+                      data-testid="group-background-banner"
+                      title={backgroundSeats
+                        .map((s) => {
+                          const p = seatPresenceById[s.id];
+                          return `${memberChipLabel(s)} ${p?.label ?? "后台任务运行中"}`;
+                        })
+                        .join("；")}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        flexShrink: 0,
+                        padding: "1px 7px",
+                        borderRadius: radius.pill,
+                        backgroundColor: "#EFF6FF",
+                        border: "1px solid #BFDBFE",
+                        fontSize: 12,
+                        color: "#1D4ED8",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      <span style={{ color: "#3B82F6" }}>●</span>
+                      后台任务{" "}
+                      {backgroundSeats.reduce(
+                        (n, s) =>
+                          n +
+                          (seatPresenceById[s.id]?.backgroundTasks.length ?? 0),
+                        0,
+                      )}
+                    </span>
+                  )}
+                </header>
 
-            {!compactHeight && backgroundSeats.length > 0 && (
-              <div
-                data-testid="group-background-banner"
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                  padding: `${space.xs + 2}px ${space.lg}px`,
-                  backgroundColor: "#EFF6FF",
-                  borderBottom: "1px solid #BFDBFE",
-                  fontSize: fontSize.xs,
-                  color: "#1D4ED8",
-                  minWidth: 0,
-                }}
-              >
-                <span>◐</span>
-                <span
-                  style={{
-                    fontWeight: 600,
-                    minWidth: 0,
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  {backgroundSeats
-                    .map((s) => {
-                      const p = seatPresenceById[s.id];
-                      const cmd = p?.backgroundTasks?.[0]?.command;
-                      return `${memberChipLabel(s)} ${p?.label ?? "后台任务运行中"}${cmd ? `：${cmd}` : ""}`;
-                    })
-                    .join("；")}
-                </span>
-                <span style={{ color: "#2563EB", flexShrink: 0 }}>
-                  本轮已结束，后台仍在执行
-                </span>
-              </div>
-            )}
+                {!compactHeight && backgroundSeats.length > 0 && (
+                  <div
+                    data-testid="group-background-banner"
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      padding: `${space.xs + 2}px ${space.lg}px`,
+                      backgroundColor: "#EFF6FF",
+                      borderBottom: "1px solid #BFDBFE",
+                      fontSize: fontSize.xs,
+                      color: "#1D4ED8",
+                      minWidth: 0,
+                    }}
+                  >
+                    <span>◐</span>
+                    <span
+                      style={{
+                        fontWeight: 600,
+                        minWidth: 0,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {backgroundSeats
+                        .map((s) => {
+                          const p = seatPresenceById[s.id];
+                          const cmd = p?.backgroundTasks?.[0]?.command;
+                          return `${memberChipLabel(s)} ${p?.label ?? "后台任务运行中"}${cmd ? `：${cmd}` : ""}`;
+                        })
+                        .join("；")}
+                    </span>
+                    <span style={{ color: "#2563EB", flexShrink: 0 }}>
+                      本轮已结束，后台仍在执行
+                    </span>
+                  </div>
+                )}
 
-            {!compactHeight && busySeats.length > 0 && (
-              <div
-                data-testid="group-busy-banner"
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                  padding: `${space.xs + 2}px ${space.lg}px`,
-                  backgroundColor: "#FFFBEB",
-                  borderBottom: "1px solid #FDE68A",
-                  fontSize: fontSize.xs,
-                  color: "#92400E",
-                }}
-              >
-                <span>⏳</span>
-                <span style={{ fontWeight: 600 }}>
-                  {busySeats
-                    .map((s) => `${memberChipLabel(s)} ${runningWhere(s)}`)
-                    .join("；")}
-                </span>
-                <span style={{ color: "var(--color-warn-text)" }}>
-                  消息照常送达，不拦截，成员自行安排先后
-                </span>
-              </div>
-            )}
-
-            <div style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
-              {/*
-                key 必须带 teamId：/chat 切群只改 query 参数，路由不变 ⇒ React 复用同一实例，
-                TeamSessionView 的内部状态（sessionByAgent / agentIdBySessionRef / loadingByAgent /
-                unreadByInstance …）会跨群残留。实测后果：A 群会话页底部出现 B 群席位
-                （tmm_…）的「会话运行中」——那条状态属于别的群，不该在这里展示。
-                加 key 后切群即重挂载，状态随组件一起销毁。
-              */}
-              {/*
-                成员视角下 hideRightPanel 恒为 true：右栏改由 GroupMemberContextPanel
-                承载「这个成员是谁」，团队/任务面板不再占位（否则两块信息打架）。
-              */}
-              <TeamSessionView
-                key={teamId}
-                teamId={teamId}
-                embedded
-                hideRightPanel={rightPanelMode !== "full" || !!selectedSeat}
-                filterMemberId={filterMemberId}
-                externalUserNameById={externalUserNameById}
-                organizeMode={organizing}
-                onOrganizeModeChange={setOrganizing}
-                sharedRunningSeats={sharedRunningSeats}
-                sharedBackgroundSeats={sharedBackgroundSeats}
-              />
-            </div>
-          </div>
+                {!compactHeight && busySeats.length > 0 && (
+                  <div
+                    data-testid="group-busy-banner"
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      padding: `${space.xs + 2}px ${space.lg}px`,
+                      backgroundColor: "#FFFBEB",
+                      borderBottom: "1px solid #FDE68A",
+                      fontSize: fontSize.xs,
+                      color: "#92400E",
+                    }}
+                  >
+                    <span>⏳</span>
+                    <span style={{ fontWeight: 600 }}>
+                      {busySeats
+                        .map((s) => `${memberChipLabel(s)} ${runningWhere(s)}`)
+                        .join("；")}
+                    </span>
+                    <span style={{ color: "var(--color-warn-text)" }}>
+                      消息照常送达，不拦截，成员自行安排先后
+                    </span>
+                  </div>
+                )}
+              </>
+            }
+          />
 
           {/*
             右栏优先级：选中成员 → 成员信息面板（成员视角）；否则按面板密度显示
@@ -1650,10 +1648,17 @@ function ChatPageContent() {
                     fontSize: fontSize.xs,
                   }}
                 >
-                  <span>当前空间没有可用的 Worker 节点，消息可以发送，但 Agent 不会执行。</span>
+                  <span>
+                    当前空间没有可用的 Worker 节点，消息可以发送，但 Agent
+                    不会执行。
+                  </span>
                   <Link
                     href="/workers"
-                    style={{ color: "var(--color-warn-text)", fontWeight: 600, textDecoration: "underline" }}
+                    style={{
+                      color: "var(--color-warn-text)",
+                      fontWeight: 600,
+                      textDecoration: "underline",
+                    }}
                   >
                     去 Worker 节点 →
                   </Link>
@@ -2270,9 +2275,7 @@ function GroupMemberSwitcher({
           style={{
             display: compactHeight ? "none" : undefined,
             fontSize: 12,
-            color: !filterMemberId
-              ? "var(--color-accent-text)"
-              : neutral[500],
+            color: !filterMemberId ? "var(--color-accent-text)" : neutral[500],
             fontWeight: !filterMemberId ? 700 : 400,
           }}
         >
@@ -2990,9 +2993,17 @@ type PanelIconName =
   | "compress";
 
 /** 成员信息面板的轻量线性图标（不引入额外依赖，跟随 currentColor）。 */
-function PanelIcon({ name, size = 14 }: { name: PanelIconName; size?: number }) {
+function PanelIcon({
+  name,
+  size = 14,
+}: {
+  name: PanelIconName;
+  size?: number;
+}) {
   const paths: Record<PanelIconName, ReactNode> = {
-    chat: <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />,
+    chat: (
+      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+    ),
     server: (
       <>
         <rect x="3" y="4" width="18" height="6" rx="2" />
@@ -3067,7 +3078,9 @@ function PanelIcon({ name, size = 14 }: { name: PanelIconName; size?: number }) 
         <circle cx="12" cy="15" r="2" />
       </>
     ),
-    dollar: <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />,
+    dollar: (
+      <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+    ),
     calendar: (
       <>
         <rect x="3" y="4" width="18" height="18" rx="2" />
@@ -3086,7 +3099,9 @@ function PanelIcon({ name, size = 14 }: { name: PanelIconName; size?: number }) 
         <path d="M21 3v6h-6" />
       </>
     ),
-    folder: <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />,
+    folder: (
+      <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+    ),
     id: (
       <>
         <rect x="3" y="5" width="18" height="14" rx="2" />
@@ -3414,7 +3429,13 @@ function GroupMemberContextPanel({
                 : PRESENCE_COLOR[presence.tone],
           }}
         />
-        <span style={{ fontSize: fontSize.xs, color: neutral[700], fontWeight: 600 }}>
+        <span
+          style={{
+            fontSize: fontSize.xs,
+            color: neutral[700],
+            fontWeight: 600,
+          }}
+        >
           {presence.label}
         </span>
         {lastActive && (
@@ -3670,7 +3691,13 @@ function GroupMemberContextPanel({
                 <PanelIcon name="chat" size={14} />
               </span>
               <div style={{ minWidth: 0, flex: 1 }}>
-                <div style={{ fontSize: 10.5, color: neutral[500], lineHeight: 1.3 }}>
+                <div
+                  style={{
+                    fontSize: 10.5,
+                    color: neutral[500],
+                    lineHeight: 1.3,
+                  }}
+                >
                   会话
                 </div>
                 <div
@@ -3682,7 +3709,8 @@ function GroupMemberContextPanel({
                     wordBreak: "break-all",
                   }}
                 >
-                  {sessionInfo.title || (teamName ? `${teamName}-${name}` : name)}
+                  {sessionInfo.title ||
+                    (teamName ? `${teamName}-${name}` : name)}
                 </div>
               </div>
             </div>
@@ -3726,7 +3754,9 @@ function GroupMemberContextPanel({
                 <span style={{ display: "inline-flex", color: neutral[500] }}>
                   <PanelIcon name="gauge" size={13} />
                 </span>
-                <span style={{ fontSize: 11, color: neutral[500] }}>上下文限制</span>
+                <span style={{ fontSize: 11, color: neutral[500] }}>
+                  上下文限制
+                </span>
                 <span
                   data-testid="group-member-context-session-context-limit"
                   style={{
@@ -3743,7 +3773,9 @@ function GroupMemberContextPanel({
                 <span style={{ display: "inline-flex", color: neutral[500] }}>
                   <PanelIcon name="percent" size={13} />
                 </span>
-                <span style={{ fontSize: 11, color: neutral[500] }}>使用率</span>
+                <span style={{ fontSize: 11, color: neutral[500] }}>
+                  使用率
+                </span>
                 <span
                   data-testid="group-member-context-session-usage"
                   style={{
@@ -3797,8 +3829,18 @@ function GroupMemberContextPanel({
                 "database",
                 { accent: "var(--color-accent-text)" },
               )}
-              {metricCard("input", "输入词元", formatNumber(tokens.input), "arrowDown")}
-              {metricCard("output", "输出词元", formatNumber(tokens.output), "arrowUp")}
+              {metricCard(
+                "input",
+                "输入词元",
+                formatNumber(tokens.input),
+                "arrowDown",
+              )}
+              {metricCard(
+                "output",
+                "输出词元",
+                formatNumber(tokens.output),
+                "arrowUp",
+              )}
               {metricCard(
                 "reasoning",
                 "推理词元",
@@ -4295,7 +4337,8 @@ function MemberContextPanel({
                 color: "var(--color-accent-text)",
                 padding: "4px 8px",
                 borderRadius: radius.sm,
-                backgroundColor: "color-mix(in srgb, var(--color-primary) 6%, transparent)",
+                backgroundColor:
+                  "color-mix(in srgb, var(--color-primary) 6%, transparent)",
               }}
             >
               <span
