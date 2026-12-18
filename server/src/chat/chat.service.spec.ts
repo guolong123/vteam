@@ -158,7 +158,9 @@ describe('ChatService', () => {
       if (args?.where?.status?.in) {
         const inSet: string[] = args.where.status.in;
         const hit = tasks.find((t) => inSet.includes(t.status));
-        return hit ? { id: hit.id } : null;
+        return hit
+          ? { id: hit.id, status: hit.status, teamId: 'tm_0000000001' }
+          : null;
       }
       return { id: taskId, status: 'pending', teamId: 'tm_0000000001' } as any;
     });
@@ -4778,7 +4780,7 @@ describe('ChatService', () => {
       );
     });
 
-    it('F-B：fallback 无可用任务时走团队直聊合成上下文（task.findFirst 排除 archived）', async () => {
+    it('F-B：fallback 无可用任务时走团队直聊合成上下文（task.findFirst 仅取非终态）', async () => {
       prisma.chatChannel.findUnique.mockResolvedValue(groupWithTaskRow());
       prisma.team.findUnique
         .mockResolvedValueOnce({ id: 'tm_0000000001' })
@@ -4815,11 +4817,86 @@ describe('ChatService', () => {
         expect.objectContaining({
           where: expect.objectContaining({
             teamId: 'tm_0000000001',
-            status: { not: 'archived' },
+            status: {
+              in: [
+                'queued',
+                'pending',
+                'in_progress',
+                'blocked',
+                'pending_review',
+              ],
+            },
           }),
         }),
       );
       expect(result.triggers[0]).toMatchObject({ status: 'dispatched' });
+    });
+
+    it('currentTaskId 指向已完成旧任务时不承接新消息：改取最新非终态任务，不插入旧任务 started 分隔', async () => {
+      prisma.chatChannel.findUnique.mockResolvedValue(groupWithTaskRow());
+      prisma.team.findUnique
+        .mockResolvedValueOnce({ id: 'tm_0000000001' })
+        .mockResolvedValueOnce({
+          id: 'tm_0000000001',
+          currentTaskId: 't_old_done',
+        });
+      prisma.task.findUnique
+        .mockResolvedValueOnce({
+          id: 't_old_done',
+          status: 'completed',
+          teamId: 'tm_0000000001',
+        } as any)
+        .mockResolvedValueOnce({
+          id: 't_0000000152',
+          title: '当前任务',
+          status: 'pending_review',
+          teamId: 'tm_0000000001',
+        } as any);
+      prisma.task.findFirst.mockImplementation(async (args: any) => {
+        if (args?.where?.status?.in) {
+          return {
+            id: 't_0000000152',
+            status: 'pending_review',
+            teamId: 'tm_0000000001',
+            createdAt: new Date(),
+          } as any;
+        }
+        return {
+          id: 't_0000000152',
+          status: 'pending_review',
+          teamId: 'tm_0000000001',
+        } as any;
+      });
+      prisma.message.findFirst.mockResolvedValue({
+        taskId: 't_0000000152',
+      } as any);
+      idGen.nextId.mockResolvedValue('m_stale_case');
+      prisma.message.create.mockResolvedValue(
+        messageRow({ id: 'm_stale_case', taskId: 't_0000000152' }),
+      );
+      (prisma as any).teamUserMember.findUnique.mockResolvedValue({
+        id: 'tum_1',
+      });
+      (prisma as any).teamMember.findMany.mockResolvedValue([]);
+      (dispatcher as any).buildTeamMainTrigger = jest.fn().mockResolvedValue({
+        agentId: 'a_product',
+        instanceId: 'tmm_1',
+        sessionId: 's_1',
+      });
+
+      await service.createMessage(channelId, userId, {
+        text: '继续评估覆盖度',
+      } as any);
+
+      const createCalls = (prisma.message.create as jest.Mock).mock.calls.map(
+        (c) => c[0].data,
+      );
+      expect(createCalls.some((d) => d.senderType === SENDER_TYPE.system)).toBe(
+        false,
+      );
+      expect(createCalls[createCalls.length - 1]).toMatchObject({
+        taskId: 't_0000000152',
+      });
     });
   });
 });

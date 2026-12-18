@@ -55,7 +55,12 @@ import type {
   RealtimeQuestionEvent,
   SessionUpdatedEvent,
 } from "@/hooks/use-realtime";
-import { AgentAvatar, ChatBubble, ConfirmDialog, MessageInput } from "@/src/components/ui";
+import {
+  AgentAvatar,
+  ChatBubble,
+  ConfirmDialog,
+  MessageInput,
+} from "@/src/components/ui";
 import type { MessageInputHandle } from "@/src/components/ui/message-input";
 import { useFileDrop } from "@/hooks/use-file-drop";
 import type {
@@ -287,7 +292,6 @@ interface TeamTaskListResponse {
   pageSize: number;
 }
 
-
 export function TeamSessionView({
   teamId: teamIdProp,
   /** embedded=true：作为 /chat 群聊态内容区，隐藏页头与左侧成员面板（由 /chat 提供外壳）。 */
@@ -302,12 +306,17 @@ export function TeamSessionView({
   hideInlineStatus = false,
   /** 同源运行席位（/chat 父级按 seatPresenceById 派生）：传入后底部状态行与其同源。 */
   sharedRunningSeats,
+  /** 同源后台任务席位（/chat 父级按 seatPresenceById 派生，仅 background 态）。 */
+  sharedBackgroundSeats,
   /** 外部用户目录 id→最新姓名：外部渠道消息的 senderId 只是入站时展示名快照，
    *  改名后应显示目录里的最新姓名（群聊身份行）。缺省时退回 senderId。 */
   externalUserNameById = {},
   /** 整理模式（由 /chat 群头控制，避免开关单独占一行）。 */
   organizeMode,
   onOrganizeModeChange,
+  /** embedded 模式下由 /chat 注入的群头（成员切换条 / 忙碌横幅），渲染在消息列顶部，
+   *  这样外层 TeamSessionView 可撑满整行，右栏团队/任务面板从顶格开始（与成员面板一致）。 */
+  embeddedHeader,
 }: {
   teamId?: string;
   embedded?: boolean;
@@ -321,9 +330,18 @@ export function TeamSessionView({
     agentId: string;
     label: string;
   }>;
+  /** 同源后台任务席位（本轮已结束但后台 shell 仍在跑）。 */
+  sharedBackgroundSeats?: Array<{
+    teamMemberId: string;
+    agentId: string;
+    label: string;
+    count: number;
+    command?: string;
+  }>;
   externalUserNameById?: Record<string, string>;
   organizeMode?: boolean;
   onOrganizeModeChange?: (next: boolean) => void;
+  embeddedHeader?: React.ReactNode;
 } = {}) {
   const params = useParams<{ id: string }>();
   const teamId = teamIdProp ?? params?.id ?? "";
@@ -1223,28 +1241,48 @@ export function TeamSessionView({
    * - 未传 sharedRunningSeats 的旧入口（如 /teams/:id/session）保持原 sessionByAgent 回退。
    */
   const sharedStatus = useMemo(() => {
-    if (sharedRunningSeats === undefined) return null;
-    const running = sharedRunningSeats[0];
-    if (!running) return { loadingLabel: null as string | null, sessionLabel: null as string | null };
-    let phase: string | undefined;
-    for (const key of [running.teamMemberId, running.agentId]) {
-      if (key && key in loadingByAgent) {
-        phase = loadingByAgent[key];
-        break;
+    if (sharedRunningSeats === undefined && sharedBackgroundSeats === undefined)
+      return null;
+    const running = sharedRunningSeats?.[0];
+    if (running) {
+      let phase: string | undefined;
+      for (const key of [running.teamMemberId, running.agentId]) {
+        if (key && key in loadingByAgent) {
+          phase = loadingByAgent[key];
+          break;
+        }
       }
-    }
-    if (phase) {
+      if (phase) {
+        return {
+          loadingLabel: `${running.label} ${phase === "operating" ? "操作中" : "思考中"}`,
+          sessionLabel: null as string | null,
+        };
+      }
       return {
-        loadingLabel: `${running.label} ${phase === "operating" ? "操作中" : "思考中"}`,
-        sessionLabel: null as string | null,
+        loadingLabel: null as string | null,
+        sessionLabel: `${running.label} 会话运行中`,
       };
     }
-    return { loadingLabel: null as string | null, sessionLabel: `${running.label} 会话运行中` };
-  }, [sharedRunningSeats, loadingByAgent]);
-  const effectiveLoadingLabel =
-    sharedRunningSeats !== undefined ? (sharedStatus?.loadingLabel ?? null) : loadingLabel;
-  const effectiveSessionLabel =
-    sharedRunningSeats !== undefined ? (sharedStatus?.sessionLabel ?? null) : sessionLabel;
+    const bg = sharedBackgroundSeats?.[0];
+    if (bg) {
+      return {
+        loadingLabel: null as string | null,
+        sessionLabel: `${bg.label} 后台任务运行中${bg.count > 1 ? `（${bg.count}）` : ""}`,
+      };
+    }
+    return {
+      loadingLabel: null as string | null,
+      sessionLabel: null as string | null,
+    };
+  }, [sharedRunningSeats, sharedBackgroundSeats, loadingByAgent]);
+  const useSharedStatus =
+    sharedRunningSeats !== undefined || sharedBackgroundSeats !== undefined;
+  const effectiveLoadingLabel = useSharedStatus
+    ? (sharedStatus?.loadingLabel ?? null)
+    : loadingLabel;
+  const effectiveSessionLabel = useSharedStatus
+    ? (sharedStatus?.sessionLabel ?? null)
+    : sessionLabel;
 
   /* ---------- 会话状态初始快照 ---------- */
   const sessionSeedRef = useRef(false);
@@ -1311,12 +1349,27 @@ export function TeamSessionView({
     privateMessagesQuery.data,
   ]);
 
-  const invalidateTaskCaches = useCallback((taskId: string) => {
-    queryClient.invalidateQueries({ queryKey: ["task", taskId], exact: true });
-    queryClient.invalidateQueries({ queryKey: ["task", taskId, "artifacts"], exact: true });
-    queryClient.invalidateQueries({ queryKey: ["task-issues", taskId], exact: true });
-    queryClient.invalidateQueries({ queryKey: ["questions", taskId, "pending"], exact: true });
-  }, [queryClient]);
+  const invalidateTaskCaches = useCallback(
+    (taskId: string) => {
+      queryClient.invalidateQueries({
+        queryKey: ["task", taskId],
+        exact: true,
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["task", taskId, "artifacts"],
+        exact: true,
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["task-issues", taskId],
+        exact: true,
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["questions", taskId, "pending"],
+        exact: true,
+      });
+    },
+    [queryClient],
+  );
 
   const invalidateRouteTeamCaches = useCallback(() => {
     queryClient.invalidateQueries({ queryKey: ["team", teamId], exact: true });
@@ -1650,10 +1703,18 @@ export function TeamSessionView({
     },
     onSessionUpdated: (payload: SessionUpdatedEvent) => {
       if (!payload.sessionId) return;
+      // 后台 shell 任务状态变化：立即重取团队状态（头像蓝点/顶部横幅/底部状态同源），
+      // 不依赖 5s 轮询；即使当前 sessionId→agent 映射尚未建立也要刷新。
+      if (payload.backgroundTasks !== undefined) {
+        void queryClient.invalidateQueries({ queryKey: ["team", teamId] });
+      }
       const agentId = agentIdBySessionRef.current[payload.sessionId];
       if (!agentId) return;
       const key = instanceIdBySessionRef.current[payload.sessionId] ?? agentId;
-      setSessionByAgent((prev) => ({ ...prev, [key]: payload.status }));
+      const nextStatus = payload.status;
+      if (typeof nextStatus === "string" && nextStatus.length > 0) {
+        setSessionByAgent((prev) => ({ ...prev, [key]: nextStatus }));
+      }
       if (
         payload.status === "idle" ||
         payload.status === "frozen" ||
@@ -2533,6 +2594,7 @@ export function TeamSessionView({
       style={{
         position: "relative",
         flex: 1,
+        minWidth: 0,
         minHeight: 0,
         height: "100%",
         overflow: "hidden",
@@ -2684,8 +2746,10 @@ export function TeamSessionView({
                           style={{
                             fontSize: fontSize.xs,
                             color: "var(--color-primary)",
-                            backgroundColor: "color-mix(in srgb, var(--color-primary) 8%, transparent)",
-                            border: "1px solid color-mix(in srgb, var(--color-primary) 22%, transparent)",
+                            backgroundColor:
+                              "color-mix(in srgb, var(--color-primary) 8%, transparent)",
+                            border:
+                              "1px solid color-mix(in srgb, var(--color-primary) 22%, transparent)",
                             padding: "1px 8px",
                             borderRadius: radius.pill,
                             cursor: "pointer",
@@ -3000,6 +3064,7 @@ export function TeamSessionView({
             backgroundColor: neutral[50],
           }}
         >
+          {embeddedHeader}
           <div
             data-testid="dm-tabs"
             style={{
@@ -3129,7 +3194,8 @@ export function TeamSessionView({
                   flexShrink: 0,
                   padding: `${space.xs}px ${space.xl}px`,
                   borderBottom: `1px solid ${neutral[200]}`,
-                  backgroundColor: "color-mix(in srgb, var(--color-primary) 6%, transparent)",
+                  backgroundColor:
+                    "color-mix(in srgb, var(--color-primary) 6%, transparent)",
                   display: "flex",
                   alignItems: "center",
                   gap: space.md,
@@ -3179,7 +3245,8 @@ export function TeamSessionView({
                   style={{
                     padding: `${space.xs}px ${space.md}px`,
                     borderRadius: radius.pill,
-                    border: "1px solid color-mix(in srgb, var(--color-danger-text) 35%, transparent)",
+                    border:
+                      "1px solid color-mix(in srgb, var(--color-danger-text) 35%, transparent)",
                     backgroundColor: "transparent",
                     color: "var(--color-danger-text)",
                     cursor: clearAllMut.isPending ? "default" : "pointer",
@@ -3943,45 +4010,70 @@ export function TeamSessionView({
                   onCollapse={taskPanel.collapse}
                 />
 
-        {/* 右侧双 Tab（团队 / 任务，团队常显，任务有当前任务时显示） */}
-        <div data-testid="task-panel" style={{ width: taskPanel.width, flexShrink: 0, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", backgroundColor: "var(--color-surface)", borderLeft: `1px solid ${neutral[200]}` }}>
-          <TaskRightTabs
-            team={team}
-            task={panelTask}
-            taskId={panelTask?.id ?? ""}
-            selectedTaskId={effectivePanelTaskId}
-            onSelectTask={handleSelectPanelTask}
-            onOpenTaskDetail={(tid: string) => {
-              setTaskDetailTaskId(tid);
-              setTaskDetailOpen(true);
-            }}
-            artifactsQuery={artifactsQuery}
-            issuesQuery={issuesQuery}
-            agents={panelAgentMembers}
-            onEditTaskInfo={() => setTaskEditOpen(true)}
-            onOpenArtifacts={() => router.push(`/docs?teamId=${teamId}`)}
-            onOpenIssues={() =>
-              router.push(
-                panelTask?.id
-                  ? `/issues?teamId=${teamId}&taskId=${panelTask.id}`
-                  : `/teams/${teamId}/tasks`,
-              )
-            }
-            onToggleManagedMode={(v: boolean) => { if (!managedModeMutation.isPending) managedModeMutation.mutate(v); }}
-            organizeMode={organizing}
-            onOrganizeModeChange={
-              canManageSpace ? onOrganizeModeChange : undefined
-            }
-            onOpenIssueDetail={(issueId: string) => setDetailIssueId(issueId)}
-            onOpenArtifactDoc={(a: ArtifactItem) => {
-              const items = (artifactsQuery.data?.items ?? []) as { id: string; title: string }[];
-              if (panelTask) router.push(`/docs/${panelTask.id}?doc=${docIdFor(a.title, a.id, items)}`);
-            }}
-          />
-        </div>
-        </>
-        )}
-        </>
+                {/* 右侧双 Tab（团队 / 任务，团队常显，任务有当前任务时显示） */}
+                <div
+                  data-testid="task-panel"
+                  style={{
+                    width: taskPanel.width,
+                    flexShrink: 0,
+                    minHeight: 0,
+                    display: "flex",
+                    flexDirection: "column",
+                    overflow: "hidden",
+                    backgroundColor: "var(--color-surface)",
+                    borderLeft: `1px solid ${neutral[200]}`,
+                  }}
+                >
+                  <TaskRightTabs
+                    team={team}
+                    task={panelTask}
+                    taskId={panelTask?.id ?? ""}
+                    selectedTaskId={effectivePanelTaskId}
+                    onSelectTask={handleSelectPanelTask}
+                    onOpenTaskDetail={(tid: string) => {
+                      setTaskDetailTaskId(tid);
+                      setTaskDetailOpen(true);
+                    }}
+                    artifactsQuery={artifactsQuery}
+                    issuesQuery={issuesQuery}
+                    agents={panelAgentMembers}
+                    onEditTaskInfo={() => setTaskEditOpen(true)}
+                    onOpenArtifacts={() =>
+                      router.push(`/docs?teamId=${teamId}`)
+                    }
+                    onOpenIssues={() =>
+                      router.push(
+                        panelTask?.id
+                          ? `/issues?teamId=${teamId}&taskId=${panelTask.id}`
+                          : `/tasks?teamId=${teamId}`,
+                      )
+                    }
+                    onToggleManagedMode={(v: boolean) => {
+                      if (!managedModeMutation.isPending)
+                        managedModeMutation.mutate(v);
+                    }}
+                    organizeMode={organizing}
+                    onOrganizeModeChange={
+                      canManageSpace ? onOrganizeModeChange : undefined
+                    }
+                    onOpenIssueDetail={(issueId: string) =>
+                      setDetailIssueId(issueId)
+                    }
+                    onOpenArtifactDoc={(a: ArtifactItem) => {
+                      const items = (artifactsQuery.data?.items ?? []) as {
+                        id: string;
+                        title: string;
+                      }[];
+                      if (panelTask)
+                        router.push(
+                          `/docs/${panelTask.id}?doc=${docIdFor(a.title, a.id, items)}`,
+                        );
+                    }}
+                  />
+                </div>
+              </>
+            )}
+          </>
         )}
 
         {/* 任务信息编辑弹窗 */}
@@ -4079,7 +4171,8 @@ export function TeamSessionView({
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              backgroundColor: "color-mix(in srgb, var(--color-primary) 10%, transparent)",
+              backgroundColor:
+                "color-mix(in srgb, var(--color-primary) 10%, transparent)",
               backdropFilter: "blur(1px)",
             }}
           >

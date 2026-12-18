@@ -1,0 +1,734 @@
+"use client";
+
+/**
+ * 历史任务列表页（/tasks）
+ * =============================================================
+ * - 专门展示任务列表，支持按团队/状态筛选 + 标题关键词搜索 + 分页；
+ * - 团队下拉只展示 GET /teams 返回的可见团队（管理员=当前空间全部团队，
+ *   普通用户=已加入团队）；任务查询同样由服务端按可见团队过滤，不信任前端参数；
+ * - 支持从 /tasks?teamId= 进入并预选团队（团队右栏「历史任务」入口）。
+ */
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
+import { isApiError } from "@/lib/errors";
+import { teamsApi } from "@/src/api/teams";
+import { tasksApi, type TaskHistoryItem } from "@/src/api/tasks";
+import { EmptyState, Pagination } from "@/src/components/ui";
+import { Icon } from "@/src/components/ui/icon";
+import { formatDateTime } from "@/lib/datetime-format";
+import {
+  neutral,
+  space,
+  radius,
+  fontSize,
+  fontFamily,
+  shadow,
+} from "@/src/theme/tokens";
+import { STATUS_LABEL, type TaskApiStatus } from "@/src/types/task-status";
+
+const baseFont: CSSProperties = { fontFamily: fontFamily.body };
+const PAGE_SIZE = 20;
+
+const STATUS_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: "", label: "全部状态" },
+  { value: "pending", label: "待开始" },
+  { value: "in_progress", label: "进行中" },
+  { value: "blocked", label: "阻塞中" },
+  { value: "pending_review", label: "待验收" },
+  { value: "completed", label: "已完成" },
+  { value: "archived", label: "已归档" },
+];
+
+/** 七态徽章主题（与既有状态语义色保持一致）。 */
+const STATUS_THEME: Record<
+  TaskApiStatus,
+  { color: string; bg: string; border: string }
+> = {
+  queued: {
+    color: "#D97706",
+    bg: "rgba(245,158,11,0.10)",
+    border: "rgba(245,158,11,0.22)",
+  },
+  pending: {
+    color: "var(--color-neutral-600)",
+    bg: "var(--color-neutral-100)",
+    border: "var(--color-neutral-300)",
+  },
+  in_progress: {
+    color: "var(--color-status-progress-text)",
+    bg: "var(--color-status-progress-bg)",
+    border: "var(--color-status-progress-border)",
+  },
+  blocked: {
+    color: "var(--color-status-blocked-text)",
+    bg: "var(--color-status-blocked-bg)",
+    border: "var(--color-status-blocked-border)",
+  },
+  pending_review: {
+    color: "var(--color-status-review-text)",
+    bg: "var(--color-status-review-bg)",
+    border: "var(--color-status-review-border)",
+  },
+  completed: {
+    color: "var(--color-status-done-text)",
+    bg: "var(--color-status-done-bg)",
+    border: "var(--color-status-done-border)",
+  },
+  archived: {
+    color: "var(--color-neutral-500)",
+    bg: "var(--color-neutral-100)",
+    border: "var(--color-neutral-200)",
+  },
+};
+
+const PRIORITY_LABEL: Record<string, string> = {
+  high: "高优先级",
+  medium: "中优先级",
+  low: "低优先级",
+};
+
+function TaskStatusPill({ status }: { status: TaskApiStatus }) {
+  const theme = STATUS_THEME[status] ?? STATUS_THEME.pending;
+  const label = STATUS_LABEL[status] ?? status;
+  return (
+    <span
+      data-testid="status-badge"
+      data-status={label}
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 5,
+        padding: "2px 8px",
+        borderRadius: radius.pill,
+        backgroundColor: theme.bg,
+        border: `1px solid ${theme.border}`,
+        color: theme.color,
+        fontSize: fontSize.xs,
+        fontWeight: 600,
+        lineHeight: 1.4,
+        whiteSpace: "nowrap",
+        flexShrink: 0,
+      }}
+    >
+      <span
+        aria-hidden
+        style={{
+          width: 6,
+          height: 6,
+          borderRadius: "50%",
+          backgroundColor: theme.color,
+          flexShrink: 0,
+        }}
+      />
+      {label}
+    </span>
+  );
+}
+
+function TaskRow({
+  task,
+  teamName,
+}: {
+  task: TaskHistoryItem;
+  teamName: string;
+}) {
+  const priority = task.priority ?? "medium";
+  const priorityColor =
+    priority === "high"
+      ? "var(--color-danger-text)"
+      : priority === "low"
+        ? neutral[500]
+        : "#D97706";
+  return (
+    <div
+      data-testid="task-list-item"
+      data-task-id={task.id}
+      data-status={task.status}
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: space.sm,
+        padding: space.md,
+        borderRadius: radius.md,
+        backgroundColor: "var(--color-surface)",
+        border: `1px solid ${neutral[200]}`,
+        boxShadow: shadow.sm,
+        minWidth: 0,
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "flex-start",
+          justifyContent: "space-between",
+          gap: space.md,
+          minWidth: 0,
+        }}
+      >
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: space.sm,
+              minWidth: 0,
+            }}
+          >
+            <span
+              style={{
+                fontSize: fontSize.md,
+                fontWeight: 600,
+                color: neutral[900],
+                lineHeight: 1.5,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+                maxWidth: "100%",
+              }}
+              title={task.title}
+            >
+              {task.title}
+            </span>
+            <TaskStatusPill status={task.status} />
+            <span
+              style={{
+                fontSize: 11,
+                fontWeight: 600,
+                color: priorityColor,
+                backgroundColor: neutral[50],
+                border: `1px solid ${neutral[100]}`,
+                borderRadius: radius.pill,
+                padding: "1px 7px",
+                flexShrink: 0,
+              }}
+            >
+              {PRIORITY_LABEL[priority] ?? priority}
+            </span>
+          </div>
+          {task.description && (
+            <div
+              style={{
+                marginTop: 4,
+                fontSize: fontSize.sm,
+                color: neutral[500],
+                lineHeight: 1.6,
+                display: "-webkit-box",
+                WebkitLineClamp: 2,
+                WebkitBoxOrient: "vertical",
+                overflow: "hidden",
+              }}
+            >
+              {task.description}
+            </div>
+          )}
+        </div>
+        {task.teamId && (
+          <Link
+            href={`/chat?c=${encodeURIComponent(`group:${task.teamId}`)}&task=${encodeURIComponent(task.id)}`}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              flexShrink: 0,
+              padding: `5px ${space.sm + 2}px`,
+              borderRadius: radius.md,
+              border: `1px solid ${neutral[200]}`,
+              backgroundColor: "var(--color-surface)",
+              color: "var(--color-accent-text)",
+              fontSize: fontSize.xs,
+              fontWeight: 600,
+              textDecoration: "none",
+              fontFamily: fontFamily.body,
+              whiteSpace: "nowrap",
+            }}
+          >
+            查看会话
+            <Icon name="chevron-right" size={12} />
+          </Link>
+        )}
+      </div>
+
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: `${space.xs}px ${space.md}px`,
+          paddingTop: space.sm,
+          borderTop: `1px solid ${neutral[100]}`,
+          fontSize: fontSize.xs,
+          color: neutral[500],
+        }}
+      >
+        <span
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 4,
+            color: neutral[700],
+            fontWeight: 500,
+          }}
+        >
+          <Icon name="teams" size={13} />
+          {teamName}
+        </span>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+          <Icon name="triggers" size={12} />
+          创建于 {formatDateTime(task.createdAt)}
+        </span>
+        {task.completedAt && (
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+            <Icon name="roles" size={12} />
+            完成于 {formatDateTime(task.completedAt)}
+          </span>
+        )}
+        {task.archivedAt && (
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+            <Icon name="audit" size={12} />
+            归档于 {formatDateTime(task.archivedAt)}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function TasksHistoryPage() {
+  const [teamId, setTeamId] = useState("");
+  const [status, setStatus] = useState("");
+  const [keyword, setKeyword] = useState("");
+  const [debouncedKeyword, setDebouncedKeyword] = useState("");
+  const [page, setPage] = useState(1);
+
+  // 从 URL ?teamId= 预选团队（/tasks?teamId= 链接入口）。
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const tid = q.get("teamId");
+    if (tid) setTeamId(tid);
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedKeyword(keyword.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [keyword]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [teamId, status, debouncedKeyword]);
+
+  const teamsQuery = useQuery({
+    queryKey: ["teams", "task-history-filter"],
+    queryFn: () => teamsApi.list({ page: 1, pageSize: 100 }),
+  });
+  const teams = useMemo(
+    () => teamsQuery.data?.items ?? [],
+    [teamsQuery.data],
+  );
+  const teamNameById = useMemo(
+    () => new Map(teams.map((t) => [t.id, t.name])),
+    [teams],
+  );
+
+  // URL 带入的 teamId 不在可见团队列表内时（无权限/已移除），回落到全部可见团队。
+  useEffect(() => {
+    if (!teamsQuery.data || !teamId) return;
+    if (!teams.some((t) => t.id === teamId)) {
+      setTeamId("");
+    }
+  }, [teamsQuery.data, teams, teamId]);
+
+  const tasksQuery = useQuery({
+    queryKey: [
+      "tasks-history",
+      teamId,
+      status,
+      debouncedKeyword,
+      page,
+    ],
+    // 带 teamId 进入时先等可见团队列表加载并校验（避免对不可见团队发一次 403 请求）
+    enabled: !teamId || !teamsQuery.isPending,
+    queryFn: () =>
+      tasksApi.list({
+        teamId: teamId || undefined,
+        status: status || undefined,
+        keyword: debouncedKeyword || undefined,
+        page,
+        pageSize: PAGE_SIZE,
+      }),
+  });
+
+  const items = tasksQuery.data?.items ?? [];
+  const total = tasksQuery.data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const isFiltered = !!(teamId || status || debouncedKeyword);
+
+  const selectStyle: CSSProperties = {
+    padding: `6px ${space.md}px`,
+    borderRadius: radius.md,
+    border: `1px solid ${neutral[200]}`,
+    backgroundColor: "var(--color-surface)",
+    color: neutral[800],
+    fontSize: fontSize.sm,
+    fontFamily: fontFamily.body,
+    cursor: "pointer",
+    minWidth: 0,
+  };
+
+  return (
+    <div
+      data-testid="tasks-history-root"
+      style={{
+        flex: 1,
+        minHeight: 0,
+        overflow: "auto",
+        padding: space.xl,
+        ...baseFont,
+      }}
+    >
+      <div
+        style={{
+          width: "100%",
+          maxWidth: 1180,
+          margin: "0 auto",
+          display: "flex",
+          flexDirection: "column",
+          gap: space.lg,
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            justifyContent: "space-between",
+            gap: space.md,
+            flexWrap: "wrap",
+          }}
+        >
+          <div>
+            <div
+              style={{
+                fontSize: fontSize.xl,
+                fontWeight: 700,
+                color: neutral[900],
+              }}
+            >
+              历史任务
+            </div>
+            <div
+              style={{
+                marginTop: 4,
+                fontSize: fontSize.sm,
+                color: neutral[500],
+                lineHeight: 1.6,
+              }}
+            >
+              查看你有权限访问的团队任务，支持按团队、状态和标题筛选。
+            </div>
+          </div>
+          <Link
+            href="/tasks/new"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              padding: `${space.sm}px ${space.lg}px`,
+              borderRadius: radius.md,
+              backgroundColor: "var(--color-primary)",
+              color: "#FFF",
+              fontSize: fontSize.sm,
+              fontWeight: 600,
+              textDecoration: "none",
+              flexShrink: 0,
+            }}
+          >
+            <Icon name="plus" size={14} />
+            新建任务
+          </Link>
+        </div>
+
+        {/* 筛选条 */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: space.sm,
+            padding: space.md,
+            borderRadius: radius.lg,
+            backgroundColor: "var(--color-surface)",
+            border: `1px solid ${neutral[200]}`,
+            boxShadow: shadow.sm,
+          }}
+        >
+          <label
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              fontSize: fontSize.xs,
+              color: neutral[500],
+              flexShrink: 0,
+            }}
+          >
+            团队
+            <select
+              data-testid="task-team-filter"
+              value={teamId}
+              onChange={(e) => setTeamId(e.target.value)}
+              disabled={teamsQuery.isPending}
+              style={{ ...selectStyle, maxWidth: 220 }}
+              aria-label="按团队筛选"
+            >
+              <option value="">
+                {teamsQuery.isPending ? "团队加载中…" : "全部可见团队"}
+              </option>
+              {teams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              fontSize: fontSize.xs,
+              color: neutral[500],
+              flexShrink: 0,
+            }}
+          >
+            状态
+            <select
+              data-testid="task-status-filter"
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
+              style={{ ...selectStyle, maxWidth: 160 }}
+              aria-label="按状态筛选"
+            >
+              {STATUS_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <div
+            style={{
+              position: "relative",
+              display: "flex",
+              alignItems: "center",
+              flex: "1 1 200px",
+              minWidth: 160,
+            }}
+          >
+            <span
+              style={{
+                position: "absolute",
+                left: 9,
+                display: "inline-flex",
+                color: neutral[400],
+                pointerEvents: "none",
+              }}
+            >
+              <Icon name="search" size={14} />
+            </span>
+            <input
+              data-testid="task-keyword-search"
+              type="search"
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              placeholder="搜索任务标题…"
+              aria-label="搜索任务标题"
+              style={{
+                width: "100%",
+                boxSizing: "border-box",
+                padding: `6px ${space.md}px 6px 30px`,
+                borderRadius: radius.md,
+                border: `1px solid ${neutral[200]}`,
+                backgroundColor: neutral[50],
+                color: neutral[800],
+                fontSize: fontSize.sm,
+                fontFamily: fontFamily.body,
+              }}
+            />
+          </div>
+
+          <button
+            type="button"
+            data-testid="tasks-history-refresh"
+            disabled={tasksQuery.isFetching}
+            onClick={() => void tasksQuery.refetch()}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              padding: `6px ${space.md}px`,
+              borderRadius: radius.md,
+              border: `1px solid ${neutral[200]}`,
+              backgroundColor: "var(--color-surface)",
+              color: neutral[600],
+              fontSize: fontSize.xs,
+              fontWeight: 500,
+              cursor: tasksQuery.isFetching ? "default" : "pointer",
+              opacity: tasksQuery.isFetching ? 0.6 : 1,
+              fontFamily: fontFamily.body,
+              flexShrink: 0,
+            }}
+          >
+            <Icon name="refresh" size={13} />
+            {tasksQuery.isFetching ? "刷新中…" : "刷新"}
+          </button>
+        </div>
+
+        {/* 列表状态 */}
+        {tasksQuery.isPending ? (
+          <div
+            style={{
+              padding: `${space.xxl}px 0`,
+              textAlign: "center",
+              fontSize: fontSize.sm,
+              color: neutral[500],
+            }}
+          >
+            加载中…
+          </div>
+        ) : tasksQuery.isError ? (
+          <div
+            data-testid="tasks-history-error"
+            role="alert"
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: space.md,
+              padding: space.xl,
+              borderRadius: radius.lg,
+              backgroundColor: "var(--color-surface)",
+              border: `1px solid ${neutral[200]}`,
+            }}
+          >
+            <div style={{ fontSize: fontSize.sm, color: "var(--color-danger-text)" }}>
+              {isApiError(tasksQuery.error)
+                ? tasksQuery.error.message
+                : "加载任务列表失败，请重试"}
+            </div>
+            <button
+              type="button"
+              onClick={() => void tasksQuery.refetch()}
+              style={{
+                padding: `6px ${space.lg}px`,
+                borderRadius: radius.md,
+                border: `1px solid ${neutral[200]}`,
+                backgroundColor: "var(--color-surface)",
+                color: neutral[600],
+                fontSize: fontSize.sm,
+                cursor: "pointer",
+                fontFamily: fontFamily.body,
+              }}
+            >
+              重试
+            </button>
+          </div>
+        ) : items.length === 0 ? (
+          <EmptyState
+            title={isFiltered ? "没有符合条件的任务" : "暂无历史任务"}
+            description={
+              isFiltered
+                ? "可以尝试切换团队或状态，或清空搜索关键词。"
+                : "创建任务后，任务列表会显示在这里。"
+            }
+            action={
+              isFiltered ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTeamId("");
+                    setStatus("");
+                    setKeyword("");
+                  }}
+                  style={{
+                    padding: `6px ${space.lg}px`,
+                    borderRadius: radius.md,
+                    border: `1px solid ${neutral[200]}`,
+                    backgroundColor: "var(--color-surface)",
+                    color: neutral[600],
+                    fontSize: fontSize.sm,
+                    cursor: "pointer",
+                    fontFamily: fontFamily.body,
+                  }}
+                >
+                  清空筛选
+                </button>
+              ) : (
+                <Link
+                  href="/tasks/new"
+                  style={{
+                    padding: `6px ${space.lg}px`,
+                    borderRadius: radius.md,
+                    backgroundColor: "var(--color-primary)",
+                    color: "#FFF",
+                    fontSize: fontSize.sm,
+                    fontWeight: 600,
+                    textDecoration: "none",
+                  }}
+                >
+                  新建任务
+                </Link>
+              )
+            }
+          />
+        ) : (
+          <>
+            <div
+              data-testid="team-task-count-summary"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: space.sm,
+                fontSize: fontSize.xs,
+                color: neutral[500],
+              }}
+            >
+              <Icon name="file-text" size={13} />
+              共 {total} 个任务
+              {tasksQuery.isFetching ? " · 刷新中…" : ""}
+            </div>
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 10,
+              }}
+            >
+              {items.map((task) => (
+                <TaskRow
+                  key={task.id}
+                  task={task}
+                  teamName={
+                    task.teamId
+                      ? (teamNameById.get(task.teamId) ?? "已删除 / 不可见团队")
+                      : "未归属团队"
+                  }
+                />
+              ))}
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end" }}>
+              <Pagination
+                page={page}
+                totalPages={totalPages}
+                onPageChange={setPage}
+                dataTestId="tasks-history-pagination"
+              />
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -12,6 +12,8 @@ import type {
   CreateSessionRequestPayload,
   CreateSessionResponsePayload,
   SessionAbortResponsePayload,
+  SessionCompactResponsePayload,
+  SessionInfoResponsePayload,
   SessionMessage,
   SessionMessagesQuery,
   SessionMessagesResponsePayload,
@@ -1132,6 +1134,54 @@ export class WorkerClient {
     }
     const body = (await res.json()) as Partial<SessionMessagesResponsePayload>;
     return Array.isArray(body.messages) ? body.messages : [];
+  }
+
+  /**
+   * GET /sessions/:id/info：取当前模型会话统计（模型/词元/成本/消息数）。
+   * 成员详情右侧「模型会话」面板使用。
+   */
+  async getSessionInfo(
+    worker: WorkerEndpointRef,
+    sessionId: string,
+  ): Promise<SessionInfoResponsePayload> {
+    const res = await this.requestExec(
+      worker,
+      `/sessions/${encodeURIComponent(sessionId)}/info`,
+      {
+        method: 'GET',
+        headers: { 'X-Worker-Token': this.workerToken },
+      },
+    );
+    if (!res.ok) {
+      await this.failFromResponse(worker, res, 'getSessionInfo');
+    }
+    return (await res.json()) as SessionInfoResponsePayload;
+  }
+
+  /**
+   * POST /sessions/:id/compact：手动压缩会话上下文（成员面板「压缩会话」）。
+   * worker 内部等待终态最多 45s，此处沿用默认 60s 超时。
+   */
+  async compactSession(
+    worker: WorkerEndpointRef,
+    sessionId: string,
+  ): Promise<SessionCompactResponsePayload> {
+    const res = await this.requestExec(
+      worker,
+      `/sessions/${encodeURIComponent(sessionId)}/compact`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Worker-Token': this.workerToken,
+        },
+        body: '{}',
+      },
+    );
+    if (!res.ok) {
+      await this.failFromResponse(worker, res, 'compactSession');
+    }
+    return (await res.json()) as SessionCompactResponsePayload;
   }
 
   /**

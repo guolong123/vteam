@@ -53,3 +53,9 @@ export const SESSION_COMPACT_KEYS = {
   awaitMs: "SESSION_COMPACT_AWAIT_MS",
   timeoutMs: "SESSION_COMPACT_TIMEOUT_MS",
 } as const;
+
+/** 任务自动归档配置键（界面分区用）。 */
+export const TASK_AUTO_ARCHIVE_KEYS = {
+  enabled: "TASK_AUTO_ARCHIVE_ENABLED",
+  afterDays: "TASK_AUTO_ARCHIVE_AFTER_DAYS",
+} as const;

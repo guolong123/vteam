@@ -14,6 +14,7 @@
 import { useChatPrefsStore, type ChatStreamStyle } from "@/lib/stores/chat-prefs-store";
 import { fontSize, fontFamily, neutral, space, radius } from "@/src/theme/tokens";
 import { SessionCompactConfigPanel } from "@/src/components/settings/session-compact-config-panel";
+import { TaskAutoArchiveConfigPanel } from "@/src/components/settings/task-auto-archive-config-panel";
 
 const OPTIONS: Array<{
   value: ChatStreamStyle;
@@ -41,12 +42,15 @@ export default function GlobalSettingsPage() {
       <div>
         <div style={{ fontSize: fontSize.lg, fontWeight: 700, color: neutral[900] }}>全局设置</div>
         <div style={{ marginTop: 4, fontSize: fontSize.xs, color: neutral[500] }}>
-          流式样式仅影响当前浏览器；会话压缩为平台配置，对所有会话生效。
+          流式样式仅影响当前浏览器；会话压缩与任务自动归档为平台配置，对所有会话 / 任务生效。
         </div>
       </div>
 
       {/* 平台配置（服务端 DB）：会话长期不活跃 → 发消息前主动压缩 */}
       <SessionCompactConfigPanel />
+
+      {/* 平台配置（服务端 DB）：已完成任务超过设定日期自动归档 */}
+      <TaskAutoArchiveConfigPanel />
 
       <section
         style={{

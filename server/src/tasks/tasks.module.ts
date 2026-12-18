@@ -8,7 +8,9 @@ import { PermissionGuard } from '../common/guards/permission.guard';
 import { TeamMembershipGuard } from '../common/guards/team-membership.guard';
 import { RealtimeModule } from '../realtime/realtime.module';
 import { WorkersModule } from '../workers/workers.module';
+import { PlatformConfigModule } from '../platform-config/platform-config.module';
 import { TaskProgressionScheduler } from './task-progression.scheduler';
+import { TaskAutoArchiveService } from './task-auto-archive.service';
 import { TasksController } from './tasks.controller';
 import { TaskChannelBindingsController } from './task-channel-bindings.controller';
 import { TasksService } from './tasks.service';
@@ -36,12 +38,14 @@ import { TasksService } from './tasks.service';
     IssuesModule,
     TimersModule,
     ArtifactsModule,
+    PlatformConfigModule,
     forwardRef(() => MessageChannelsModule),
   ],
   controllers: [TasksController, TaskChannelBindingsController],
   providers: [
     TasksService,
     TaskProgressionScheduler,
+    TaskAutoArchiveService,
     TeamMembershipGuard,
     PermissionGuard,
   ],

@@ -11,7 +11,14 @@
  *   留到下一步接入，当前 5s 轮询兜底。
  * - 路由：/chat?c=group:<teamId> | dm:<memberId>；URL 驱动选中态，可刷新/分享。
  */
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -396,6 +403,63 @@ function ChatPageContent() {
     },
     onError: (err) => setDmNotice(errorText(err)),
   });
+  /** 群聊成员视角右栏：重置该席位的团队会话（Post /teams/:id/members/:tmm_/reset-session）。 */
+  const [seatResetFeedback, setSeatResetFeedback] = useState<{
+    kind: "success" | "error";
+    text: string;
+  } | null>(null);
+  const resetSeatSessionMutation = useMutation({
+    mutationFn: (seatId: string) =>
+      api.post<{ teamId: string; memberId: string; session: unknown }>(
+        `/teams/${teamId}/members/${seatId}/reset-session`,
+        {},
+      ),
+    onSuccess: () => {
+      setSeatResetFeedback({
+        kind: "success",
+        text: "已重置会话（消息/记忆保留）",
+      });
+      queryClient.invalidateQueries({ queryKey: ["team", teamId] });
+      queryClient.invalidateQueries({ queryKey: ["teams"] });
+      queryClient.invalidateQueries({ queryKey: ["conversations"] });
+      queryClient.invalidateQueries({
+        queryKey: ["team-member-session-info", teamId],
+      });
+    },
+    onError: (err) => {
+      setSeatResetFeedback({ kind: "error", text: errorText(err) });
+    },
+  });
+  /** 群聊成员视角右栏：手动压缩该席位的当前会话上下文。 */
+  const [seatCompactFeedback, setSeatCompactFeedback] = useState<{
+    kind: "success" | "error";
+    text: string;
+  } | null>(null);
+  const compactSeatSessionMutation = useMutation({
+    mutationFn: (seatId: string) =>
+      api.post<{
+        ok: boolean;
+        status?: string;
+        code?: string;
+        message?: string;
+        tokensBefore?: number | null;
+        tokensAfter?: number | null;
+      }>(`/teams/${teamId}/members/${seatId}/session-compact`, {}),
+    onSuccess: (res) => {
+      setSeatCompactFeedback({
+        kind: res.ok ? "success" : "error",
+        text:
+          res.message ??
+          (res.ok ? "会话上下文已压缩" : "会话压缩失败，请稍后重试"),
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["team-member-session-info", teamId],
+      });
+    },
+    onError: (err) => {
+      setSeatCompactFeedback({ kind: "error", text: errorText(err) });
+    },
+  });
 
   const createGroupMutation = useMutation({
     mutationFn: () =>
@@ -428,6 +492,12 @@ function ChatPageContent() {
   useEffect(() => {
     setFilterMemberId(null);
   }, [active?.id]);
+
+  // 切换选中成员时清空上一次重置/压缩结果提示。
+  useEffect(() => {
+    setSeatResetFeedback(null);
+    setSeatCompactFeedback(null);
+  }, [filterMemberId]);
 
   // SSE：新消息自动 upsert 到 ["channel", channelId, "messages"]（hook 内建），
   // 这里额外刷新左列表并滚动到底；agent.loading 事件只用来更新占位（下一步细化）。
@@ -560,7 +630,18 @@ function ChatPageContent() {
   const dmCount = items.filter((i) => i.type === "dm").length;
   /** 正在执行的席位（与顶部头像点共享同一 seatPresenceById，老席位同样覆盖）。 */
   const busySeats = useMemo(
-    () => (team?.members ?? []).filter((seat) => seatPresenceById[seat.id]?.running),
+    () =>
+      (team?.members ?? []).filter(
+        (seat) => seatPresenceById[seat.id]?.running,
+      ),
+    [team?.members, seatPresenceById],
+  );
+  /** 本轮已结束、但后台 shell 仍在运行的席位（与头像蓝点/底部状态同源）。 */
+  const backgroundSeats = useMemo(
+    () =>
+      (team?.members ?? []).filter(
+        (seat) => seatPresenceById[seat.id]?.background,
+      ),
     [team?.members, seatPresenceById],
   );
   /** 传给 TeamSessionView 底部状态行的同源运行席位（label 与顶部 chip 同口径）。 */
@@ -572,6 +653,22 @@ function ChatPageContent() {
         label: memberChipLabel(seat),
       })),
     [busySeats],
+  );
+  /** 传给 TeamSessionView 底部状态行的同源后台任务席位。 */
+  const sharedBackgroundSeats = useMemo(
+    () =>
+      backgroundSeats.map((seat) => {
+        const presence = seatPresenceById[seat.id];
+        const tasks = presence?.backgroundTasks ?? [];
+        return {
+          teamMemberId: seat.id,
+          agentId: seat.agentId,
+          label: memberChipLabel(seat),
+          count: tasks.length,
+          command: tasks[0]?.command,
+        };
+      }),
+    [backgroundSeats, seatPresenceById],
   );
   /** DM 已发消息但还没等到对方回复：给用户「进行中」反馈（超 2 分钟不再显示）。 */
   const lastDmMessage = active?.lastMessage ?? null;
@@ -923,112 +1020,165 @@ function ChatPageContent() {
 
       {isGroup && teamId ? (
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex" }}>
-          <div
-            style={{
-              flex: 1,
-              minWidth: 0,
-              minHeight: 0,
-              display: "flex",
-              flexDirection: "column",
-            }}
-          >
-            <header
-              style={{
-                padding: compactHeight
-                  ? `${space.sm}px ${space.md}px`
-                  : `${space.md}px ${space.lg}px`,
-                borderBottom: `1px solid ${neutral[200]}`,
-                backgroundColor: "var(--color-surface)",
-                display: "flex",
-                alignItems: "center",
-                gap: space.sm,
-              }}
-            >
-              <GroupMemberSwitcher
-                team={team}
-                presenceBySeatId={seatPresenceById}
-                roleKeyById={roleKeyById}
-                filterMemberId={filterMemberId}
-                onFilterChange={setFilterMemberId}
-                compactHeight={compactHeight}
-              />
-              {compactHeight && busySeats.length > 0 && (
-                <span
-                  data-testid="group-busy-banner"
-                  title={busySeats
-                    .map((s) => `${memberChipLabel(s)} ${runningWhere(s)}`)
-                    .join("；")}
+          <TeamSessionView
+            key={teamId}
+            teamId={teamId}
+            embedded
+            hideRightPanel={rightPanelMode !== "full" || !!selectedSeat}
+            filterMemberId={filterMemberId}
+            externalUserNameById={externalUserNameById}
+            organizeMode={organizing}
+            onOrganizeModeChange={setOrganizing}
+            sharedRunningSeats={sharedRunningSeats}
+            sharedBackgroundSeats={sharedBackgroundSeats}
+            embeddedHeader={
+              <>
+                <header
                   style={{
-                    display: "inline-flex",
+                    padding: compactHeight
+                      ? `${space.sm}px ${space.md}px`
+                      : `${space.md}px ${space.lg}px`,
+                    borderBottom: `1px solid ${neutral[200]}`,
+                    backgroundColor: "var(--color-surface)",
+                    display: "flex",
                     alignItems: "center",
-                    gap: 4,
-                    flexShrink: 0,
-                    padding: "1px 7px",
-                    borderRadius: radius.pill,
-                    backgroundColor: "#FFFBEB",
-                    border: "1px solid #FDE68A",
-                    fontSize: 12,
-                    color: "#92400E",
-                    whiteSpace: "nowrap",
+                    gap: space.sm,
                   }}
                 >
-                  <span style={{ color: "#F59E0B" }}>●</span>
-                  {busySeats.length} 执行中
-                </span>
-              )}
-            </header>
+                  <GroupMemberSwitcher
+                    team={team}
+                    presenceBySeatId={seatPresenceById}
+                    roleKeyById={roleKeyById}
+                    filterMemberId={filterMemberId}
+                    onFilterChange={setFilterMemberId}
+                    compactHeight={compactHeight}
+                  />
+                  {compactHeight && busySeats.length > 0 && (
+                    <span
+                      data-testid="group-busy-banner"
+                      title={busySeats
+                        .map((s) => `${memberChipLabel(s)} ${runningWhere(s)}`)
+                        .join("；")}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        flexShrink: 0,
+                        padding: "1px 7px",
+                        borderRadius: radius.pill,
+                        backgroundColor: "#FFFBEB",
+                        border: "1px solid #FDE68A",
+                        fontSize: 12,
+                        color: "#92400E",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      <span style={{ color: "#F59E0B" }}>●</span>
+                      {busySeats.length} 执行中
+                    </span>
+                  )}
+                  {compactHeight && backgroundSeats.length > 0 && (
+                    <span
+                      data-testid="group-background-banner"
+                      title={backgroundSeats
+                        .map((s) => {
+                          const p = seatPresenceById[s.id];
+                          return `${memberChipLabel(s)} ${p?.label ?? "后台任务运行中"}`;
+                        })
+                        .join("；")}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        flexShrink: 0,
+                        padding: "1px 7px",
+                        borderRadius: radius.pill,
+                        backgroundColor: "#EFF6FF",
+                        border: "1px solid #BFDBFE",
+                        fontSize: 12,
+                        color: "#1D4ED8",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      <span style={{ color: "#3B82F6" }}>●</span>
+                      后台任务{" "}
+                      {backgroundSeats.reduce(
+                        (n, s) =>
+                          n +
+                          (seatPresenceById[s.id]?.backgroundTasks.length ?? 0),
+                        0,
+                      )}
+                    </span>
+                  )}
+                </header>
 
-            {!compactHeight && busySeats.length > 0 && (
-              <div
-                data-testid="group-busy-banner"
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                  padding: `${space.xs + 2}px ${space.lg}px`,
-                  backgroundColor: "#FFFBEB",
-                  borderBottom: "1px solid #FDE68A",
-                  fontSize: fontSize.xs,
-                  color: "#92400E",
-                }}
-              >
-                <span>⏳</span>
-                <span style={{ fontWeight: 600 }}>
-                  {busySeats
-                    .map((s) => `${memberChipLabel(s)} ${runningWhere(s)}`)
-                    .join("；")}
-                </span>
-                <span style={{ color: "var(--color-warn-text)" }}>
-                  消息照常送达，不拦截，成员自行安排先后
-                </span>
-              </div>
-            )}
+                {!compactHeight && backgroundSeats.length > 0 && (
+                  <div
+                    data-testid="group-background-banner"
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      padding: `${space.xs + 2}px ${space.lg}px`,
+                      backgroundColor: "#EFF6FF",
+                      borderBottom: "1px solid #BFDBFE",
+                      fontSize: fontSize.xs,
+                      color: "#1D4ED8",
+                      minWidth: 0,
+                    }}
+                  >
+                    <span>◐</span>
+                    <span
+                      style={{
+                        fontWeight: 600,
+                        minWidth: 0,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {backgroundSeats
+                        .map((s) => {
+                          const p = seatPresenceById[s.id];
+                          const cmd = p?.backgroundTasks?.[0]?.command;
+                          return `${memberChipLabel(s)} ${p?.label ?? "后台任务运行中"}${cmd ? `：${cmd}` : ""}`;
+                        })
+                        .join("；")}
+                    </span>
+                    <span style={{ color: "#2563EB", flexShrink: 0 }}>
+                      本轮已结束，后台仍在执行
+                    </span>
+                  </div>
+                )}
 
-            <div style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
-              {/*
-                key 必须带 teamId：/chat 切群只改 query 参数，路由不变 ⇒ React 复用同一实例，
-                TeamSessionView 的内部状态（sessionByAgent / agentIdBySessionRef / loadingByAgent /
-                unreadByInstance …）会跨群残留。实测后果：A 群会话页底部出现 B 群席位
-                （tmm_…）的「会话运行中」——那条状态属于别的群，不该在这里展示。
-                加 key 后切群即重挂载，状态随组件一起销毁。
-              */}
-              {/*
-                成员视角下 hideRightPanel 恒为 true：右栏改由 GroupMemberContextPanel
-                承载「这个成员是谁」，团队/任务面板不再占位（否则两块信息打架）。
-              */}
-              <TeamSessionView
-                key={teamId}
-                teamId={teamId}
-                embedded
-                hideRightPanel={rightPanelMode !== "full" || !!selectedSeat}
-                filterMemberId={filterMemberId}
-                externalUserNameById={externalUserNameById}
-                organizeMode={organizing}
-                onOrganizeModeChange={setOrganizing}
-                sharedRunningSeats={sharedRunningSeats}
-              />
-            </div>
-          </div>
+                {!compactHeight && busySeats.length > 0 && (
+                  <div
+                    data-testid="group-busy-banner"
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      padding: `${space.xs + 2}px ${space.lg}px`,
+                      backgroundColor: "#FFFBEB",
+                      borderBottom: "1px solid #FDE68A",
+                      fontSize: fontSize.xs,
+                      color: "#92400E",
+                    }}
+                  >
+                    <span>⏳</span>
+                    <span style={{ fontWeight: 600 }}>
+                      {busySeats
+                        .map((s) => `${memberChipLabel(s)} ${runningWhere(s)}`)
+                        .join("；")}
+                    </span>
+                    <span style={{ color: "var(--color-warn-text)" }}>
+                      消息照常送达，不拦截，成员自行安排先后
+                    </span>
+                  </div>
+                )}
+              </>
+            }
+          />
 
           {/*
             右栏优先级：选中成员 → 成员信息面板（成员视角）；否则按面板密度显示
@@ -1046,11 +1196,42 @@ function ChatPageContent() {
               {(width) => (
                 <GroupMemberContextPanel
                   width={width}
+                  teamName={team?.name}
                   seat={selectedSeat}
                   presence={selectedSeatPresence}
                   isMainAgent={team?.mainAgentMemberId === selectedSeat.id}
                   roleKey={selectedSeatRoleKey}
                   onClose={() => setFilterMemberId(null)}
+                  onResetSession={() => {
+                    if (resetSeatSessionMutation.isPending) return;
+                    const seat = selectedSeat;
+                    void resetConfirm
+                      .confirm({
+                        testid: "confirm-reset-seat-session",
+                        title: "重置会话",
+                        description: `确认重置「${memberChipLabel(seat)}」的全局会话？消息与记忆保留。`,
+                        confirmLabel: "重置",
+                      })
+                      .then((ok) => {
+                        if (ok) resetSeatSessionMutation.mutate(seat.id);
+                      });
+                  }}
+                  resetting={
+                    resetSeatSessionMutation.isPending &&
+                    resetSeatSessionMutation.variables === selectedSeat.id
+                  }
+                  resetFeedback={seatResetFeedback}
+                  onCompactSession={() => {
+                    if (compactSeatSessionMutation.isPending) return;
+                    const seat = selectedSeat;
+                    setSeatCompactFeedback(null);
+                    compactSeatSessionMutation.mutate(seat.id);
+                  }}
+                  compacting={
+                    compactSeatSessionMutation.isPending &&
+                    compactSeatSessionMutation.variables === selectedSeat.id
+                  }
+                  compactFeedback={seatCompactFeedback}
                 />
               )}
             </PanelShell>
@@ -1467,10 +1648,17 @@ function ChatPageContent() {
                     fontSize: fontSize.xs,
                   }}
                 >
-                  <span>当前空间没有可用的 Worker 节点，消息可以发送，但 Agent 不会执行。</span>
+                  <span>
+                    当前空间没有可用的 Worker 节点，消息可以发送，但 Agent
+                    不会执行。
+                  </span>
                   <Link
                     href="/workers"
-                    style={{ color: "var(--color-warn-text)", fontWeight: 600, textDecoration: "underline" }}
+                    style={{
+                      color: "var(--color-warn-text)",
+                      fontWeight: 600,
+                      textDecoration: "underline",
+                    }}
                   >
                     去 Worker 节点 →
                   </Link>
@@ -2087,9 +2275,7 @@ function GroupMemberSwitcher({
           style={{
             display: compactHeight ? "none" : undefined,
             fontSize: 12,
-            color: !filterMemberId
-              ? "var(--color-accent-text)"
-              : neutral[500],
+            color: !filterMemberId ? "var(--color-accent-text)" : neutral[500],
             fontWeight: !filterMemberId ? 700 : 400,
           }}
         >
@@ -2143,7 +2329,9 @@ function GroupMemberSwitcher({
                     boxShadow:
                       presence.tone === "running"
                         ? `0 0 0 2px ${PRESENCE_COLOR.running}44`
-                        : undefined,
+                        : presence.tone === "background"
+                          ? `0 0 0 2px ${PRESENCE_COLOR.background}44`
+                          : undefined,
                   }}
                 />
               )}
@@ -2780,6 +2968,175 @@ function GroupContextPanel({
   );
 }
 
+type PanelIconName =
+  | "chat"
+  | "server"
+  | "cpu"
+  | "gauge"
+  | "percent"
+  | "layers"
+  | "message"
+  | "user"
+  | "bot"
+  | "database"
+  | "arrowDown"
+  | "arrowUp"
+  | "sparkles"
+  | "save"
+  | "dollar"
+  | "calendar"
+  | "clock"
+  | "refresh"
+  | "folder"
+  | "id"
+  | "activity"
+  | "compress";
+
+/** 成员信息面板的轻量线性图标（不引入额外依赖，跟随 currentColor）。 */
+function PanelIcon({
+  name,
+  size = 14,
+}: {
+  name: PanelIconName;
+  size?: number;
+}) {
+  const paths: Record<PanelIconName, ReactNode> = {
+    chat: (
+      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+    ),
+    server: (
+      <>
+        <rect x="3" y="4" width="18" height="6" rx="2" />
+        <rect x="3" y="14" width="18" height="6" rx="2" />
+        <path d="M7 7h.01M7 17h.01" />
+      </>
+    ),
+    cpu: (
+      <>
+        <rect x="6" y="6" width="12" height="12" rx="2" />
+        <path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" />
+      </>
+    ),
+    gauge: (
+      <>
+        <path d="M12 14l4-4" />
+        <path d="M3.34 19a10 10 0 1 1 17.32 0" />
+      </>
+    ),
+    percent: (
+      <>
+        <path d="M19 5 5 19" />
+        <circle cx="6.5" cy="6.5" r="2.5" />
+        <circle cx="17.5" cy="17.5" r="2.5" />
+      </>
+    ),
+    layers: (
+      <>
+        <polygon points="12 2 2 7 12 12 22 7 12 2" />
+        <polyline points="2 17 12 22 22 17" />
+        <polyline points="2 12 12 17 22 12" />
+      </>
+    ),
+    message: (
+      <>
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+        <path d="M8 9h8M8 13h5" />
+      </>
+    ),
+    user: (
+      <>
+        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+        <circle cx="12" cy="7" r="4" />
+      </>
+    ),
+    bot: (
+      <>
+        <rect x="4" y="8" width="16" height="12" rx="2" />
+        <path d="M12 4v4M8 2h8" />
+        <circle cx="9" cy="14" r="1" />
+        <circle cx="15" cy="14" r="1" />
+      </>
+    ),
+    database: (
+      <>
+        <ellipse cx="12" cy="5" rx="9" ry="3" />
+        <path d="M3 5v6c0 1.66 4.03 3 9 3s9-1.34 9-3V5" />
+        <path d="M3 11v6c0 1.66 4.03 3 9 3s9-1.34 9-3v-6" />
+      </>
+    ),
+    arrowDown: <path d="M12 5v14M19 12l-7 7-7-7" />,
+    arrowUp: <path d="M12 19V5M5 12l7-7 7 7" />,
+    sparkles: (
+      <>
+        <path d="m12 3-1.9 5.1L5 10l5.1 1.9L12 17l1.9-5.1L19 10l-5.1-1.9z" />
+        <path d="M5 3v4M3 5h4M19 17v4M17 19h4" />
+      </>
+    ),
+    save: (
+      <>
+        <path d="M19 21H5a2 2 0 0 1-2-2v-5l3-7h12l3 7v5a2 2 0 0 1-2 2z" />
+        <circle cx="12" cy="15" r="2" />
+      </>
+    ),
+    dollar: (
+      <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+    ),
+    calendar: (
+      <>
+        <rect x="3" y="4" width="18" height="18" rx="2" />
+        <path d="M16 2v4M8 2v4M3 10h18" />
+      </>
+    ),
+    clock: (
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v5l3 2" />
+      </>
+    ),
+    refresh: (
+      <>
+        <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+        <path d="M21 3v6h-6" />
+      </>
+    ),
+    folder: (
+      <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+    ),
+    id: (
+      <>
+        <rect x="3" y="5" width="18" height="14" rx="2" />
+        <circle cx="8" cy="11" r="2" />
+        <path d="M5.5 16c.5-1.4 1.5-2 2.5-2s2 .6 2.5 2M13 10h5M13 14h4" />
+      </>
+    ),
+    activity: <path d="M22 12h-4l-3 9L9 3l-3 9H2" />,
+    compress: (
+      <>
+        <path d="M8 3v3a2 2 0 0 1-2 2H3" />
+        <path d="M21 8h-3a2 2 0 0 1-2-2V3" />
+        <path d="M3 16h3a2 2 0 0 1 2 2v3" />
+        <path d="M16 21v-3a2 2 0 0 1 2-2h3" />
+      </>
+    ),
+  };
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      style={{ flexShrink: 0 }}
+    >
+      {paths[name]}
+    </svg>
+  );
+}
+
 /**
  * 群聊「成员视角」右栏：选中某成员后显示**成员信息**（而非团队面板）。
  * =============================================
@@ -2792,17 +3149,37 @@ function GroupContextPanel({
  */
 function GroupMemberContextPanel({
   seat,
+  teamName,
   presence,
   isMainAgent,
   roleKey,
   onClose,
+  onResetSession,
+  resetting = false,
+  resetFeedback,
+  onCompactSession,
+  compacting = false,
+  compactFeedback,
   width = 300,
 }: {
   seat: TeamMemberDto;
+  teamName?: string | null;
   presence: MemberPresence;
   isMainAgent: boolean;
   roleKey: RoleKey;
   onClose: () => void;
+  /** 重置该成员团队会话（消息/记忆保留）。 */
+  onResetSession?: () => void;
+  /** 重置请求进行中。 */
+  resetting?: boolean;
+  /** 最近一次重置请求的结果提示。 */
+  resetFeedback?: { kind: "success" | "error"; text: string } | null;
+  /** 手动压缩该成员当前会话上下文。 */
+  onCompactSession?: () => void;
+  /** 压缩请求进行中。 */
+  compacting?: boolean;
+  /** 最近一次压缩请求的结果提示。 */
+  compactFeedback?: { kind: "success" | "error"; text: string } | null;
   /** 面板宽度（由外层 PanelShell 的可拖拽宽度驱动）。 */
   width?: number;
 }) {
@@ -2810,38 +3187,147 @@ function GroupMemberContextPanel({
   const roleLabel = roles[roleKey]?.label ?? "成员";
   const agentName = seat.agent?.name ?? seat.agentId ?? "—";
   const lastActive = seat.sessionStatus?.lastActivityAt ?? null;
-  const infoRow = (label: string, value: string, testid?: string) => (
+  /** 当前模型会话统计（模型/上下文/词元/成本/消息数）。 */
+  const sessionInfoQuery = useQuery({
+    queryKey: ["team-member-session-info", seat.teamId, seat.id],
+    queryFn: () => teamsApi.getMemberSessionInfo(seat.teamId, seat.id),
+    enabled: !!seat.teamId && !!seat.id,
+    refetchInterval: 15_000,
+    staleTime: 5_000,
+  });
+  const sessionInfo = sessionInfoQuery.data;
+  const tokens = sessionInfo?.tokens ?? {
+    input: 0,
+    output: 0,
+    reasoning: 0,
+    cache: { read: 0, write: 0 },
+  };
+  const formatNumber = (value: number | null | undefined): string =>
+    typeof value === "number" && Number.isFinite(value)
+      ? value.toLocaleString("en-US")
+      : "—";
+  const formatSessionTime = (value: number | null | undefined): string => {
+    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+      return "—";
+    }
+    const d = new Date(value);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+  /** 模型会话指标卡：图标 + 标签 + 加重数值，建立清晰层级。 */
+  const metricCard = (
+    key: string,
+    label: string,
+    value: string | number,
+    icon: PanelIconName,
+    options?: { span?: boolean; accent?: string },
+  ) => (
     <div
-      key={label}
+      key={key}
+      data-testid={`group-member-context-session-${key}`}
       style={{
+        gridColumn: options?.span ? "1 / -1" : undefined,
+        minWidth: 0,
+        padding: "6px 8px",
+        borderRadius: radius.sm,
+        backgroundColor: "var(--color-surface)",
+        border: `1px solid ${neutral[100]}`,
         display: "flex",
-        alignItems: "flex-start",
-        gap: space.sm,
-        padding: `${space.sm}px 0`,
-        borderTop: `1px solid ${neutral[100]}`,
+        flexDirection: "column",
+        gap: 2,
       }}
     >
-      <span
+      <div
         style={{
-          fontSize: fontSize.xs,
+          display: "flex",
+          alignItems: "center",
+          gap: 4,
+          fontSize: 10.5,
           color: neutral[500],
-          width: 58,
-          flexShrink: 0,
+          lineHeight: 1.3,
+          minWidth: 0,
         }}
       >
-        {label}
-      </span>
-      <span
-        data-testid={testid}
+        <span
+          style={{
+            display: "inline-flex",
+            color: options?.accent ?? neutral[500],
+          }}
+        >
+          <PanelIcon name={icon} size={11} />
+        </span>
+        <span
+          style={{
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {label}
+        </span>
+      </div>
+      <div
         style={{
-          fontSize: fontSize.xs,
+          fontSize: 12,
+          fontWeight: 600,
           color: neutral[700],
-          minWidth: 0,
+          lineHeight: 1.4,
           wordBreak: "break-all",
         }}
       >
         {value}
-      </span>
+      </div>
+    </div>
+  );
+  /** 基础信息卡：与模型会话指标卡同款白底卡片 + 图标标签 + 加重数值。 */
+  const infoCard = (
+    label: string,
+    value: string,
+    testid?: string,
+    icon?: PanelIconName,
+  ) => (
+    <div
+      style={{
+        minWidth: 0,
+        padding: "6px 9px",
+        borderRadius: radius.sm,
+        backgroundColor: "var(--color-surface)",
+        border: `1px solid ${neutral[100]}`,
+        display: "flex",
+        flexDirection: "column",
+        gap: 2,
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 4,
+          fontSize: 10.5,
+          color: neutral[500],
+          lineHeight: 1.3,
+          minWidth: 0,
+        }}
+      >
+        {icon ? (
+          <span style={{ display: "inline-flex", color: neutral[500] }}>
+            <PanelIcon name={icon} size={11} />
+          </span>
+        ) : null}
+        <span>{label}</span>
+      </div>
+      <div
+        data-testid={testid}
+        style={{
+          fontSize: 12,
+          fontWeight: 500,
+          color: neutral[700],
+          lineHeight: 1.45,
+          wordBreak: "break-all",
+        }}
+      >
+        {value}
+      </div>
     </div>
   );
 
@@ -2943,7 +3429,13 @@ function GroupMemberContextPanel({
                 : PRESENCE_COLOR[presence.tone],
           }}
         />
-        <span style={{ fontSize: fontSize.xs, color: neutral[700] }}>
+        <span
+          style={{
+            fontSize: fontSize.xs,
+            color: neutral[700],
+            fontWeight: 600,
+          }}
+        >
           {presence.label}
         </span>
         {lastActive && (
@@ -2960,16 +3452,540 @@ function GroupMemberContextPanel({
         )}
       </div>
 
-      {/* 席位/身份信息 */}
-      <div style={{ display: "flex", flexDirection: "column" }}>
-        {infoRow("Agent", agentName, "group-member-context-agent")}
-        {infoRow("席位 ID", seat.id, "group-member-context-seat")}
-        {seat.workDir ? infoRow("工作目录", seat.workDir) : null}
+      {(onCompactSession || onResetSession) && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+              gap: 8,
+            }}
+          >
+            {onCompactSession && (
+              <button
+                type="button"
+                data-testid="group-member-context-compact-session"
+                onClick={onCompactSession}
+                disabled={compacting}
+                title="手动压缩该成员的会话上下文"
+                aria-label="压缩会话"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 6,
+                  width: "100%",
+                  minWidth: 0,
+                  padding: `${space.sm}px ${space.sm}px`,
+                  borderRadius: radius.md,
+                  border: `1px solid ${neutral[200]}`,
+                  backgroundColor: "var(--color-surface)",
+                  color: neutral[700],
+                  fontSize: fontSize.xs,
+                  fontFamily: fontFamily.body,
+                  cursor: compacting ? "not-allowed" : "pointer",
+                  opacity: compacting ? 0.6 : 1,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <PanelIcon name="compress" size={13} />
+                {compacting ? "压缩中…" : "压缩会话"}
+              </button>
+            )}
+            {onResetSession && (
+              <button
+                type="button"
+                data-testid="group-member-context-reset-session"
+                onClick={onResetSession}
+                disabled={resetting}
+                title="重置该成员的全局会话（消息/记忆保留）"
+                aria-label="重置会话"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 6,
+                  width: "100%",
+                  minWidth: 0,
+                  padding: `${space.sm}px ${space.sm}px`,
+                  borderRadius: radius.md,
+                  border: `1px solid ${neutral[200]}`,
+                  backgroundColor: "var(--color-surface)",
+                  color: neutral[700],
+                  fontSize: fontSize.xs,
+                  fontFamily: fontFamily.body,
+                  cursor: resetting ? "not-allowed" : "pointer",
+                  opacity: resetting ? 0.6 : 1,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <PanelIcon name="refresh" size={13} />
+                {resetting ? "重置中…" : "重置会话"}
+              </button>
+            )}
+          </div>
+          {compactFeedback && (
+            <div
+              data-testid="group-member-context-compact-feedback"
+              role={compactFeedback.kind === "error" ? "alert" : "status"}
+              style={{
+                fontSize: 12,
+                lineHeight: 1.5,
+                color:
+                  compactFeedback.kind === "error"
+                    ? "var(--color-danger-text)"
+                    : "#059669",
+              }}
+            >
+              {compactFeedback.text}
+            </div>
+          )}
+          {resetFeedback && (
+            <div
+              data-testid="group-member-context-reset-feedback"
+              role={resetFeedback.kind === "error" ? "alert" : "status"}
+              style={{
+                fontSize: 12,
+                lineHeight: 1.5,
+                color:
+                  resetFeedback.kind === "error"
+                    ? "var(--color-danger-text)"
+                    : "#059669",
+              }}
+            >
+              {resetFeedback.text}
+            </div>
+          )}
+        </div>
+      )}
+
+      {presence.backgroundTasks.length > 0 && (
+        <div
+          data-testid="group-member-context-background-tasks"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+            padding: `${space.sm}px ${space.md}px`,
+            borderRadius: radius.md,
+            backgroundColor: "#EFF6FF",
+            border: "1px solid #BFDBFE",
+            fontSize: fontSize.xs,
+            color: "#1D4ED8",
+            minWidth: 0,
+          }}
+        >
+          {presence.backgroundTasks.map((task) => (
+            <div key={task.id} style={{ minWidth: 0 }}>
+              <div
+                style={{
+                  fontWeight: 600,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 5,
+                }}
+              >
+                <PanelIcon name="layers" size={12} />
+                后台任务 · {task.id}
+              </div>
+              {task.command ? (
+                <div
+                  style={{
+                    fontFamily: "monospace",
+                    fontSize: 11,
+                    color: "#1E40AF",
+                    wordBreak: "break-all",
+                  }}
+                >
+                  {task.command}
+                </div>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* 当前模型会话统计（参考 opencode 上下文面板）：卡片分组 + 图标 + 主次层级 */}
+      <div
+        data-testid="group-member-context-session-info"
+        style={{
+          borderTop: `1px solid ${neutral[100]}`,
+          paddingTop: space.md,
+          display: "flex",
+          flexDirection: "column",
+          gap: space.sm,
+          minWidth: 0,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <span style={{ display: "inline-flex", color: neutral[500] }}>
+            <PanelIcon name="cpu" size={14} />
+          </span>
+          <span
+            style={{
+              fontSize: fontSize.xs,
+              fontWeight: 700,
+              color: neutral[700],
+            }}
+          >
+            模型会话
+          </span>
+          {sessionInfoQuery.isFetching && (
+            <span style={{ fontSize: 11, color: neutral[500] }}>刷新中…</span>
+          )}
+        </div>
+        {!sessionInfo?.available ? (
+          <div
+            data-testid="group-member-context-session-info-empty"
+            title={sessionInfo?.reason}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              padding: `${space.md}px ${space.md}px`,
+              borderRadius: radius.md,
+              backgroundColor: neutral[50],
+              border: `1px dashed ${neutral[200]}`,
+              fontSize: 12,
+              color: neutral[500],
+              lineHeight: 1.6,
+            }}
+          >
+            <PanelIcon name="database" size={14} />
+            {sessionInfoQuery.isPending ? "加载中…" : "暂无会话信息"}
+          </div>
+        ) : (
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
+              padding: space.sm,
+              borderRadius: radius.lg,
+              backgroundColor: neutral[50],
+              border: `1px solid ${neutral[100]}`,
+              minWidth: 0,
+            }}
+          >
+            {/* 会话标题（强调行） */}
+            <div
+              data-testid="group-member-context-session-title"
+              style={{
+                display: "flex",
+                alignItems: "flex-start",
+                gap: 8,
+                padding: "7px 9px",
+                borderRadius: radius.md,
+                backgroundColor: "var(--color-surface)",
+                border: `1px solid ${neutral[200]}`,
+                minWidth: 0,
+              }}
+            >
+              <span
+                style={{
+                  display: "inline-flex",
+                  color: "var(--color-accent-text)",
+                  marginTop: 1,
+                }}
+              >
+                <PanelIcon name="chat" size={14} />
+              </span>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div
+                  style={{
+                    fontSize: 10.5,
+                    color: neutral[500],
+                    lineHeight: 1.3,
+                  }}
+                >
+                  会话
+                </div>
+                <div
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 700,
+                    color: neutral[900],
+                    lineHeight: 1.45,
+                    wordBreak: "break-all",
+                  }}
+                >
+                  {sessionInfo.title ||
+                    (teamName ? `${teamName}-${name}` : name)}
+                </div>
+              </div>
+            </div>
+
+            {/* 提供商 / 模型 */}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                gap: 8,
+              }}
+            >
+              {metricCard(
+                "provider",
+                "提供商",
+                sessionInfo.providerID || "—",
+                "server",
+              )}
+              {metricCard(
+                "model",
+                "模型",
+                sessionInfo.modelID || sessionInfo.modelName || "—",
+                "cpu",
+                { accent: "var(--color-accent-text)" },
+              )}
+            </div>
+
+            {/* 上下文窗口与使用率 */}
+            <div
+              style={{
+                padding: "8px 9px",
+                borderRadius: radius.md,
+                backgroundColor: "var(--color-surface)",
+                border: `1px solid ${neutral[200]}`,
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ display: "inline-flex", color: neutral[500] }}>
+                  <PanelIcon name="gauge" size={13} />
+                </span>
+                <span style={{ fontSize: 11, color: neutral[500] }}>
+                  上下文限制
+                </span>
+                <span
+                  data-testid="group-member-context-session-context-limit"
+                  style={{
+                    marginLeft: "auto",
+                    fontSize: 12,
+                    fontWeight: 600,
+                    color: neutral[700],
+                  }}
+                >
+                  {formatNumber(sessionInfo.contextLimit)}
+                </span>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ display: "inline-flex", color: neutral[500] }}>
+                  <PanelIcon name="percent" size={13} />
+                </span>
+                <span style={{ fontSize: 11, color: neutral[500] }}>
+                  使用率
+                </span>
+                <span
+                  data-testid="group-member-context-session-usage"
+                  style={{
+                    marginLeft: "auto",
+                    fontSize: 12,
+                    fontWeight: 700,
+                    color:
+                      typeof sessionInfo.usagePercent === "number"
+                        ? "var(--color-accent-text)"
+                        : neutral[500],
+                  }}
+                >
+                  {typeof sessionInfo.usagePercent === "number"
+                    ? `${sessionInfo.usagePercent}%`
+                    : "—"}
+                </span>
+              </div>
+              {typeof sessionInfo.usagePercent === "number" && (
+                <div
+                  style={{
+                    height: 4,
+                    borderRadius: radius.pill,
+                    backgroundColor: neutral[200],
+                    overflow: "hidden",
+                  }}
+                >
+                  <div
+                    style={{
+                      width: `${Math.max(0, Math.min(100, sessionInfo.usagePercent))}%`,
+                      height: "100%",
+                      borderRadius: radius.pill,
+                      backgroundColor: "var(--color-primary)",
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* 词元统计 */}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                gap: 8,
+              }}
+            >
+              {metricCard(
+                "total-tokens",
+                "词元总数",
+                formatNumber(sessionInfo.totalTokens),
+                "database",
+                { accent: "var(--color-accent-text)" },
+              )}
+              {metricCard(
+                "input",
+                "输入词元",
+                formatNumber(tokens.input),
+                "arrowDown",
+              )}
+              {metricCard(
+                "output",
+                "输出词元",
+                formatNumber(tokens.output),
+                "arrowUp",
+              )}
+              {metricCard(
+                "reasoning",
+                "推理词元",
+                formatNumber(tokens.reasoning),
+                "sparkles",
+              )}
+              {metricCard(
+                "cache",
+                "缓存词元（读/写）",
+                `${formatNumber(tokens.cache?.read ?? 0)} / ${formatNumber(tokens.cache?.write ?? 0)}`,
+                "save",
+                { span: true },
+              )}
+            </div>
+
+            {/* 消息与成本 */}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                gap: 8,
+              }}
+            >
+              {metricCard(
+                "message-count",
+                "消息数",
+                formatNumber(sessionInfo.messageCount),
+                "message",
+              )}
+              {metricCard(
+                "user-count",
+                "用户消息",
+                formatNumber(sessionInfo.userMessageCount),
+                "user",
+              )}
+              {metricCard(
+                "assistant-count",
+                "助手消息",
+                formatNumber(sessionInfo.assistantMessageCount),
+                "bot",
+              )}
+              {metricCard(
+                "cost",
+                "总成本",
+                typeof sessionInfo.cost === "number"
+                  ? `US$${sessionInfo.cost.toFixed(2)}`
+                  : "—",
+                "dollar",
+                { accent: "#059669" },
+              )}
+            </div>
+
+            {/* 时间 */}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                gap: 8,
+              }}
+            >
+              {metricCard(
+                "created",
+                "创建时间",
+                formatSessionTime(sessionInfo.createdAt),
+                "calendar",
+              )}
+              {metricCard(
+                "updated",
+                "最后活动",
+                formatSessionTime(sessionInfo.updatedAt),
+                "clock",
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
-      <div style={{ fontSize: 12, color: neutral[500], lineHeight: 1.6 }}>
-        当前列表只显示该成员的完整会话（含思考与工具调用）。
-        点「返回团队」回到团队消息视图。
+      {/* 席位/身份信息：与上方「模型会话」同款图标标题 + 卡片分组 */}
+      <div
+        style={{
+          borderTop: `1px solid ${neutral[100]}`,
+          paddingTop: space.md,
+          display: "flex",
+          flexDirection: "column",
+          gap: space.sm,
+          minWidth: 0,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <span style={{ display: "inline-flex", color: neutral[500] }}>
+            <PanelIcon name="id" size={14} />
+          </span>
+          <span
+            style={{
+              fontSize: fontSize.xs,
+              fontWeight: 700,
+              color: neutral[700],
+            }}
+          >
+            席位信息
+          </span>
+        </div>
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+            padding: space.sm,
+            borderRadius: radius.lg,
+            backgroundColor: neutral[50],
+            border: `1px solid ${neutral[100]}`,
+            minWidth: 0,
+          }}
+        >
+          {infoCard("Agent", agentName, "group-member-context-agent", "bot")}
+          {infoCard("席位 ID", seat.id, "group-member-context-seat", "id")}
+          {seat.workDir
+            ? infoCard("工作目录", seat.workDir, undefined, "folder")
+            : null}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "flex-start",
+              gap: 6,
+              padding: "2px 2px 0",
+              fontSize: 12,
+              color: neutral[500],
+              lineHeight: 1.6,
+            }}
+          >
+            <span
+              style={{
+                display: "inline-flex",
+                color: neutral[500],
+                marginTop: 2,
+              }}
+            >
+              <PanelIcon name="message" size={13} />
+            </span>
+            <span>
+              当前列表只显示该成员的完整会话（含思考与工具调用）。
+              点「返回团队」回到团队消息视图。
+            </span>
+          </div>
+        </div>
       </div>
     </aside>
   );
@@ -3321,7 +4337,8 @@ function MemberContextPanel({
                 color: "var(--color-accent-text)",
                 padding: "4px 8px",
                 borderRadius: radius.sm,
-                backgroundColor: "color-mix(in srgb, var(--color-primary) 6%, transparent)",
+                backgroundColor:
+                  "color-mix(in srgb, var(--color-primary) 6%, transparent)",
               }}
             >
               <span

@@ -8,8 +8,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { IdGeneratorService } from '../common/id-generator';
 import { resyncIdPrefix } from '../common/id-resync';
 import {
+  ALL_PLATFORM_CONFIG_SPECS,
   findPlatformConfigSpec,
-  SESSION_COMPACT_CONFIG_SPECS,
   type PlatformConfigSpec,
 } from './platform-config.constants';
 
@@ -35,6 +35,14 @@ export interface PlatformConfigView {
   effectiveValue: number | boolean | string;
   updatedBy: string | null;
   updatedAt: string;
+}
+
+/** 任务自动归档生效参数（TaskAutoArchiveService 消费口径）。 */
+export interface TaskAutoArchiveConfig {
+  /** 是否开启自动归档。 */
+  enabled: boolean;
+  /** 任务完成后多少天自动归档（至少 1）。 */
+  afterDays: number;
 }
 
 /** 会话压缩的四个生效参数（dispatcher 消费口径）。 */
@@ -115,7 +123,7 @@ export class PlatformConfigService implements OnModuleInit {
       select: { key: true },
     });
     const existingKeys = new Set(existing.map((r) => r.key));
-    const missing = SESSION_COMPACT_CONFIG_SPECS.filter(
+    const missing = ALL_PLATFORM_CONFIG_SPECS.filter(
       (s) => !existingKeys.has(s.key),
     );
     if (missing.length === 0) {
@@ -145,7 +153,7 @@ export class PlatformConfigService implements OnModuleInit {
     });
     const byKey = new Map(rows.map((r) => [r.key, r]));
     const out: PlatformConfigView[] = [];
-    for (const spec of SESSION_COMPACT_CONFIG_SPECS) {
+    for (const spec of ALL_PLATFORM_CONFIG_SPECS) {
       const row = byKey.get(spec.key);
       out.push(this.toView(spec, row));
     }
@@ -261,6 +269,19 @@ export class PlatformConfigService implements OnModuleInit {
     };
   }
 
+  /**
+   * 任务自动归档的生效参数（TaskAutoArchiveService 消费）。
+   * 读路径 fail-open：DB 缺失/脏值 → 默认关闭、7 天；绝不因配置读取失败阻断服务。
+   */
+  async getTaskAutoArchiveConfig(): Promise<TaskAutoArchiveConfig> {
+    const enabledRow = await this.cachedRow('TASK_AUTO_ARCHIVE_ENABLED');
+    const enabled = enabledRow?.value === 'true';
+    const daysRow = await this.cachedRow('TASK_AUTO_ARCHIVE_AFTER_DAYS');
+    const days = Number(daysRow?.value ?? 7);
+    const afterDays = Number.isFinite(days) && days >= 1 ? Math.floor(days) : 7;
+    return { enabled, afterDays };
+  }
+
   // ── 内部工具 ────────────────────────────────────────────────
 
   /** 白名单校验：未知键 → 400（携带可用键提示，便于运维排错）。 */
@@ -279,10 +300,14 @@ export class PlatformConfigService implements OnModuleInit {
   private validateValue(spec: PlatformConfigSpec, value: string): void {
     if (spec.valueType === 'number') {
       const n = Number(value);
-      if (!Number.isFinite(n) || n < 0 || !Number.isInteger(n)) {
+      const min = spec.minValue ?? 0;
+      if (!Number.isFinite(n) || n < min || !Number.isInteger(n)) {
         throw new BadRequestException({
           code: 'PLATFORM_CONFIG_INVALID_VALUE',
-          message: `配置 ${spec.key} 需要非负整数，收到：${value}`,
+          message:
+            min > 0
+              ? `配置 ${spec.key} 需要不小于 ${min} 的整数，收到：${value}`
+              : `配置 ${spec.key} 需要非负整数，收到：${value}`,
         });
       }
       return;

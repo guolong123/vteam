@@ -25,6 +25,8 @@ export const WORKER_EVENT_TYPES = {
   SESSION_PERMISSION: 'session.permission',
   /** 会话上下文压缩开始/完成（worker 上送 → server 落 system 消息 + 广播）。 */
   SESSION_COMPACT: 'session.compact',
+  /** 后台 shell 任务开始/结束（worker 后台跟踪器上报，轮次结束后仍会补发 ended）。 */
+  SESSION_BACKGROUND_TASK: 'session.background',
   /** 审计日志（worker 侧模型错误审计；server 落 audit_logs 表） */
   AUDIT_LOG: 'audit.log',
 } as const;

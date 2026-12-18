@@ -25,7 +25,11 @@ describe('TeamsService', () => {
   let idGen: { nextId: jest.Mock; seed: jest.Mock };
   let realtime: { broadcast: jest.Mock };
   /** worker 可用性替身（默认无在线 worker → 依赖 worker 的增强特性走降级路径）。 */
-  let workerClient: { listAgents: jest.Mock };
+  let workerClient: {
+    listAgents: jest.Mock;
+    getSessionInfo: jest.Mock;
+    compactSession: jest.Mock;
+  };
   let workersService: { assignWorker: jest.Mock };
 
   const userId = 'u_admin';
@@ -119,7 +123,10 @@ describe('TeamsService', () => {
       session: {
         groupBy: jest.fn().mockResolvedValue([]),
         findMany: jest.fn().mockResolvedValue([]),
+        update: jest.fn().mockResolvedValue({ id: 's_1' }),
       },
+      worker: { findUnique: jest.fn() },
+      model: { findFirst: jest.fn().mockResolvedValue(null) },
       teamUserMember: {
         create: jest.fn(),
         findFirst: jest.fn(),
@@ -144,7 +151,11 @@ describe('TeamsService', () => {
     idGen = { nextId: jest.fn(), seed: jest.fn() };
     realtime = { broadcast: jest.fn().mockResolvedValue({ id: 'ev_1' }) };
     // 默认：无在线 worker（assignWorker → null）→ 依赖 worker 的增强特性走降级路径
-    workerClient = { listAgents: jest.fn().mockResolvedValue([]) };
+    workerClient = {
+      listAgents: jest.fn().mockResolvedValue([]),
+      getSessionInfo: jest.fn(),
+      compactSession: jest.fn(),
+    };
     workersService = { assignWorker: jest.fn().mockResolvedValue(null) };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -2148,6 +2159,51 @@ describe('TeamsService', () => {
         );
       });
 
+      it('后台 shell 任务：idle 会话透出 backgroundTasks（前端显示后台任务运行中）', async () => {
+        prisma.team.findUnique.mockResolvedValue(
+          teamRow({ members: [teamMemberRow()] }),
+        );
+        mockSessionFindManyByQuery(
+          [],
+          [
+            {
+              teamMemberId: 'tmm_0000000001',
+              busyState: 'idle',
+              status: 'idle',
+              busySince: null,
+              lastTurnOutcome: 'ok',
+              lastActivityAt: new Date('2026-12-18T04:40:00Z'),
+              updatedAt: new Date('2026-12-18T04:40:00Z'),
+              backgroundTasks: [
+                {
+                  id: 'sh_1',
+                  command: 'bash install-all.sh',
+                  status: 'running',
+                  pid: 809691,
+                  startedAt: '2026-12-18T04:40:00.000Z',
+                },
+                { id: 'sh_old', command: 'old', status: 'exited' },
+              ],
+            },
+          ],
+        );
+
+        const result: any = await service.findOne('tm_0000000001');
+
+        expect(result.members[0].sessionStatus).toMatchObject({
+          busyState: 'idle',
+          backgroundTasks: [
+            {
+              id: 'sh_1',
+              command: 'bash install-all.sh',
+              status: 'running',
+              pid: 809691,
+              startedAt: '2026-12-18T04:40:00.000Z',
+            },
+          ],
+        });
+      });
+
       it('无会话 → sessionStatus=null（字段恒存在，不省略）', async () => {
         prisma.team.findUnique.mockResolvedValue(
           teamRow({ members: [teamMemberRow()] }),
@@ -3173,6 +3229,255 @@ describe('TeamsService', () => {
       await expect(
         service.resetMemberSession('tm_missing', 'tmm_0000000001'),
       ).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('getMemberSessionInfo（成员模型会话统计）', () => {
+    it('available：聚合 worker 会话信息 + 本地模型上下文窗口并计算使用率/词元总数', async () => {
+      prisma.teamMember.findUnique.mockResolvedValue({
+        id: 'tmm_0000000001',
+        teamId: 'tm_0000000001',
+      });
+      prisma.session.findMany.mockResolvedValue([
+        {
+          id: 's_1',
+          teamId: 'tm_0000000001',
+          taskId: null,
+          instanceRef: 'ses_1',
+          workerId: 'w_1',
+          createdAt: new Date('2026-10-09T06:37:00Z'),
+          updatedAt: new Date('2026-12-12T10:23:00Z'),
+          status: 'idle',
+        },
+      ]);
+      prisma.worker.findUnique.mockResolvedValue({
+        id: 'w_1',
+        capabilities: {},
+      });
+      prisma.model.findFirst.mockResolvedValue({
+        name: 'deepseek-v4.1-flash',
+        capabilities: { limit: { context: 200000, output: 8192 } },
+      });
+      workerClient.getSessionInfo.mockResolvedValue({
+        sessionId: 'ses_1',
+        title: '运维群-项目经理',
+        agent: 'vteam-project_manager',
+        providerID: 'commandcode',
+        modelID: 'deepseek/deepseek-v4.1-flash',
+        cost: 14.34,
+        tokens: {
+          input: 2339,
+          output: 617,
+          reasoning: 510,
+          cache: { read: 29184, write: 0 },
+        },
+        createdAt: 1791537420000,
+        updatedAt: 1797070980000,
+        messageCount: 20,
+        userMessageCount: 2,
+        assistantMessageCount: 11,
+        contextTokens: 40000,
+      });
+
+      const result: any = await service.getMemberSessionInfo(
+        'tm_0000000001',
+        'tmm_0000000001',
+      );
+
+      expect(workerClient.getSessionInfo).toHaveBeenCalledWith(
+        { id: 'w_1', capabilities: {} },
+        'ses_1',
+      );
+      expect(prisma.model.findFirst).toHaveBeenCalledWith({
+        where: {
+          providerID: 'commandcode',
+          modelID: 'deepseek/deepseek-v4.1-flash',
+        },
+        select: { name: true, capabilities: true },
+      });
+      expect(result).toMatchObject({
+        available: true,
+        sessionId: 's_1',
+        title: '运维群-项目经理',
+        providerID: 'commandcode',
+        modelID: 'deepseek/deepseek-v4.1-flash',
+        contextLimit: 200000,
+        contextTokens: 40000,
+        usagePercent: 20,
+        totalTokens: 32650,
+        messageCount: 20,
+        userMessageCount: 2,
+        assistantMessageCount: 11,
+      });
+    });
+
+    it('worker 不可用 → 返回 available=false，不抛错', async () => {
+      prisma.teamMember.findUnique.mockResolvedValue({
+        id: 'tmm_0000000001',
+        teamId: 'tm_0000000001',
+      });
+      prisma.session.findMany.mockResolvedValue([
+        {
+          id: 's_1',
+          teamId: 'tm_0000000001',
+          taskId: null,
+          instanceRef: 'ses_1',
+          workerId: 'w_1',
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          status: 'idle',
+        },
+      ]);
+      prisma.worker.findUnique.mockResolvedValue({
+        id: 'w_1',
+        capabilities: {},
+      });
+      workerClient.getSessionInfo.mockRejectedValue(new Error('offline'));
+
+      const result: any = await service.getMemberSessionInfo(
+        'tm_0000000001',
+        'tmm_0000000001',
+      );
+      expect(result).toMatchObject({
+        available: false,
+        reason: 'WORKER_UNAVAILABLE',
+        sessionId: 's_1',
+      });
+    });
+
+    it('无会话 / 会话未绑定 worker → 返回 available=false', async () => {
+      prisma.teamMember.findUnique.mockResolvedValue({
+        id: 'tmm_0000000001',
+        teamId: 'tm_0000000001',
+      });
+      prisma.session.findMany.mockResolvedValue([]);
+      expect(
+        await service.getMemberSessionInfo('tm_0000000001', 'tmm_0000000001'),
+      ).toMatchObject({ available: false, reason: 'NO_SESSION' });
+
+      prisma.session.findMany.mockResolvedValue([
+        {
+          id: 's_new',
+          teamId: 'tm_0000000001',
+          taskId: null,
+          instanceRef: null,
+          workerId: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          status: 'created',
+        },
+      ]);
+      expect(
+        await service.getMemberSessionInfo('tm_0000000001', 'tmm_0000000001'),
+      ).toMatchObject({
+        available: false,
+        reason: 'NO_SESSION_BOUND',
+        sessionId: 's_new',
+      });
+    });
+  });
+
+  describe('compactMemberSession（手动压缩成员会话）', () => {
+    beforeEach(() => {
+      prisma.teamMember.findUnique.mockResolvedValue({
+        id: 'tmm_0000000001',
+        teamId: 'tm_0000000001',
+      });
+      prisma.session.findMany.mockResolvedValue([
+        {
+          id: 's_1',
+          teamId: 'tm_0000000001',
+          taskId: null,
+          instanceRef: 'ses_1',
+          workerId: 'w_1',
+        },
+      ]);
+      prisma.worker.findUnique.mockResolvedValue({
+        id: 'w_1',
+        capabilities: {},
+      });
+      prisma.session.update.mockResolvedValue({ id: 's_1' });
+    });
+
+    it('compacted：调用 worker compact 并落库压缩观测字段', async () => {
+      workerClient.compactSession.mockResolvedValue({
+        sessionId: 'ses_1',
+        status: 'compacted',
+        tokensBefore: 120000,
+        tokensAfter: 15000,
+      });
+      const result: any = await service.compactMemberSession(
+        'tm_0000000001',
+        'tmm_0000000001',
+      );
+      expect(workerClient.compactSession).toHaveBeenCalledWith(
+        { id: 'w_1', capabilities: {} },
+        'ses_1',
+      );
+      expect(prisma.session.update).toHaveBeenCalledWith({
+        where: { id: 's_1' },
+        data: expect.objectContaining({
+          compactedAt: expect.any(Date),
+          compactTokenBefore: 120000,
+          compactTokenAfter: 15000,
+        }),
+      });
+      expect(result).toMatchObject({
+        ok: true,
+        status: 'compacted',
+        tokensBefore: 120000,
+        tokensAfter: 15000,
+      });
+    });
+
+    it('failed / unsupported / timeout → 返回结构化失败原因', async () => {
+      workerClient.compactSession.mockResolvedValueOnce({
+        sessionId: 'ses_1',
+        status: 'failed',
+        reason: 'Nothing to compact yet',
+      });
+      expect(
+        await service.compactMemberSession('tm_0000000001', 'tmm_0000000001'),
+      ).toMatchObject({
+        ok: false,
+        code: 'COMPACT_FAILED',
+        message: expect.stringContaining('Nothing to compact yet'),
+      });
+
+      workerClient.compactSession.mockResolvedValueOnce({
+        sessionId: 'ses_1',
+        status: 'unsupported',
+        reason: '当前引擎不支持手动压缩会话',
+      });
+      expect(
+        await service.compactMemberSession('tm_0000000001', 'tmm_0000000001'),
+      ).toMatchObject({ ok: false, code: 'UNSUPPORTED' });
+
+      workerClient.compactSession.mockResolvedValueOnce({
+        sessionId: 'ses_1',
+        status: 'timeout',
+      });
+      expect(
+        await service.compactMemberSession('tm_0000000001', 'tmm_0000000001'),
+      ).toMatchObject({ ok: false, code: 'TIMEOUT' });
+    });
+
+    it('旧版 worker 不支持端点（404）→ WORKER_UNSUPPORTED；无会话 → NO_SESSION', async () => {
+      workerClient.compactSession.mockRejectedValueOnce(
+        Object.assign(new Error('404'), { httpStatus: 404 }),
+      );
+      expect(
+        await service.compactMemberSession('tm_0000000001', 'tmm_0000000001'),
+      ).toMatchObject({
+        ok: false,
+        code: 'WORKER_UNSUPPORTED',
+        message: expect.stringContaining('更新 Worker'),
+      });
+
+      prisma.session.findMany.mockResolvedValueOnce([]);
+      expect(
+        await service.compactMemberSession('tm_0000000001', 'tmm_0000000001'),
+      ).toMatchObject({ ok: false, code: 'NO_SESSION' });
     });
   });
 });

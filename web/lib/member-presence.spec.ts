@@ -176,8 +176,64 @@ test.describe("resolveMemberPresence", () => {
     expect(p.label).toBe("正在其他群执行");
   });
 
+  test("本轮已结束但后台 shell 仍在跑 → 蓝点「后台任务运行中」（不显示成空闲/已停止）", () => {
+    const p = resolveMemberPresence(
+      {
+        busyState: "idle",
+        status: "idle",
+        lastTurnOutcome: "ok",
+        lastActivityAt: fresh,
+        backgroundTasks: [
+          { id: "sh_1", command: "bash install-all.sh", status: "running" },
+        ],
+      },
+      null,
+      "正在执行",
+      NOW,
+    );
+    expect(p).toMatchObject({
+      tone: "background",
+      running: false,
+      background: true,
+      done: false,
+      label: "后台任务运行中",
+    });
+    expect(p.backgroundTasks).toHaveLength(1);
+  });
+
+  test("执行中与后台任务并存 → running 优先（黄点）；多个后台任务显示数量", () => {
+    const running = resolveMemberPresence(
+      {
+        busyState: "running",
+        status: "running",
+        backgroundTasks: [{ id: "sh_1", status: "running" }],
+      },
+      null,
+      "正在执行",
+      NOW,
+    );
+    expect(running.tone).toBe("running");
+    expect(running.background).toBe(false);
+
+    const multi = resolveMemberPresence(
+      {
+        busyState: "idle",
+        backgroundTasks: [
+          { id: "sh_1", status: "running" },
+          { id: "sh_2", status: "running" },
+        ],
+      },
+      null,
+      "正在执行",
+      NOW,
+    );
+    expect(multi.tone).toBe("background");
+    expect(multi.label).toBe("后台任务运行中（2）");
+  });
+
   test("配色：黄点用于执行中、绿点用于有新输出（与既有忙碌橙/完成绿同族）", () => {
     expect(PRESENCE_COLOR.running).toBe("#F59E0B");
+    expect(PRESENCE_COLOR.background).toBe("#3B82F6");
     expect(PRESENCE_COLOR.done).toBe("#10B981");
   });
 });

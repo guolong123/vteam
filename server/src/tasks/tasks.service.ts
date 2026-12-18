@@ -617,10 +617,12 @@ export class TasksService implements OnModuleInit {
   async findAll(query: QueryTasksDto & { teamId?: string }) {
     const page = normalizePage(query.page);
     const pageSize = normalizePageSize(query.pageSize);
+    const keyword = query.keyword?.trim();
     const where: Prisma.TaskWhereInput = {
       ...(query.teamId ? { teamId: query.teamId } : {}),
       ...(query.status ? { status: query.status } : {}),
       ...(query.priority ? { priority: query.priority } : {}),
+      ...(keyword ? { title: { contains: keyword } } : {}),
     };
 
     const [total, rows] = await this.prisma.$transaction([
@@ -1327,6 +1329,22 @@ export class TasksService implements OnModuleInit {
         opts ? { ...opts, forcedBy: userId } : undefined,
       ),
     );
+  }
+
+  /**
+   * 系统自动归档（任务自动归档扫描器专用）：
+   * - actor=system，审计事件 actorType=system / actorId=system；
+   * - 强制跳过完工预检（任务已完成验收，不应因历史遗留 issue 阻止到期归档）；
+   * - metadata.forceReason=auto-archive，便于审计区分人工归档。
+   */
+  async systemArchive(id: string) {
+    return this.transition(id, 'archive', 'system', {
+      ...this.transitionOpts(id, 'archive', undefined, {
+        force: true,
+        forceReason: 'auto-archive',
+      }),
+      actor: { type: ACTOR_TYPE.system, id: 'system' },
+    });
   }
 
   /**

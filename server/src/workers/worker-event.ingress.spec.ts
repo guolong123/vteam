@@ -3945,4 +3945,114 @@ describe('WorkerEventIngress', () => {
       );
     });
   });
+
+  describe('session.background → Session.backgroundTasks + SSE 广播', () => {
+    it('started：按 shell id 幂等写入 backgroundTasks，emit 带 teamId/taskId 与 team scope', async () => {
+      prisma.session.findUnique.mockResolvedValue({
+        id: 's_1',
+        status: 'idle',
+        teamId: 'tm_1',
+        taskId: null,
+        backgroundTasks: [],
+      });
+      const e = event('w_1', 'evw_bg_1', 'session.background', {
+        sessionId: 's_1',
+        taskId: 'team:tm_1',
+        agentId: 'a_1',
+        action: 'started',
+        shell: {
+          id: 'sh_1',
+          command: 'bash install-all.sh',
+          status: 'running',
+          pid: 809691,
+          startedAt: '2026-12-18T04:40:00.000Z',
+        },
+      });
+      expect(await ingress.handleEvent(e)).toBe(true);
+      expect(prisma.session.update).toHaveBeenCalledWith({
+        where: { id: 's_1' },
+        data: {
+          backgroundTasks: [
+            {
+              id: 'sh_1',
+              command: 'bash install-all.sh',
+              status: 'running',
+              pid: 809691,
+              startedAt: '2026-12-18T04:40:00.000Z',
+            },
+          ],
+        },
+      });
+      expect(realtime.emit).toHaveBeenCalledWith(
+        EVENT_TYPES.SESSION_UPDATED,
+        {
+          sessionId: 's_1',
+          status: 'idle',
+          workerId: 'w_1',
+          backgroundTasks: [
+            {
+              id: 'sh_1',
+              command: 'bash install-all.sh',
+              status: 'running',
+              pid: 809691,
+              startedAt: '2026-12-18T04:40:00.000Z',
+            },
+          ],
+          teamId: 'tm_1',
+          taskId: 'team:tm_1',
+        },
+        { type: 'team', id: 'tm_1' },
+      );
+    });
+
+    it('ended：按 shell id 移除并广播空列表', async () => {
+      prisma.session.findUnique.mockResolvedValue({
+        id: 's_1',
+        status: 'idle',
+        teamId: 'tm_1',
+        taskId: null,
+        backgroundTasks: [
+          { id: 'sh_1', command: 'bash install-all.sh', status: 'running' },
+        ],
+      });
+      const e = event('w_1', 'evw_bg_2', 'session.background', {
+        sessionId: 's_1',
+        taskId: 'team:tm_1',
+        action: 'ended',
+        shell: { id: 'sh_1', status: 'exited' },
+      });
+      expect(await ingress.handleEvent(e)).toBe(true);
+      expect(prisma.session.update).toHaveBeenCalledWith({
+        where: { id: 's_1' },
+        data: { backgroundTasks: [] },
+      });
+      expect(realtime.emit).toHaveBeenCalledWith(
+        EVENT_TYPES.SESSION_UPDATED,
+        expect.objectContaining({
+          sessionId: 's_1',
+          backgroundTasks: [],
+          teamId: 'tm_1',
+        }),
+        { type: 'team', id: 'tm_1' },
+      );
+    });
+
+    it('ended 未知 shell / 重复事件：状态未变化则不落库、不广播', async () => {
+      prisma.session.findUnique.mockResolvedValue({
+        id: 's_1',
+        status: 'idle',
+        teamId: 'tm_1',
+        taskId: null,
+        backgroundTasks: [],
+      });
+      const e = event('w_1', 'evw_bg_3', 'session.background', {
+        sessionId: 's_1',
+        action: 'ended',
+        shell: { id: 'sh_missing', status: 'exited' },
+      });
+      expect(await ingress.handleEvent(e)).toBe(true);
+      expect(prisma.session.update).not.toHaveBeenCalled();
+      expect(realtime.emit).not.toHaveBeenCalled();
+    });
+  });
 });

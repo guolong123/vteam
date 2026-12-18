@@ -154,8 +154,19 @@ export interface IssueChangedEvent {
  */
 export interface SessionUpdatedEvent {
   sessionId: string | null;
-  status: string;
+  status: string | null;
   workerId: string;
+  /** 后台 shell 任务列表（仅运行中项）；出现该字段表示本次是后台任务状态更新。 */
+  backgroundTasks?: Array<{
+    id: string;
+    command?: string;
+    status?: string;
+    pid?: number;
+    startedAt?: string;
+  }> | null;
+  /** 事件归属（后台任务事件携带，供 team 域前端过滤放行）。 */
+  taskId?: string | null;
+  teamId?: string | null;
 }
 
 /** message.part.delta 事件 payload（对齐 worker-event.ingress handleMessagePartDelta 广播）：

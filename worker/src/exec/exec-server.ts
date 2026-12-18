@@ -57,6 +57,7 @@ import {
   resolveV2SessionId,
 } from '../driver/v2-event-map';
 import type { V2EventFrame } from '../driver/v2-event-map';
+import { BackgroundShellTracker } from './background-shell-tracker';
 import { isServeFatalLine } from '../runtime/serve-log';
 import { ResourceInjector } from '../resources/injector';
 import {
@@ -82,6 +83,7 @@ import {
 import {
   DriverModelRef,
   DriverRequestError,
+  DriverSessionInfo,
   Logger,
   DriverMessage,
   DriverContent,
@@ -105,6 +107,7 @@ import type {
   SecretCommandResponsePayload,
   SensitiveCommandOutput,
   SessionAbortResponsePayload,
+  SessionCompactResponsePayload,
   SessionMessagesQuery,
   SessionMessagesResponsePayload,
   SessionPromptRequestPayload,
@@ -777,6 +780,8 @@ export class ExecServer {
    * 否则回退常规执行（保证消息一定有事件与落库）。
    */
   private readonly activeExecutions = new Map<string, number>();
+  /** 后台 shell 任务跟踪器（进程级持久事件流，跟踪轮次结束后的后台任务开始/结束）。 */
+  private readonly backgroundShells: BackgroundShellTracker;
   private server: http.Server | null = null;
 
   constructor(options: ExecServerOptions) {
@@ -798,6 +803,20 @@ export class ExecServer {
     this.restartServe = options.restartServe;
     this.reloadServe = options.reloadServe;
     this.logger = options.logger ?? console;
+    this.backgroundShells = new BackgroundShellTracker({
+      sender: this.sender,
+      logger: this.logger,
+      getStreamConfig: () => {
+        const baseUrl = typeof this.driver.baseUrl === 'string' ? this.driver.baseUrl : '';
+        if (!baseUrl) return null;
+        const serverPassword = this.driver.authPassword || undefined;
+        return { baseUrl, serverPassword };
+      },
+      listActiveShells:
+        typeof this.driver.listSessionShells === 'function'
+          ? (sessionID) => this.driver.listSessionShells!(sessionID)
+          : undefined,
+    });
     this.standalone = options.standalone ?? false;
     this.localConfig =
       this.standalone && options.resourceInjector
@@ -888,6 +907,16 @@ export class ExecServer {
         resolve(bound);
       });
     });
+  }
+
+  /** 启动后台 shell 持久事件流（serve 就绪后调用；不放任首个 shell 以外的早期事件丢失）。 */
+  startBackgroundShellTracking(): void {
+    this.backgroundShells.start();
+  }
+
+  /** serve 重启后重建后台 shell 持久事件流（baseUrl 可能变化）。 */
+  restartBackgroundShellTracking(): void {
+    this.backgroundShells.restartStream();
   }
 
   /** 停止监听（在途执行不中断，事件继续上送）。 */
@@ -2023,6 +2052,216 @@ export class ExecServer {
   }
 
   /**
+   * GET /sessions/:id/info——当前模型会话统计（成员详情右侧面板）。
+   *
+   * 优先用驱动 `getSessionInfo`（opencode v2：Session.Info + /context）；
+   * 不支持该能力的驱动（dsh 等）回落到 getMessages 汇总（模型/词元/成本/消息数），
+   * 保证右侧面板在所有引擎上都有可展示数据。
+   */
+  private async handleSessionInfo(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    sessionId: string,
+  ): Promise<void> {
+    if (req.method !== 'GET') {
+      sendJson(res, 405, { error: `仅支持 GET，收到 ${req.method}` });
+      return;
+    }
+    if (!this.checkWorkerToken(req, res, 'session info')) {
+      return;
+    }
+    try {
+      const info =
+        typeof this.driver.getSessionInfo === 'function'
+          ? await this.driver.getSessionInfo(sessionId)
+          : await this.fallbackSessionInfo(sessionId);
+      sendJson(res, 200, { sessionId, ...info });
+    } catch (err) {
+      this.sendDriverError(res, err, 'session info');
+    }
+  }
+
+  /**
+   * POST /sessions/:id/compact——手动压缩会话上下文（成员面板「压缩会话」按钮）。
+   *
+   * 复用驱动 compactSession + beginCompactionWatch：POST compact 默认会唤醒会话执行
+   * 压缩，因此先建立终态观察器再发请求，等待真实 ended/failed 信号（最长 45s，避免
+   * 超出 WorkerClient 60s 请求超时）；返回结构化结果供前端反馈。
+   */
+  private async handleSessionCompact(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    sessionId: string,
+  ): Promise<void> {
+    if (req.method !== 'POST') {
+      sendJson(res, 405, { error: `仅支持 POST，收到 ${req.method}` });
+      return;
+    }
+    if (!this.checkWorkerToken(req, res, 'session compact')) {
+      return;
+    }
+    const compactable = this.driver as unknown as {
+      compactSession?: (
+        sid: string,
+        delivery?: 'steer' | 'queue',
+      ) => Promise<void>;
+      beginCompactionWatch?: (
+        sid: string,
+        sinceMs: number,
+      ) => {
+        wait(timeoutMs: number): Promise<{
+          status: 'ended' | 'failed' | 'timeout' | 'cancelled';
+          reason?: string;
+        }>;
+        cancel(): void;
+      };
+      getContextInfo?: (sid: string) => Promise<{
+        tokenEstimate: number | null;
+      }>;
+    };
+    if (typeof compactable.compactSession !== 'function') {
+      const payload: SessionCompactResponsePayload = {
+        sessionId,
+        status: 'unsupported',
+        reason: '当前引擎不支持手动压缩会话',
+      };
+      sendJson(res, 200, payload);
+      return;
+    }
+    let watcher:
+      | {
+          wait(timeoutMs: number): Promise<{
+            status: 'ended' | 'failed' | 'timeout' | 'cancelled';
+            reason?: string;
+          }>;
+          cancel(): void;
+        }
+      | undefined;
+    try {
+      watcher = compactable.beginCompactionWatch?.(sessionId, Date.now());
+      const tokensBefore =
+        (await compactable.getContextInfo?.(sessionId))?.tokenEstimate ?? null;
+      this.logger.info(
+        `[compact] 手动压缩开始 session=${sessionId} tokensBefore=${tokensBefore ?? '-'}`,
+      );
+      await compactable.compactSession(sessionId, 'steer');
+      const waited = watcher
+        ? await watcher.wait(45_000)
+        : { status: 'timeout' as const };
+      const tokensAfter =
+        (await compactable.getContextInfo?.(sessionId))?.tokenEstimate ?? null;
+      let payload: SessionCompactResponsePayload;
+      if (waited.status === 'ended') {
+        this.logger.info(
+          `[compact] 手动压缩完成 session=${sessionId} tokensBefore=${tokensBefore ?? '-'} tokensAfter=${tokensAfter ?? '-'}`,
+        );
+        payload = {
+          sessionId,
+          status: 'compacted',
+          tokensBefore,
+          tokensAfter,
+        };
+      } else if (waited.status === 'failed') {
+        this.logger.warn(
+          `[compact] 手动压缩失败 session=${sessionId}: ${waited.reason ?? '-'}`,
+        );
+        payload = {
+          sessionId,
+          status: 'failed',
+          reason: waited.reason ?? 'opencode 压缩失败',
+          tokensBefore,
+          tokensAfter,
+        };
+      } else {
+        this.logger.warn(
+          `[compact] 手动压缩等待${waited.status === 'cancelled' ? '取消' : '超时'} session=${sessionId}`,
+        );
+        payload = {
+          sessionId,
+          status: 'timeout',
+          reason:
+            waited.status === 'cancelled' ? '压缩已取消' : '压缩等待超时',
+          tokensBefore,
+          tokensAfter,
+        };
+      }
+      sendJson(res, 200, payload);
+    } catch (err) {
+      this.sendDriverError(res, err, 'session compact');
+    } finally {
+      watcher?.cancel();
+    }
+  }
+
+  /** 驱动未实现 getSessionInfo 时的通用回落：从 getMessages 汇总。 */
+  private async fallbackSessionInfo(
+    sessionId: string,
+  ): Promise<DriverSessionInfo> {
+    const messages = await this.driver.getMessages(sessionId);
+    const tokens = {
+      input: 0,
+      output: 0,
+      reasoning: 0,
+      cache: { read: 0, write: 0 },
+    };
+    let cost: number | null = null;
+    let providerID: string | null = null;
+    let modelID: string | null = null;
+    let createdAt: number | null = null;
+    let updatedAt: number | null = null;
+    let userMessageCount = 0;
+    let assistantMessageCount = 0;
+    let contextTokens: number | null = null;
+    for (const msg of messages) {
+      if (msg.info.role === 'user') userMessageCount += 1;
+      if (msg.info.role === 'assistant') assistantMessageCount += 1;
+      if (msg.info.providerID && msg.info.modelID) {
+        providerID = msg.info.providerID;
+        modelID = msg.info.modelID;
+      }
+      const created = msg.info.time?.created;
+      if (typeof created === 'number' && Number.isFinite(created)) {
+        createdAt = createdAt === null ? created : Math.min(createdAt, created);
+        updatedAt = updatedAt === null ? created : Math.max(updatedAt, created);
+      }
+      for (const part of msg.parts ?? []) {
+        if (typeof part.cost === 'number' && Number.isFinite(part.cost)) {
+          cost = (cost ?? 0) + part.cost;
+        }
+        const pt = part.tokens;
+        if (!pt) continue;
+        const input = Math.max(0, pt.input ?? 0);
+        const output = Math.max(0, pt.output ?? 0);
+        const reasoning = Math.max(0, pt.reasoning ?? 0);
+        const cacheRead = Math.max(0, pt.cache?.read ?? 0);
+        const cacheWrite = Math.max(0, pt.cache?.write ?? 0);
+        tokens.input += input;
+        tokens.output += output;
+        tokens.reasoning += reasoning;
+        tokens.cache.read += cacheRead;
+        tokens.cache.write += cacheWrite;
+        const est = input + cacheRead;
+        contextTokens =
+          contextTokens === null ? est : Math.max(contextTokens, est);
+      }
+    }
+    return {
+      title: null,
+      agent: null,
+      providerID,
+      modelID,
+      cost,
+      tokens,
+      createdAt,
+      updatedAt,
+      messageCount: messages.length,
+      userMessageCount,
+      assistantMessageCount,
+      contextTokens,
+    };
+  }
+
+  /**
    * GET /models——模型目录（vteam 自有形状）。
    *
    * ⚠️ 刻意**不返回**被驱动端的原始包装（v2 是 `{location, data}`）——那是被驱动端的
@@ -2098,6 +2337,14 @@ export class ExecServer {
     }
     if (route.action === 'messages') {
       await this.handleSessionMessages(req, res, route.id, url);
+      return;
+    }
+    if (route.action === 'info') {
+      await this.handleSessionInfo(req, res, route.id);
+      return;
+    }
+    if (route.action === 'compact') {
+      await this.handleSessionCompact(req, res, route.id);
       return;
     }
     sendJson(res, 404, { error: `未支持的路径: /sessions/:id/${route.action}` });
@@ -2478,6 +2725,10 @@ export class ExecServer {
         // task.completed 会用 resolveUsageModelKey 覆盖为零配置环境的 serve 实际模型。
         model: usageModelKey(payload.model),
       };
+      // 后台 shell 跟踪器记住本轮上下文（后台 shell 完成事件可能在轮次结束后到达）。
+      this.backgroundShells.registerSessionContext(opencodeSessionId, ctx);
+      // 对账一次运行中的后台 shell：worker 重启/事件断线期间已存在的后台任务在此补齐。
+      void this.backgroundShells.syncSession(opencodeSessionId).catch(() => {});
       await this.sender.send(WORKER_EVENT_TYPES.SESSION_UPDATED, {
         ...ctx,
         status: 'running',
@@ -3401,6 +3652,18 @@ export class ExecServer {
     detector: PendingQuestionDetector,
     runScope: V2RunEventScope,
   ): void {
+    // 后台 shell 生命周期：先交给进程级跟踪器（含启动持久事件流；轮次结束后由
+    // 持久流继续收 ended）。`shell.created/exited/deleted` 是全局事件、无顶层
+    // sessionID（会话归属在 Shell.Info.metadata.sessionID），必须在下方会话过滤前处理。
+    if (
+      frame.type === 'shell.created' ||
+      frame.type === 'shell.exited' ||
+      frame.type === 'shell.deleted' ||
+      frame.type === 'session.shell.started' ||
+      frame.type === 'session.shell.ended'
+    ) {
+      this.backgroundShells.handleFrame(frame);
+    }
     // ① 全局总线过滤：只处理本任务会话的事件（无会话 id 的帧无法归属 → 丢弃）
     const frameSession = resolveV2SessionId(frame);
     if (frameSession === '' || frameSession !== sessionID) {

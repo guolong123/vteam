@@ -478,4 +478,40 @@ describe('UsageService', () => {
       ]);
     });
   });
+  describe('?range= 时间范围过滤', () => {
+    it('range=1d → createdAt >= now-1d（仍是单次 groupBy，走团队维度聚合）', async () => {
+      const before = Date.now();
+      await service.getTeamUsage('tm_1', viewer, undefined, '1d');
+      const after = Date.now();
+
+      const call = prisma.modelUsage.groupBy.mock.calls[0][0];
+      expect(call.where.teamId).toBe('tm_1');
+      expect(call.where.createdAt?.gte).toBeInstanceOf(Date);
+      const gte = (call.where.createdAt.gte as Date).getTime();
+      expect(gte).toBeGreaterThanOrEqual(before - 24 * 3600 * 1000 - 500);
+      expect(gte).toBeLessThanOrEqual(after - 24 * 3600 * 1000 + 500);
+    });
+
+    it('range=7d / 30d 与 model 组合过滤', async () => {
+      await service.getTeamUsage('tm_1', viewer, 'openai/gpt-5', '7d');
+      const seven = prisma.modelUsage.groupBy.mock.calls.at(-1)[0];
+      expect(seven.where.model).toBe('openai/gpt-5');
+      expect(seven.where.createdAt?.gte).toBeInstanceOf(Date);
+
+      const before = Date.now();
+      await service.getTeamUsage('tm_1', viewer, undefined, '30d');
+      const thirty = prisma.modelUsage.groupBy.mock.calls.at(-1)[0];
+      const gte = (thirty.where.createdAt.gte as Date).getTime();
+      expect(gte).toBeLessThanOrEqual(before - 30 * 24 * 3600 * 1000 + 500);
+      expect(gte).toBeGreaterThanOrEqual(before - 30 * 24 * 3600 * 1000 - 5000);
+    });
+
+    it('range=all / 缺省 / 非法值 → 不叠加 createdAt 过滤', async () => {
+      await service.getTeamUsage('tm_1', viewer, undefined, 'all');
+      await service.getTeamUsage('tm_1', viewer, undefined, 'bad');
+      for (const call of prisma.modelUsage.groupBy.mock.calls) {
+        expect(call[0].where).toEqual({ teamId: 'tm_1' });
+      }
+    });
+  });
 });

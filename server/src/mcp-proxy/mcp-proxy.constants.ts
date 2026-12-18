@@ -5,6 +5,26 @@
 export const MCP_PROXY_SERVER_NAME = 'vteam-mcp-proxy';
 export const MCP_PROXY_SERVER_VERSION = '1.0.0';
 
+/**
+ * 代理对外声明的 MCP 协议版本（仅 legacy 2025-era）。
+ *
+ * `server/discover` 是 MCP 2026-07-28 修订新增的协议协商方法：新版客户端会先探测它，
+ * 若返回结果里没有 modern 版本重叠则自动回退到 legacy `initialize` 握手。
+ * 代理目前实现的是 legacy JSON-RPC 子集（initialize / ping / tools/list / tools/call），
+ * 故这里必须**不包含** `2026-07-28`，避免客户端误切换 modern wire 后请求失败。
+ */
+export const MCP_PROXY_SUPPORTED_PROTOCOL_VERSIONS = [
+  '2025-11-25',
+  '2025-06-18',
+  '2025-03-26',
+  '2024-11-05',
+  '2024-10-07',
+] as const;
+
+/** modern `server/discover` 结果中承载服务端标识的 `_meta` 键。 */
+export const MCP_PROXY_SERVER_INFO_META_KEY =
+  'io.modelcontextprotocol/serverInfo';
+
 /** 默认上游调用超时（可用 MCP_PROXY_TIMEOUT_MS 覆盖）。 */
 export const MCP_PROXY_DEFAULT_TIMEOUT_MS = 120_000;
 

@@ -430,6 +430,14 @@ export interface OpenCodeDriver {
    */
   getMessages(sessionID: string, options?: DriverMessageQuery): Promise<DriverMessage[]>;
 
+  /**
+   * 列出会话历史中的 shell 消息状态（用于后台任务断线重连后的状态重同步）。
+   * 可选：不支持该能力的驱动缺省 = 无后台 shell 重同步；opencode v2 驱动实现。
+   */
+  listSessionShells?(sessionID: string): Promise<
+    Array<{ id: string; status: string; command?: string }>
+  >;
+
   /** 列出该会话待答复的问题（无则空数组，非错误）。 */
   listQuestions(sessionID: string): Promise<DriverQuestionRequest[]>;
 
@@ -500,4 +508,31 @@ export interface OpenCodeDriver {
     lastActivityAt: number | null;
     messageCount: number;
   }>;
+
+  /**
+   * 取会话统计信息（模型/词元/成本/消息数等，用于成员详情面板）。
+   * 可选能力：opencode v2 驱动实现；dsh 等不支持的驱动由执行端点走通用回落。
+   */
+  getSessionInfo?(sessionID: string): Promise<DriverSessionInfo>;
+}
+
+/** 会话统计信息（vteam 口径；对齐 worker `SessionInfoResponsePayload` 去掉 sessionId）。 */
+export interface DriverSessionInfo {
+  title: string | null;
+  agent: string | null;
+  providerID: string | null;
+  modelID: string | null;
+  cost: number | null;
+  tokens: {
+    input: number;
+    output: number;
+    reasoning: number;
+    cache: { read: number; write: number };
+  };
+  createdAt: number | null;
+  updatedAt: number | null;
+  messageCount: number;
+  userMessageCount: number;
+  assistantMessageCount: number;
+  contextTokens: number | null;
 }

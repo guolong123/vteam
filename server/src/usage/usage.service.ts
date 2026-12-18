@@ -60,6 +60,26 @@ export interface TeamUsageResponse {
   teamTotal: UsageTotals;
 }
 
+/** 统计时间范围（缺省 / all = 全部累计）。 */
+export type UsageRange = '1d' | '7d' | '30d' | 'all';
+
+const USAGE_RANGE_DAYS: Record<string, number> = {
+  '1d': 1,
+  '7d': 7,
+  '30d': 30,
+};
+
+/** 范围参数 → 起始时间（null = 不过滤，即全部累计）。非法 / all → null。 */
+export function usageRangeCutoff(
+  range: string | undefined,
+  now: Date = new Date(),
+): Date | null {
+  const raw = (range ?? '').trim();
+  const days = USAGE_RANGE_DAYS[raw];
+  if (!days) return null;
+  return new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+}
+
 /** 空团队 / 无用量时的零值结构（cost 也是数字 0，见下方 cost 口径注释）。 */
 function emptyTotals(): UsageTotals {
   return {
@@ -82,7 +102,8 @@ function emptyTotals(): UsageTotals {
  *   PERMISSION_TEAM_NOT_MEMBER（复用 common/guards/team-membership.guard 的错误码常量，
  *   与 memories.service 的成员过滤同链）；
  * - `?model=` 精确匹配过滤（缺省/空串 = 不过滤）；
- * - 纯累计口径：不做时间序列切片、不分页（成员数量级小，一次全量）；
+ * - `?range=1d|7d|30d|all` 时间范围过滤（滚动窗口：1/7/30 天；缺省/all = 全部累计）；
+ * - 不做时间序列切片、不分页（成员数量级小，一次全量）；
  * - 成员显示名**实时联表**（team_members → agents.name / agent_roles.name），
  *   表里不存名字快照——改名即时生效，不会出现陈旧名。
  */
@@ -118,15 +139,18 @@ export class UsageService {
     teamId: string,
     viewer?: UsageViewer,
     model?: string,
+    range?: string,
   ): Promise<TeamUsageResponse> {
     await this.assertTeamReadable(teamId, viewer);
 
     const exactModel = model?.trim();
+    const cutoff = usageRangeCutoff(range);
     const rows = await this.prisma.modelUsage.groupBy({
       by: ['teamMemberId', 'model'],
       where: {
         teamId,
         ...(exactModel ? { model: exactModel } : {}),
+        ...(cutoff ? { createdAt: { gte: cutoff } } : {}),
       },
       _sum: {
         totalTokens: true,

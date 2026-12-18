@@ -32,6 +32,61 @@ import { isMemberSessionScope } from '../workers/session-scope';
 import { tenantUniqueWhere } from '../common/tenant/tenant-unique';
 import { isPlatformAdminByUserId } from '../users/admin-permission';
 
+/** 从模型 capabilities JSON 解析上下文窗口大小（limit.context）。 */
+function parseContextLimit(capabilities: unknown): number | null {
+  if (
+    !capabilities ||
+    typeof capabilities !== 'object' ||
+    Array.isArray(capabilities)
+  ) {
+    return null;
+  }
+  const limit = (capabilities as Record<string, unknown>).limit;
+  if (!limit || typeof limit !== 'object' || Array.isArray(limit)) return null;
+  const context = Number((limit as Record<string, unknown>).context);
+  return Number.isFinite(context) && context > 0 ? Math.floor(context) : null;
+}
+
+/** 归一 Session.backgroundTasks JSON（供团队 DTO 的 sessionStatus 投影）。 */
+function parseBackgroundTasks(raw: unknown): Array<{
+  id: string;
+  command: string;
+  status: string;
+  pid?: number;
+  startedAt?: string;
+}> {
+  if (!Array.isArray(raw)) return [];
+  const out: Array<{
+    id: string;
+    command: string;
+    status: string;
+    pid?: number;
+    startedAt?: string;
+  }> = [];
+  for (const item of raw) {
+    if (item === null || typeof item !== 'object' || Array.isArray(item))
+      continue;
+    const rec = item as Record<string, unknown>;
+    const id = typeof rec.id === 'string' ? rec.id : '';
+    if (!id) continue;
+    const status =
+      typeof rec.status === 'string' && rec.status ? rec.status : 'running';
+    if (status !== 'running') continue;
+    const task: (typeof out)[number] = {
+      id,
+      command: typeof rec.command === 'string' ? rec.command : '',
+      status,
+    };
+    if (typeof rec.pid === 'number' && Number.isFinite(rec.pid))
+      task.pid = rec.pid;
+    if (typeof rec.startedAt === 'string' && rec.startedAt)
+      task.startedAt = rec.startedAt;
+    out.push(task);
+    if (out.length >= 50) break;
+  }
+  return out;
+}
+
 const ID_PREFIX = {
   team: 'tm',
   teamMember: 'tmm',
@@ -1764,6 +1819,308 @@ export class TeamsService implements OnModuleInit {
   }
 
   /**
+   * 成员当前模型会话统计（群聊成员详情右侧面板）：
+   * 平台 Session（按 teamMemberId 取绑定 worker 的会话）→ worker `GET /sessions/:id/info`
+   * → 关联本地 models 表取上下文窗口大小并计算上下文使用率。
+   *
+   * 失败/未绑定时返回 `{available:false, reason}`（HTTP 200），避免面板因节点离线整块报错。
+   */
+  async getMemberSessionInfo(teamId: string, memberId: string) {
+    const member = await this.prisma.teamMember.findUnique({
+      where: { id: memberId },
+      select: { id: true, teamId: true },
+    });
+    if (!member || member.teamId !== teamId) {
+      throw new NotFoundException({
+        code: TEAM_ERRORS.MEMBER_NOT_FOUND,
+        message: '成员不存在',
+      });
+    }
+    const sessions = await this.prisma.session.findMany({
+      where: { teamMemberId: memberId },
+      orderBy: { updatedAt: 'desc' },
+      select: {
+        id: true,
+        teamId: true,
+        taskId: true,
+        instanceRef: true,
+        workerId: true,
+        createdAt: true,
+        updatedAt: true,
+        status: true,
+      },
+    });
+    const session =
+      sessions.find(
+        (s: any) =>
+          s.teamId === teamId &&
+          s.taskId === null &&
+          !!s.instanceRef &&
+          !!s.workerId,
+      ) ??
+      sessions.find((s: any) => !!s.instanceRef && !!s.workerId) ??
+      sessions[0] ??
+      null;
+    if (!session) {
+      return {
+        available: false as const,
+        reason: 'NO_SESSION',
+        sessionId: null,
+      };
+    }
+    if (!session.instanceRef || !session.workerId) {
+      return {
+        available: false as const,
+        reason: 'NO_SESSION_BOUND',
+        sessionId: session.id,
+      };
+    }
+    const workerRow = await this.prisma.worker.findUnique({
+      where: { id: session.workerId },
+      select: { id: true, capabilities: true },
+    });
+    if (!workerRow) {
+      return {
+        available: false as const,
+        reason: 'WORKER_NOT_FOUND',
+        sessionId: session.id,
+      };
+    }
+    let info: Awaited<ReturnType<typeof this.workerClient.getSessionInfo>>;
+    try {
+      info = await this.workerClient.getSessionInfo(
+        { id: workerRow.id, capabilities: workerRow.capabilities },
+        session.instanceRef,
+      );
+    } catch (err) {
+      this.logger.warn(
+        `[teams] 取成员会话信息失败 team=${teamId} member=${memberId} session=${session.id}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+      return {
+        available: false as const,
+        reason: 'WORKER_UNAVAILABLE',
+        sessionId: session.id,
+      };
+    }
+    let modelRow: { name?: string; capabilities?: unknown } | null = null;
+    try {
+      if (info.providerID && info.modelID) {
+        const candidates = [info.modelID];
+        if (info.modelID.startsWith(`${info.providerID}/`)) {
+          candidates.push(info.modelID.slice(info.providerID.length + 1));
+        }
+        for (const candidate of candidates) {
+          modelRow = await this.prisma.model.findFirst({
+            where: { providerID: info.providerID, modelID: candidate },
+            select: { name: true, capabilities: true },
+          });
+          if (modelRow) break;
+        }
+      }
+    } catch (err) {
+      this.logger.warn(
+        `[teams] 会话模型能力查询失败 session=${session.id}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
+    const tokens = info.tokens ?? {
+      input: 0,
+      output: 0,
+      reasoning: 0,
+      cache: { read: 0, write: 0 },
+    };
+    const totalTokens =
+      (tokens.input ?? 0) +
+      (tokens.output ?? 0) +
+      (tokens.reasoning ?? 0) +
+      (tokens.cache?.read ?? 0) +
+      (tokens.cache?.write ?? 0);
+    const contextLimit = parseContextLimit(modelRow?.capabilities);
+    const contextTokens =
+      typeof info.contextTokens === 'number' &&
+      Number.isFinite(info.contextTokens)
+        ? info.contextTokens
+        : null;
+    const usagePercent =
+      contextLimit !== null && contextTokens !== null
+        ? Math.round((contextTokens / contextLimit) * 1000) / 10
+        : null;
+    return {
+      available: true as const,
+      sessionId: session.id,
+      title: info.title ?? null,
+      agent: info.agent ?? null,
+      providerID: info.providerID ?? null,
+      modelID: info.modelID ?? null,
+      modelName: modelRow?.name ?? null,
+      contextLimit,
+      contextTokens,
+      usagePercent,
+      cost: typeof info.cost === 'number' ? info.cost : null,
+      tokens,
+      totalTokens,
+      createdAt:
+        typeof info.createdAt === 'number'
+          ? info.createdAt
+          : (session.createdAt?.getTime?.() ?? null),
+      updatedAt:
+        typeof info.updatedAt === 'number'
+          ? info.updatedAt
+          : (session.updatedAt?.getTime?.() ?? null),
+      messageCount: info.messageCount ?? 0,
+      userMessageCount: info.userMessageCount ?? 0,
+      assistantMessageCount: info.assistantMessageCount ?? 0,
+    };
+  }
+
+  /**
+   * 手动压缩成员当前会话上下文（成员详情右栏「压缩会话」按钮）。
+   *
+   * 与 getMemberSessionInfo 同一会话定位口径；调用 worker `POST /sessions/:id/compact`。
+   * 失败返回结构化 `{ok:false, code, message}`（HTTP 200），由面板直接展示原因。
+   */
+  async compactMemberSession(teamId: string, memberId: string) {
+    const member = await this.prisma.teamMember.findUnique({
+      where: { id: memberId },
+      select: { id: true, teamId: true },
+    });
+    if (!member || member.teamId !== teamId) {
+      throw new NotFoundException({
+        code: TEAM_ERRORS.MEMBER_NOT_FOUND,
+        message: '成员不存在',
+      });
+    }
+    const sessions = await this.prisma.session.findMany({
+      where: { teamMemberId: memberId },
+      orderBy: { updatedAt: 'desc' },
+      select: {
+        id: true,
+        teamId: true,
+        taskId: true,
+        instanceRef: true,
+        workerId: true,
+      },
+    });
+    const session =
+      sessions.find(
+        (s: any) =>
+          s.teamId === teamId &&
+          s.taskId === null &&
+          !!s.instanceRef &&
+          !!s.workerId,
+      ) ??
+      sessions.find((s: any) => !!s.instanceRef && !!s.workerId) ??
+      sessions[0] ??
+      null;
+    if (!session) {
+      return {
+        ok: false as const,
+        code: 'NO_SESSION',
+        message: '该成员尚未建立可压缩的会话',
+      };
+    }
+    if (!session.instanceRef || !session.workerId) {
+      return {
+        ok: false as const,
+        code: 'NO_SESSION_BOUND',
+        message: '该成员的会话尚未绑定执行节点，暂无可压缩内容',
+      };
+    }
+    const workerRow = await this.prisma.worker.findUnique({
+      where: { id: session.workerId },
+      select: { id: true, capabilities: true },
+    });
+    if (!workerRow) {
+      return {
+        ok: false as const,
+        code: 'WORKER_NOT_FOUND',
+        message: '成员所在执行节点不存在',
+      };
+    }
+    let result: Awaited<ReturnType<typeof this.workerClient.compactSession>>;
+    try {
+      result = await this.workerClient.compactSession(
+        { id: workerRow.id, capabilities: workerRow.capabilities },
+        session.instanceRef,
+      );
+    } catch (err) {
+      this.logger.warn(
+        `[teams] 压缩成员会话失败 team=${teamId} member=${memberId} session=${session.id}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+      const status =
+        typeof (err as { httpStatus?: unknown })?.httpStatus === 'number'
+          ? (err as { httpStatus: number }).httpStatus
+          : undefined;
+      if (status === 404) {
+        return {
+          ok: false as const,
+          code: 'WORKER_UNSUPPORTED',
+          message: '该成员所在节点版本较旧，暂不支持压缩会话，请先更新 Worker',
+        };
+      }
+      return {
+        ok: false as const,
+        code: 'WORKER_UNAVAILABLE',
+        message: '成员所在节点不可用，暂时无法压缩会话',
+      };
+    }
+    if (result.status === 'compacted') {
+      try {
+        await this.prisma.session.update({
+          where: { id: session.id },
+          data: {
+            compactedAt: new Date(),
+            compactTokenBefore:
+              typeof result.tokensBefore === 'number'
+                ? result.tokensBefore
+                : null,
+            compactTokenAfter:
+              typeof result.tokensAfter === 'number'
+                ? result.tokensAfter
+                : null,
+          },
+        });
+      } catch {
+        // 观测字段落库失败不影响压缩结果展示
+      }
+      return {
+        ok: true as const,
+        status: 'compacted',
+        tokensBefore: result.tokensBefore ?? null,
+        tokensAfter: result.tokensAfter ?? null,
+        message: '会话上下文已压缩',
+      };
+    }
+    if (result.status === 'unsupported') {
+      return {
+        ok: false as const,
+        status: 'unsupported',
+        code: 'UNSUPPORTED',
+        message: result.reason || '当前引擎不支持手动压缩会话',
+      };
+    }
+    if (result.status === 'timeout') {
+      return {
+        ok: false as const,
+        status: 'timeout',
+        code: 'TIMEOUT',
+        message: '压缩等待超时，可能仍在后台进行，请稍后查看会话信息',
+      };
+    }
+    return {
+      ok: false as const,
+      status: 'failed',
+      code: 'COMPACT_FAILED',
+      message: `压缩失败：${result.reason || 'opencode 压缩失败'}`,
+    };
+  }
+
+  /**
    * 成员 ⇄ 角色绑定解析（唯一优先级判定点，agent-role-entity todo 7 + opencode-native todo 7）。
    *
    * **优先级规则（全流程唯一事实来源）**：
@@ -2055,6 +2412,13 @@ export class TeamsService implements OnModuleInit {
         lastTurnOutcome: string | null;
         lastActivityAt: Date | null;
         updatedAt: Date;
+        backgroundTasks: Array<{
+          id: string;
+          command: string;
+          status: string;
+          pid?: number;
+          startedAt?: string;
+        }>;
       }
     >
   > {
@@ -2067,6 +2431,13 @@ export class TeamsService implements OnModuleInit {
         lastTurnOutcome: string | null;
         lastActivityAt: Date | null;
         updatedAt: Date;
+        backgroundTasks: Array<{
+          id: string;
+          command: string;
+          status: string;
+          pid?: number;
+          startedAt?: string;
+        }>;
       }
     >();
     const ids = (teamIds ?? []).filter(
@@ -2089,6 +2460,7 @@ export class TeamsService implements OnModuleInit {
         lastTurnOutcome: true,
         lastActivityAt: true,
         updatedAt: true,
+        backgroundTasks: true,
       },
       orderBy: { updatedAt: 'desc' },
     })) as
@@ -2100,6 +2472,7 @@ export class TeamsService implements OnModuleInit {
           lastTurnOutcome: string | null;
           lastActivityAt: Date | null;
           updatedAt: Date;
+          backgroundTasks?: unknown;
         }[]
       | null;
     for (const r of rows ?? []) {
@@ -2108,11 +2481,18 @@ export class TeamsService implements OnModuleInit {
       // 否则会产出 { busyState: undefined } 的假状态，前端当成「有会话但状态未知」。
       if (typeof r.busyState !== 'string') continue;
       const prev = map.get(r.teamMemberId);
+      const backgroundTasks = parseBackgroundTasks(r.backgroundTasks);
       const isRunning = r.busyState === 'running' || r.status === 'running';
-      const prevRunning =
-        !!prev && (prev.busyState === 'running' || prev.status === 'running');
-      // running 优先（一个席位可能既有团队级会话又有任务级会话）
-      if (!prev || (!prevRunning && isRunning)) {
+      const rank = (running: boolean, bgCount: number): number =>
+        running ? 2 : bgCount > 0 ? 1 : 0;
+      const prevRank = prev
+        ? rank(
+            prev.busyState === 'running' || prev.status === 'running',
+            prev.backgroundTasks.length,
+          )
+        : -1;
+      // 优先级：running > 有后台任务 > 其他（一个席位可能既有团队级会话又有任务级会话）
+      if (!prev || rank(isRunning, backgroundTasks.length) > prevRank) {
         map.set(r.teamMemberId, {
           busyState: r.busyState,
           status: typeof r.status === 'string' ? r.status : '',
@@ -2120,6 +2500,7 @@ export class TeamsService implements OnModuleInit {
           lastTurnOutcome: r.lastTurnOutcome ?? null,
           lastActivityAt: r.lastActivityAt ?? null,
           updatedAt: r.updatedAt,
+          backgroundTasks,
         });
       }
     }
@@ -2140,6 +2521,13 @@ export class TeamsService implements OnModuleInit {
         lastTurnOutcome: string | null;
         lastActivityAt: Date | null;
         updatedAt: Date;
+        backgroundTasks?: Array<{
+          id: string;
+          command: string;
+          status: string;
+          pid?: number;
+          startedAt?: string;
+        }>;
       }
     >,
   ) {
@@ -2191,6 +2579,8 @@ export class TeamsService implements OnModuleInit {
           lastActivityAt:
             (st.lastActivityAt ?? st.updatedAt ?? null)?.toISOString?.() ??
             null,
+          // 后台 shell 任务（只含运行中项；前端用于「后台任务运行中」状态点/横幅）。
+          backgroundTasks: parseBackgroundTasks(st.backgroundTasks),
         };
       })(),
       // opencode 原生 agent 选择（null = 用 opencode 默认 agent）——前端成员面板据此

@@ -64,6 +64,7 @@ import {
   DriverQuestionRequest,
   DriverTokenUsage,
   DriverRequestError,
+  DriverSessionInfo,
   Logger,
   OpenCodeDriver,
 } from './opencode-driver';
@@ -109,6 +110,35 @@ interface V2SessionInfo {
   location?: { directory?: string };
 }
 
+/** v2 wire：`GET /api/session/{id}` 的 Session.Info 统计字段子集。 */
+interface V2SessionDetail extends V2SessionInfo {
+  title?: string;
+  agent?: string;
+  model?: { id?: string; providerID?: string; variant?: string };
+  cost?: number;
+  tokens?: {
+    input?: number;
+    output?: number;
+    reasoning?: number;
+    cache?: { read?: number; write?: number };
+  };
+  time?: { created?: number; updated?: number };
+}
+
+/** v2 wire：`GET /api/session/{id}/context` 的 Session.Message.Info 统计字段子集。 */
+interface V2ContextMessage {
+  type?: string;
+  model?: { id?: string; providerID?: string };
+  agent?: string;
+  tokens?: {
+    input?: number;
+    output?: number;
+    reasoning?: number;
+    cache?: { read?: number; write?: number };
+  };
+  time?: { created?: number };
+}
+
 /** v2 wire：消息（按 `type` 判别的联合体；只声明本驱动读取的字段）。 */
 interface V2Message {
   id?: string;
@@ -123,6 +153,10 @@ interface V2Message {
   cost?: number;
   tokens?: V2Tokens;
   error?: unknown;
+  /** type='shell' 的 Session.Message.Shell 字段（v2 后台 shell 状态载体）。 */
+  shellID?: string;
+  command?: string;
+  status?: string;
 }
 
 /** v2 wire：assistant 消息的 `content[]` 项。 */
@@ -748,6 +782,98 @@ export class V2Driver implements OpenCodeDriver {
     sessionID: string,
     options: DriverMessageQuery = {},
   ): Promise<DriverMessage[]> {
+    const collected = await this.fetchAllRawMessages(sessionID, options);
+    const mapped: DriverMessage[] = [];
+    for (const raw of collected) {
+      const message = this.mapMessage(sessionID, raw);
+      if (message) {
+        mapped.push(message);
+      }
+    }
+    return mapped;
+  }
+
+  /**
+   * 拉取该会话当前运行中的后台 shell（后台任务跟踪器的权威状态 / 重连重同步）。
+   *
+   * 实测 opencode v2.4.5：agent 的 `shell` 工具 `background: true` 不落
+   * `Session.Message.Shell`（type='shell' 消息列表为空），而是登记在 location 的
+   * shell manager 中；`GET /api/shell?location[directory]=<会话目录>` 返回当前
+   * running 的 Shell.Info[]，其中 `metadata = { sessionID, callID, background: true }`。
+   * 这里按 sessionID + background===true 过滤，只把本会话后台任务交给跟踪器。
+   */
+  async listSessionShells(sessionID: string): Promise<
+    Array<{
+      id: string;
+      status: string;
+      command?: string;
+      pid?: number;
+      startedAt?: string;
+    }>
+  > {
+    const directory = this.resolveSessionDirectory(sessionID);
+    const query = new URLSearchParams();
+    if (directory) {
+      query.set('location[directory]', directory);
+    }
+    const path = `/api/shell${query.toString() ? `?${query.toString()}` : ''}`;
+    try {
+      const res = await this.request(path);
+      const payload = await this.readJson<{ data?: unknown }>(res, path);
+      const shells = unwrapV2List<{
+        id?: unknown;
+        status?: unknown;
+        command?: unknown;
+        pid?: unknown;
+        metadata?: Record<string, unknown> | null;
+        time?: { started?: unknown };
+      }>(payload);
+      const out: Array<{
+        id: string;
+        status: string;
+        command?: string;
+        pid?: number;
+        startedAt?: string;
+      }> = [];
+      for (const shell of shells) {
+        const id = typeof shell.id === 'string' ? shell.id : '';
+        if (id === '') continue;
+        const metadata = shell.metadata ?? {};
+        if (metadata.sessionID !== sessionID) continue;
+        if (metadata.background !== true) continue;
+        const started =
+          typeof shell.time?.started === 'number' &&
+          Number.isFinite(shell.time.started)
+            ? new Date(shell.time.started).toISOString()
+            : undefined;
+        out.push({
+          id,
+          status: typeof shell.status === 'string' ? shell.status : 'running',
+          ...(typeof shell.command === 'string'
+            ? { command: shell.command }
+            : {}),
+          ...(typeof shell.pid === 'number' && Number.isFinite(shell.pid)
+            ? { pid: shell.pid }
+            : {}),
+          ...(started ? { startedAt: started } : {}),
+        });
+      }
+      return out;
+    } catch (err) {
+      this.logger.warn(
+        `[v2-driver] listSessionShells -> ${sessionID} 失败: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+      return [];
+    }
+  }
+
+  /** 按游标翻页拉取会话原始消息（getMessages 与 listSessionShells 共用）。 */
+  private async fetchAllRawMessages(
+    sessionID: string,
+    options: DriverMessageQuery = {},
+  ): Promise<V2Message[]> {
     const order = options.order ?? 'asc';
     const limit = typeof options.limit === 'number' && options.limit > 0 ? options.limit : undefined;
     const pageSize = limit === undefined ? MESSAGE_PAGE_SIZE : Math.min(limit, MESSAGE_PAGE_SIZE);
@@ -779,14 +905,7 @@ export class V2Driver implements OpenCodeDriver {
       }
       cursor = next;
     }
-    const mapped: DriverMessage[] = [];
-    for (const raw of collected) {
-      const message = this.mapMessage(sessionID, raw);
-      if (message) {
-        mapped.push(message);
-      }
-    }
-    return mapped;
+    return collected;
   }
 
   /**
@@ -1352,6 +1471,100 @@ export class V2Driver implements OpenCodeDriver {
         return empty;
       }
     }
+  }
+
+  /**
+   * 取会话统计信息（成员详情右侧「模型会话」面板）：
+   * - `GET /api/session/{id}` → title/agent/model/cost/tokens/time.created/updated；
+   * - `GET /api/session/{id}/context` → 活跃上下文消息数（总/user/assistant）与当前上下文
+   *   token 估算（input + cache.read 峰值）；context 端点失败时降级为 0/null，不阻断会话本身。
+   */
+  async getSessionInfo(sessionID: string): Promise<DriverSessionInfo> {
+    const path = `/api/session/${encodeURIComponent(sessionID)}`;
+    const res = await this.request(path);
+    const payload = await this.readJson<{ data?: V2SessionDetail }>(res, path);
+    const raw = (payload.data ?? {}) as V2SessionDetail;
+
+    let rows: V2ContextMessage[] = [];
+    try {
+      const cpath = `/api/session/${encodeURIComponent(sessionID)}/context`;
+      const cres = await this.request(cpath);
+      const cpayload = await this.readJson<{ data?: V2ContextMessage[] }>(
+        cres,
+        cpath,
+      );
+      rows = Array.isArray(cpayload.data) ? cpayload.data : [];
+    } catch (err) {
+      this.logger.warn(
+        `[v2-driver] getSessionInfo context 拉取失败 session=${sessionID}: ${
+          (err as Error).message
+        }`,
+      );
+    }
+
+    const finite = (v: unknown): number | null =>
+      typeof v === 'number' && Number.isFinite(v) ? v : null;
+    const nonNeg = (v: unknown): number => Math.max(0, finite(v) ?? 0);
+
+    const tokens = {
+      input: nonNeg(raw.tokens?.input),
+      output: nonNeg(raw.tokens?.output),
+      reasoning: nonNeg(raw.tokens?.reasoning),
+      cache: {
+        read: nonNeg(raw.tokens?.cache?.read),
+        write: nonNeg(raw.tokens?.cache?.write),
+      },
+    };
+
+    let userCount = 0;
+    let assistantCount = 0;
+    let contextTokens: number | null = null;
+    let lastModel: { id?: string; providerID?: string } | undefined;
+    let lastAgent: string | undefined;
+    let lastActivity: number | null = null;
+    for (const row of rows) {
+      if (row.type === 'user') userCount += 1;
+      if (row.type === 'assistant') {
+        assistantCount += 1;
+        if (row.model?.id && row.model?.providerID) {
+          lastModel = row.model;
+        }
+        if (typeof row.agent === 'string' && row.agent) {
+          lastAgent = row.agent;
+        }
+        if (row.tokens) {
+          const est =
+            nonNeg(row.tokens.input) + nonNeg(row.tokens.cache?.read);
+          contextTokens =
+            contextTokens === null ? est : Math.max(contextTokens, est);
+        }
+      }
+      const created = finite(row.time?.created);
+      if (created !== null) {
+        lastActivity =
+          lastActivity === null ? created : Math.max(lastActivity, created);
+      }
+    }
+
+    const model =
+      raw.model?.id && raw.model?.providerID ? raw.model : lastModel;
+    return {
+      title: typeof raw.title === 'string' ? raw.title : null,
+      agent:
+        typeof raw.agent === 'string' && raw.agent
+          ? raw.agent
+          : (lastAgent ?? null),
+      providerID: model?.providerID ?? null,
+      modelID: model?.id ?? null,
+      cost: finite(raw.cost),
+      tokens,
+      createdAt: finite(raw.time?.created),
+      updatedAt: finite(raw.time?.updated) ?? lastActivity,
+      messageCount: rows.length,
+      userMessageCount: userCount,
+      assistantMessageCount: assistantCount,
+      contextTokens,
+    };
   }
 
   // ---- 内部实现 ----

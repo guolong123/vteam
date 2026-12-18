@@ -10,8 +10,8 @@
  *   前端因此可以把卡片、表尾合计、Top 条三处数字对到同一口径上（同一份 teamTotal/members 派生）。
  * - **全员可见，无 admin 门**：服务端成员门在 service（非成员且非平台管理员 → 403），
  *   本组件不做任何权限判断，只用 isApiError 把 403 呈现出来（对齐 memories 的错误面写法）。
- * - **纯累计口径**：服务端不提供时间序列与分页，本组件同样**不做分页、不做区间筛选**
- *   （成员数量级小，一次全量）。
+ * - **时间范围**：支持全部 / 1天 / 1周 / 1月（服务端按 model_usages.created_at 滚动窗口过滤）；
+ *   不做时间序列与分页（成员数量级小，一次全量）。
  *
  * 三层汇总（全由 teamTotal / members[] 前端派生，不额外发请求）：
  *   ① 顶部四指标卡：Token 总数 / 输入·输出 / 缓存读·写（附命中率）/ 总费用；
@@ -34,12 +34,19 @@ import { useMemo, useState, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { isApiError } from "@/lib/errors";
 import {
+  STATS_RANGE_OPTIONS,
   statsApi,
   statsQueryKey,
+  type StatsRange,
   type TeamStatsResponse,
   type UsageTotals,
 } from "@/src/api/stats";
-import { EmptyState, SegmentedTabs } from "@/src/components/ui";
+import { EmptyState } from "@/src/components/ui";
+import {
+  PanelCard,
+  PanelIcon,
+  PanelSectionHeader,
+} from "@/src/components/teams/panel-ui";
 import {
   roles,
   neutral,
@@ -48,12 +55,20 @@ import {
   fontSize,
   fontFamily,
   surface,
+  shadow,
 } from "@/src/theme/tokens";
 
 const baseFont: CSSProperties = { fontFamily: fontFamily.body };
 
 /** 透视维度：按成员（默认）/ 按模型。 */
 type Dimension = "member" | "model";
+
+const RANGE_HINT: Record<StatsRange, string> = {
+  all: "统计自用量开始累积起算（不回填历史）",
+  "1d": "统计最近 1 天（24 小时）的用量与费用",
+  "7d": "统计最近 1 周（7 天）的用量与费用",
+  "30d": "统计最近 1 月（30 天）的用量与费用",
+};
 
 /** 迷你分布条最多列出的条目数（Top3 条之后仍需一眼看到长尾，占位过密反而失真）。 */
 const MINI_BAR_LIMIT = 6;
@@ -109,18 +124,6 @@ const tableWrap: CSSProperties = {
   borderRadius: radius.md,
   border: `1px solid ${neutral[200]}`,
   backgroundColor: surface,
-};
-
-/** 指标卡：与权限矩阵同源的「盒」骨架（圆角 + 边框 + 底色）。 */
-const cardStyle: CSSProperties = {
-  display: "flex",
-  flexDirection: "column",
-  gap: space.xs,
-  padding: `${space.md}px ${space.lg}px`,
-  borderRadius: radius.md,
-  backgroundColor: surface,
-  border: `1px solid ${neutral[200]}`,
-  ...baseFont,
 };
 
 const errorBannerStyle: CSSProperties = {
@@ -259,7 +262,9 @@ interface ModelBucket {
  * 团队合计 = 全部桶之和——所以按模型重排后的总和与 teamTotal 天然相等，
  * 顶部「按模型」汇总卡与表尾合计行可以互相校验。
  */
-function aggregateByModel(members: TeamStatsResponse["members"]): ModelBucket[] {
+function aggregateByModel(
+  members: TeamStatsResponse["members"],
+): ModelBucket[] {
   const byModel = new Map<string, ModelBucket>();
   for (const member of members) {
     for (const bucket of member.models) {
@@ -279,11 +284,78 @@ function aggregateByModel(members: TeamStatsResponse["members"]): ModelBucket[] 
     }
   }
   return [...byModel.values()].sort(
-    (a, b) => b.totals.totalTokens - a.totals.totalTokens || a.model.localeCompare(b.model),
+    (a, b) =>
+      b.totals.totalTokens - a.totals.totalTokens ||
+      a.model.localeCompare(b.model),
   );
 }
 
 /* ------------------------------ 主组件 ------------------------------ */
+
+/** 紧凑分段控件：统计工具栏两行控件共用（窄面板下占满一行、字号/内边距收敛）。 */
+function StatsSegment({
+  items,
+  active,
+  onChange,
+  testId,
+  optionTestId,
+}: {
+  items: Array<{ key: string; label: string }>;
+  active: string;
+  onChange: (key: string) => void;
+  testId: string;
+  optionTestId: string;
+}) {
+  return (
+    <div
+      data-testid={testId}
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 3,
+        padding: 3,
+        borderRadius: radius.md,
+        backgroundColor: neutral[100],
+        border: `1px solid ${neutral[200]}`,
+        minWidth: 0,
+      }}
+    >
+      {items.map((item) => {
+        const isActive = active === item.key;
+        return (
+          <button
+            key={item.key}
+            type="button"
+            data-testid={optionTestId}
+            data-kind={item.key}
+            data-active={isActive ? "true" : "false"}
+            onClick={() => onChange(item.key)}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              padding: "4px 6px",
+              border: "none",
+              borderRadius: radius.sm,
+              backgroundColor: isActive
+                ? "var(--color-surface)"
+                : "transparent",
+              boxShadow: isActive ? shadow.sm : undefined,
+              color: isActive ? neutral[900] : neutral[600],
+              fontSize: 12,
+              fontWeight: isActive ? 600 : 500,
+              cursor: "pointer",
+              fontFamily: fontFamily.body,
+              lineHeight: "18px",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {item.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export interface TeamStatsTabProps {
   teamId: string;
@@ -301,13 +373,14 @@ export interface TeamStatsTabProps {
 export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
   /* ---------- 状态 ---------- */
   const [dimension, setDimension] = useState<Dimension>("member");
+  const [range, setRange] = useState<StatsRange>("all");
   /** 已展开的主行 key 集合（切维度不清空：两维度 key 空间不相交，互不污染）。 */
   const [expandedKeys, setExpandedKeys] = useState<string[]>([]);
 
   /* ---------- 数据查询（进入 tab 即查；不做轮询，仅手动刷新） ---------- */
   const query = useQuery({
-    queryKey: statsQueryKey(teamId),
-    queryFn: () => statsApi.summary(teamId),
+    queryKey: statsQueryKey(teamId, range),
+    queryFn: () => statsApi.summary(teamId, range),
     enabled: !!teamId,
   });
 
@@ -326,7 +399,7 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
         title: member.memberName || member.agentName,
         subtitle: member.agentName
           ? `${member.agentName} · ${member.roleName ?? "未绑定角色"}`
-          : member.roleName ?? "未绑定角色",
+          : (member.roleName ?? "未绑定角色"),
         totals: toTotals(member),
         children: member.models.map((model) => ({
           key: `member:${member.teamMemberId}:model:${model.model}`,
@@ -346,7 +419,7 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
         title: contributor.memberName || contributor.agentName,
         subtitle: contributor.agentName
           ? `${contributor.agentName} · ${contributor.roleName ?? "未绑定角色"}`
-          : contributor.roleName ?? "未绑定角色",
+          : (contributor.roleName ?? "未绑定角色"),
         totals: toTotals(contributor.totals),
       })),
     }));
@@ -354,7 +427,10 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
 
   /* ---------- Top 分布条：跟随当前透视维度 ---------- */
   const topRows = useMemo(
-    () => [...rows].sort((a, b) => b.totals.totalTokens - a.totals.totalTokens).slice(0, TOP_LIMIT),
+    () =>
+      [...rows]
+        .sort((a, b) => b.totals.totalTokens - a.totals.totalTokens)
+        .slice(0, TOP_LIMIT),
     [rows],
   );
   const miniRows = useMemo(
@@ -372,7 +448,10 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
   const cacheHitRate = ratio(teamTotal.cacheReadTokens, teamTotal.totalTokens);
   const outputShare = ratio(teamTotal.outputTokens, teamTotal.totalTokens);
   const inputShare = ratio(teamTotal.inputTokens, teamTotal.totalTokens);
-  const topTokens = topRows.reduce((sum, row) => sum + row.totals.totalTokens, 0);
+  const topTokens = topRows.reduce(
+    (sum, row) => sum + row.totals.totalTokens,
+    0,
+  );
   const topCost = topRows.reduce((sum, row) => sum + row.totals.cost, 0);
 
   const toggleRow = (key: string) => {
@@ -403,45 +482,102 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
       data-testid="team-stats-tab"
       style={{ display: "flex", flexDirection: "column", gap: space.lg }}
     >
-      {/* ---------- 工具条：透视切换 + 手动刷新（无轮询） ---------- */}
-      <div
+      {/* ---------- 工具条：标题 + 刷新 / 透视与时间范围两行紧凑分段 ---------- */}
+      <PanelCard
         style={{
+          padding: "8px 9px",
           display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          flexWrap: "wrap",
-          gap: space.sm,
+          flexDirection: "column",
+          gap: 8,
+          backgroundColor: neutral[50],
+          borderColor: neutral[100],
         }}
       >
-        <SegmentedTabs
-          items={[
-            { key: "member", label: "按成员" },
-            { key: "model", label: "按模型" },
-          ]}
-          active={dimension}
-          onChange={(key) => setDimension(key === "model" ? "model" : "member")}
-          testId="team-stats-pivot"
-          optionTestId="team-stats-pivot-tab"
-        />
-        <button
-          type="button"
-          data-testid="team-stats-refresh"
-          disabled={query.isFetching}
-          title="重新拉取用量汇总（统计不自动轮询）"
-          onClick={() => void query.refetch()}
-          style={
-            query.isFetching
-              ? { ...refreshButtonStyle, opacity: 0.6, cursor: "default" }
-              : refreshButtonStyle
-          }
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+          }}
         >
-          {query.isFetching ? "刷新中…" : "刷新"}
-        </button>
-      </div>
+          <PanelSectionHeader
+            icon="stats"
+            title="用量统计"
+            hint="全员可见 · 纯只读"
+          />
+          <button
+            type="button"
+            data-testid="team-stats-refresh"
+            disabled={query.isFetching}
+            title="重新拉取用量汇总（统计不自动轮询）"
+            onClick={() => void query.refetch()}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              flexShrink: 0,
+              padding: "4px 8px",
+              borderRadius: radius.md,
+              border: `1px solid ${neutral[200]}`,
+              backgroundColor: "var(--color-surface)",
+              color: neutral[600],
+              fontSize: 11,
+              fontWeight: 500,
+              fontFamily: fontFamily.body,
+              cursor: query.isFetching ? "default" : "pointer",
+              opacity: query.isFetching ? 0.6 : 1,
+              whiteSpace: "nowrap",
+            }}
+          >
+            <PanelIcon name="refresh" size={12} />
+            {query.isFetching ? "刷新中…" : "刷新"}
+          </button>
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <StatsSegment
+            items={[
+              { key: "member", label: "按成员" },
+              { key: "model", label: "按模型" },
+            ]}
+            active={dimension}
+            onChange={(key) =>
+              setDimension(key === "model" ? "model" : "member")
+            }
+            testId="team-stats-pivot"
+            optionTestId="team-stats-pivot-tab"
+          />
+          <StatsSegment
+            items={STATS_RANGE_OPTIONS.map((opt) => ({
+              key: opt.key,
+              label: opt.label,
+            }))}
+            active={range}
+            onChange={(key) => {
+              const next = STATS_RANGE_OPTIONS.find((o) => o.key === key);
+              if (next) setRange(next.key);
+            }}
+            testId="team-stats-range"
+            optionTestId="team-stats-range-tab"
+          />
+        </div>
+      </PanelCard>
 
       {teamName && (
-        <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
-          「{teamName}」的 Token 用量与费用累计：全员可见，纯只读，统计自用量开始累积起算（不回填历史）。
+        <div
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            gap: 6,
+            fontSize: 11,
+            color: neutral[500],
+            lineHeight: 1.5,
+          }}
+        >
+          <span style={{ display: "inline-flex", marginTop: 1 }}>
+            <PanelIcon name="info" size={12} />
+          </span>
+          「{teamName}」的 Token 用量与费用：{RANGE_HINT[range]}。
         </div>
       )}
 
@@ -462,15 +598,26 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
       )}
 
       {!errorText && query.isLoading && (
-        <div data-testid="team-stats-loading" style={{ fontSize: fontSize.sm, color: neutral[500] }}>
+        <div
+          data-testid="team-stats-loading"
+          style={{ fontSize: fontSize.sm, color: neutral[500] }}
+        >
           加载中…
         </div>
       )}
 
       {isEmpty && (
         <EmptyState
-          title="暂无用量数据——新调用产生后自动统计"
-          description="用量自统计上线后开始累计，不回填历史调用；团队成员产生新的调用后，点「刷新」即可看到分布。"
+          title={
+            range === "all"
+              ? "暂无用量数据——新调用产生后自动统计"
+              : "所选时间范围内暂无用量数据"
+          }
+          description={
+            range === "all"
+              ? "用量自统计上线后开始累计，不回填历史调用；团队成员产生新的调用后，点「刷新」即可看到分布。"
+              : `当前范围为「${STATS_RANGE_OPTIONS.find((o) => o.key === range)?.label ?? range}」，可切换到更长时间范围或点击「刷新」重试。`
+          }
           style={{ padding: `${space.lg}px` }}
         />
       )}
@@ -482,77 +629,99 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
             data-testid="team-stats-cards"
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-              gap: space.md,
+              gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+              gap: 8,
             }}
           >
-            <div data-testid="team-stats-card" data-metric="total" style={cardStyle}>
-              <span style={{ fontSize: fontSize.sm, color: neutral[500] }}>Token 总数</span>
-              <span
+            {[
+              {
+                metric: "total",
+                label: "Token 总数",
+                value: fmtInt(teamTotal.totalTokens),
+                sub: `输出占比 ${fmtRatio(outputShare)} · ${members.length} 成员 · ${modelBuckets.length} 模型`,
+                icon: "database" as const,
+                accent: "var(--color-accent-text)",
+              },
+              {
+                metric: "io",
+                label: "输入 / 输出",
+                value: `${fmtInt(teamTotal.inputTokens)} / ${fmtInt(teamTotal.outputTokens)}`,
+                sub: `输入占比 ${fmtRatio(inputShare)} · 缓存写 ${fmtInt(teamTotal.cacheWriteTokens)}`,
+                icon: "arrowDown" as const,
+                accent: neutral[500],
+              },
+              {
+                metric: "cache",
+                label: "缓存读 / 写",
+                value: `${fmtInt(teamTotal.cacheReadTokens)} / ${fmtInt(teamTotal.cacheWriteTokens)}`,
+                sub: `命中率 ${fmtRatio(cacheHitRate)}（缓存读 ÷ 总数）`,
+                icon: "save" as const,
+                accent: neutral[500],
+              },
+              {
+                metric: "cost",
+                label: "总费用",
+                value: fmtCost(teamTotal.cost),
+                sub: `Top${TOP_LIMIT} 合计 ${fmtCost(topCost)} · 占比 ${fmtRatio(ratio(topTokens, teamTotal.totalTokens))}`,
+                icon: "dollar" as const,
+                accent: "#059669",
+              },
+            ].map((card) => (
+              <div
+                key={card.metric}
+                data-testid="team-stats-card"
+                data-metric={card.metric}
                 style={{
-                  fontSize: fontSize.xxl,
-                  fontWeight: 600,
-                  color: neutral[800],
-                  fontFamily: fontFamily.mono,
+                  minWidth: 0,
+                  padding: `7px 9px`,
+                  borderRadius: radius.md,
+                  backgroundColor: surface,
+                  border: `1px solid ${neutral[200]}`,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 3,
+                  ...baseFont,
                 }}
               >
-                {fmtInt(teamTotal.totalTokens)}
-              </span>
-              <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
-                输出占比 {fmtRatio(outputShare)} · {members.length} 位成员 · {modelBuckets.length} 个模型
-              </span>
-            </div>
-
-            <div data-testid="team-stats-card" data-metric="io" style={cardStyle}>
-              <span style={{ fontSize: fontSize.sm, color: neutral[500] }}>输入 / 输出</span>
-              <span
-                style={{
-                  fontSize: fontSize.xxl,
-                  fontWeight: 600,
-                  color: neutral[800],
-                  fontFamily: fontFamily.mono,
-                }}
-              >
-                {fmtInt(teamTotal.inputTokens)} / {fmtInt(teamTotal.outputTokens)}
-              </span>
-              <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
-                输入占比 {fmtRatio(inputShare)} · 缓存写入 {fmtInt(teamTotal.cacheWriteTokens)}
-              </span>
-            </div>
-
-            <div data-testid="team-stats-card" data-metric="cache" style={cardStyle}>
-              <span style={{ fontSize: fontSize.sm, color: neutral[500] }}>缓存读 / 写</span>
-              <span
-                style={{
-                  fontSize: fontSize.xxl,
-                  fontWeight: 600,
-                  color: neutral[800],
-                  fontFamily: fontFamily.mono,
-                }}
-              >
-                {fmtInt(teamTotal.cacheReadTokens)} / {fmtInt(teamTotal.cacheWriteTokens)}
-              </span>
-              <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
-                命中率 {fmtRatio(cacheHitRate)}（缓存读 ÷ 总数）
-              </span>
-            </div>
-
-            <div data-testid="team-stats-card" data-metric="cost" style={cardStyle}>
-              <span style={{ fontSize: fontSize.sm, color: neutral[500] }}>总费用</span>
-              <span
-                style={{
-                  fontSize: fontSize.xxl,
-                  fontWeight: 600,
-                  color: neutral[800],
-                  fontFamily: fontFamily.mono,
-                }}
-              >
-                {fmtCost(teamTotal.cost)}
-              </span>
-              <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
-                Top{TOP_LIMIT} 合计 {fmtCost(topCost)} · 占比 {fmtRatio(ratio(topTokens, teamTotal.totalTokens))}
-              </span>
-            </div>
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                    fontSize: 10.5,
+                    color: neutral[500],
+                    lineHeight: 1.3,
+                  }}
+                >
+                  <span style={{ display: "inline-flex", color: card.accent }}>
+                    <PanelIcon name={card.icon} size={11} />
+                  </span>
+                  {card.label}
+                </span>
+                <span
+                  style={{
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                    color: neutral[800],
+                    fontFamily: fontFamily.mono,
+                    lineHeight: 1.4,
+                    wordBreak: "break-all",
+                  }}
+                >
+                  {card.value}
+                </span>
+                <span
+                  style={{
+                    fontSize: 10,
+                    color: neutral[500],
+                    lineHeight: 1.4,
+                    wordBreak: "break-word",
+                  }}
+                >
+                  {card.sub}
+                </span>
+              </div>
+            ))}
           </section>
 
           {/* ---------- 汇总层 ③：Top 条 + 另一维度迷你分布条（纯 CSS 宽度条） ---------- */}
@@ -574,24 +743,29 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
                   display: "flex",
                   flexDirection: "column",
                   gap: space.sm,
-                  padding: `${space.md}px ${space.lg}px`,
-                  borderRadius: radius.md,
-                  backgroundColor: surface,
-                  border: `1px solid ${neutral[200]}`,
+                  padding: "10px",
+                  borderRadius: radius.lg,
+                  backgroundColor: neutral[50],
+                  border: `1px solid ${neutral[100]}`,
                   ...baseFont,
                 }}
               >
-                <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[700] }}>
-                  Top {TOP_LIMIT}
-                  {dimension === "member" ? " 成员" : " 模型"}（按 Token 总数）
-                </span>
+                <PanelSectionHeader
+                  icon="star"
+                  title={`Top ${TOP_LIMIT}${dimension === "member" ? " 成员" : " 模型"}`}
+                  hint="按 Token 总数"
+                />
                 {topRows.map((row, index) => {
                   const max = topRows[0]?.totals.totalTokens ?? 0;
                   return (
                     <div
                       key={row.key}
                       data-testid="team-stats-top-item"
-                      style={{ display: "flex", flexDirection: "column", gap: space.xs }}
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: space.xs,
+                      }}
                     >
                       <div
                         style={{
@@ -605,7 +779,10 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
                           style={{
                             fontSize: fontSize.md,
                             color: neutral[800],
-                            fontFamily: dimension === "model" ? fontFamily.mono : fontFamily.body,
+                            fontFamily:
+                              dimension === "model"
+                                ? fontFamily.mono
+                                : fontFamily.body,
                             overflow: "hidden",
                             textOverflow: "ellipsis",
                             whiteSpace: "nowrap",
@@ -621,7 +798,8 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
                             whiteSpace: "nowrap",
                           }}
                         >
-                          {fmtInt(row.totals.totalTokens)} · {fmtCost(row.totals.cost)}
+                          {fmtInt(row.totals.totalTokens)} ·{" "}
+                          {fmtCost(row.totals.cost)}
                         </span>
                       </div>
                       <div
@@ -638,7 +816,8 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
                             height: "100%",
                             width: `${Math.min(100, ratio(row.totals.totalTokens, max) * 100).toFixed(1)}%`,
                             borderRadius: radius.pill,
-                            backgroundColor: BAR_COLORS[index % BAR_COLORS.length],
+                            backgroundColor:
+                              BAR_COLORS[index % BAR_COLORS.length],
                           }}
                         />
                       </div>
@@ -654,23 +833,29 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
                   display: "flex",
                   flexDirection: "column",
                   gap: space.sm,
-                  padding: `${space.md}px ${space.lg}px`,
-                  borderRadius: radius.md,
-                  backgroundColor: surface,
-                  border: `1px solid ${neutral[200]}`,
+                  padding: "10px",
+                  borderRadius: radius.lg,
+                  backgroundColor: neutral[50],
+                  border: `1px solid ${neutral[100]}`,
                   ...baseFont,
                 }}
               >
-                <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[700] }}>
-                  {dimension === "member" ? "模型分布" : "成员分布"}（Token 总数占比）
-                </span>
+                <PanelSectionHeader
+                  icon="stats"
+                  title={dimension === "member" ? "模型分布" : "成员分布"}
+                  hint="Token 总数占比"
+                />
                 {miniRows.slice(0, MINI_BAR_LIMIT).map((item, index) => {
                   const max = miniRows[0]?.totals.totalTokens ?? 0;
                   return (
                     <div
                       key={item.model}
                       data-testid="team-stats-mini-item"
-                      style={{ display: "flex", alignItems: "center", gap: space.sm }}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: space.sm,
+                      }}
                     >
                       <span
                         style={{
@@ -678,13 +863,18 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
                           minWidth: 0,
                           fontSize: fontSize.sm,
                           color: neutral[600],
-                          fontFamily: dimension === "member" ? fontFamily.mono : fontFamily.body,
+                          fontFamily:
+                            dimension === "member"
+                              ? fontFamily.mono
+                              : fontFamily.body,
                           overflow: "hidden",
                           textOverflow: "ellipsis",
                           whiteSpace: "nowrap",
                         }}
                       >
-                        {dimension === "member" ? item.model : miniMemberName(members, item.model)}
+                        {dimension === "member"
+                          ? item.model
+                          : miniMemberName(members, item.model)}
                       </span>
                       <span
                         style={{
@@ -703,7 +893,8 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
                             height: "100%",
                             width: `${Math.min(100, ratio(item.totals.totalTokens, max) * 100).toFixed(1)}%`,
                             borderRadius: radius.pill,
-                            backgroundColor: BAR_COLORS[index % BAR_COLORS.length],
+                            backgroundColor:
+                              BAR_COLORS[index % BAR_COLORS.length],
                           }}
                         />
                       </span>
@@ -717,7 +908,9 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
                           flexShrink: 0,
                         }}
                       >
-                        {fmtRatio(ratio(item.totals.totalTokens, teamTotal.totalTokens))}
+                        {fmtRatio(
+                          ratio(item.totals.totalTokens, teamTotal.totalTokens),
+                        )}
                       </span>
                     </div>
                   );
@@ -731,11 +924,25 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
             data-testid="team-stats-table-section"
             style={{ display: "flex", flexDirection: "column", gap: space.sm }}
           >
+            <PanelSectionHeader
+              icon="task"
+              title={dimension === "member" ? "成员用量明细" : "模型用量明细"}
+              hint={`${rows.length} 项`}
+            />
             <div style={tableWrap} data-testid="team-stats-table">
-              <table style={{ width: "100%", borderCollapse: "separate", borderSpacing: 0, ...baseFont }}>
+              <table
+                style={{
+                  width: "100%",
+                  borderCollapse: "separate",
+                  borderSpacing: 0,
+                  ...baseFont,
+                }}
+              >
                 <thead>
                   <tr>
-                    <th style={thName}>{dimension === "member" ? "成员" : "模型"}</th>
+                    <th style={thName}>
+                      {dimension === "member" ? "成员" : "模型"}
+                    </th>
                     <th style={thNum}>总数</th>
                     <th style={thNum}>输入</th>
                     <th style={thNum}>输出</th>
@@ -762,25 +969,67 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
                 {/* ---------- 汇总层 ②：表尾合计行（直接取 teamTotal，与卡片同源） ---------- */}
                 <tfoot>
                   <tr data-testid="team-stats-total-row">
-                    <td style={{ ...nameCell, fontWeight: 700, backgroundColor: neutral[50] }}>
+                    <td
+                      style={{
+                        ...nameCell,
+                        fontWeight: 700,
+                        backgroundColor: neutral[50],
+                      }}
+                    >
                       合计（{members.length} 位成员）
                     </td>
-                    <td style={{ ...numCell, fontWeight: 700, backgroundColor: neutral[50] }}>
+                    <td
+                      style={{
+                        ...numCell,
+                        fontWeight: 700,
+                        backgroundColor: neutral[50],
+                      }}
+                    >
                       {fmtInt(teamTotal.totalTokens)}
                     </td>
-                    <td style={{ ...numCell, fontWeight: 700, backgroundColor: neutral[50] }}>
+                    <td
+                      style={{
+                        ...numCell,
+                        fontWeight: 700,
+                        backgroundColor: neutral[50],
+                      }}
+                    >
                       {fmtInt(teamTotal.inputTokens)}
                     </td>
-                    <td style={{ ...numCell, fontWeight: 700, backgroundColor: neutral[50] }}>
+                    <td
+                      style={{
+                        ...numCell,
+                        fontWeight: 700,
+                        backgroundColor: neutral[50],
+                      }}
+                    >
                       {fmtInt(teamTotal.outputTokens)}
                     </td>
-                    <td style={{ ...numCell, fontWeight: 700, backgroundColor: neutral[50] }}>
+                    <td
+                      style={{
+                        ...numCell,
+                        fontWeight: 700,
+                        backgroundColor: neutral[50],
+                      }}
+                    >
                       {fmtInt(teamTotal.cacheReadTokens)}
                     </td>
-                    <td style={{ ...numCell, fontWeight: 700, backgroundColor: neutral[50] }}>
+                    <td
+                      style={{
+                        ...numCell,
+                        fontWeight: 700,
+                        backgroundColor: neutral[50],
+                      }}
+                    >
                       {fmtInt(teamTotal.cacheWriteTokens)}
                     </td>
-                    <td style={{ ...numCell, fontWeight: 700, backgroundColor: neutral[50] }}>
+                    <td
+                      style={{
+                        ...numCell,
+                        fontWeight: 700,
+                        backgroundColor: neutral[50],
+                      }}
+                    >
                       {fmtCost(teamTotal.cost)}
                     </td>
                     <td style={{ ...numCell, backgroundColor: neutral[50] }} />
@@ -788,9 +1037,25 @@ export function TeamStatsTab({ teamId, teamName }: TeamStatsTabProps) {
                 </tfoot>
               </table>
             </div>
-            <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
-              数字为累计值（Token 千分位、费用 4 位小数），不随时间切片；点击行尾「▾」展开
-              {dimension === "member" ? "该成员的逐模型用量" : "该模型的逐成员用量"}。
+            <div
+              style={{
+                display: "flex",
+                alignItems: "flex-start",
+                gap: 6,
+                fontSize: 10.5,
+                color: neutral[500],
+                lineHeight: 1.5,
+              }}
+            >
+              <span style={{ display: "inline-flex", marginTop: 1 }}>
+                <PanelIcon name="info" size={11} />
+              </span>
+              数字为累计值（Token 千分位、费用 4
+              位小数），不随时间切片；点击行尾「▾」展开
+              {dimension === "member"
+                ? "该成员的逐模型用量"
+                : "该模型的逐成员用量"}
+              。
             </div>
           </section>
         </>
@@ -821,13 +1086,29 @@ interface StatsTableRowsProps {
  * 一个主行 + （展开时）其明细行。
  * 明细行按维度二渲染：按成员透视 → 模型名（mono）；按模型透视 → 成员名 + 角色。
  */
-function StatsTableRows({ row, expanded, dimension, onToggle }: StatsTableRowsProps) {
+function StatsTableRows({
+  row,
+  expanded,
+  dimension,
+  onToggle,
+}: StatsTableRowsProps) {
   const isModelName = dimension === "model";
   return (
     <>
-      <tr data-testid="team-stats-row" data-row-key={row.key} data-expanded={expanded ? "true" : "false"}>
+      <tr
+        data-testid="team-stats-row"
+        data-row-key={row.key}
+        data-expanded={expanded ? "true" : "false"}
+      >
         <td style={nameCell}>
-          <span style={{ display: "flex", alignItems: "center", gap: space.sm, minWidth: 0 }}>
+          <span
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: space.sm,
+              minWidth: 0,
+            }}
+          >
             {!isModelName && (
               <span
                 aria-hidden
@@ -865,7 +1146,13 @@ function StatsTableRows({ row, expanded, dimension, onToggle }: StatsTableRowsPr
                 {row.title}
               </span>
               {row.subtitle && (
-                <span style={{ display: "block", fontSize: fontSize.xs, color: neutral[500] }}>
+                <span
+                  style={{
+                    display: "block",
+                    fontSize: fontSize.xs,
+                    color: neutral[500],
+                  }}
+                >
                   {row.subtitle}
                 </span>
               )}
@@ -901,7 +1188,11 @@ function StatsTableRows({ row, expanded, dimension, onToggle }: StatsTableRowsPr
       </tr>
       {expanded &&
         row.children.map((child) => (
-          <tr key={child.key} data-testid="team-stats-detail-row" data-detail-key={child.key}>
+          <tr
+            key={child.key}
+            data-testid="team-stats-detail-row"
+            data-detail-key={child.key}
+          >
             <td style={{ ...nameCell, paddingLeft: expandIndent }}>
               <span
                 style={{
@@ -913,27 +1204,45 @@ function StatsTableRows({ row, expanded, dimension, onToggle }: StatsTableRowsPr
                 {child.title}
               </span>
               {child.subtitle && (
-                <span style={{ fontSize: fontSize.xs, color: neutral[500], marginLeft: space.sm }}>
+                <span
+                  style={{
+                    fontSize: fontSize.xs,
+                    color: neutral[500],
+                    marginLeft: space.sm,
+                  }}
+                >
                   {child.subtitle}
                 </span>
               )}
             </td>
-            <td style={{ ...numCell, fontSize: fontSize.sm, color: neutral[600] }}>
+            <td
+              style={{ ...numCell, fontSize: fontSize.sm, color: neutral[600] }}
+            >
               {fmtInt(child.totals.totalTokens)}
             </td>
-            <td style={{ ...numCell, fontSize: fontSize.sm, color: neutral[600] }}>
+            <td
+              style={{ ...numCell, fontSize: fontSize.sm, color: neutral[600] }}
+            >
               {fmtInt(child.totals.inputTokens)}
             </td>
-            <td style={{ ...numCell, fontSize: fontSize.sm, color: neutral[600] }}>
+            <td
+              style={{ ...numCell, fontSize: fontSize.sm, color: neutral[600] }}
+            >
               {fmtInt(child.totals.outputTokens)}
             </td>
-            <td style={{ ...numCell, fontSize: fontSize.sm, color: neutral[600] }}>
+            <td
+              style={{ ...numCell, fontSize: fontSize.sm, color: neutral[600] }}
+            >
               {fmtInt(child.totals.cacheReadTokens)}
             </td>
-            <td style={{ ...numCell, fontSize: fontSize.sm, color: neutral[600] }}>
+            <td
+              style={{ ...numCell, fontSize: fontSize.sm, color: neutral[600] }}
+            >
               {fmtInt(child.totals.cacheWriteTokens)}
             </td>
-            <td style={{ ...numCell, fontSize: fontSize.sm, color: neutral[600] }}>
+            <td
+              style={{ ...numCell, fontSize: fontSize.sm, color: neutral[600] }}
+            >
               {fmtCost(child.totals.cost)}
             </td>
             <td style={numCell} />

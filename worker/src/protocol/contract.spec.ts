@@ -212,8 +212,8 @@ describe('worker 协议契约（T1 双端 JSON 互通）', () => {  it('Register
     expect(parsed.seq).toBe(42);
   });
 
-  it('WorkerEventPayload.type 受 WorkerEventType 枚举约束（编译期），枚举 11 事件点号命名', () => {
-    expect(Object.values(WORKER_EVENT_TYPES)).toHaveLength(11);
+  it('WorkerEventPayload.type 受 WorkerEventType 枚举约束（编译期），枚举 12 事件点号命名', () => {
+    expect(Object.values(WORKER_EVENT_TYPES)).toHaveLength(12);
     for (const name of Object.values(WORKER_EVENT_TYPES)) {
       expect(name.includes('_')).toBe(false);
     }

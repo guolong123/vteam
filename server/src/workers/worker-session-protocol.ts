@@ -279,3 +279,44 @@ export interface SessionMessagesResponsePayload {
   /** 消息列表（vteam 渲染模型形状）。 */
   messages: SessionMessage[];
 }
+
+/** 会话 token 汇总（与 opencode TokenUsage.Info 对齐）。 */
+export interface SessionInfoTokenUsage {
+  input: number;
+  output: number;
+  reasoning: number;
+  cache: { read: number; write: number };
+}
+
+/**
+ * GET /sessions/:id/info 响应体（当前模型会话统计）。
+ * worker 侧同形状副本见 `worker/src/protocol/worker-protocol.ts`。
+ */
+export interface SessionInfoResponsePayload {
+  /** 目标会话 id（opencode ses_）。 */
+  sessionId: string;
+  title: string | null;
+  agent: string | null;
+  providerID: string | null;
+  modelID: string | null;
+  cost: number | null;
+  tokens: SessionInfoTokenUsage;
+  /** 创建 / 最后活动时间（ms epoch）。 */
+  createdAt: number | null;
+  updatedAt: number | null;
+  /** 活跃上下文消息统计（最近一次 compaction 之后）。 */
+  messageCount: number;
+  userMessageCount: number;
+  assistantMessageCount: number;
+  /** 当前上下文 token 估算（最近上下文中 input + cache.read 峰值）。 */
+  contextTokens: number | null;
+}
+
+/** POST /sessions/:id/compact 响应体（手动压缩会话上下文结果）。 */
+export interface SessionCompactResponsePayload {
+  sessionId: string;
+  status: 'compacted' | 'failed' | 'timeout' | 'unsupported';
+  reason?: string;
+  tokensBefore?: number | null;
+  tokensAfter?: number | null;
+}

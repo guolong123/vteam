@@ -6,6 +6,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { McpProxyService } from './mcp-proxy.service';
 import { McpProxyUpstreamPool } from './mcp-proxy.upstream-pool';
 import { McpProxyUserResolver } from './mcp-proxy.user-resolver';
+import { runtimeMetrics } from '../metrics/metrics-runtime';
+import { renderPrometheusText } from '../metrics/prometheus-text';
 
 /**
  * 真实上游 MCP（最小 Streamable HTTP 实现）：
@@ -272,6 +274,67 @@ describe('McpProxyService（真实上游 MCP）', () => {
       }),
     );
     expect(upstream.authSeen).toEqual([]);
+  });
+
+  it('server/discover 返回 legacy 协议列表与 tools 能力，不记为失败且方法标签不落 other', async () => {
+    runtimeMetrics.reset();
+    const out = await service.handle(
+      {
+        jsonrpc: '2.0',
+        id: 30,
+        method: 'server/discover',
+        params: {
+          _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28' },
+        },
+      },
+      { serverId: 'ms_1', workerId: 'w_1', workerSpaceId: 'ws_a' },
+    );
+    expect(out.status).toBe(200);
+    expect(out.body).toEqual({
+      jsonrpc: '2.0',
+      id: 30,
+      result: {
+        supportedVersions: expect.arrayContaining([
+          '2025-11-25',
+          '2025-06-18',
+          '2025-03-26',
+        ]),
+        capabilities: { tools: {} },
+        ttlMs: 0,
+        cacheScope: 'private',
+        _meta: {
+          'io.modelcontextprotocol/serverInfo': {
+            name: 'vteam-mcp-proxy',
+            version: '1.0.0',
+          },
+        },
+      },
+    });
+    expect(
+      (out.body as { result: { supportedVersions: string[] } }).result
+        .supportedVersions,
+    ).not.toContain('2026-07-28');
+    expect(runtimeMetrics.listMcpProxyFailures(200)).toEqual([]);
+    const text = renderPrometheusText(runtimeMetrics.toFamilies());
+    expect(text).toContain(
+      'vteam_mcp_proxy_requests_total{method="server/discover",outcome="ok",server_id="ms_1"} 1',
+    );
+    runtimeMetrics.reset();
+  });
+
+  it('未知 method 仍返回 METHOD_NOT_FOUND（不吞掉真正的协议错误）', async () => {
+    const out = await service.handle(
+      { jsonrpc: '2.0', id: 31, method: 'no/such/method' },
+      { serverId: 'ms_1', workerId: 'w_1', workerSpaceId: 'ws_a' },
+    );
+    expect(out.body).toEqual(
+      expect.objectContaining({
+        error: expect.objectContaining({
+          code: -32601,
+          data: { code: 'METHOD_NOT_FOUND' },
+        }),
+      }),
+    );
   });
 
   it('tools/call：凭证选择失败 → 返回平台错误码，不包装成 INTERNAL_ERROR', async () => {

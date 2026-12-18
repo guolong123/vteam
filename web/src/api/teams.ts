@@ -45,6 +45,14 @@ export interface TeamMemberDto {
     lastTurnOutcome: string | null;
     /** 最近活动时间（ISO）；空闲态下用于判断「刚出的输出」是否还新鲜。 */
     lastActivityAt?: string | null;
+    /** 后台 shell 任务（仅运行中项；供「后台任务运行中」状态展示）。 */
+    backgroundTasks?: Array<{
+      id: string;
+      command: string;
+      status: string;
+      pid?: number;
+      startedAt?: string;
+    }> | null;
   } | null;
   /** 成员会话当前实际绑定的 worker id（null = 尚无会话 / 未绑定任何节点）。
    *  与 preferredWorkerId 可能不一致：服务端在下一次派发时才把会话迁到首选节点，
@@ -52,6 +60,34 @@ export interface TeamMemberDto {
   currentWorkerId?: string | null;
   agent?: { id: string; name: string; role: string | null };
   createdAt?: string;
+}
+
+/** 成员当前模型会话统计（GET /teams/:id/members/:memberId/session-info）。 */
+export interface MemberSessionInfo {
+  available: boolean;
+  reason?: string;
+  sessionId?: string | null;
+  title?: string | null;
+  agent?: string | null;
+  providerID?: string | null;
+  modelID?: string | null;
+  modelName?: string | null;
+  contextLimit?: number | null;
+  contextTokens?: number | null;
+  usagePercent?: number | null;
+  cost?: number | null;
+  tokens?: {
+    input: number;
+    output: number;
+    reasoning: number;
+    cache: { read: number; write: number };
+  };
+  totalTokens?: number;
+  createdAt?: number | null;
+  updatedAt?: number | null;
+  messageCount?: number;
+  userMessageCount?: number;
+  assistantMessageCount?: number;
 }
 
 export interface TeamUserMemberDto {
@@ -221,5 +257,10 @@ export const teamsApi = {
   },
   resetSessions(teamId: string): Promise<{ reset: number; teamId: string }> {
     return api.post<{ reset: number; teamId: string }>(`/teams/${teamId}/reset-sessions`);
+  },
+  getMemberSessionInfo(teamId: string, memberId: string): Promise<MemberSessionInfo> {
+    return api.get<MemberSessionInfo>(
+      `/teams/${teamId}/members/${memberId}/session-info`,
+    );
   },
 };

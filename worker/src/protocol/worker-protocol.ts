@@ -27,6 +27,8 @@ export const WORKER_EVENT_TYPES = {
   SESSION_PERMISSION: 'session.permission',
   /** 会话上下文压缩开始/完成（用户可见系统消息 + 可审计日志）。 */
   SESSION_COMPACT: 'session.compact',
+  /** 后台 shell 任务开始/结束（worker 后台跟踪器持续上报，含轮次结束后的完成事件）。 */
+  SESSION_BACKGROUND_TASK: 'session.background',
   /** 审计日志事件（worker 模型错误审计；server 落 audit_logs 表） */
   AUDIT_LOG: 'audit.log',
 } as const;
@@ -1002,4 +1004,45 @@ export interface SessionMessagesResponsePayload {
   sessionId: string;
   /** 消息列表（vteam 渲染模型形状）。 */
   messages: SessionMessage[];
+}
+
+/** 会话 token 汇总（与 opencode TokenUsage.Info 对齐）。 */
+export interface SessionInfoTokenUsage {
+  input: number;
+  output: number;
+  reasoning: number;
+  cache: { read: number; write: number };
+}
+
+/**
+ * GET /sessions/:id/info 响应体（当前模型会话统计）。
+ * 数据源：opencode `GET /api/session/{id}` + `GET /api/session/{id}/context`。
+ */
+export interface SessionInfoResponsePayload {
+  /** 目标会话 id（opencode ses_）。 */
+  sessionId: string;
+  title: string | null;
+  agent: string | null;
+  providerID: string | null;
+  modelID: string | null;
+  cost: number | null;
+  tokens: SessionInfoTokenUsage;
+  /** 创建 / 最后活动时间（ms epoch）。 */
+  createdAt: number | null;
+  updatedAt: number | null;
+  /** 活跃上下文消息统计（最近一次 compaction 之后）。 */
+  messageCount: number;
+  userMessageCount: number;
+  assistantMessageCount: number;
+  /** 当前上下文 token 估算（最近上下文中 input + cache.read 峰值）。 */
+  contextTokens: number | null;
+}
+
+/** POST /sessions/:id/compact 响应体（手动压缩会话上下文结果）。 */
+export interface SessionCompactResponsePayload {
+  sessionId: string;
+  status: 'compacted' | 'failed' | 'timeout' | 'unsupported';
+  reason?: string;
+  tokensBefore?: number | null;
+  tokensAfter?: number | null;
 }

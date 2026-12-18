@@ -6,7 +6,7 @@
  * （成员 × 模型 × 团队合计三层一次算好，**纯只读、零写操作**）。
  *
  * 口径说明（前端展示必须知道的三条，避免二次猜测）：
- * - **纯累计**：无时间序列、无分页（成员数量级小，服务端一次全量），故本封装无 params 类型；
+ * - **时间范围**：`range=1d|7d|30d|all`（滚动 1/7/30 天；all=全部累计）；无时间序列、无分页；
  * - **cost 恒为数字**：DB 列可空（NULL = 上游未上报「未知」），聚合层按 0 参与求和并归一，
  *   前端**不需要 null 分支**（「未知」与「免费」的区分只保留在明细行）；
  * - **全员可见**：服务端成员门在 service（`team_user_members` 无行且非平台管理员 → 403），
@@ -47,6 +47,17 @@ export interface UsageMemberSummary extends UsageTotals {
   models: UsageModelBreakdown[];
 }
 
+/** 统计时间范围（all=全部累计）。 */
+export type StatsRange = "all" | "1d" | "7d" | "30d";
+
+/** 时间范围选项（界面顺序）。 */
+export const STATS_RANGE_OPTIONS: Array<{ key: StatsRange; label: string }> = [
+  { key: "all", label: "全部" },
+  { key: "1d", label: "1天" },
+  { key: "7d", label: "1周" },
+  { key: "30d", label: "1月" },
+];
+
 /** GET /teams/:teamId/usage 响应（团队合计）。 */
 export interface TeamStatsResponse {
   members: UsageMemberSummary[];
@@ -57,8 +68,11 @@ export interface TeamStatsResponse {
  * 用量汇总共享查询键（对齐 memoriesQueryKey 的导出模式）。
  * 前缀 `["team-stats"]` 失效即可连带刷新本域的全部团队查询。
  */
-export function statsQueryKey(teamId: string): [string, string] {
-  return ["team-stats", teamId];
+export function statsQueryKey(
+  teamId: string,
+  range: StatsRange = "all",
+): [string, string, StatsRange] {
+  return ["team-stats", teamId, range];
 }
 
 export const statsApi = {
@@ -69,7 +83,12 @@ export const statsApi = {
    * 空数据是统计功能的正常初始状态（用量从功能上线后才开始累积），
    * 由前端渲染空态，不作为错误处理。
    */
-  summary(teamId: string): Promise<TeamStatsResponse> {
-    return api.get<TeamStatsResponse>(`/teams/${teamId}/usage`);
+  summary(
+    teamId: string,
+    range: StatsRange = "all",
+  ): Promise<TeamStatsResponse> {
+    return api.get<TeamStatsResponse>(`/teams/${teamId}/usage`, {
+      query: { range },
+    });
   },
 };
