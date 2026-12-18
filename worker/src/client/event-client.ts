@@ -48,7 +48,7 @@ export interface EventSenderOptions {
   startSeq?: number;
   /** bootId 覆盖（F2 M1：默认模块级进程启动标识；测试传固定值隔离断言） */
   bootId?: string;
-  /** 失败重试次数（总尝试 = maxRetries + 1）；默认 3 */
+  /** 失败重试次数（总尝试 = maxRetries + 1）；默认 6（500/1/2/4/8/16s，约 31.5s，可跨 server 滚动重启窗口） */
   maxRetries?: number;
   /** 重试指数退避基数 ms；默认 500（序列 500ms/1s/2s） */
   retryBaseDelayMs?: number;
@@ -78,7 +78,7 @@ export class EventSender {
     this.serverUrl = options.serverUrl;
     this.workerId = options.workerId;
     this.workerToken = options.workerToken;
-    this.maxRetries = options.maxRetries ?? 3;
+    this.maxRetries = options.maxRetries ?? 6;
     this.retryBaseDelayMs = options.retryBaseDelayMs ?? 500;
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
     this.logger = options.logger;

@@ -54,6 +54,7 @@ describe('WorkersService', () => {
     };
     session: {
       updateMany: jest.Mock;
+      findMany: jest.Mock;
     };
     agent: {
       updateMany: jest.Mock;
@@ -150,6 +151,7 @@ describe('WorkersService', () => {
       },
       session: {
         updateMany: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
       },
       agent: {
         updateMany: jest.fn(),
@@ -715,6 +717,58 @@ describe('WorkersService', () => {
   });
 
   describe('heartbeat', () => {
+    it('心跳自愈：load=0 且 DB 有陈旧 running 会话 → 条件更新为 idle', async () => {
+      prisma.worker.findUnique.mockResolvedValue({ id: 'w_0000000001' });
+      prisma.worker.update.mockResolvedValue({});
+      prisma.session.findMany.mockResolvedValue([
+        { id: 's_stale_1' },
+        { id: 's_stale_2' },
+      ]);
+      prisma.session.updateMany.mockResolvedValue({ count: 2 });
+      const dto: HeartbeatWorkerDto = {
+        workerId: 'w_0000000001',
+        load: { instances: 0 },
+        health: 'ok',
+      };
+
+      await service.heartbeat('w_0000000001', dto);
+
+      expect(prisma.session.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            workerId: 'w_0000000001',
+            status: 'running',
+            busyState: { not: 'running' },
+            OR: expect.any(Array),
+          }),
+          select: { id: true },
+        }),
+      );
+      expect(prisma.session.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: { in: ['s_stale_1', 's_stale_2'] },
+          status: 'running',
+          busyState: { not: 'running' },
+        },
+        data: { status: 'idle' },
+      });
+    });
+
+    it('心跳自愈：worker 仍有活跃执行(load>0)时不收敛 running 会话', async () => {
+      prisma.worker.findUnique.mockResolvedValue({ id: 'w_0000000001' });
+      prisma.worker.update.mockResolvedValue({});
+      const dto: HeartbeatWorkerDto = {
+        workerId: 'w_0000000001',
+        load: { instances: 1 },
+        health: 'ok',
+      };
+
+      await service.heartbeat('w_0000000001', dto);
+
+      expect(prisma.session.findMany).not.toHaveBeenCalled();
+      expect(prisma.session.updateMany).not.toHaveBeenCalled();
+    });
+
     it('ok 心跳：更新 load + status=online + lastHeartbeatAt，返回 {workerId, status, lastHeartbeatAt}', async () => {
       prisma.worker.findUnique.mockResolvedValue({ id: 'w_0000000001' });
       prisma.worker.update.mockResolvedValue({});

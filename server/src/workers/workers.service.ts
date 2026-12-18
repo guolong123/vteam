@@ -28,6 +28,7 @@ import {
   runWithTenant,
 } from '../common/tenant/tenant-context';
 import { TENANT_WORKSPACE_ID } from '../common/tenant/tenant.constants';
+import { SESSION_STATUS } from '../common/constants/event.constants';
 import { McpServersService } from '../mcp-servers/mcp-servers.service';
 import { McpStatusEntryDto } from '../mcp-servers/dto/mcp-status.dto';
 import { HeartbeatWorkerDto } from './dto/heartbeat-worker.dto';
@@ -773,6 +774,15 @@ export class WorkersService implements OnModuleInit, OnModuleDestroy {
               : {}),
           },
         });
+        // 心跳自愈：worker 上报无任何活跃执行（load=0）时，若 DB 仍有归属该 worker 的
+        // running 会话，说明终态事件在 server 重启等窗口丢失；按 30s 静默门槛温和收敛
+        // 为 idle（等价补回丢失回传；不判死、不通知），避免聊天页永久显示「会话运行中」。
+        if (safeInstances === 0) {
+          await this.convergeStaleRunningSessionsForIdleWorker(
+            id,
+            lastHeartbeatAt,
+          );
+        }
         // 资源指标落库（worker 指标一期）：可选字段，宽松归一；失败只记 warn，
         // 绝不让一次 DB/脏数据抖动导致心跳失败、在线节点被误判离线。
         if (dto.metrics !== undefined) {
@@ -838,6 +848,64 @@ export class WorkersService implements OnModuleInit, OnModuleDestroy {
         };
       },
     );
+  }
+
+  /**
+   * 心跳自愈：worker 当前没有任何活跃执行（load.instances=0）时，编写该 worker 名下的
+   * 僵尸 running 会话 → idle。
+   *
+   * 为什么需要：`session.updated idle` / `task.completed` 是单向事件，server 滚动重启
+   * 窗口（或 worker 事件重试耗尽）会把它丢掉；worker 侧执行已结束且 load 已归零，
+   * 但 DB status 永远停在 running，前端「会话运行中」不消失，只能等 30min
+   * StaleSessionConverger。
+   *
+   * 安全边界：
+   * - 只在 worker 明确上报 load=0 时触发（真正有执行在跑时 load>=1，不误伤长工具等待）；
+   * - 只收敛 `lastActivityAt`（为空回退 updatedAt）早于 30s 的会话，避开刚派发的竞态；
+   * - 不碰 `busyState='running'`（轮次台账权威，交给 scanIdleSessions）；
+   * - 仅 update status→idle，不写 lastTurnOutcome、不判死、不发公告。
+   */
+  private async convergeStaleRunningSessionsForIdleWorker(
+    workerId: string,
+    now: Date,
+  ): Promise<void> {
+    const cutoff = new Date(now.getTime() - 30_000);
+    try {
+      const rows = await this.prisma.session.findMany({
+        where: {
+          workerId,
+          status: SESSION_STATUS.running,
+          busyState: { not: SESSION_STATUS.running },
+          OR: [
+            { lastActivityAt: { lt: cutoff } },
+            { lastActivityAt: null, updatedAt: { lt: cutoff } },
+          ],
+        },
+        select: { id: true },
+        take: 100,
+      });
+      if (!Array.isArray(rows) || rows.length === 0) return;
+      const ids = rows.map((r: { id: string }) => r.id);
+      const res = await this.prisma.session.updateMany({
+        where: {
+          id: { in: ids },
+          status: SESSION_STATUS.running,
+          busyState: { not: SESSION_STATUS.running },
+        },
+        data: { status: SESSION_STATUS.idle },
+      });
+      if (res && res.count > 0) {
+        this.logger.log(
+          `[workers] 心跳自愈：worker ${workerId} 无活跃执行(load=0)，收敛 ${res.count} 条僵尸 running 会话 → idle：${ids.join(', ')}`,
+        );
+      }
+    } catch (err) {
+      this.logger.warn(
+        `worker ${workerId} 心跳自愈收敛失败（不影响心跳）: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
   }
 
   /** 插件状态按完整快照对账；跨空间 id 忽略，可空字段显式清空。 */
