@@ -19,15 +19,28 @@
  * （用户实测现象：成员明明在干活、头像却没有状态）。
  */
 
-/** 状态点的三种视觉态。 */
-export type MemberPresenceTone = "running" | "done" | "idle";
+/** 状态点的四种视觉态（running=黄 / background=蓝 / done=绿 / idle=无点）。 */
+export type MemberPresenceTone = "running" | "background" | "done" | "idle";
+
+/** 后台 shell 任务（与 server Session.backgroundTasks 同形；只含运行中项）。 */
+export interface MemberBackgroundTask {
+  id: string;
+  command?: string;
+  status?: string;
+  pid?: number;
+  startedAt?: string | null;
+}
 
 export interface MemberPresence {
   tone: MemberPresenceTone;
   /** 是否正在执行（黄点）。 */
   running: boolean;
+  /** 是否有后台任务在运行（蓝点；本轮已结束但后台 shell 仍在跑）。 */
+  background: boolean;
   /** 是否有新输出且已空闲（绿点）。 */
   done: boolean;
+  /** 当前运行中的后台任务列表（无则空数组）。 */
+  backgroundTasks: MemberBackgroundTask[];
   /** hover 文案（说明当前状态）。 */
   label: string;
 }
@@ -49,6 +62,7 @@ export interface SeatSessionStatus {
   busySince?: string | null;
   lastTurnOutcome?: string | null;
   lastActivityAt?: string | null;
+  backgroundTasks?: MemberBackgroundTask[] | null;
 }
 
 /** 成员库维度的会话状态（结构对齐 `MemberDto.session`）。 */
@@ -119,7 +133,37 @@ export function resolveMemberPresence(
   const running = seatBusy || memberBusy || seatStatusRunning;
 
   if (running) {
-    return { tone: "running", running: true, done: false, label: runningLabel };
+    return {
+      tone: "running",
+      running: true,
+      background: false,
+      done: false,
+      backgroundTasks: [],
+      label: runningLabel,
+    };
+  }
+
+  // 蓝点（后台任务）：本轮已经结束（status=idle），但 opencode 后台 shell 仍在运行。
+  // 不显示的话界面看起来就像「已经停止」，用户无法区分「跑完」与「后台仍在执行」。
+  const backgroundTasks = (seatStatus?.backgroundTasks ?? []).filter(
+    (task) =>
+      task &&
+      typeof task.id === "string" &&
+      task.id.length > 0 &&
+      (task.status === undefined || task.status === "running"),
+  );
+  if (backgroundTasks.length > 0) {
+    return {
+      tone: "background",
+      running: false,
+      background: true,
+      done: false,
+      backgroundTasks,
+      label:
+        backgroundTasks.length > 1
+          ? `后台任务运行中（${backgroundTasks.length}）`
+          : "后台任务运行中",
+    };
   }
 
   // 绿点：不在执行、最近一轮有产出、且活动时间还在新鲜窗口内。
@@ -132,18 +176,28 @@ export function resolveMemberPresence(
       return {
         tone: "done",
         running: false,
+        background: false,
         done: true,
+        backgroundTasks: [],
         label: "有新消息输出",
       };
     }
   }
 
-  return { tone: "idle", running: false, done: false, label: "空闲" };
+  return {
+    tone: "idle",
+    running: false,
+    background: false,
+    done: false,
+    backgroundTasks: [],
+    label: "空闲",
+  };
 }
 
-/** 状态点配色（与 chat 页既有忙碌橙 #F59E0B / 完成绿 #10B981 同族）。 */
+/** 状态点配色（running 忙碌橙 / background 后台蓝 / done 完成绿）。 */
 export const PRESENCE_COLOR: Record<MemberPresenceTone, string> = {
   running: "#F59E0B",
+  background: "#3B82F6",
   done: "#10B981",
   idle: "transparent",
 };

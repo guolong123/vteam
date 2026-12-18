@@ -563,6 +563,12 @@ function ChatPageContent() {
     () => (team?.members ?? []).filter((seat) => seatPresenceById[seat.id]?.running),
     [team?.members, seatPresenceById],
   );
+  /** 本轮已结束、但后台 shell 仍在运行的席位（与头像蓝点/底部状态同源）。 */
+  const backgroundSeats = useMemo(
+    () =>
+      (team?.members ?? []).filter((seat) => seatPresenceById[seat.id]?.background),
+    [team?.members, seatPresenceById],
+  );
   /** 传给 TeamSessionView 底部状态行的同源运行席位（label 与顶部 chip 同口径）。 */
   const sharedRunningSeats = useMemo(
     () =>
@@ -572,6 +578,22 @@ function ChatPageContent() {
         label: memberChipLabel(seat),
       })),
     [busySeats],
+  );
+  /** 传给 TeamSessionView 底部状态行的同源后台任务席位。 */
+  const sharedBackgroundSeats = useMemo(
+    () =>
+      backgroundSeats.map((seat) => {
+        const presence = seatPresenceById[seat.id];
+        const tasks = presence?.backgroundTasks ?? [];
+        return {
+          teamMemberId: seat.id,
+          agentId: seat.agentId,
+          label: memberChipLabel(seat),
+          count: tasks.length,
+          command: tasks[0]?.command,
+        };
+      }),
+    [backgroundSeats, seatPresenceById],
   );
   /** DM 已发消息但还没等到对方回复：给用户「进行中」反馈（超 2 分钟不再显示）。 */
   const lastDmMessage = active?.lastMessage ?? null;
@@ -976,7 +998,73 @@ function ChatPageContent() {
                   {busySeats.length} 执行中
                 </span>
               )}
+              {compactHeight && backgroundSeats.length > 0 && (
+                <span
+                  data-testid="group-background-banner"
+                  title={backgroundSeats
+                    .map((s) => {
+                      const p = seatPresenceById[s.id];
+                      return `${memberChipLabel(s)} ${p?.label ?? "后台任务运行中"}`;
+                    })
+                    .join("；")}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                    flexShrink: 0,
+                    padding: "1px 7px",
+                    borderRadius: radius.pill,
+                    backgroundColor: "#EFF6FF",
+                    border: "1px solid #BFDBFE",
+                    fontSize: 12,
+                    color: "#1D4ED8",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  <span style={{ color: "#3B82F6" }}>●</span>
+                  后台任务 {backgroundSeats.reduce((n, s) => n + (seatPresenceById[s.id]?.backgroundTasks.length ?? 0), 0)}
+                </span>
+              )}
             </header>
+
+            {!compactHeight && backgroundSeats.length > 0 && (
+              <div
+                data-testid="group-background-banner"
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  padding: `${space.xs + 2}px ${space.lg}px`,
+                  backgroundColor: "#EFF6FF",
+                  borderBottom: "1px solid #BFDBFE",
+                  fontSize: fontSize.xs,
+                  color: "#1D4ED8",
+                  minWidth: 0,
+                }}
+              >
+                <span>◐</span>
+                <span
+                  style={{
+                    fontWeight: 600,
+                    minWidth: 0,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {backgroundSeats
+                    .map((s) => {
+                      const p = seatPresenceById[s.id];
+                      const cmd = p?.backgroundTasks?.[0]?.command;
+                      return `${memberChipLabel(s)} ${p?.label ?? "后台任务运行中"}${cmd ? `：${cmd}` : ""}`;
+                    })
+                    .join("；")}
+                </span>
+                <span style={{ color: "#2563EB", flexShrink: 0 }}>
+                  本轮已结束，后台仍在执行
+                </span>
+              </div>
+            )}
 
             {!compactHeight && busySeats.length > 0 && (
               <div
@@ -1026,6 +1114,7 @@ function ChatPageContent() {
                 organizeMode={organizing}
                 onOrganizeModeChange={setOrganizing}
                 sharedRunningSeats={sharedRunningSeats}
+                sharedBackgroundSeats={sharedBackgroundSeats}
               />
             </div>
           </div>
@@ -2143,7 +2232,9 @@ function GroupMemberSwitcher({
                     boxShadow:
                       presence.tone === "running"
                         ? `0 0 0 2px ${PRESENCE_COLOR.running}44`
-                        : undefined,
+                        : presence.tone === "background"
+                          ? `0 0 0 2px ${PRESENCE_COLOR.background}44`
+                          : undefined,
                   }}
                 />
               )}
@@ -2959,6 +3050,42 @@ function GroupMemberContextPanel({
           </span>
         )}
       </div>
+
+      {presence.backgroundTasks.length > 0 && (
+        <div
+          data-testid="group-member-context-background-tasks"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+            padding: `${space.sm}px ${space.md}px`,
+            borderRadius: radius.md,
+            backgroundColor: "#EFF6FF",
+            border: "1px solid #BFDBFE",
+            fontSize: fontSize.xs,
+            color: "#1D4ED8",
+            minWidth: 0,
+          }}
+        >
+          {presence.backgroundTasks.map((task) => (
+            <div key={task.id} style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 600 }}>后台任务 · {task.id}</div>
+              {task.command ? (
+                <div
+                  style={{
+                    fontFamily: "monospace",
+                    fontSize: 11,
+                    color: "#1E40AF",
+                    wordBreak: "break-all",
+                  }}
+                >
+                  {task.command}
+                </div>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* 席位/身份信息 */}
       <div style={{ display: "flex", flexDirection: "column" }}>

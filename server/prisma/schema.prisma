@@ -562,6 +562,9 @@ model Session {
   busySince        DateTime?     @map("busy_since")
   /// 最近一轮结果：ok / error / timeout / cancelled
   lastTurnOutcome   String?   @map("last_turn_outcome") @db.VarChar(16)
+  /// 后台 shell 任务列表（JSON 数组 {id,command,status,pid?,startedAt?}）；只存运行中项，
+  /// 由 worker 后台任务跟踪器 started/ended 事件维护，供「后台任务运行中」状态展示。
+  backgroundTasks   Json?     @map("background_tasks")
   /// 最近一次上下文压缩（长期不活跃 → 发消息前主动压缩）的时刻与规模，
   /// 仅由 worker compact 回流置位；纯可观测字段，不参与空闲判死与调度。
   compactedAt        DateTime? @map("compacted_at")

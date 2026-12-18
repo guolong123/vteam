@@ -302,6 +302,8 @@ export function TeamSessionView({
   hideInlineStatus = false,
   /** 同源运行席位（/chat 父级按 seatPresenceById 派生）：传入后底部状态行与其同源。 */
   sharedRunningSeats,
+  /** 同源后台任务席位（/chat 父级按 seatPresenceById 派生，仅 background 态）。 */
+  sharedBackgroundSeats,
   /** 外部用户目录 id→最新姓名：外部渠道消息的 senderId 只是入站时展示名快照，
    *  改名后应显示目录里的最新姓名（群聊身份行）。缺省时退回 senderId。 */
   externalUserNameById = {},
@@ -320,6 +322,14 @@ export function TeamSessionView({
     teamMemberId: string;
     agentId: string;
     label: string;
+  }>;
+  /** 同源后台任务席位（本轮已结束但后台 shell 仍在跑）。 */
+  sharedBackgroundSeats?: Array<{
+    teamMemberId: string;
+    agentId: string;
+    label: string;
+    count: number;
+    command?: string;
   }>;
   externalUserNameById?: Record<string, string>;
   organizeMode?: boolean;
@@ -1223,28 +1233,37 @@ export function TeamSessionView({
    * - 未传 sharedRunningSeats 的旧入口（如 /teams/:id/session）保持原 sessionByAgent 回退。
    */
   const sharedStatus = useMemo(() => {
-    if (sharedRunningSeats === undefined) return null;
-    const running = sharedRunningSeats[0];
-    if (!running) return { loadingLabel: null as string | null, sessionLabel: null as string | null };
-    let phase: string | undefined;
-    for (const key of [running.teamMemberId, running.agentId]) {
-      if (key && key in loadingByAgent) {
-        phase = loadingByAgent[key];
-        break;
+    if (sharedRunningSeats === undefined && sharedBackgroundSeats === undefined) return null;
+    const running = sharedRunningSeats?.[0];
+    if (running) {
+      let phase: string | undefined;
+      for (const key of [running.teamMemberId, running.agentId]) {
+        if (key && key in loadingByAgent) {
+          phase = loadingByAgent[key];
+          break;
+        }
       }
+      if (phase) {
+        return {
+          loadingLabel: `${running.label} ${phase === "operating" ? "操作中" : "思考中"}`,
+          sessionLabel: null as string | null,
+        };
+      }
+      return { loadingLabel: null as string | null, sessionLabel: `${running.label} 会话运行中` };
     }
-    if (phase) {
+    const bg = sharedBackgroundSeats?.[0];
+    if (bg) {
       return {
-        loadingLabel: `${running.label} ${phase === "operating" ? "操作中" : "思考中"}`,
-        sessionLabel: null as string | null,
+        loadingLabel: null as string | null,
+        sessionLabel: `${bg.label} 后台任务运行中${bg.count > 1 ? `（${bg.count}）` : ""}`,
       };
     }
-    return { loadingLabel: null as string | null, sessionLabel: `${running.label} 会话运行中` };
-  }, [sharedRunningSeats, loadingByAgent]);
-  const effectiveLoadingLabel =
-    sharedRunningSeats !== undefined ? (sharedStatus?.loadingLabel ?? null) : loadingLabel;
-  const effectiveSessionLabel =
-    sharedRunningSeats !== undefined ? (sharedStatus?.sessionLabel ?? null) : sessionLabel;
+    return { loadingLabel: null as string | null, sessionLabel: null as string | null };
+  }, [sharedRunningSeats, sharedBackgroundSeats, loadingByAgent]);
+  const useSharedStatus =
+    sharedRunningSeats !== undefined || sharedBackgroundSeats !== undefined;
+  const effectiveLoadingLabel = useSharedStatus ? (sharedStatus?.loadingLabel ?? null) : loadingLabel;
+  const effectiveSessionLabel = useSharedStatus ? (sharedStatus?.sessionLabel ?? null) : sessionLabel;
 
   /* ---------- 会话状态初始快照 ---------- */
   const sessionSeedRef = useRef(false);
@@ -1650,10 +1669,18 @@ export function TeamSessionView({
     },
     onSessionUpdated: (payload: SessionUpdatedEvent) => {
       if (!payload.sessionId) return;
+      // 后台 shell 任务状态变化：立即重取团队状态（头像蓝点/顶部横幅/底部状态同源），
+      // 不依赖 5s 轮询；即使当前 sessionId→agent 映射尚未建立也要刷新。
+      if (payload.backgroundTasks !== undefined) {
+        void queryClient.invalidateQueries({ queryKey: ["team", teamId] });
+      }
       const agentId = agentIdBySessionRef.current[payload.sessionId];
       if (!agentId) return;
       const key = instanceIdBySessionRef.current[payload.sessionId] ?? agentId;
-      setSessionByAgent((prev) => ({ ...prev, [key]: payload.status }));
+      const nextStatus = payload.status;
+      if (typeof nextStatus === "string" && nextStatus.length > 0) {
+        setSessionByAgent((prev) => ({ ...prev, [key]: nextStatus }));
+      }
       if (
         payload.status === "idle" ||
         payload.status === "frozen" ||

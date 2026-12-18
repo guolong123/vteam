@@ -57,6 +57,7 @@ import {
   resolveV2SessionId,
 } from '../driver/v2-event-map';
 import type { V2EventFrame } from '../driver/v2-event-map';
+import { BackgroundShellTracker } from './background-shell-tracker';
 import { isServeFatalLine } from '../runtime/serve-log';
 import { ResourceInjector } from '../resources/injector';
 import {
@@ -777,6 +778,8 @@ export class ExecServer {
    * 否则回退常规执行（保证消息一定有事件与落库）。
    */
   private readonly activeExecutions = new Map<string, number>();
+  /** 后台 shell 任务跟踪器（进程级持久事件流，跟踪轮次结束后的后台任务开始/结束）。 */
+  private readonly backgroundShells: BackgroundShellTracker;
   private server: http.Server | null = null;
 
   constructor(options: ExecServerOptions) {
@@ -798,6 +801,20 @@ export class ExecServer {
     this.restartServe = options.restartServe;
     this.reloadServe = options.reloadServe;
     this.logger = options.logger ?? console;
+    this.backgroundShells = new BackgroundShellTracker({
+      sender: this.sender,
+      logger: this.logger,
+      getStreamConfig: () => {
+        const baseUrl = typeof this.driver.baseUrl === 'string' ? this.driver.baseUrl : '';
+        if (!baseUrl) return null;
+        const serverPassword = this.driver.authPassword || undefined;
+        return { baseUrl, serverPassword };
+      },
+      listActiveShells:
+        typeof this.driver.listSessionShells === 'function'
+          ? (sessionID) => this.driver.listSessionShells!(sessionID)
+          : undefined,
+    });
     this.standalone = options.standalone ?? false;
     this.localConfig =
       this.standalone && options.resourceInjector
@@ -2478,6 +2495,8 @@ export class ExecServer {
         // task.completed 会用 resolveUsageModelKey 覆盖为零配置环境的 serve 实际模型。
         model: usageModelKey(payload.model),
       };
+      // 后台 shell 跟踪器记住本轮上下文（后台 shell 完成事件可能在轮次结束后到达）。
+      this.backgroundShells.registerSessionContext(opencodeSessionId, ctx);
       await this.sender.send(WORKER_EVENT_TYPES.SESSION_UPDATED, {
         ...ctx,
         status: 'running',
@@ -3405,6 +3424,14 @@ export class ExecServer {
     const frameSession = resolveV2SessionId(frame);
     if (frameSession === '' || frameSession !== sessionID) {
       return;
+    }
+    // 后台 shell 开始/结束：交给进程级跟踪器统一处理（含启动持久事件流；
+    // 轮次结束后由持久流继续收 ended，不随本轮 SSE 关闭而丢失）。
+    if (
+      frame.type === 'session.shell.started' ||
+      frame.type === 'session.shell.ended'
+    ) {
+      this.backgroundShells.handleFrame(frame);
     }
     // ② 本轮归属：move/建会话等基础设施执行的终态不得结束本轮（见 V2RunEventScope）
     const scope = runScope.observe(frame);

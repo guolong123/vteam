@@ -580,6 +580,16 @@ export class WorkerEventIngress {
             );
           })
           .then(() => true);
+      case 'session.background_task':
+        // 后台 shell 任务开始/结束：维护 Session.backgroundTasks + SSE 广播，供前端显示
+        // 「后台任务运行中」状态；best-effort 不阻断主事件链。
+        return this.handleSessionBackgroundTask(dto)
+          .catch((err: unknown) => {
+            this.logger.error(
+              `[ingress] session.background_task 处理失败: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          })
+          .then(() => true);
       case 'audit.log':
         // worker 侧模型错误审计（仅记录不中止）：落 audit_logs，best-effort 不阻断。
         return this.handleAuditLog(dto)
@@ -689,6 +699,208 @@ export class WorkerEventIngress {
         status: mapped,
       });
     }
+  }
+
+  /**
+   * session.background_task：后台 shell 任务开始/结束。
+   *
+   * 维护 `sessions.background_tasks` JSON 列表（仅存运行中项，按 shell id 幂等增删），
+   * 并通过 `session.updated` SSE 广播最新列表（含 teamId/taskId 归属，便于前端按团队域过滤）。
+   * best-effort：落库/广播失败只记 warn，不影响主回复链路。
+   */
+  private async handleSessionBackgroundTask(
+    dto: WorkerEventDto,
+  ): Promise<void> {
+    const raw = dto.payload as {
+      sessionId?: unknown;
+      taskId?: unknown;
+      agentId?: unknown;
+      action?: unknown;
+      shell?: unknown;
+    };
+    const action =
+      raw.action === 'started'
+        ? 'started'
+        : raw.action === 'ended'
+          ? 'ended'
+          : '';
+    const shellRaw =
+      raw.shell !== null &&
+      typeof raw.shell === 'object' &&
+      !Array.isArray(raw.shell)
+        ? (raw.shell as Record<string, unknown>)
+        : null;
+    const shellId = shellRaw ? this.str(shellRaw.id) : '';
+    if (!action || !shellId) {
+      this.logger.warn(
+        `[ingress] session.background_task 非法 payload（action=${String(raw.action)} shellId=${shellId || '-'}），忽略`,
+      );
+      return;
+    }
+    const platformSessionId = await this.resolvePlatformSessionId(
+      this.str(raw.sessionId),
+      dto.workerId,
+      this.str(raw.taskId),
+      this.str(raw.agentId),
+    );
+    if (!platformSessionId) {
+      this.logger.warn(
+        `[ingress] session.background_task 无法解析平台会话（session=${this.str(raw.sessionId) || '-'} worker=${dto.workerId}），忽略`,
+      );
+      return;
+    }
+    let row: {
+      id: string;
+      status: string | null;
+      teamId: string | null;
+      taskId: string | null;
+      backgroundTasks: unknown;
+    } | null = null;
+    try {
+      row = (await this.prisma.session.findUnique({
+        where: { id: platformSessionId },
+        select: {
+          id: true,
+          status: true,
+          teamId: true,
+          taskId: true,
+          backgroundTasks: true,
+        },
+      })) as typeof row;
+    } catch (err) {
+      this.logger.warn(
+        `[ingress] session.background_task 读会话失败 session=${platformSessionId}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+      return;
+    }
+    if (!row) return;
+    const current = this.normalizeBackgroundTasks(row.backgroundTasks);
+    let next = current;
+    if (action === 'started') {
+      const status = (shellRaw && this.str(shellRaw.status)) || 'running';
+      if (status === 'running') {
+        const item = this.normalizeBackgroundTaskItem(
+          shellRaw,
+          shellId,
+          status,
+        );
+        const idx = current.findIndex((t) => t.id === shellId);
+        next =
+          idx >= 0
+            ? current.map((t, i) => (i === idx ? item : t))
+            : [...current, item];
+      } else {
+        next = current.filter((t) => t.id !== shellId);
+      }
+    } else {
+      next = current.filter((t) => t.id !== shellId);
+    }
+    if (JSON.stringify(next) === JSON.stringify(current)) {
+      return;
+    }
+    try {
+      await this.prisma.session.update({
+        where: { id: platformSessionId },
+        data: {
+          backgroundTasks: next as unknown as Prisma.InputJsonValue,
+        },
+      });
+    } catch (err) {
+      this.logger.warn(
+        `[ingress] session.background_task 落库失败 session=${platformSessionId}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
+    const teamId =
+      typeof row.teamId === 'string' && row.teamId ? row.teamId : null;
+    const rawTaskId = this.str(raw.taskId);
+    const taskId =
+      (typeof row.taskId === 'string' && row.taskId ? row.taskId : null) ??
+      (rawTaskId && rawTaskId.startsWith('team:') ? rawTaskId : null);
+    const scope: RealtimeScope = teamId
+      ? { type: 'team', id: teamId }
+      : taskId
+        ? { type: 'task', id: taskId }
+        : { type: 'global' };
+    await this.realtime.emit(
+      EVENT_TYPES.SESSION_UPDATED,
+      {
+        sessionId: platformSessionId,
+        status: typeof row.status === 'string' ? row.status : null,
+        workerId: dto.workerId,
+        backgroundTasks: next,
+        ...(teamId ? { teamId } : {}),
+        ...(taskId ? { taskId } : {}),
+      },
+      scope,
+    );
+  }
+
+  /** 归一 Session.backgroundTasks JSON（容错：非数组/脏项忽略）。 */
+  private normalizeBackgroundTasks(raw: unknown): Array<{
+    id: string;
+    command: string;
+    status: string;
+    pid?: number;
+    startedAt?: string;
+  }> {
+    if (!Array.isArray(raw)) return [];
+    const out: Array<{
+      id: string;
+      command: string;
+      status: string;
+      pid?: number;
+      startedAt?: string;
+    }> = [];
+    for (const item of raw) {
+      if (item === null || typeof item !== 'object' || Array.isArray(item))
+        continue;
+      const rec = item as Record<string, unknown>;
+      const id = this.str(rec.id);
+      if (!id) continue;
+      out.push(
+        this.normalizeBackgroundTaskItem(
+          rec,
+          id,
+          this.str(rec.status) || 'running',
+        ),
+      );
+      if (out.length >= 50) break;
+    }
+    return out;
+  }
+
+  private normalizeBackgroundTaskItem(
+    rec: Record<string, unknown>,
+    id: string,
+    status: string,
+  ): {
+    id: string;
+    command: string;
+    status: string;
+    pid?: number;
+    startedAt?: string;
+  } {
+    const command = this.str(rec.command).slice(0, 500);
+    const item: {
+      id: string;
+      command: string;
+      status: string;
+      pid?: number;
+      startedAt?: string;
+    } = {
+      id,
+      command,
+      status,
+    };
+    if (typeof rec.pid === 'number' && Number.isFinite(rec.pid))
+      item.pid = rec.pid;
+    const startedAt = this.str(rec.startedAt);
+    if (startedAt) item.startedAt = startedAt;
+    return item;
   }
 
   /**

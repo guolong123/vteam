@@ -2148,6 +2148,51 @@ describe('TeamsService', () => {
         );
       });
 
+      it('后台 shell 任务：idle 会话透出 backgroundTasks（前端显示后台任务运行中）', async () => {
+        prisma.team.findUnique.mockResolvedValue(
+          teamRow({ members: [teamMemberRow()] }),
+        );
+        mockSessionFindManyByQuery(
+          [],
+          [
+            {
+              teamMemberId: 'tmm_0000000001',
+              busyState: 'idle',
+              status: 'idle',
+              busySince: null,
+              lastTurnOutcome: 'ok',
+              lastActivityAt: new Date('2026-12-18T04:40:00Z'),
+              updatedAt: new Date('2026-12-18T04:40:00Z'),
+              backgroundTasks: [
+                {
+                  id: 'sh_1',
+                  command: 'bash install-all.sh',
+                  status: 'running',
+                  pid: 809691,
+                  startedAt: '2026-12-18T04:40:00.000Z',
+                },
+                { id: 'sh_old', command: 'old', status: 'exited' },
+              ],
+            },
+          ],
+        );
+
+        const result: any = await service.findOne('tm_0000000001');
+
+        expect(result.members[0].sessionStatus).toMatchObject({
+          busyState: 'idle',
+          backgroundTasks: [
+            {
+              id: 'sh_1',
+              command: 'bash install-all.sh',
+              status: 'running',
+              pid: 809691,
+              startedAt: '2026-12-18T04:40:00.000Z',
+            },
+          ],
+        });
+      });
+
       it('无会话 → sessionStatus=null（字段恒存在，不省略）', async () => {
         prisma.team.findUnique.mockResolvedValue(
           teamRow({ members: [teamMemberRow()] }),

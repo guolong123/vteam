@@ -123,6 +123,10 @@ interface V2Message {
   cost?: number;
   tokens?: V2Tokens;
   error?: unknown;
+  /** type='shell' 的 Session.Message.Shell 字段（v2 后台 shell 状态载体）。 */
+  shellID?: string;
+  command?: string;
+  status?: string;
 }
 
 /** v2 wire：assistant 消息的 `content[]` 项。 */
@@ -748,6 +752,44 @@ export class V2Driver implements OpenCodeDriver {
     sessionID: string,
     options: DriverMessageQuery = {},
   ): Promise<DriverMessage[]> {
+    const collected = await this.fetchAllRawMessages(sessionID, options);
+    const mapped: DriverMessage[] = [];
+    for (const raw of collected) {
+      const message = this.mapMessage(sessionID, raw);
+      if (message) {
+        mapped.push(message);
+      }
+    }
+    return mapped;
+  }
+
+  /**
+   * 拉取会话历史中的所有 `type='shell'` 消息（后台 shell 的权威状态）。
+   * 只用于后台任务跟踪器的断线重连重同步，不进入普通消息映射。
+   */
+  async listSessionShells(
+    sessionID: string,
+  ): Promise<Array<{ id: string; status: string; command?: string }>> {
+    const collected = await this.fetchAllRawMessages(sessionID, { order: 'asc' });
+    const out: Array<{ id: string; status: string; command?: string }> = [];
+    for (const raw of collected) {
+      if (raw.type !== 'shell') continue;
+      const id = typeof raw.shellID === 'string' ? raw.shellID : '';
+      if (id === '') continue;
+      out.push({
+        id,
+        status: typeof raw.status === 'string' ? raw.status : 'running',
+        ...(typeof raw.command === 'string' ? { command: raw.command } : {}),
+      });
+    }
+    return out;
+  }
+
+  /** 按游标翻页拉取会话原始消息（getMessages 与 listSessionShells 共用）。 */
+  private async fetchAllRawMessages(
+    sessionID: string,
+    options: DriverMessageQuery = {},
+  ): Promise<V2Message[]> {
     const order = options.order ?? 'asc';
     const limit = typeof options.limit === 'number' && options.limit > 0 ? options.limit : undefined;
     const pageSize = limit === undefined ? MESSAGE_PAGE_SIZE : Math.min(limit, MESSAGE_PAGE_SIZE);
@@ -779,14 +821,7 @@ export class V2Driver implements OpenCodeDriver {
       }
       cursor = next;
     }
-    const mapped: DriverMessage[] = [];
-    for (const raw of collected) {
-      const message = this.mapMessage(sessionID, raw);
-      if (message) {
-        mapped.push(message);
-      }
-    }
-    return mapped;
+    return collected;
   }
 
   /**

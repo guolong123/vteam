@@ -583,6 +583,9 @@ export class WorkersService implements OnModuleInit, OnModuleDestroy {
         create: { id: dto.workerId, ...data },
         update: data,
       });
+      // worker 进程重启会让 serve 子进程一起重置，旧的后台 shell 已不存活；
+      // 清掉该 worker 会话上残留的 backgroundTasks，避免成员长期显示「后台任务运行中」。
+      await this.clearWorkerBackgroundTasks([worker.id]);
       // C3（P2-1 集成验收）：worker 上报 capabilities.models 合并入库——拆解
       // providerID/modelID upsert 目录 + upsert availability。降级（未上报
       // undefined）→ sync 返回 0 不触碰；失败不阻断注册（warn 可观测）。
@@ -1325,6 +1328,7 @@ export class WorkersService implements OnModuleInit, OnModuleDestroy {
     for (const worker of stale) {
       this.workerMcpStatus.delete(worker.id);
     }
+    await this.clearWorkerBackgroundTasks(stale.map((w) => w.id));
     if (result.count > 0) {
       runtimeMetrics.incCounter(
         'vteam_worker_offline_total',
@@ -1337,6 +1341,23 @@ export class WorkersService implements OnModuleInit, OnModuleDestroy {
       );
     }
     return result.count;
+  }
+
+  /** best-effort 清空指定 worker 会话上的后台 shell 状态（worker 重启/离线时已不存在）。 */
+  private async clearWorkerBackgroundTasks(workerIds: string[]): Promise<void> {
+    if (workerIds.length === 0) return;
+    try {
+      await this.prisma.session.updateMany({
+        where: { workerId: { in: workerIds } },
+        data: { backgroundTasks: [] },
+      });
+    } catch (err) {
+      this.logger.warn(
+        `[workers] 清理后台任务状态失败（workers=${workerIds.join(',')}）: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
   }
 
   /**

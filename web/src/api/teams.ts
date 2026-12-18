@@ -45,6 +45,14 @@ export interface TeamMemberDto {
     lastTurnOutcome: string | null;
     /** 最近活动时间（ISO）；空闲态下用于判断「刚出的输出」是否还新鲜。 */
     lastActivityAt?: string | null;
+    /** 后台 shell 任务（仅运行中项；供「后台任务运行中」状态展示）。 */
+    backgroundTasks?: Array<{
+      id: string;
+      command: string;
+      status: string;
+      pid?: number;
+      startedAt?: string;
+    }> | null;
   } | null;
   /** 成员会话当前实际绑定的 worker id（null = 尚无会话 / 未绑定任何节点）。
    *  与 preferredWorkerId 可能不一致：服务端在下一次派发时才把会话迁到首选节点，

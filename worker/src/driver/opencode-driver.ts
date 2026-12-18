@@ -430,6 +430,14 @@ export interface OpenCodeDriver {
    */
   getMessages(sessionID: string, options?: DriverMessageQuery): Promise<DriverMessage[]>;
 
+  /**
+   * 列出会话历史中的 shell 消息状态（用于后台任务断线重连后的状态重同步）。
+   * 可选：不支持该能力的驱动缺省 = 无后台 shell 重同步；opencode v2 驱动实现。
+   */
+  listSessionShells?(sessionID: string): Promise<
+    Array<{ id: string; status: string; command?: string }>
+  >;
+
   /** 列出该会话待答复的问题（无则空数组，非错误）。 */
   listQuestions(sessionID: string): Promise<DriverQuestionRequest[]>;
 

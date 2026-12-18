@@ -32,6 +32,46 @@ import { isMemberSessionScope } from '../workers/session-scope';
 import { tenantUniqueWhere } from '../common/tenant/tenant-unique';
 import { isPlatformAdminByUserId } from '../users/admin-permission';
 
+/** 归一 Session.backgroundTasks JSON（供团队 DTO 的 sessionStatus 投影）。 */
+function parseBackgroundTasks(raw: unknown): Array<{
+  id: string;
+  command: string;
+  status: string;
+  pid?: number;
+  startedAt?: string;
+}> {
+  if (!Array.isArray(raw)) return [];
+  const out: Array<{
+    id: string;
+    command: string;
+    status: string;
+    pid?: number;
+    startedAt?: string;
+  }> = [];
+  for (const item of raw) {
+    if (item === null || typeof item !== 'object' || Array.isArray(item))
+      continue;
+    const rec = item as Record<string, unknown>;
+    const id = typeof rec.id === 'string' ? rec.id : '';
+    if (!id) continue;
+    const status =
+      typeof rec.status === 'string' && rec.status ? rec.status : 'running';
+    if (status !== 'running') continue;
+    const task: (typeof out)[number] = {
+      id,
+      command: typeof rec.command === 'string' ? rec.command : '',
+      status,
+    };
+    if (typeof rec.pid === 'number' && Number.isFinite(rec.pid))
+      task.pid = rec.pid;
+    if (typeof rec.startedAt === 'string' && rec.startedAt)
+      task.startedAt = rec.startedAt;
+    out.push(task);
+    if (out.length >= 50) break;
+  }
+  return out;
+}
+
 const ID_PREFIX = {
   team: 'tm',
   teamMember: 'tmm',
@@ -2055,6 +2095,13 @@ export class TeamsService implements OnModuleInit {
         lastTurnOutcome: string | null;
         lastActivityAt: Date | null;
         updatedAt: Date;
+        backgroundTasks: Array<{
+          id: string;
+          command: string;
+          status: string;
+          pid?: number;
+          startedAt?: string;
+        }>;
       }
     >
   > {
@@ -2067,6 +2114,13 @@ export class TeamsService implements OnModuleInit {
         lastTurnOutcome: string | null;
         lastActivityAt: Date | null;
         updatedAt: Date;
+        backgroundTasks: Array<{
+          id: string;
+          command: string;
+          status: string;
+          pid?: number;
+          startedAt?: string;
+        }>;
       }
     >();
     const ids = (teamIds ?? []).filter(
@@ -2089,6 +2143,7 @@ export class TeamsService implements OnModuleInit {
         lastTurnOutcome: true,
         lastActivityAt: true,
         updatedAt: true,
+        backgroundTasks: true,
       },
       orderBy: { updatedAt: 'desc' },
     })) as
@@ -2100,6 +2155,7 @@ export class TeamsService implements OnModuleInit {
           lastTurnOutcome: string | null;
           lastActivityAt: Date | null;
           updatedAt: Date;
+          backgroundTasks?: unknown;
         }[]
       | null;
     for (const r of rows ?? []) {
@@ -2108,11 +2164,18 @@ export class TeamsService implements OnModuleInit {
       // 否则会产出 { busyState: undefined } 的假状态，前端当成「有会话但状态未知」。
       if (typeof r.busyState !== 'string') continue;
       const prev = map.get(r.teamMemberId);
+      const backgroundTasks = parseBackgroundTasks(r.backgroundTasks);
       const isRunning = r.busyState === 'running' || r.status === 'running';
-      const prevRunning =
-        !!prev && (prev.busyState === 'running' || prev.status === 'running');
-      // running 优先（一个席位可能既有团队级会话又有任务级会话）
-      if (!prev || (!prevRunning && isRunning)) {
+      const rank = (running: boolean, bgCount: number): number =>
+        running ? 2 : bgCount > 0 ? 1 : 0;
+      const prevRank = prev
+        ? rank(
+            prev.busyState === 'running' || prev.status === 'running',
+            prev.backgroundTasks.length,
+          )
+        : -1;
+      // 优先级：running > 有后台任务 > 其他（一个席位可能既有团队级会话又有任务级会话）
+      if (!prev || rank(isRunning, backgroundTasks.length) > prevRank) {
         map.set(r.teamMemberId, {
           busyState: r.busyState,
           status: typeof r.status === 'string' ? r.status : '',
@@ -2120,6 +2183,7 @@ export class TeamsService implements OnModuleInit {
           lastTurnOutcome: r.lastTurnOutcome ?? null,
           lastActivityAt: r.lastActivityAt ?? null,
           updatedAt: r.updatedAt,
+          backgroundTasks,
         });
       }
     }
@@ -2140,6 +2204,13 @@ export class TeamsService implements OnModuleInit {
         lastTurnOutcome: string | null;
         lastActivityAt: Date | null;
         updatedAt: Date;
+        backgroundTasks?: Array<{
+          id: string;
+          command: string;
+          status: string;
+          pid?: number;
+          startedAt?: string;
+        }>;
       }
     >,
   ) {
@@ -2191,6 +2262,8 @@ export class TeamsService implements OnModuleInit {
           lastActivityAt:
             (st.lastActivityAt ?? st.updatedAt ?? null)?.toISOString?.() ??
             null,
+          // 后台 shell 任务（只含运行中项；前端用于「后台任务运行中」状态点/横幅）。
+          backgroundTasks: parseBackgroundTasks(st.backgroundTasks),
         };
       })(),
       // opencode 原生 agent 选择（null = 用 opencode 默认 agent）——前端成员面板据此
