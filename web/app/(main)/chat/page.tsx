@@ -396,6 +396,30 @@ function ChatPageContent() {
     },
     onError: (err) => setDmNotice(errorText(err)),
   });
+  /** 群聊成员视角右栏：重置该席位的团队会话（Post /teams/:id/members/:tmm_/reset-session）。 */
+  const [seatResetFeedback, setSeatResetFeedback] = useState<{
+    kind: "success" | "error";
+    text: string;
+  } | null>(null);
+  const resetSeatSessionMutation = useMutation({
+    mutationFn: (seatId: string) =>
+      api.post<{ teamId: string; memberId: string; session: unknown }>(
+        `/teams/${teamId}/members/${seatId}/reset-session`,
+        {},
+      ),
+    onSuccess: () => {
+      setSeatResetFeedback({
+        kind: "success",
+        text: "已重置会话（消息/记忆保留）",
+      });
+      queryClient.invalidateQueries({ queryKey: ["team", teamId] });
+      queryClient.invalidateQueries({ queryKey: ["teams"] });
+      queryClient.invalidateQueries({ queryKey: ["conversations"] });
+    },
+    onError: (err) => {
+      setSeatResetFeedback({ kind: "error", text: errorText(err) });
+    },
+  });
 
   const createGroupMutation = useMutation({
     mutationFn: () =>
@@ -428,6 +452,11 @@ function ChatPageContent() {
   useEffect(() => {
     setFilterMemberId(null);
   }, [active?.id]);
+
+  // 切换选中成员时清空上一次重置结果提示。
+  useEffect(() => {
+    setSeatResetFeedback(null);
+  }, [filterMemberId]);
 
   // SSE：新消息自动 upsert 到 ["channel", channelId, "messages"]（hook 内建），
   // 这里额外刷新左列表并滚动到底；agent.loading 事件只用来更新占位（下一步细化）。
@@ -1140,6 +1169,25 @@ function ChatPageContent() {
                   isMainAgent={team?.mainAgentMemberId === selectedSeat.id}
                   roleKey={selectedSeatRoleKey}
                   onClose={() => setFilterMemberId(null)}
+                  onResetSession={() => {
+                    if (resetSeatSessionMutation.isPending) return;
+                    const seat = selectedSeat;
+                    void resetConfirm
+                      .confirm({
+                        testid: "confirm-reset-seat-session",
+                        title: "重置会话",
+                        description: `确认重置「${memberChipLabel(seat)}」的全局会话？消息与记忆保留。`,
+                        confirmLabel: "重置",
+                      })
+                      .then((ok) => {
+                        if (ok) resetSeatSessionMutation.mutate(seat.id);
+                      });
+                  }}
+                  resetting={
+                    resetSeatSessionMutation.isPending &&
+                    resetSeatSessionMutation.variables === selectedSeat.id
+                  }
+                  resetFeedback={seatResetFeedback}
                 />
               )}
             </PanelShell>
@@ -2887,6 +2935,9 @@ function GroupMemberContextPanel({
   isMainAgent,
   roleKey,
   onClose,
+  onResetSession,
+  resetting = false,
+  resetFeedback,
   width = 300,
 }: {
   seat: TeamMemberDto;
@@ -2894,6 +2945,12 @@ function GroupMemberContextPanel({
   isMainAgent: boolean;
   roleKey: RoleKey;
   onClose: () => void;
+  /** 重置该成员团队会话（消息/记忆保留）。 */
+  onResetSession?: () => void;
+  /** 重置请求进行中。 */
+  resetting?: boolean;
+  /** 最近一次重置请求的结果提示。 */
+  resetFeedback?: { kind: "success" | "error"; text: string } | null;
   /** 面板宽度（由外层 PanelShell 的可拖拽宽度驱动）。 */
   width?: number;
 }) {
@@ -3050,6 +3107,54 @@ function GroupMemberContextPanel({
           </span>
         )}
       </div>
+
+      {onResetSession && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <button
+            type="button"
+            data-testid="group-member-context-reset-session"
+            onClick={onResetSession}
+            disabled={resetting}
+            title="重置该成员的全局会话（消息/记忆保留）"
+            aria-label="重置会话"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 6,
+              width: "100%",
+              padding: `${space.sm}px ${space.md}px`,
+              borderRadius: radius.md,
+              border: `1px solid ${neutral[200]}`,
+              backgroundColor: "var(--color-surface)",
+              color: neutral[700],
+              fontSize: fontSize.xs,
+              fontFamily: fontFamily.body,
+              cursor: resetting ? "not-allowed" : "pointer",
+              opacity: resetting ? 0.6 : 1,
+            }}
+          >
+            <span aria-hidden>↻</span>
+            {resetting ? "重置中…" : "重置会话"}
+          </button>
+          {resetFeedback && (
+            <div
+              data-testid="group-member-context-reset-feedback"
+              role={resetFeedback.kind === "error" ? "alert" : "status"}
+              style={{
+                fontSize: 12,
+                lineHeight: 1.5,
+                color:
+                  resetFeedback.kind === "error"
+                    ? "var(--color-danger-text)"
+                    : "#059669",
+              }}
+            >
+              {resetFeedback.text}
+            </div>
+          )}
+        </div>
+      )}
 
       {presence.backgroundTasks.length > 0 && (
         <div
