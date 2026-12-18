@@ -152,4 +152,101 @@ describe('BackgroundShellTracker', () => {
     tracker.close();
     expect(close).toHaveBeenCalledTimes(1);
   });
+  it('shell.created（opencode v2 后台 shell 工具实际事件）：metadata.sessionID + background=true 上送 started，shell.exited 按 id 收尾', () => {
+    const { tracker, sent, start } = buildTracker();
+    tracker.registerSessionContext('ses_bg', {
+      taskId: 'team:tm_1',
+      agentId: 'a_1',
+      channelId: 'c_1',
+    });
+    const created: V2EventFrame = {
+      id: 'evt_shell_created',
+      type: 'shell.created',
+      created: STARTED_MS,
+      data: {
+        info: {
+          id: 'sh_bg_1',
+          status: 'running',
+          command: 'docker pull mcr.microsoft.com/mssql/server:2022-latest',
+          pid: 4321,
+          metadata: { sessionID: 'ses_bg', callID: 'call_1', background: true },
+          time: { started: STARTED_MS },
+        },
+      },
+    };
+    tracker.handleFrame(created);
+
+    expect(tracker.activeCount).toBe(1);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(sent[0]).toMatchObject({
+      type: 'session.background',
+      payload: {
+        taskId: 'team:tm_1',
+        sessionId: 'ses_bg',
+        action: 'started',
+        shell: { id: 'sh_bg_1', pid: 4321, status: 'running' },
+      },
+    });
+
+    tracker.handleFrame({
+      id: 'evt_shell_exited',
+      type: 'shell.exited',
+      created: STARTED_MS + 1000,
+      data: { id: 'sh_bg_1', status: 'exited', exit: 0 },
+    });
+    expect(tracker.activeCount).toBe(0);
+    expect(sent[1]).toMatchObject({
+      payload: { action: 'ended', shell: { id: 'sh_bg_1', status: 'exited' } },
+    });
+  });
+
+  it('前台 shell.created（background !== true）不进入后台任务', () => {
+    const { tracker, sent } = buildTracker();
+    tracker.handleFrame({
+      id: 'evt_fg',
+      type: 'shell.created',
+      created: STARTED_MS,
+      data: {
+        info: {
+          id: 'sh_fg_1',
+          status: 'running',
+          command: 'ls',
+          metadata: { sessionID: 'ses_a', callID: 'call_fg' },
+          time: { started: STARTED_MS },
+        },
+      },
+    });
+    expect(tracker.activeCount).toBe(0);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('syncSession 补齐 worker 重启/漏事件期间仍运行的后台 shell，并清理已结束项', async () => {
+    const list = jest.fn(async () => [
+      {
+        id: 'sh_running',
+        status: 'running',
+        command: 'docker pull x',
+        pid: 99,
+        startedAt: '2026-12-18T04:40:00.000Z',
+      },
+    ]);
+    const { tracker, sent } = buildTracker({ listActiveShells: list });
+    tracker.registerSessionContext('ses_a', {
+      taskId: 'team:tm_1',
+      agentId: 'a_1',
+      channelId: 'c_1',
+    });
+    await tracker.syncSession('ses_a');
+    expect(sent.map((e) => `${e.payload.action}:${(e.payload.shell as { id: string }).id}`)).toEqual([
+      'started:sh_running',
+    ]);
+    // 再次同步（shell 已结束）→ 补发 ended
+    list.mockResolvedValueOnce([]);
+    await tracker.syncSession('ses_a');
+    expect(tracker.activeCount).toBe(0);
+    expect(sent[sent.length - 1]).toMatchObject({
+      payload: { action: 'ended', shell: { id: 'sh_running', status: 'exited' } },
+    });
+  });
+
 });

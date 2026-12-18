@@ -46,10 +46,18 @@ export interface BackgroundShellTrackerOptions {
   getStreamConfig?: () => { baseUrl: string; serverPassword?: string } | null;
   /** 可注入 stream 工厂（单测用；缺省创建真实 ServeEventStream）。 */
   createStream?: (options: ServeEventStreamOptions) => BackgroundShellStreamHandle;
-  /** 重连后从会话历史拉取 shell 状态（缺省不支持重同步）。 */
+  /** 从驱动拉取该会话当前运行中的后台 shell（缺省不支持重同步）。 */
   listActiveShells?: (
     sessionID: string,
-  ) => Promise<Array<{ id: string; status: string; command?: string }>>;
+  ) => Promise<
+    Array<{
+      id: string;
+      status: string;
+      command?: string;
+      pid?: number;
+      startedAt?: string;
+    }>
+  >;
 }
 
 interface TrackedShell {
@@ -85,14 +93,12 @@ function normalizeCommand(command: string): string {
     : clean;
 }
 
-/** 把事件帧里的 `shell` 归一成上报摘要（字段缺失降级，绝不抛）。 */
-function parseShellInfo(
-  data: Record<string, unknown>,
+/** 把 Shell.Info 对象归一成上报摘要（字段缺失降级，绝不抛）。 */
+function parseShellRecord(
+  shell: Record<string, unknown>,
   fallbackStatus: string,
   frameCreated?: number,
 ): BackgroundShellInfo | null {
-  const shell = asRecord(data.shell);
-  if (!shell) return null;
   const id = asString(shell.id);
   if (id === '') return null;
   const status = asString(shell.status) || fallbackStatus;
@@ -109,6 +115,36 @@ function parseShellInfo(
     info.startedAt = new Date(startedMs).toISOString();
   }
   return info;
+}
+
+/** 把事件帧里的 `data.shell` 归一成上报摘要（session.shell.* 事件）。 */
+function parseShellInfo(
+  data: Record<string, unknown>,
+  fallbackStatus: string,
+  frameCreated?: number,
+): BackgroundShellInfo | null {
+  const shell = asRecord(data.shell);
+  return shell ? parseShellRecord(shell, fallbackStatus, frameCreated) : null;
+}
+
+/**
+ * Shell.Info 的 metadata 是否表示「会话内后台 shell」。
+ *
+ * 实测 opencode v2.4.5：agent 的 `shell` 工具 `background: true` 产生的是
+ * `shell.created` / `shell.exited`（全局事件，无顶层 sessionID）；Shell.Info
+ * `metadata = { sessionID, callID, background: true }`。前台 shell 也会走同一
+ * shell manager，故只用 background===true 的壳进入「后台任务」状态，避免把
+ * 正在执行的普通命令误报成后台任务。
+ */
+function isBackgroundSessionShell(
+  shell: Record<string, unknown>,
+): { sessionID: string } | null {
+  const metadata = asRecord(shell.metadata);
+  if (!metadata) return null;
+  const sessionID = asString(metadata.sessionID);
+  if (sessionID === '') return null;
+  if (metadata.background !== true) return null;
+  return { sessionID };
 }
 
 export class BackgroundShellTracker {
@@ -141,8 +177,22 @@ export class BackgroundShellTracker {
     }
   }
 
-  /** 消费一帧 v2 事件（只关心 session.shell.started / session.shell.ended）。 */
+  /**
+   * 消费一帧 v2 事件：
+   * - `shell.created` / `shell.exited` / `shell.deleted`：opencode v2 agent 后台
+   *   shell 实际产生的事件（全局总线、无顶层 sessionID，会话归属在 Shell.Info.metadata）；
+   * - `session.shell.started` / `session.shell.ended`：会话级 shell 接口的 durable 事件，
+   *   保留兼容消费。
+   */
   handleFrame(frame: V2EventFrame): void {
+    if (frame.type === 'shell.created') {
+      this.handleShellCreated(frame);
+      return;
+    }
+    if (frame.type === 'shell.exited' || frame.type === 'shell.deleted') {
+      this.handleShellExited(frame);
+      return;
+    }
     if (
       frame.type !== 'session.shell.started' &&
       frame.type !== 'session.shell.ended'
@@ -163,6 +213,92 @@ export class BackgroundShellTracker {
     }
   }
 
+  /** shell.created：data.info=Shell.Info，取 metadata.sessionID + background=true。 */
+  private handleShellCreated(frame: V2EventFrame): void {
+    const data = asRecord(frame.data);
+    const shell = data ? asRecord(data.info) : null;
+    if (!shell) return;
+    const target = isBackgroundSessionShell(shell);
+    if (!target) return;
+    const info = parseShellRecord(shell, 'running', frame.created);
+    if (!info) return;
+    const ctx = this.sessionContexts.get(target.sessionID) ?? {};
+    if (info.status === 'running') {
+      this.onStarted(target.sessionID, ctx, info);
+    } else {
+      this.onEnded(target.sessionID, ctx, info);
+    }
+  }
+
+  /** shell.exited / shell.deleted：只带 shell id，按 active 表反查所在会话收尾。 */
+  private handleShellExited(frame: V2EventFrame): void {
+    const data = asRecord(frame.data);
+    if (!data) return;
+    const id = asString(data.id) || asString(data.shellID);
+    if (id === '') return;
+    const tracked = this.active.get(id);
+    if (!tracked) return;
+    const status =
+      frame.type === 'shell.deleted'
+        ? 'exited'
+        : asString(data.status) || 'exited';
+    this.onEnded(tracked.sessionID, tracked.ctx, {
+      ...tracked.info,
+      status,
+    });
+  }
+
+  /** 拉取并同步某会话当前运行中的后台 shell（轮次开始 / 重连时补齐遗漏的 started/ended）。 */
+  async syncSession(sessionID: string): Promise<void> {
+    const list = this.options.listActiveShells;
+    if (!list || !sessionID) return;
+    let shells: Array<{
+      id: string;
+      status: string;
+      command?: string;
+      pid?: number;
+      startedAt?: string;
+    }>;
+    try {
+      shells = await list(sessionID);
+    } catch (err) {
+      this.options.logger.warn(
+        `[background-shell] 同步会话 shell 失败 session=${sessionID}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+      return;
+    }
+    const running = new Map(
+      shells
+        .filter((s) => s.status === 'running')
+        .map((s) => [s.id, s] as const),
+    );
+    for (const [id, tracked] of Array.from(this.active.entries())) {
+      if (tracked.sessionID !== sessionID) continue;
+      if (running.has(id)) continue;
+      this.onEnded(sessionID, tracked.ctx, {
+        ...tracked.info,
+        status: 'exited',
+      });
+    }
+    const ctx = this.sessionContexts.get(sessionID);
+    if (!ctx) return;
+    for (const [id, shell] of running) {
+      if (this.active.has(id)) continue;
+      this.onStarted(sessionID, ctx, {
+        id,
+        command: normalizeCommand(shell.command ?? ''),
+        status: 'running',
+        ...(shell.pid !== undefined ? { pid: shell.pid } : {}),
+        ...(shell.startedAt ? { startedAt: shell.startedAt } : {}),
+      });
+    }
+    if (running.size > 0) {
+      this.ensureStream();
+    }
+  }
+
   /** 当前跟踪中的后台任务数量（可观测/单测用）。 */
   get activeCount(): number {
     return this.active.size;
@@ -179,6 +315,18 @@ export class BackgroundShellTracker {
       if (item.sessionID === sessionID) return true;
     }
     return false;
+  }
+
+  /** 主动启动持久事件流（worker 启动即可调用：不再等首个后台 shell 事件）。 */
+  start(): void {
+    this.ensureStream();
+  }
+
+  /** serve 重启（baseUrl 可能变化）后重建持久事件流。 */
+  restartStream(): void {
+    this.stream?.close();
+    this.stream = null;
+    this.ensureStream();
   }
 
   close(): void {
@@ -281,6 +429,8 @@ export class BackgroundShellTracker {
       onEvent: (frame) => this.handleFrame(frame),
       onOpen: () => {
         this.options.logger.info('[background-shell] 后台任务事件流已订阅');
+        // 首次连接 / 重连都做一次对账：补齐短命后台 shell 在连接建立前已结束的 ended。
+        void this.resyncActiveShells().catch(() => {});
       },
       onClose: (reason, info) => {
         this.options.logger.warn(
@@ -299,52 +449,12 @@ export class BackgroundShellTracker {
    * - 历史里新出现且 running 的 → 补发 started 并纳入跟踪。
    */
   private async resyncActiveShells(): Promise<void> {
-    const list = this.options.listActiveShells;
-    if (!list) return;
-    // 只同步当前确有跟踪中任务的会话：逐个会话拉全量消息成本高，
-    // 其余会话的 started 事件在正常 SSE/逐轮路径已捕获。
+    if (!this.options.listActiveShells) return;
+    // 只同步确有跟踪中任务的会话（逐个会话拉取有成本；新会话在轮次开始时主动 syncSession）。
     const sessionIds = new Set<string>();
     for (const item of this.active.values()) sessionIds.add(item.sessionID);
     for (const sessionID of sessionIds) {
-      let shells: Array<{ id: string; status: string; command?: string }>;
-      try {
-        shells = await list(sessionID);
-      } catch (err) {
-        this.options.logger.warn(
-          `[background-shell] 重连重同步失败 session=${sessionID}: ${
-            err instanceof Error ? err.message : String(err)
-          }`,
-        );
-        continue;
-      }
-      const running = new Map(
-        shells
-          .filter((s) => s.status === 'running')
-          .map((s) => [s.id, s] as const),
-      );
-      for (const [id, tracked] of Array.from(this.active.entries())) {
-        if (tracked.sessionID !== sessionID) continue;
-        if (running.has(id)) continue;
-        const ended = shells.find((s) => s.id === id);
-        this.onEnded(sessionID, tracked.ctx, {
-          ...tracked.info,
-          status: ended?.status || 'exited',
-        });
-      }
-      const ctx = this.sessionContexts.get(sessionID);
-      if (!ctx) continue;
-      for (const [id, shell] of running) {
-        if (this.active.has(id)) continue;
-        this.onStarted(
-          sessionID,
-          ctx,
-          {
-            id,
-            command: normalizeCommand(shell.command ?? ''),
-            status: 'running',
-          },
-        );
-      }
+      await this.syncSession(sessionID);
     }
   }
 }

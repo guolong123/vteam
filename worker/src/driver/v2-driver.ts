@@ -794,25 +794,79 @@ export class V2Driver implements OpenCodeDriver {
   }
 
   /**
-   * 拉取会话历史中的所有 `type='shell'` 消息（后台 shell 的权威状态）。
-   * 只用于后台任务跟踪器的断线重连重同步，不进入普通消息映射。
+   * 拉取该会话当前运行中的后台 shell（后台任务跟踪器的权威状态 / 重连重同步）。
+   *
+   * 实测 opencode v2.4.5：agent 的 `shell` 工具 `background: true` 不落
+   * `Session.Message.Shell`（type='shell' 消息列表为空），而是登记在 location 的
+   * shell manager 中；`GET /api/shell?location[directory]=<会话目录>` 返回当前
+   * running 的 Shell.Info[]，其中 `metadata = { sessionID, callID, background: true }`。
+   * 这里按 sessionID + background===true 过滤，只把本会话后台任务交给跟踪器。
    */
-  async listSessionShells(
-    sessionID: string,
-  ): Promise<Array<{ id: string; status: string; command?: string }>> {
-    const collected = await this.fetchAllRawMessages(sessionID, { order: 'asc' });
-    const out: Array<{ id: string; status: string; command?: string }> = [];
-    for (const raw of collected) {
-      if (raw.type !== 'shell') continue;
-      const id = typeof raw.shellID === 'string' ? raw.shellID : '';
-      if (id === '') continue;
-      out.push({
-        id,
-        status: typeof raw.status === 'string' ? raw.status : 'running',
-        ...(typeof raw.command === 'string' ? { command: raw.command } : {}),
-      });
+  async listSessionShells(sessionID: string): Promise<
+    Array<{
+      id: string;
+      status: string;
+      command?: string;
+      pid?: number;
+      startedAt?: string;
+    }>
+  > {
+    const directory = this.resolveSessionDirectory(sessionID);
+    const query = new URLSearchParams();
+    if (directory) {
+      query.set('location[directory]', directory);
     }
-    return out;
+    const path = `/api/shell${query.toString() ? `?${query.toString()}` : ''}`;
+    try {
+      const res = await this.request(path);
+      const payload = await this.readJson<{ data?: unknown }>(res, path);
+      const shells = unwrapV2List<{
+        id?: unknown;
+        status?: unknown;
+        command?: unknown;
+        pid?: unknown;
+        metadata?: Record<string, unknown> | null;
+        time?: { started?: unknown };
+      }>(payload);
+      const out: Array<{
+        id: string;
+        status: string;
+        command?: string;
+        pid?: number;
+        startedAt?: string;
+      }> = [];
+      for (const shell of shells) {
+        const id = typeof shell.id === 'string' ? shell.id : '';
+        if (id === '') continue;
+        const metadata = shell.metadata ?? {};
+        if (metadata.sessionID !== sessionID) continue;
+        if (metadata.background !== true) continue;
+        const started =
+          typeof shell.time?.started === 'number' &&
+          Number.isFinite(shell.time.started)
+            ? new Date(shell.time.started).toISOString()
+            : undefined;
+        out.push({
+          id,
+          status: typeof shell.status === 'string' ? shell.status : 'running',
+          ...(typeof shell.command === 'string'
+            ? { command: shell.command }
+            : {}),
+          ...(typeof shell.pid === 'number' && Number.isFinite(shell.pid)
+            ? { pid: shell.pid }
+            : {}),
+          ...(started ? { startedAt: started } : {}),
+        });
+      }
+      return out;
+    } catch (err) {
+      this.logger.warn(
+        `[v2-driver] listSessionShells -> ${sessionID} 失败: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+      return [];
+    }
   }
 
   /** 按游标翻页拉取会话原始消息（getMessages 与 listSessionShells 共用）。 */

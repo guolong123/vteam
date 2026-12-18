@@ -2234,6 +2234,8 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
       });
       const baseUrl = await serveServer.restart();
       driver.baseUrl = baseUrl;
+      // baseUrl 可能变化：重建后台 shell 持久事件流（新流会重连并按活跃会话重新对账）
+      execServerRef?.restartBackgroundShellTracking?.();
       // serve 重启 ⇒ 插件要重新加载 ⇒ 就绪标记与 active 状态证据都作废。
       systemHandoff.invalidateReady();
       await pluginSync?.invalidateActiveForReload('serve 重启');
@@ -3044,6 +3046,10 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
       try {
         const bound = await execServer.start();
         execPort = bound;
+        if (config.engine !== 'dsh') {
+          // 后台 shell 事件流随 serve 就绪即启动（opencode v2 /api/event 全局总线）
+          execServer.startBackgroundShellTracking();
+        }
         console.log(`[worker] 执行端点就绪: POST http://127.0.0.1:${bound}/execute`);
       } catch (err) {
         execPort = undefined;

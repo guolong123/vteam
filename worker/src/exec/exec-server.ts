@@ -909,6 +909,16 @@ export class ExecServer {
     });
   }
 
+  /** 启动后台 shell 持久事件流（serve 就绪后调用；不放任首个 shell 以外的早期事件丢失）。 */
+  startBackgroundShellTracking(): void {
+    this.backgroundShells.start();
+  }
+
+  /** serve 重启后重建后台 shell 持久事件流（baseUrl 可能变化）。 */
+  restartBackgroundShellTracking(): void {
+    this.backgroundShells.restartStream();
+  }
+
   /** 停止监听（在途执行不中断，事件继续上送）。 */
   stop(): Promise<void> {
     return new Promise((resolve) => {
@@ -2717,6 +2727,8 @@ export class ExecServer {
       };
       // 后台 shell 跟踪器记住本轮上下文（后台 shell 完成事件可能在轮次结束后到达）。
       this.backgroundShells.registerSessionContext(opencodeSessionId, ctx);
+      // 对账一次运行中的后台 shell：worker 重启/事件断线期间已存在的后台任务在此补齐。
+      void this.backgroundShells.syncSession(opencodeSessionId).catch(() => {});
       await this.sender.send(WORKER_EVENT_TYPES.SESSION_UPDATED, {
         ...ctx,
         status: 'running',
@@ -3640,18 +3652,22 @@ export class ExecServer {
     detector: PendingQuestionDetector,
     runScope: V2RunEventScope,
   ): void {
-    // ① 全局总线过滤：只处理本任务会话的事件（无会话 id 的帧无法归属 → 丢弃）
-    const frameSession = resolveV2SessionId(frame);
-    if (frameSession === '' || frameSession !== sessionID) {
-      return;
-    }
-    // 后台 shell 开始/结束：交给进程级跟踪器统一处理（含启动持久事件流；
-    // 轮次结束后由持久流继续收 ended，不随本轮 SSE 关闭而丢失）。
+    // 后台 shell 生命周期：先交给进程级跟踪器（含启动持久事件流；轮次结束后由
+    // 持久流继续收 ended）。`shell.created/exited/deleted` 是全局事件、无顶层
+    // sessionID（会话归属在 Shell.Info.metadata.sessionID），必须在下方会话过滤前处理。
     if (
+      frame.type === 'shell.created' ||
+      frame.type === 'shell.exited' ||
+      frame.type === 'shell.deleted' ||
       frame.type === 'session.shell.started' ||
       frame.type === 'session.shell.ended'
     ) {
       this.backgroundShells.handleFrame(frame);
+    }
+    // ① 全局总线过滤：只处理本任务会话的事件（无会话 id 的帧无法归属 → 丢弃）
+    const frameSession = resolveV2SessionId(frame);
+    if (frameSession === '' || frameSession !== sessionID) {
+      return;
     }
     // ② 本轮归属：move/建会话等基础设施执行的终态不得结束本轮（见 V2RunEventScope）
     const scope = runScope.observe(frame);
