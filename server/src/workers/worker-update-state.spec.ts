@@ -161,9 +161,13 @@ describe('占位版本串不参与版本比对', () => {
     // 真正没有可比基准的占位串仍不报可更新
     expect(computeUpdateAvailable('local-compose', 'v1.6.26')).toBe(false);
     expect(computeUpdateAvailable('dev', 'v1.6.26')).toBe(false);
-    expect(computeUpdateAvailable('container-unstamped', 'v1.6.26')).toBe(false);
+    expect(computeUpdateAvailable('container-unstamped', 'v1.6.26')).toBe(
+      false,
+    );
     // 期望版本本身是占位串时 manual-* 仍不报（保留 2026-11-21 防回归口径）
-    expect(computeUpdateAvailable('manual-20261121', 'local-compose')).toBe(false);
+    expect(computeUpdateAvailable('manual-20261121', 'local-compose')).toBe(
+      false,
+    );
   });
 
   it('真实发布版本之间仍然正常比对（修复不能把功能一起关掉）', () => {
