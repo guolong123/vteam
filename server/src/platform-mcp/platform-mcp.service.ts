@@ -112,6 +112,7 @@ import {
   MentionThrottleDecision,
 } from '../chat/mention-throttle';
 import { MessageReceiptsService } from '../chat/message-receipts.service';
+import { ExternalQuestionLedgerService } from '../chat/external-question-ledger.service';
 import {
   buildMessageReceiptDedupKey,
   MESSAGE_RECEIPT_KINDS,
@@ -789,6 +790,11 @@ export class PlatformMcpService implements OnModuleInit {
     @Optional()
     @Inject(FeedbackService)
     private readonly feedbackService?: FeedbackService,
+    // 外部用户待应答账本（问题 2）：企微回复成功后按「引用消息 id / 显式标注对象」
+    // 销账。缺省可空——单测/旧装配未提供时跳过，不阻断回复主链路。
+    @Optional()
+    @Inject(ExternalQuestionLedgerService)
+    private readonly externalQuestions?: ExternalQuestionLedgerService,
   ) {}
 
   /**
@@ -8501,6 +8507,24 @@ export class PlatformMcpService implements OnModuleInit {
       this.logger.warn(`wecom_reply mirror failed: ${(e as Error).message}`);
     }
 
+    // 待应答账本销账（问题 2）：企微侧确实发出后，按正文引用的消息 id 与
+    // replyToUser 显式对象销账；失败只是少销一次账（下轮清单/催办仍在），不阻断回复。
+    if (wecomSent && this.externalQuestions) {
+      try {
+        await this.externalQuestions.settleByReply({
+          teamId,
+          responderInstanceId: instanceId,
+          text: rawText,
+          replyToUser,
+          answeredMessageId: mirrorMessageId,
+        });
+      } catch (e) {
+        this.logger.warn(
+          `wecom_reply 待答销账失败 teamId=${teamId}: ${(e as Error).message}`,
+        );
+      }
+    }
+
     if (wecomSent && mirrorMessageId) {
       return {
         content: [
@@ -9873,6 +9897,33 @@ export class PlatformMcpService implements OnModuleInit {
   }
 
   /**
+   * 出站锚点匹配的身份展开：replyToUser 可能是展示名，也可能是企微 userid，
+   * 而消息行的 senderId 只存展示名、稳定身份在 externalUserId（eu_ 目录指针）。
+   * 这里把 label 解析成可匹配的目录 id 集合；查不到/读错返回空（调用方回退
+   * senderId 精确匹配，行为不劣化）。
+   */
+  private async externalUserIdsByLabel(label: string): Promise<string[]> {
+    try {
+      const rows = await (this.prisma as any).externalUser.findMany({
+        where: {
+          OR: [
+            { name: label },
+            { displayName: label },
+            { externalId: label },
+            { externalId: `id:${label}` },
+            { externalId: `name:${label}` },
+          ],
+        },
+        select: { id: true },
+        take: 5,
+      });
+      return (rows as Array<{ id: string }>).map((r) => r.id);
+    } catch {
+      return [];
+    }
+  }
+
+  /**
    * 出站会话锚点（成员私聊版）：该成员 DM 频道最近一条外部消息的 chatid。
    *
    * 渠道绑成员时入站消息落在成员 DM（`memberId + private`），chatid 也持久化
@@ -9889,6 +9940,9 @@ export class PlatformMcpService implements OnModuleInit {
         select: { id: true },
       });
       if (!dm) return null;
+      const euIds = targetUser
+        ? await this.externalUserIdsByLabel(targetUser)
+        : [];
       const rows = (await (this.prisma as any).message.findMany({
         where: {
           channelId: dm.id,
@@ -9897,7 +9951,14 @@ export class PlatformMcpService implements OnModuleInit {
             gte: new Date(Date.now() - WECOM_CHAT_ANCHOR_TTL_MS),
           },
           externalChatId: { not: null },
-          ...(targetUser ? { senderId: targetUser } : {}),
+          ...(targetUser
+            ? {
+                OR: [
+                  { senderId: targetUser },
+                  ...(euIds.length ? [{ externalUserId: { in: euIds } }] : []),
+                ],
+              }
+            : {}),
         },
         orderBy: { createdAt: 'desc' },
         take: 1,
@@ -9927,13 +9988,23 @@ export class PlatformMcpService implements OnModuleInit {
     try {
       const groupChannel = await this.findTeamGroupChannel(teamId);
       if (!groupChannel) return null;
+      const euIds = targetUser
+        ? await this.externalUserIdsByLabel(targetUser)
+        : [];
       const rows = (await (this.prisma as any).message.findMany({
         where: {
           channelId: groupChannel.id,
           senderType: SENDER_TYPE.external,
           createdAt: { gte: new Date(Date.now() - WECOM_CHAT_ANCHOR_TTL_MS) },
           externalChatId: { not: null },
-          ...(targetUser ? { senderId: targetUser } : {}),
+          ...(targetUser
+            ? {
+                OR: [
+                  { senderId: targetUser },
+                  ...(euIds.length ? [{ externalUserId: { in: euIds } }] : []),
+                ],
+              }
+            : {}),
         },
         orderBy: { createdAt: 'desc' },
         take: 1,

@@ -12,6 +12,8 @@ import { HooksController } from './hooks.controller';
 import { ChatService } from './chat.service';
 import { MessageDispatcher } from './message-dispatcher';
 import { MessageReceiptsService } from './message-receipts.service';
+import { ExternalQuestionLedgerService } from './external-question-ledger.service';
+import { ExternalQuestionNudgeHandler } from './external-question-nudge.handler';
 import { ReceiptNudgeHandler } from './receipt-nudge.handler';
 import { HookService } from '../triggers/hook.service';
 import { HookFailureListener } from '../triggers/hook-failure.listener';
@@ -51,6 +53,8 @@ import { WorkerDispatcher } from './worker-dispatcher';
   providers: [
     ChatService,
     MessageReceiptsService,
+    ExternalQuestionLedgerService,
+    ExternalQuestionNudgeHandler,
     ReceiptNudgeHandler,
     HookService,
     HookFailureListener,
@@ -58,6 +62,12 @@ import { WorkerDispatcher } from './worker-dispatcher';
     WorkerDispatcher,
     { provide: MessageDispatcher, useExisting: WorkerDispatcher },
   ],
-  exports: [ChatService, MessageReceiptsService, WorkerDispatcher, HookService],
+  exports: [
+    ChatService,
+    MessageReceiptsService,
+    ExternalQuestionLedgerService,
+    WorkerDispatcher,
+    HookService,
+  ],
 })
 export class ChatModule {}
