@@ -91,6 +91,7 @@ async function createPerfFixture(request: APIRequestContext): Promise<void> {
         agentId: member.agentId,
         ...(member.roleId ? { roleId: member.roleId } : {}),
       })),
+      mainAgentMemberId: "0",
     },
   });
   expect(teamResponse.status()).toBe(201);

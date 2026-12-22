@@ -123,6 +123,7 @@ function ChatPageContent() {
   const [showNewGroup, setShowNewGroup] = useState(false);
   const [groupName, setGroupName] = useState("");
   const [groupMemberIds, setGroupMemberIds] = useState<string[]>([]);
+  const [groupMainMemberId, setGroupMainMemberId] = useState<string | null>(null);
   const [groupError, setGroupError] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   /**
@@ -462,15 +463,22 @@ function ChatPageContent() {
   });
 
   const createGroupMutation = useMutation({
-    mutationFn: () =>
-      teamsApi.create({
+    mutationFn: () => {
+      const idx = groupMainMemberId
+        ? groupMemberIds.indexOf(groupMainMemberId)
+        : -1;
+      if (idx < 0) throw new Error("请选择一个成员作为主 Agent");
+      return teamsApi.create({
         name: groupName.trim(),
         members: groupMemberIds.map((id) => ({ memberId: id })),
-      }),
+        mainAgentMemberId: String(idx),
+      });
+    },
     onSuccess: (team) => {
       setShowNewGroup(false);
       setGroupName("");
       setGroupMemberIds([]);
+      setGroupMainMemberId(null);
       setGroupError(null);
       queryClient.invalidateQueries({ queryKey: ["conversations"] });
       queryClient.invalidateQueries({ queryKey: ["teams"] });
@@ -1913,13 +1921,17 @@ function ChatPageContent() {
                     <input
                       type="checkbox"
                       checked={checked}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        setGroupError(null);
                         setGroupMemberIds((prev) =>
                           e.target.checked
                             ? [...prev, member.id]
                             : prev.filter((id) => id !== member.id),
-                        )
-                      }
+                        );
+                        if (!e.target.checked && groupMainMemberId === member.id) {
+                          setGroupMainMemberId(null);
+                        }
+                      }}
                     />
                     <AgentAvatar
                       role={toRoleKey(member.role?.key ?? null)}
@@ -1951,6 +1963,49 @@ function ChatPageContent() {
                 );
               })}
             </div>
+            {groupMemberIds.length > 0 && (
+              <div
+                style={{
+                  padding: `0 ${space.md}px ${space.md}px`,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: space.sm,
+                  fontSize: fontSize.xs,
+                  color: neutral[600],
+                }}
+              >
+                <span>主 Agent（必选）：</span>
+                <select
+                  data-testid="new-group-main-agent"
+                  value={groupMainMemberId ?? ""}
+                  onChange={(e) => {
+                    setGroupMainMemberId(e.target.value || null);
+                    setGroupError(null);
+                  }}
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    padding: `4px ${space.sm}px`,
+                    borderRadius: radius.sm,
+                    border: `1px solid ${neutral[200]}`,
+                    fontSize: fontSize.xs,
+                    fontFamily: fontFamily.body,
+                    color: neutral[800],
+                    backgroundColor: "var(--color-surface)",
+                  }}
+                >
+                  <option value="">请选择主 Agent</option>
+                  {groupMemberIds.map((id) => {
+                    const m = directory.find((x) => x.id === id);
+                    return (
+                      <option key={id} value={id}>
+                        {m?.name ?? id}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            )}
             {groupError && (
               <div
                 style={{
@@ -2002,6 +2057,13 @@ function ChatPageContent() {
                   }
                   if (groupMemberIds.length === 0) {
                     setGroupError("至少选择一位成员");
+                    return;
+                  }
+                  if (
+                    !groupMainMemberId ||
+                    !groupMemberIds.includes(groupMainMemberId)
+                  ) {
+                    setGroupError("请选择一个成员作为主 Agent");
                     return;
                   }
                   createGroupMutation.mutate();

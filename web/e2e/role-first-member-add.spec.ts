@@ -78,11 +78,11 @@ async function adminToken(request: APIRequestContext): Promise<string> {
 async function createTeam(
   request: APIRequestContext,
   token: string,
-  payload: { name: string; members?: { roleId?: string; agentId?: string }[] },
+  payload: { name: string; members?: { roleId?: string; agentId?: string }[]; mainAgentMemberId?: string },
 ): Promise<TeamDto> {
   const res = await request.post(`${SERVER_URL}/api/v1/teams`, {
     headers: authHeaders(token),
-    data: payload,
+    data: { ...payload, mainAgentMemberId: payload.mainAgentMemberId ?? "0" },
   });
   expect(res.status()).toBe(201);
   return (await res.json()) as TeamDto;

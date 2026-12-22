@@ -4,6 +4,7 @@ import {
   ArrayNotEmpty,
   IsArray,
   IsBoolean,
+  IsNotEmpty,
   IsOptional,
   IsString,
   MaxLength,
@@ -143,11 +144,11 @@ export class CreateTeamDto {
   @Type(() => TeamMemberInput)
   members?: TeamMemberInput[];
 
-  @ApiPropertyOptional({
+  @ApiProperty({
     description:
-      '主 Agent 成员 id（须在 members 对应 TeamMember 范围内，★ 主 Agent）',
+      '主 Agent 成员 id（必填；须在 members 对应 TeamMember 范围内，★ 主 Agent）',
   })
-  @IsOptional()
   @IsString()
-  mainAgentMemberId?: string;
+  @IsNotEmpty()
+  mainAgentMemberId: string;
 }

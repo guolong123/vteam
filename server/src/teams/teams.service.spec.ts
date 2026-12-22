@@ -271,6 +271,7 @@ describe('TeamsService', () => {
           { agentId: 'a_developer', roleId: 'ar_developer' },
           { agentId: 'a_developer', roleId: 'ar_developer' },
         ],
+        mainAgentMemberId: '0',
       } as any);
 
       expect(tx.team.create).toHaveBeenCalledWith({
@@ -344,6 +345,7 @@ describe('TeamsService', () => {
         service.create(userId, {
           name: 'new-team',
           members: [{ agentId: 'ghost', roleId: 'ar_developer' }],
+          mainAgentMemberId: '0',
         } as any),
       ).rejects.toThrow(NotFoundException);
     });
@@ -369,6 +371,7 @@ describe('TeamsService', () => {
       const result: any = await service.create(userId, {
         name: 'team-alias',
         members: [{ agentId: 'a_product', roleId: 'ar_product' }],
+        mainAgentMemberId: '0',
       } as any);
       expect(tx.teamMember.create).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -426,6 +429,7 @@ describe('TeamsService', () => {
         await service.create(userId, {
           name: `seeded-${s.key}`,
           members: [{ agentId: s.agentId, roleId: s.roleId }],
+          mainAgentMemberId: '0',
         } as any);
         expect(tx.teamMember.create).toHaveBeenCalledWith(
           expect.objectContaining({
@@ -451,6 +455,7 @@ describe('TeamsService', () => {
         service.create(userId, {
           name: 'missing-role',
           members: [{ agentId: 'a_custom', roleId: 'ar_missing' }],
+          mainAgentMemberId: '0',
         } as any),
       ).rejects.toThrow(NotFoundException);
       expect(tx.teamMember.create).not.toHaveBeenCalled();
@@ -484,6 +489,7 @@ describe('TeamsService', () => {
           { agentId: 'a_developer', roleId: 'ar_developer' },
           { agentId: 'a_developer', roleId: 'ar_developer' },
         ],
+        mainAgentMemberId: '0',
       } as any);
       expect(tx.$queryRawUnsafe).toHaveBeenCalledTimes(2);
       expect(tx.teamMember.create).toHaveBeenNthCalledWith(
@@ -509,6 +515,7 @@ describe('TeamsService', () => {
       await service.create(userId, {
         name: 'seq-lock',
         members: [{ agentId: 'a_product', roleId: 'ar_product' }],
+        mainAgentMemberId: '0',
       } as any);
       expect(tx.$queryRawUnsafe).toHaveBeenCalledWith(
         'SELECT MAX(seq) as maxSeq FROM team_members WHERE team_id = ? AND agent_id = ? FOR UPDATE',
@@ -2360,6 +2367,7 @@ describe('TeamsService', () => {
         service.create(userId, {
           name: 'ok',
           members: [{ agentId: '' }],
+          mainAgentMemberId: '0',
         } as any),
       ).rejects.toThrow(BadRequestException);
     });
@@ -2461,7 +2469,10 @@ describe('TeamsService', () => {
         .mockResolvedValueOnce('tm_0000000001')
         .mockResolvedValueOnce('tmm_0000000001');
       const tx: any = {
-        team: { create: jest.fn().mockResolvedValue(teamRow()) },
+        team: {
+          create: jest.fn().mockResolvedValue(teamRow()),
+          update: jest.fn().mockResolvedValue(teamRow()),
+        },
         chatChannel: {
           create: jest.fn().mockResolvedValue({ id: 'c_0000000001' }),
         },
@@ -2498,6 +2509,7 @@ describe('TeamsService', () => {
       await service.create(userId, {
         name: 'seq-null',
         members: [{ agentId: 'a_product', roleId: 'ar_product' }],
+        mainAgentMemberId: '0',
       } as any);
       expect(tx.$queryRawUnsafe).toHaveBeenCalled();
       expect(tx.teamMember.aggregate).toHaveBeenCalled();
@@ -2513,6 +2525,27 @@ describe('TeamsService', () => {
   });
 
   describe('主 Agent 设置（Team.mainAgentMemberId）', () => {
+    it('create：未指定主 Agent → 400 MAIN_AGENT_REQUIRED（创建团队必填）', async () => {
+      prisma.team.findUnique.mockResolvedValue(null);
+      await expect(
+        service.create(userId, {
+          name: 'team-no-main',
+          members: [{ agentId: 'a_product', roleId: 'ar_product' }],
+        } as any),
+      ).rejects.toThrow(BadRequestException);
+      try {
+        await service.create(userId, {
+          name: 'team-no-main-2',
+          members: [{ agentId: 'a_product', roleId: 'ar_product' }],
+        } as any);
+      } catch (e) {
+        expect((e as any).getResponse()).toMatchObject({
+          code: 'MAIN_AGENT_REQUIRED',
+        });
+      }
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
     it('create：指定主 Agent（索引）成功设置 mainAgentMemberId', async () => {
       prisma.team.findUnique.mockResolvedValue(null);
       idGen.nextId
@@ -2795,6 +2828,7 @@ describe('TeamsService', () => {
       const result: any = await service.create(userId, {
         name: 'team-owner',
         members: [{ agentId: 'a_product', roleId: 'ar_product' }],
+        mainAgentMemberId: '0',
       } as any);
       expect(tx.teamUserMember.create).toHaveBeenCalledTimes(1);
       expect(tx.teamUserMember.create).toHaveBeenCalledWith({
@@ -2813,6 +2847,7 @@ describe('TeamsService', () => {
       prisma.team.findUnique.mockResolvedValue(null);
       idGen.nextId
         .mockResolvedValueOnce('tm_0000000001')
+        .mockResolvedValueOnce('tmm_0000000001')
         .mockResolvedValueOnce('tum_0000000001')
         .mockResolvedValueOnce('tum_0000000002');
       const tx = mockCreateTx(teamRow({ workspaceId: 'ws_default' }));
@@ -2825,7 +2860,11 @@ describe('TeamsService', () => {
         .mockResolvedValueOnce(null)
         .mockResolvedValueOnce(teamRow({ userMembers: [] }));
 
-      await service.create(userId, { name: 'team-admin-join' } as any);
+      await service.create(userId, {
+        name: 'team-admin-join',
+        members: [{ agentId: 'a_product', roleId: 'ar_product' }],
+        mainAgentMemberId: '0',
+      } as any);
 
       expect(tx.teamUserMember.create).toHaveBeenCalledTimes(3);
       expect(tx.teamUserMember.create).toHaveBeenCalledWith({

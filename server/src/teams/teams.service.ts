@@ -141,6 +141,7 @@ const TEAM_ERRORS = {
   /** @deprecated 已随队列退役：cancelQueue 已移除，不再抛出；保留导出仅为兼容历史读取。 */
   QUEUE_ENTRY_NOT_FOUND: 'QUEUE_ENTRY_NOT_FOUND',
   MAIN_AGENT_NOT_MEMBER: 'MAIN_AGENT_NOT_MEMBER',
+  MAIN_AGENT_REQUIRED: 'MAIN_AGENT_REQUIRED',
 } as const;
 
 /**
@@ -288,6 +289,18 @@ export class TeamsService implements OnModuleInit {
       throw new ConflictException({
         code: TEAM_ERRORS.TEAM_NAME_CONFLICT,
         message: `团队名称 ${name} 已存在`,
+      });
+    }
+    // 创建团队必须指定主 Agent（防止无主成员团队出现静默回退/权限语义不一致）
+    const mainAgentRawCheck = (dto as any).mainAgentMemberId;
+    if (
+      mainAgentRawCheck === undefined ||
+      mainAgentRawCheck === null ||
+      String(mainAgentRawCheck).trim() === ''
+    ) {
+      throw new BadRequestException({
+        code: TEAM_ERRORS.MAIN_AGENT_REQUIRED,
+        message: '创建团队必须设置主 Agent（mainAgentMemberId）',
       });
     }
     const members = dto.members ?? [];

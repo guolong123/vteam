@@ -119,6 +119,7 @@ describe('TeamsService member selection (P1)', () => {
     await service.create(userId, {
       name: 'team-alpha',
       members: [{ memberId: 'mbr_0000000001' }],
+      mainAgentMemberId: '0',
     } as any);
 
     expect(tx.member.create).not.toHaveBeenCalled();
@@ -149,6 +150,7 @@ describe('TeamsService member selection (P1)', () => {
           },
         },
       ],
+      mainAgentMemberId: '0',
     } as any);
 
     expect(tx.member.create).toHaveBeenCalledWith({
@@ -182,6 +184,7 @@ describe('TeamsService member selection (P1)', () => {
             newMember: { name: 'x', roleId: 'ar_architect' },
           },
         ],
+        mainAgentMemberId: '0',
       } as any),
     ).rejects.toMatchObject({
       response: { code: 'MEMBER_SELECTION_CONFLICT' },
@@ -198,6 +201,7 @@ describe('TeamsService member selection (P1)', () => {
       service.create(userId, {
         name: 'team-alpha',
         members: [{ memberId: 'mbr_0000000001' }],
+        mainAgentMemberId: '0',
       } as any),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
@@ -211,6 +215,7 @@ describe('TeamsService member selection (P1)', () => {
       service.create(userId, {
         name: 'team-alpha',
         members: [{ memberId: 'mbr_0000000001' }],
+        mainAgentMemberId: '0',
       } as any),
     ).rejects.toBeInstanceOf(ConflictException);
   });

@@ -82,6 +82,9 @@ test.describe.serial("用户视角功能验收", () => {
     await page.getByTestId("create-team-button").click();
     await page.waitForURL(/\/teams\/new/);
     await page.getByTestId("team-name-input").fill(teamName);
+    await page.getByTestId("team-member-mode-roles").click();
+    await page.locator('[data-testid="role-card"]').first().locator('[data-testid="role-toggle"]').click();
+    await page.getByTestId("selected-member").first().click();
     await page.getByTestId("create-team-submit").click();
     // 创建成功后跳到团队详情 /teams/<id>
     await page.waitForURL(/\/teams\/tm_/, { timeout: 30_000 });
