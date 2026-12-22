@@ -89,6 +89,7 @@ export function PanelExpandRail({
         <span aria-hidden>{side === "left" ? "›" : "‹"}</span>
         <span
           aria-hidden
+          className="panel-expand-rail-hint"
           style={{
             writingMode: "vertical-rl",
             fontSize: fontSize.xs,

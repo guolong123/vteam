@@ -225,7 +225,7 @@ function MemberRow({
                   border: "1px solid var(--color-warn-border)",
                 }}
               >
-                旧席位
+                未关联成员
               </span>
             )}
             {isMain ? (

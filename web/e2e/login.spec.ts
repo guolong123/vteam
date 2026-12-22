@@ -22,13 +22,13 @@ test.describe("1/17 login 登录页", () => {
     await expect(page.getByTestId("login-error")).toBeVisible();
   });
 
-  test("正确密码 → 跳转落地页（管理员 /stats）", async ({ page }) => {
+  test("正确密码 → 跳转落地页（管理员 /tasks）", async ({ page }) => {
     await page.goto("/login");
     await page.getByTestId("username").fill("seed-admin");
     await page.getByTestId("password").fill("Admin@123456");
     await page.getByTestId("login-button").click();
-    // 落地页由 web/lib/landing.ts 单点决定：管理员 /stats、普通成员 /teams。
-    // seed-admin 是管理员 ⇒ /stats（stats-dashboard 上线后调整）。
+    // 落地页由 web/lib/landing.ts 单点决定：管理员 /tasks（任务中心）、普通成员 /teams。
+    // seed-admin 是管理员 ⇒ /tasks。
     await expect(page).toHaveURL(new RegExp(`${LANDING_ADMIN}$`), { timeout: 15_000 });
   });
 

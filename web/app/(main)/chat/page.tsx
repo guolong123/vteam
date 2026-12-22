@@ -960,17 +960,84 @@ function ChatPageContent() {
                   onRetry={() => void conversationsQuery.refetch()}
                 />
               ) : filteredItems.length === 0 ? (
-                <div
-                  style={{
-                    padding: space.lg,
-                    color: neutral[500],
-                    fontSize: fontSize.sm,
-                  }}
-                >
-                  {items.length === 0
-                    ? "还没有会话：先加入一个团队，或在成员库中发起私聊。"
-                    : "没有匹配的会话"}
-                </div>
+                items.length === 0 ? (
+                  <div
+                    data-testid="conversations-empty"
+                    style={{
+                      padding: space.lg,
+                      color: neutral[500],
+                      fontSize: fontSize.sm,
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: space.sm,
+                      lineHeight: 1.7,
+                    }}
+                  >
+                    <span>还没有会话：先创建或加入一个团队，或发起私聊。</span>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: space.xs }}>
+                      <button
+                        type="button"
+                        onClick={() => setShowNewGroup(true)}
+                        style={{
+                          padding: "4px 10px",
+                          borderRadius: radius.sm,
+                          border: `1px solid ${neutral[200]}`,
+                          backgroundColor: "var(--color-surface)",
+                          color: "var(--color-accent-text)",
+                          fontSize: fontSize.xs,
+                          fontWeight: 600,
+                          cursor: "pointer",
+                          fontFamily: fontFamily.body,
+                        }}
+                      >
+                        ＋ 新建群聊
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowDmPicker(true)}
+                        style={{
+                          padding: "4px 10px",
+                          borderRadius: radius.sm,
+                          border: `1px solid ${neutral[200]}`,
+                          backgroundColor: "var(--color-surface)",
+                          color: "var(--color-accent-text)",
+                          fontSize: fontSize.xs,
+                          fontWeight: 600,
+                          cursor: "pointer",
+                          fontFamily: fontFamily.body,
+                        }}
+                      >
+                        ＋ 发起私聊
+                      </button>
+                      <Link
+                        href="/teams"
+                        style={{
+                          padding: "4px 10px",
+                          borderRadius: radius.sm,
+                          border: `1px solid ${neutral[200]}`,
+                          backgroundColor: "var(--color-surface)",
+                          color: neutral[600],
+                          fontSize: fontSize.xs,
+                          fontWeight: 600,
+                          textDecoration: "none",
+                          fontFamily: fontFamily.body,
+                        }}
+                      >
+                        去团队与成员
+                      </Link>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      padding: space.lg,
+                      color: neutral[500],
+                      fontSize: fontSize.sm,
+                    }}
+                  >
+                    没有匹配的会话
+                  </div>
+                )
               ) : (
                 <>
                   {pinnedItems.length > 0 && (

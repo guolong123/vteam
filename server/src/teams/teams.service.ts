@@ -7,6 +7,7 @@ import {
   NotFoundException,
   OnModuleInit,
 } from '@nestjs/common';
+import { createHmac, timingSafeEqual } from 'crypto';
 import {
   CHANNEL_TYPE,
   EVENT_TYPES,
@@ -1413,6 +1414,130 @@ export class TeamsService implements OnModuleInit {
       { type: 'team', id: teamId },
     );
     return this.findOne(teamId);
+  }
+
+  /* ------------------------------ 团队邀请链接（无表迁移：HMAC 签名 token） ------------------------------ */
+
+  /** 邀请 token 签名密钥：优先 TEAM_INVITE_SECRET，缺省回落到 JWT_SECRET（本地 dev 兜底）。 */
+  private inviteSecret(): string {
+    return (
+      process.env.TEAM_INVITE_SECRET || process.env.JWT_SECRET || 'dev-secret'
+    );
+  }
+
+  private signInvitePayload(payload: string): string {
+    return createHmac('sha256', this.inviteSecret())
+      .update(payload)
+      .digest('base64url');
+  }
+
+  /**
+   * 生成团队邀请链接（默认 7 天有效）。
+   * token = base64url(payload).base64url(hmacSHA256(payload))，
+   * payload = { t: 'team_invite', teamId, exp }（毫秒时间戳）。
+   */
+  async createInviteLink(teamId: string, ttlDays = 7) {
+    const team = await this.prisma.team.findUnique({ where: { id: teamId } });
+    if (!team) {
+      throw new NotFoundException({
+        code: TEAM_ERRORS.TEAM_NOT_FOUND,
+        message: '团队不存在',
+      });
+    }
+    const exp = Date.now() + ttlDays * 24 * 60 * 60 * 1000;
+    const payload = Buffer.from(
+      JSON.stringify({ t: 'team_invite', teamId, exp }),
+    ).toString('base64url');
+    const token = `${payload}.${this.signInvitePayload(payload)}`;
+    return {
+      teamId: team.id,
+      teamName: team.name,
+      token,
+      url: `/teams/join?token=${encodeURIComponent(token)}`,
+      expiresAt: new Date(exp).toISOString(),
+    };
+  }
+
+  /** 校验并解析邀请 token；无效/过期统一 400 TEAM_INVITE_INVALID。 */
+  private verifyInviteToken(tokenRaw: string): {
+    teamId: string;
+    exp: number;
+  } {
+    const invalid = () =>
+      new BadRequestException({
+        code: 'TEAM_INVITE_INVALID',
+        message: '邀请链接无效或已过期，请向团队管理员重新获取',
+      });
+    const raw = (tokenRaw ?? '').trim();
+    const parts = raw.split('.');
+    if (parts.length !== 2) throw invalid();
+    const [payload, sig] = parts;
+    const expected = this.signInvitePayload(payload);
+    const sigBuf = Buffer.from(sig);
+    const expBuf = Buffer.from(expected);
+    if (sigBuf.length !== expBuf.length || !timingSafeEqual(sigBuf, expBuf)) {
+      throw invalid();
+    }
+    let data: { t?: string; teamId?: string; exp?: number };
+    try {
+      data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    } catch (err) {
+      void err;
+      throw invalid();
+    }
+    if (
+      data?.t !== 'team_invite' ||
+      typeof data.teamId !== 'string' ||
+      !data.teamId ||
+      typeof data.exp !== 'number' ||
+      data.exp <= Date.now()
+    ) {
+      throw invalid();
+    }
+    return { teamId: data.teamId, exp: data.exp };
+  }
+
+  /** 通过邀请 token 加入团队（幂等：已是成员返回 alreadyMember=true）。 */
+  async joinByInvite(tokenRaw: string, userId: string) {
+    const { teamId } = this.verifyInviteToken(tokenRaw);
+    const team = await this.prisma.team.findUnique({ where: { id: teamId } });
+    if (!team) {
+      throw new BadRequestException({
+        code: 'TEAM_INVITE_TEAM_NOT_FOUND',
+        message: '团队不存在或已解散',
+      });
+    }
+    const ctx = getTenantContext();
+    if (
+      ctx?.workspaceId &&
+      team.workspaceId &&
+      ctx.workspaceId !== team.workspaceId
+    ) {
+      throw new BadRequestException({
+        code: 'TEAM_INVITE_WORKSPACE_MISMATCH',
+        message: '该团队不属于当前工作空间，请切换到对应空间后再打开邀请链接',
+      });
+    }
+    const existing = await (this.prisma as any).teamUserMember.findUnique({
+      where: { teamId_userId: { teamId, userId } },
+    });
+    if (existing) {
+      return { teamId, teamName: team.name, alreadyMember: true };
+    }
+    try {
+      await (this.prisma as any).teamUserMember.create({
+        data: {
+          id: await this.idGen.nextId(ID_PREFIX.teamUserMember),
+          teamId,
+          userId,
+          role: 'member',
+          joinedAt: new Date(),
+        },
+      });
+    } catch (err) {
+      if ((err as { code?: string })?.code !== 'P2002') throw err;
+    }
+    return { teamId, teamName: team.name, alreadyMember: false };
   }
 
   async addUserMember(teamId: string, dto: { userId: string; role?: string }) {

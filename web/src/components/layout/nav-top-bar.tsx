@@ -21,6 +21,18 @@ export const NAV_TOPBAR_HEIGHT = 60;
 
 const baseFont: CSSProperties = { fontFamily: fontFamily.body };
 
+/** 窄屏（<768px）顶栏降级：隐藏副标题 / 命令搜索 / 用户信息与次要按钮，仅保留标题与退出。 */
+const topbarResponsiveCss = `
+@media (max-width: 767px) {
+  .navtopbar { gap: 8px !important; padding: 0 12px !important; }
+  .navtopbar-title-sub { display: none !important; }
+  .navtopbar-cmdk { display: none !important; }
+  .navtopbar-usermeta { display: none !important; }
+  .navtopbar-mobile-hide { display: none !important; }
+  .navtopbar-logout-text { display: none !important; }
+}
+`;
+
 /** 面包屑条目：纯文本，或带 href 的可点击上级层。 */
 export type BreadcrumbItem = string | { label: string; href?: string };
 
@@ -62,7 +74,7 @@ export function NavTopBar({
   return (
     <header
       data-testid="topbar"
-      className={className}
+      className={`navtopbar${className ? ` ${className}` : ""}`}
       style={{
         height: NAV_TOPBAR_HEIGHT,
         flexShrink: 0,
@@ -77,6 +89,7 @@ export function NavTopBar({
         ...style,
       }}
     >
+      <style>{topbarResponsiveCss}</style>
       {/* 左侧：面包屑 或 标题 */}
       {hasBreadcrumb ? (
         <nav
@@ -137,7 +150,7 @@ export function NavTopBar({
             {title}
           </div>
           {subtitle && (
-            <div style={{ fontSize: fontSize.xs, color: neutral[500], marginTop: 1 }}>{subtitle}</div>
+            <div className="navtopbar-title-sub" style={{ fontSize: fontSize.xs, color: neutral[500], marginTop: 1 }}>{subtitle}</div>
           )}
         </div>
       )}
@@ -148,6 +161,7 @@ export function NavTopBar({
         data-testid="cmdk-trigger"
         aria-label={`打开命令面板（${shortcutLabel}）`}
         onClick={onCmdKClick}
+        className="navtopbar-cmdk"
         style={{
           display: "flex",
           alignItems: "center",
@@ -194,7 +208,7 @@ export function NavTopBar({
 
       {/* 右侧：用户信息 + 头像 + children 插槽 */}
       <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
-        <div style={{ textAlign: "right" }}>
+        <div className="navtopbar-usermeta" style={{ textAlign: "right" }}>
           <div style={{ fontSize: fontSize.md, color: neutral[700], fontWeight: 500 }}>{userName}</div>
           <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>{userRole}</div>
         </div>

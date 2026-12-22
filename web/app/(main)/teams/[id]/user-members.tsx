@@ -195,6 +195,11 @@ export function UserMembersSection({
   const [userId, setUserId] = useState("");
   const [role, setRole] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // 邀请链接（HMAC 签名 token，7 天有效；无表迁移）
+  const [invite, setInvite] = useState<{ url: string; expiresAt: string } | null>(null);
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [inviteCopied, setInviteCopied] = useState(false);
 
   /**
    * 当前空间的用户清单（`GET /users` 由租户中间件按空间过滤）。
@@ -253,6 +258,32 @@ export function UserMembersSection({
       onSuccess: invalidate,
       onError: (err) => setError(isApiError(err) ? err.message : "移除失败"),
     });
+  };
+
+  const generateInvite = async () => {
+    setInviteError(null);
+    setInviteBusy(true);
+    setInviteCopied(false);
+    try {
+      const res = await teamsApi.createInviteLink(teamId);
+      const fullUrl = `${window.location.origin}${res.url}`;
+      setInvite({ url: fullUrl, expiresAt: res.expiresAt });
+    } catch (err) {
+      setInviteError(isApiError(err) ? err.message : "生成邀请链接失败");
+    } finally {
+      setInviteBusy(false);
+    }
+  };
+
+  const copyInvite = async () => {
+    if (!invite) return;
+    try {
+      await navigator.clipboard.writeText(invite.url);
+      setInviteCopied(true);
+      setTimeout(() => setInviteCopied(false), 2000);
+    } catch {
+      setInviteError("复制失败，请手动选中链接复制");
+    }
   };
 
   return (
@@ -412,6 +443,97 @@ export function UserMembersSection({
           {addMutation.isPending ? "添加中…" : "确认添加"}
         </button>
       </div>
+      )}
+
+      {canInvite && (
+        <div
+          data-testid="team-invite-panel"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: space.xs,
+            padding: `${space.sm}px 0`,
+            borderTop: `1px solid ${neutral[100]}`,
+            borderBottom: `1px solid ${neutral[100]}`,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
+            <span style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.6 }}>
+              邀请链接：新成员打开链接并登录后自动加入团队（7 天有效）
+            </span>
+            <span style={{ flex: 1 }} />
+            <button
+              type="button"
+              data-testid="team-invite-generate"
+              disabled={inviteBusy}
+              onClick={() => void generateInvite()}
+              style={{
+                padding: "4px 10px",
+                borderRadius: radius.md,
+                border: `1px solid ${neutral[200]}`,
+                backgroundColor: "var(--color-surface)",
+                color: "var(--color-accent-text)",
+                fontSize: fontSize.xs,
+                fontWeight: 600,
+                cursor: inviteBusy ? "default" : "pointer",
+                opacity: inviteBusy ? 0.6 : 1,
+                fontFamily: fontFamily.body,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {inviteBusy ? "生成中…" : invite ? "重新生成邀请链接" : "生成邀请链接"}
+            </button>
+          </div>
+          {inviteError && (
+            <span data-testid="team-invite-error" role="alert" style={{ fontSize: fontSize.xs, color: "var(--color-danger-text)" }}>
+              {inviteError}
+            </span>
+          )}
+          {invite && (
+            <div style={{ display: "flex", gap: space.xs, alignItems: "center" }}>
+              <input
+                readOnly
+                data-testid="team-invite-url"
+                aria-label="邀请链接"
+                value={invite.url}
+                onFocus={(e) => e.currentTarget.select()}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  height: 32,
+                  boxSizing: "border-box",
+                  padding: "0 8px",
+                  borderRadius: radius.md,
+                  border: `1px solid ${neutral[200]}`,
+                  backgroundColor: neutral[50],
+                  color: neutral[700],
+                  fontSize: fontSize.xs,
+                  fontFamily: fontFamily.mono,
+                }}
+              />
+              <button
+                type="button"
+                data-testid="team-invite-copy"
+                onClick={() => void copyInvite()}
+                style={{
+                  height: 32,
+                  padding: "0 12px",
+                  borderRadius: radius.md,
+                  border: "none",
+                  backgroundColor: "var(--color-primary)",
+                  color: "#FFF",
+                  fontSize: fontSize.xs,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  fontFamily: fontFamily.body,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {inviteCopied ? "已复制" : "复制"}
+              </button>
+            </div>
+          )}
+        </div>
       )}
 
       {error && (

@@ -231,6 +231,7 @@ export function TaskCenterIssuesTab() {
     >
       {/* 汇总指标（统一走 MetricCard 规格） */}
       <div
+        className="task-center-metrics"
         style={{
           display: "grid",
           gridTemplateColumns: "repeat(4, minmax(0, 1fr))",

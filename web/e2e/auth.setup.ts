@@ -17,7 +17,7 @@ setup("真实表单登录 seed-admin → storageState", async ({ page }) => {
   await page.getByTestId("login-button").click();
 
   // 登录成功 → 落地页由产品单点决定（web/lib/landing.ts）：
-  // 平台管理员落 /stats、普通成员落 /teams。seed-admin 是管理员 ⇒ /stats。
+  // 平台管理员落 /tasks（任务中心）、普通成员落 /teams。seed-admin 是管理员 ⇒ /tasks。
   // 这里直接 import 产品常量而不是硬编码，落地页再调整时本断言不会漂移。
   await expect(page).toHaveURL(new RegExp(`${LANDING_ADMIN}$`), { timeout: 15_000 });
   // 数据可见：团队页团队卡片渲染（需显式导航——管理员落地页是统计看板）

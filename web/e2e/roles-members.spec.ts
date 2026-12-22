@@ -94,7 +94,7 @@ function recordEvidence(entry: Record<string, unknown>) {
 async function openRolesTab(page: Page) {
   await page.goto("/agents");
   await expect(page.getByTestId("agent-config-root")).toBeVisible({ timeout: 20_000 });
-  await page.getByTestId("manage-tab").filter({ hasText: "角色" }).click();
+  await page.getByTestId("manage-tab").filter({ hasText: "岗位" }).click();
   await expect(page.getByTestId("agent-role-root")).toBeVisible({ timeout: 15_000 });
 }
 
@@ -108,7 +108,7 @@ test.describe("Todo 7 · 角色 Tab 与成员⇄角色", () => {
     await expect(page.getByTestId("manage-tab")).toHaveCount(3);
     await expect(page.getByTestId("manage-tab").filter({ hasText: /^Agent$/ })).toHaveAttribute("data-active", "true");
 
-    await page.getByTestId("manage-tab").filter({ hasText: "角色" }).click();
+    await page.getByTestId("manage-tab").filter({ hasText: "岗位" }).click();
     await expect(page.getByTestId("agent-role-root")).toBeVisible({ timeout: 15_000 });
 
     const roleItems = page.getByTestId("role-item");
@@ -197,7 +197,7 @@ test.describe("Todo 7 · 角色 Tab 与成员⇄角色", () => {
     // reload 后回读一致（持久化，不是仅前端态）
     await page.goto("/agents");
     await expect(page.getByTestId("agent-config-root")).toBeVisible({ timeout: 20_000 });
-    await page.getByTestId("manage-tab").filter({ hasText: "角色" }).click();
+    await page.getByTestId("manage-tab").filter({ hasText: "岗位" }).click();
     await page.locator(`[data-testid="role-item"][data-role-key="${ROLE_KEY}"]`).click();
     await expect(page.getByTestId("role-default-agent")).toHaveValue("internal:a_tester");
 

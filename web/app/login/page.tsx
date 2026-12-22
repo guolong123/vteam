@@ -38,6 +38,13 @@ interface LoginResponse {
 /** 登录页视图模式：登录 / 忘记密码（申请 token）/ 重置密码（token 换新密码） */
 type AuthMode = "login" | "forgot" | "reset";
 
+/** 仅允许站内相对路径的 next 回跳，避免开放重定向。 */
+function safeNextPath(): string | null {
+  const next = new URLSearchParams(window.location.search).get("next");
+  if (!next || !next.startsWith("/") || next.startsWith("//")) return null;
+  return next;
+}
+
 function LoginForm() {
   const router = useRouter();
   const setAuth = useAuthStore((s) => s.setAuth);
@@ -68,11 +75,11 @@ function LoginForm() {
   const [resetSubmitting, setResetSubmitting] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
 
-  // 已登录用户直接进入工作区：按角色分流（管理员 → 统计看板，成员 → 团队工作台）
+  // 已登录用户直接进入工作区：优先回到 next 指定页，否则按角色分流
   useEffect(() => {
     const { token, user } = useAuthStore.getState();
     if (token) {
-      router.replace(resolveLandingPath(user));
+      router.replace(safeNextPath() ?? resolveLandingPath(user));
     }
   }, [router]);
 
@@ -108,8 +115,8 @@ function LoginForm() {
       // 同时保存 refreshToken（7 天有效）：accessToken 2h 到期后由 api 层静默续期，
       // 实现「记住我」下 1 周免登录；未勾选记住我时它随 sessionStorage 一起会话级失效。
       setAuth(res.accessToken, res.refreshToken, res.user);
-      // 落地页按角色分流（管理员进统计看板、成员进团队工作台），规则单点在 lib/landing.ts
-      router.push(resolveLandingPath(res.user));
+      // 优先回到登录前访问的站内页面（如团队邀请链接），否则按角色分流落地
+      router.push(safeNextPath() ?? resolveLandingPath(res.user));
     } catch (err) {
       setError(isApiError(err) ? err.message : "登录失败，请稍后重试");
     } finally {

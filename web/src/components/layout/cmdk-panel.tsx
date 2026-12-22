@@ -8,8 +8,11 @@
  * 受控开关：open 默认 false，父级 useState 管理；onClose 关闭（✕ / 遮罩 / Esc）。
  * 宿主容器需 position: relative。
  */
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/lib/api";
 import { neutral, space, radius, fontSize, fontFamily, shadow } from "@/src/theme/tokens";
 import { useFocusTrap } from "@/hooks/use-focus-trap";
 import { Icon, type IconName } from "@/src/components/ui/icon";
@@ -27,6 +30,10 @@ export interface CmdKItem {
   icon: IconName;
   /** 静态高亮（如「当前所在页」），与键盘光标叠加。键盘光标本身不再依赖此字段。 */
   active?: boolean;
+  /** 直达路径（实体搜索结果使用；有值时由面板直接导航，不再走 AppShell 的 label 映射）。 */
+  path?: string;
+  /** 可选副标题（例如搜索到的任务状态/团队说明）。 */
+  hint?: string;
 }
 
 export interface CmdKPanelProps {
@@ -182,8 +189,11 @@ export function CmdKPanel({
   style,
   className,
 }: CmdKPanelProps) {
-  // 搜索关键词（受控）：输入后按 label/group 过滤，清空恢复全部
+  const router = useRouter();
+  // 搜索关键词（受控）：输入后按 label/group 过滤，并额外搜索实体（团队/任务/成员/Agent）
   const [query, setQuery] = useState("");
+  // 防抖后的关键词：实体搜索每 200ms 合并一次请求
+  const [entityQuery, setEntityQuery] = useState("");
   // 键盘光标（filteredItems 下标）。data-active 原本就是为它设计的，但此前没有任何
   // 调用方给 CmdKItem.active 赋值，故底部的「↑↓ 选择 / ↵ 打开」提示一直落空。
   const [cursor, setCursor] = useState(0);
@@ -192,9 +202,97 @@ export function CmdKPanel({
   useEffect(() => {
     if (open) {
       setQuery("");
+      setEntityQuery("");
       setCursor(0);
     }
   }, [open]);
+
+  useEffect(() => {
+    const q = query.trim();
+    if (!q) {
+      setEntityQuery("");
+      return;
+    }
+    const timer = setTimeout(() => setEntityQuery(q), 200);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  // 实体搜索：容错并行（各端点失败/无权限时静默跳过，不阻塞其余结果）
+  const entitiesQuery = useQuery({
+    queryKey: ["cmdk-entities", entityQuery],
+    queryFn: async () => {
+      const q = entityQuery;
+      const [teams, tasks, members, agents] = await Promise.allSettled([
+        api.get<{ items: Array<{ id: string; name: string }> }>("/teams", {
+          query: { name: q, page: 1, pageSize: 5 },
+        }),
+        api.get<{ items: Array<{ id: string; title: string; status: string }> }>("/tasks", {
+          query: { keyword: q, page: 1, pageSize: 5 },
+        }),
+        api.get<{ items: Array<{ id: string; name: string }> }>("/members", {
+          query: { keyword: q, page: 1, pageSize: 5 },
+        }),
+        api.get<{ items: Array<{ id: string; name: string; agentKey?: string | null }> }>("/agents", {
+          query: { page: 1, pageSize: 100 },
+        }),
+      ]);
+      const out: CmdKItem[] = [];
+      if (teams.status === "fulfilled") {
+        for (const t of teams.value.items ?? []) {
+          out.push({
+            group: "团队",
+            label: t.name,
+            icon: "teams",
+            path: `/teams/${encodeURIComponent(t.id)}`,
+            hint: "打开团队详情",
+          });
+        }
+      }
+      if (tasks.status === "fulfilled") {
+        for (const t of tasks.value.items ?? []) {
+          out.push({
+            group: "任务",
+            label: t.title,
+            icon: "tasks",
+            path: `/tasks?taskId=${encodeURIComponent(t.id)}`,
+            hint: "打开任务详情",
+          });
+        }
+      }
+      if (members.status === "fulfilled") {
+        for (const m of members.value.items ?? []) {
+          out.push({
+            group: "成员",
+            label: m.name,
+            icon: "users",
+            path: `/members?keyword=${encodeURIComponent(m.name)}`,
+            hint: "在成员库中查看",
+          });
+        }
+      }
+      if (agents.status === "fulfilled") {
+        const ql = q.toLowerCase();
+        const matched = (agents.value.items ?? []).filter(
+          (a) =>
+            a.name.toLowerCase().includes(ql) ||
+            (a.agentKey ?? "").toLowerCase().includes(ql),
+        );
+        for (const a of matched.slice(0, 5)) {
+          out.push({
+            group: "Agent",
+            label: a.agentKey ? `${a.name} · ${a.agentKey}` : a.name,
+            icon: "agents",
+            path: "/agents",
+            hint: "打开 Agent 管理",
+          });
+        }
+      }
+      return out;
+    },
+    enabled: open && entityQuery.length > 0,
+    staleTime: 15_000,
+    retry: false,
+  });
 
   // Esc 键关闭：open 时才挂监听，卸载/关闭时清理
   useEffect(() => {
@@ -210,18 +308,42 @@ export function CmdKPanel({
 
   // 过滤：大小写不敏感，按 label/group includes 匹配；空串时保留全部
   const q = query.trim().toLowerCase();
-  const filteredItems = items.filter(
+  const staticItems = items.filter(
     (item) =>
       !q ||
       item.label.toLowerCase().includes(q) ||
       item.group.toLowerCase().includes(q),
   );
+  // 关键词非空时合并实体搜索结果（等防抖关键词与当前输入一致才展示，避免旧结果闪现）
+  const entityItems = useMemo(
+    () =>
+      q &&
+      entityQuery.trim().toLowerCase() === q
+        ? entitiesQuery.data ?? []
+        : [],
+    [q, entityQuery, entitiesQuery.data],
+  );
+  const filteredItems = useMemo(
+    () => [...staticItems, ...entityItems],
+    [staticItems, entityItems],
+  );
+
+  const itemKeyOf = (item: CmdKItem) =>
+    `${item.group}|${item.label}|${item.path ?? ""}`;
 
   // 输入会缩短列表，光标下标须夹紧，否则可能指向已不存在的项
   const cursorIndex = filteredItems.length > 0 ? Math.min(cursor, filteredItems.length - 1) : -1;
-  // 以 label 匹配光标项而非在分组渲染中累计下标：分组各自累计会每组从 0 重新计数，
-  // 导致每组首项都被判为光标位。label 作匹配键与既有 key={item.label} 同源。
-  const cursorLabel = cursorIndex >= 0 ? filteredItems[cursorIndex].label : null;
+  // 以唯一 key 匹配光标项（分组各自累计会每组从 0 重新计数；同 label 跨组也会撞车）
+  const cursorKey = cursorIndex >= 0 ? itemKeyOf(filteredItems[cursorIndex]) : null;
+
+  const selectItem = (item: CmdKItem) => {
+    if (item.path) {
+      onClose?.();
+      router.push(item.path);
+      return;
+    }
+    onSelect?.(item.label);
+  };
 
   // 光标移动后把选中项滚进视口；nearest 只在必要时滚动，不带动整页
   useEffect(() => {
@@ -244,7 +366,7 @@ export function CmdKPanel({
     } else if (e.key === "Enter") {
       e.preventDefault();
       const item = filteredItems[cursorIndex];
-      if (item && onSelect) onSelect(item.label);
+      if (item) selectItem(item);
     }
   };
 
@@ -290,8 +412,8 @@ export function CmdKPanel({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="输入命令或页面名…"
-            aria-label="筛选命令或页面"
+            placeholder="输入命令、页面名，或搜索团队 / 任务 / 成员…"
+            aria-label="筛选命令或搜索团队、任务、成员"
             style={{
               flex: 1,
               minWidth: 0,
@@ -373,21 +495,33 @@ export function CmdKPanel({
               </div>
               {g.items.map((item) => (
                 <button
-                  key={item.label}
+                  key={itemKeyOf(item)}
                   type="button"
                   data-testid="cmdk-item"
                   data-active={
-                    item.label === cursorLabel || item.active === true
+                    itemKeyOf(item) === cursorKey || item.active === true
                       ? "true"
                       : "false"
                   }
                   className="navcmdk-item"
-                  onClick={onSelect ? () => onSelect(item.label) : undefined}
+                  onClick={() => selectItem(item)}
                 >
                   <span className="navcmdk-item-icon" aria-hidden>
                     <Icon name={item.icon} size={16} />
                   </span>
                   <span className="navcmdk-item-label">{item.label}</span>
+                  {item.hint && (
+                    <span
+                      style={{
+                        fontSize: fontSize.xs,
+                        color: neutral[500],
+                        marginLeft: "auto",
+                        flexShrink: 0,
+                      }}
+                    >
+                      {item.hint}
+                    </span>
+                  )}
                 </button>
               ))}
             </div>

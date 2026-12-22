@@ -153,6 +153,23 @@ export class TeamsController {
     return this.teamsService.removeMember(id, memberId);
   }
 
+  @Post('join')
+  @ApiOperation({ summary: '通过邀请链接 token 加入团队（登录即可，幂等）' })
+  joinByInvite(
+    @Body() dto: { token?: string },
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.teamsService.joinByInvite(dto?.token ?? '', user.id);
+  }
+
+  @Post(':id/invite-link')
+  @UseGuards(PermissionGuard)
+  @RequirePermission('teams.edit')
+  @ApiOperation({ summary: '生成团队邀请链接（7 天有效）' })
+  createInviteLink(@Param('id') id: string) {
+    return this.teamsService.createInviteLink(id);
+  }
+
   @Post(':id/users')
   @UseGuards(PermissionGuard)
   @RequirePermission('teams.edit')

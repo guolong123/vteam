@@ -21,6 +21,7 @@ import type { BreadcrumbItem, CmdKItem } from "./index";
 import { canManageCurrentSpace, hasPermission, isPlatformAdmin } from "@/lib/permissions";
 import { ThemeToggle } from "@/src/theme/theme-toggle";
 import { WorkspaceSwitcher } from "./workspace-switcher";
+import { useIsMobile } from "@/src/components/auth/BrandPanel";
 
 const baseFont = { fontFamily: fontFamily.body } as const;
 
@@ -211,6 +212,9 @@ function resolveBreadcrumb(pathname: string): BreadcrumbItem[] | undefined {
   if (parts[0] === "teams" && parts[1] === "new") {
     return [{ label: "团队与成员", href: "/teams" }, "新建团队"];
   }
+  if (parts[0] === "teams" && parts[1] === "join") {
+    return [{ label: "团队与成员", href: "/teams" }, "加入团队"];
+  }
   if (parts[0] === "teams" && parts.length === 2) {
     return [{ label: "团队与成员", href: "/teams" }, "团队详情"];
   }
@@ -229,6 +233,7 @@ function resolveBreadcrumb(pathname: string): BreadcrumbItem[] | undefined {
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const isMobile = useIsMobile();
   const token = useAuthStore((s) => s.token);
   const user = useAuthStore((s) => s.user);
   const setUser = useAuthStore((s) => s.setUser);
@@ -264,9 +269,17 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (hydrated && !token) {
-      router.replace("/login");
+      // 保留原访问地址（如 /teams/join?token=… 邀请链接），登录后经 ?next= 回跳
+      const search =
+        typeof window !== "undefined" ? window.location.search : "";
+      const current = `${pathname}${search}`;
+      const suffix =
+        pathname && !pathname.startsWith("/login")
+          ? `?next=${encodeURIComponent(current)}`
+          : "";
+      router.replace(`/login${suffix}`);
     }
-  }, [hydrated, token, router]);
+  }, [hydrated, token, router, pathname]);
 
   // 旧登录态自愈（M3）：升级前持久化的 user 没有 currentWorkspaceId/workspaces，
   // 水合后拉一次 /auth/profile 补全（工作空间切换器/当前空间依赖这两个字段）。
@@ -391,13 +404,15 @@ export function AppShell({ children }: { children: ReactNode }) {
         userRole={user ? roleLabel(user.roleName) : undefined}
         onCmdKClick={() => setCmdkOpen(true)}
       >
-        {/* 工作空间切换器（M3：空间=租户，数据/模型/Worker/成员按空间隔离） */}
-        <WorkspaceSwitcher
-          workspaces={user?.workspaces ?? []}
-          currentWorkspaceId={user?.currentWorkspaceId ?? null}
-          switching={switchingWorkspace}
-          onSwitch={handleSwitchWorkspace}
-        />
+        {/* 工作空间切换器（M3：空间=租户，数据/模型/Worker/成员按空间隔离）；窄屏隐藏 */}
+        <span className="navtopbar-mobile-hide" style={{ display: "inline-flex" }}>
+          <WorkspaceSwitcher
+            workspaces={user?.workspaces ?? []}
+            currentWorkspaceId={user?.currentWorkspaceId ?? null}
+            switching={switchingWorkspace}
+            onSwitch={handleSwitchWorkspace}
+          />
+        </span>
         {workspaceError ? (
           <span
             data-testid="workspace-switch-error"
@@ -407,8 +422,10 @@ export function AppShell({ children }: { children: ReactNode }) {
             切换失败
           </span>
         ) : null}
-        {/* 主题切换（常驻） */}
-        <ThemeToggle />
+        {/* 主题切换（常驻）；窄屏隐藏以腾出空间 */}
+        <span className="navtopbar-mobile-hide" style={{ display: "inline-flex" }}>
+          <ThemeToggle />
+        </span>
         {/* 登出按钮（头像右侧插槽）：清空认证态并回到登录页 */}
         <button
           type="button"
@@ -435,7 +452,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           }}
         >
           <span aria-hidden style={{ fontSize: fontSize.md, lineHeight: 1 }}>↪</span>
-          退出登录
+          <span className="navtopbar-logout-text">退出登录</span>
         </button>
       </NavTopBar>
 
@@ -484,7 +501,14 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* 内容区：左缘留白避开 Dock；Dock 限制在内容区内部，避免 16 项导航变高后盖住顶栏面包屑 */}
       <div
         data-testid="app-content"
-        style={{ flex: 1, minHeight: 0, display: "flex", paddingLeft: CONTENT_LEFT_PAD, position: "relative" }}
+        style={{
+          flex: 1,
+          minHeight: 0,
+          display: "flex",
+          paddingLeft: isMobile ? 0 : CONTENT_LEFT_PAD,
+          paddingBottom: isMobile ? 60 : 0,
+          position: "relative",
+        }}
       >
         <main id="app-main-content" style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", overflow: "auto" }}>
           {children}

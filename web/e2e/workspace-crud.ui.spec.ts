@@ -361,7 +361,7 @@ test.describe.serial("真实页面 CRUD", () => {
 
   test("Agent 岗位：页面新建 → 编辑 → 删除", async ({ page }) => {
     await open(page, "/agents");
-    await page.getByRole("button", { name: "角色", exact: true }).click();
+    await page.getByRole("button", { name: "岗位", exact: true }).click();
     const name = `UI岗位-${ts}`;
     const key = `ui-role-${ts}`;
     await page.getByTestId("role-create-button").click();

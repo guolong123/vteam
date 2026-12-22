@@ -278,7 +278,7 @@ export function AgentRolesTab({
       setActionError(
         isApiError(err)
           ? err.code === "AGENT_ROLE_IN_USE"
-            ? "角色已被团队成员引用，请先解绑成员再删除"
+            ? "岗位已被团队成员引用，请先解绑成员再删除"
             : err.message
           : "删除失败，请稍后重试",
       );
@@ -342,7 +342,7 @@ export function AgentRolesTab({
               fontFamily: fontFamily.body,
             }}
           >
-            ＋ 新建角色
+            ＋ 新建岗位
           </button>
         )}
 
@@ -353,7 +353,7 @@ export function AgentRolesTab({
         ) : rolesQuery.isError ? (
           <div data-testid="agent-roles-error" role="alert" style={{ display: "flex", flexDirection: "column", gap: space.md }}>
             <span style={{ fontSize: fontSize.md, color: "var(--color-danger-text)" }}>
-              {isApiError(rolesQuery.error) ? rolesQuery.error.message : "加载角色列表失败"}
+              {isApiError(rolesQuery.error) ? rolesQuery.error.message : "加载岗位列表失败"}
             </span>
             <button
               type="button"
@@ -484,13 +484,13 @@ export function AgentRolesTab({
       >
         {!creating && !selected ? (
           <div data-testid="role-detail-empty" style={{ fontSize: fontSize.md, color: neutral[500], padding: `${space.xxl}px 0`, textAlign: "center" }}>
-            {rolesQuery.isPending ? "加载中…" : "请选择左侧角色查看详情"}
+            {rolesQuery.isPending ? "加载中…" : "请选择左侧岗位查看详情"}
           </div>
         ) : (
           <>
             <div style={{ display: "flex", alignItems: "center", gap: space.md }}>
               <span style={{ fontSize: fontSize.xl, fontWeight: 700, color: neutral[900] }}>
-                {creating ? "新建角色" : selected!.name}
+                {creating ? "新建岗位" : selected!.name}
               </span>
               {!creating && (
                 <span
@@ -568,7 +568,7 @@ export function AgentRolesTab({
                 }}
               >
                 <span aria-hidden style={{ fontWeight: 700 }}>i</span>
-                内置角色：身份字段只读、不可删除；平台能力点可调整。
+                内置岗位：身份字段只读、不可删除；平台能力点可调整。
               </div>
             )}
 

@@ -20,6 +20,7 @@ import { Icon } from "@/src/components/ui/icon";
 import { TaskDetailDrawer } from "@/src/components/tasks/TaskDetailDrawer";
 import { TaskCenterIssuesTab } from "@/src/features/task-center/issues-tab";
 import { TaskCenterDocsTab } from "@/src/features/task-center/docs-tab";
+import { OnboardingGuide } from "@/src/components/onboarding/onboarding-guide";
 import {
   primaryLinkStyle,
   secondaryButtonStyle,
@@ -378,6 +379,8 @@ export default function TasksHistoryPage() {
     if (urlTab === "issues" || urlTab === "docs" || urlTab === "tasks") {
       setTab(urlTab);
     }
+    const urlTaskId = q.get("taskId");
+    if (urlTaskId) setDetailTaskId(urlTaskId);
   }, []);
 
   const switchTab = (next: TaskCenterTabKey) => {
@@ -528,6 +531,9 @@ export default function TasksHistoryPage() {
           </Link>
         </div>
 
+        {/* 首次使用引导（本地可关闭，三步串起环境 → 团队 → 任务） */}
+        <OnboardingGuide />
+
         {/* 三视图 Tabs：任务 / Issue / 文档（合并为一个入口） */}
         <div
           role="tablist"
@@ -588,6 +594,7 @@ export default function TasksHistoryPage() {
             {/* 任务汇总指标（统一走 MetricCard 规格） */}
             <div
               data-testid="task-center-task-summary"
+              className="task-center-metrics"
               style={{
                 display: "grid",
                 gridTemplateColumns: "repeat(4, minmax(0, 1fr))",

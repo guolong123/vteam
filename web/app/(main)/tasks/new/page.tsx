@@ -142,7 +142,7 @@ function TeamSelectPanel({
 }) {
   const toRole = (r: string | null): RoleKey => (r && (ROLE_KEYS as readonly string[]).includes(r) ? r as RoleKey : "developer");
   return (
-    <section style={{ width: 340, flexShrink: 0, display: "flex", flexDirection: "column", gap: space.lg, ...baseFont }}>
+    <section className="task-create-aside" style={{ width: 340, flexShrink: 0, display: "flex", flexDirection: "column", gap: space.lg, ...baseFont }}>
       <div style={{ padding: space.xl, borderRadius: radius.lg, backgroundColor: "var(--color-surface)", border: `1px solid ${neutral[200]}`, boxShadow: shadow.sm, display: "flex", flexDirection: "column", gap: space.md }}>
         <div>
           <div style={{ fontSize: fontSize.lg, fontWeight: 600, color: neutral[900] }}>选择团队</div>
@@ -213,7 +213,7 @@ function TeamSelectPanel({
           <input type="checkbox" data-testid="reset-after-complete-toggle" checked={resetAfterComplete} onChange={(e) => onResetChange(e.target.checked)} style={{ width: 16, height: 16, accentColor: "var(--color-accent-text)" }} />
           <span style={{ display: "flex", flexDirection: "column" }}>
             <span style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[800] }}>完成后重置会话</span>
-            <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>覆盖团队 reuseSession，为下一任务开新会话</span>
+            <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>覆盖团队的会话复用设置，为下一任务开新会话</span>
           </span>
         </label>
 
@@ -306,7 +306,11 @@ export default function TaskCreatePage() {
 
   return (
     <div data-testid="task-create-root" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", backgroundColor: neutral[100], ...baseFont }}>
-      <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: `${space.xl}px ${space.xl}px ${space.xl}px 0`, display: "flex", gap: space.xl, alignItems: "flex-start" }}>
+      <style>{`@media (max-width: 767px) {
+        .task-create-layout { flex-direction: column !important; gap: 12px !important; padding: 12px !important; }
+        .task-create-aside { width: 100% !important; }
+      }`}</style>
+      <div className="task-create-layout" style={{ flex: 1, minHeight: 0, overflow: "auto", padding: `${space.xl}px ${space.xl}px ${space.xl}px 0`, display: "flex", gap: space.xl, alignItems: "flex-start" }}>
         <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: space.lg }}>
           <TaskForm
             title={title} onTitleChange={setTitle}
