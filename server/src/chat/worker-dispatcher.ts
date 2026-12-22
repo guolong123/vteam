@@ -70,6 +70,10 @@ import {
 } from '../workers/workers.service';
 import { MessageReceiptsService } from './message-receipts.service';
 import {
+  ExternalQuestionLedgerService,
+  buildExternalQuestionListBlock,
+} from './external-question-ledger.service';
+import {
   DispatchRequest,
   DispatchResult,
   MessageDispatcher,
@@ -1962,6 +1966,10 @@ export class WorkerDispatcher
     /** 通用审计日志服务（默认审计模式写入 audit_logs；@Optional 兼容既有单测构造）。 */
     @Optional()
     private readonly auditLogs?: AuditLogsService,
+    // 外部用户待应答账本（问题 2）：企微触发时把未答消息拼成带序号的问题清单，
+    // 强制逐条作答。缺省可空——单测/旧装配不提供时 prompt 与引入前逐字节一致。
+    @Optional()
+    private readonly externalQuestions?: ExternalQuestionLedgerService,
   ) {
     super();
     const maxBytes = config.get<number>('DOCLIB_MAX_BYTES');
@@ -3205,6 +3213,21 @@ export class WorkerDispatcher
         ? `【企微消息】此消息来自企业微信用户 ${wecomUserLabel}${sourceNote} via WeCom，请务必使用 vteam_wecom_reply 工具回复（并传 replyToUser="${wecomUserLabel}" 精确回复该用户），不要使用 vteam_group_post，以确保用户在企微端收到@回复。${identityHint}`
         : WECOM_TRIGGER_INSTRUCTION;
       promptBlocks.push(tailored);
+      // C（问题 2）：把该席位名下未答复的外部消息聚合成带序号的问题清单，
+      // 强制逐条作答。读失败只是少一段增强，不阻断分派。
+      if (this.externalQuestions) {
+        try {
+          const pending = await this.externalQuestions.listPending({
+            teamId,
+            toInstanceId: teamMemberId,
+            limit: 10,
+          });
+          const block = buildExternalQuestionListBlock(pending);
+          if (block) promptBlocks.push(block);
+        } catch {
+          // 账本读失败不阻断分派
+        }
+      }
     }
     promptBlocks.push(request.text);
     const prompt = promptBlocks.join('\n\n');

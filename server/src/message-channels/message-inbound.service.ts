@@ -1,6 +1,7 @@
 import { Injectable, Logger, Optional, Inject } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { ChatService } from '../chat/chat.service';
+import { ExternalQuestionLedgerService } from '../chat/external-question-ledger.service';
 import { QuestionsService } from '../questions/questions.service';
 import { ExternalUsersService } from '../external-users/external-users.service';
 import { MessageDeliveryService } from './message-delivery.service';
@@ -44,6 +45,13 @@ export class MessageInboundService implements MessageHost {
      */
     @Optional()
     private readonly externalUsers?: ExternalUsersService,
+    /**
+     * 外部用户待应答账本（问题 2）：企微入站成功派发后记账，供逐条作答清单与
+     * 到期催办使用。@Optional 保证既有单测/精简装配不因新依赖炸；
+     * MessageChannelsModule 已 forwardRef ChatModule（生产装配恒有实例）。
+     */
+    @Optional()
+    private readonly externalQuestions?: ExternalQuestionLedgerService,
   ) {
     if (
       this.registry &&
@@ -654,6 +662,29 @@ export class MessageInboundService implements MessageHost {
             );
             const internalMessageId = (res as { message?: { id?: string } })
               ?.message?.id;
+            // 待应答账本（问题 2）：入站成功且已派发目标时，按「消息 × 席位」记账
+            // （triggers 里的 dispatched 目标即应答者；无 @ 时就是主 Agent）。
+            // 只记企微渠道：账本的清单注入与销账都围绕 [WeCom:] 协议标记。
+            if (isWecomChannel && internalMessageId) {
+              await this.recordExternalQuestions({
+                teamId,
+                channelId: groupChannel.id,
+                messageId: internalMessageId,
+                triggers: (
+                  res as {
+                    triggers?: Array<{
+                      status?: string;
+                      instanceId?: string | null;
+                    }>;
+                  }
+                )?.triggers,
+                senderName: displayLabel,
+                externalUserId: externalUser?.id ?? null,
+                wecomUserId: wecomUserId ?? null,
+                externalChatId: pushChatId,
+                rawText,
+              });
+            }
             if (ingressId) {
               await this.delivery.finish(
                 ingressId,
@@ -1118,5 +1149,48 @@ export class MessageInboundService implements MessageHost {
       results.push({ ok: false });
     }
     return { results };
+  }
+
+  /**
+   * 待应答账本记账（问题 2）：对一条外部入站消息的每个已派发目标席位记一行。
+   *
+   * - 只记 dispatched（no_session/agent_removed/agent_disabled 没有应答者）；
+   * - triggers 缺失（旧装配/精简实现）不记；
+   * - 记账失败不得影响入站投递结果（账本是增强，业务事实已落库）。
+   */
+  private async recordExternalQuestions(input: {
+    teamId: string;
+    channelId: string;
+    messageId: string;
+    triggers?: Array<{ status?: string; instanceId?: string | null }>;
+    senderName: string;
+    externalUserId: string | null;
+    wecomUserId: string | null;
+    externalChatId: string | null;
+    rawText: string;
+  }): Promise<void> {
+    if (!this.externalQuestions) return;
+    const dispatched = (input.triggers ?? []).filter(
+      (t) => t.status === 'dispatched' && !!t.instanceId,
+    );
+    for (const t of dispatched) {
+      try {
+        await this.externalQuestions.recordInbound({
+          teamId: input.teamId,
+          channelId: input.channelId,
+          messageId: input.messageId,
+          toInstanceId: t.instanceId as string,
+          senderName: input.senderName,
+          externalUserId: input.externalUserId,
+          externalUserIdRaw: input.wecomUserId,
+          externalChatId: input.externalChatId,
+          bodyPreview: input.rawText,
+        });
+      } catch (e) {
+        this.logger.warn(
+          `待答账本记账失败 message=${input.messageId} seat=${t.instanceId}: ${(e as Error).message}`,
+        );
+      }
+    }
   }
 }

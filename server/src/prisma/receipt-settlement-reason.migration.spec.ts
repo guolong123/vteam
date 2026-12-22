@@ -103,8 +103,10 @@ describe('migration 20261022120000_receipt_settlement_reason', () => {
     const block = schemaMessageReceiptBlock();
     expect(block).toMatch(/settledReason\s+String\?/);
     expect(block).toContain(`@map("${COLUMN}")`);
-    // 恰好一处声明：两处意味着有一处在别的模型里（列会被加到错误的表上）。
-    expect(schema().match(/settledReason/g) ?? []).toHaveLength(1);
+    // 恰好一处声明：本模型块内两处意味着列被重复声明（列会被加到错误的表上）。
+    // 只统计 MessageReceipt 块内：同名应用层字段可以出现在别的模型（如
+    // external_questions 的 settledReason）——那是独立表、独立迁移，不属于本守卫。
+    expect(block.match(/settledReason/g) ?? []).toHaveLength(1);
   });
 
   it('② baseline 的 message_receipts 建表块不含 settled_reason（否则重复加列 → ERROR 1060）', () => {

@@ -3,6 +3,7 @@ import { MessageInboundService } from './message-inbound.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { MessageDeliveryService } from './message-delivery.service';
 import { ChatService } from '../chat/chat.service';
+import { ExternalQuestionLedgerService } from '../chat/external-question-ledger.service';
 import { QuestionsService } from '../questions/questions.service';
 import { ExternalUsersService } from '../external-users/external-users.service';
 import { MessageRegistryService } from './message-registry.service';
@@ -41,6 +42,7 @@ describe('MessageInboundService', () => {
     updateChannelRuntime: jest.Mock;
     registerStreamCorrelation?: jest.Mock;
   };
+  let externalQuestions: { recordInbound: jest.Mock };
 
   const channelId = 'mc_0000000001';
   const taskId = 't_0000000001';
@@ -101,6 +103,9 @@ describe('MessageInboundService', () => {
       resolveInboundIdentity: jest.fn().mockResolvedValue(null),
       touchActivity: jest.fn().mockResolvedValue(undefined),
     };
+    externalQuestions = {
+      recordInbound: jest.fn().mockResolvedValue('eq_1'),
+    };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -111,6 +116,7 @@ describe('MessageInboundService', () => {
         { provide: QuestionsService, useValue: questionsService },
         { provide: MessageRegistryService, useValue: registry },
         { provide: ExternalUsersService, useValue: externalUsers },
+        { provide: ExternalQuestionLedgerService, useValue: externalQuestions },
       ],
     }).compile();
 
@@ -218,6 +224,78 @@ describe('MessageInboundService', () => {
         expect.anything(),
         expect.objectContaining({ internalMessageId: 'm_1' }),
       );
+    });
+
+    it('企微群聊入站 → 对每个已派发目标记待答账本（发送者/目录/chatid 全带）', async () => {
+      prisma.messageChannel.findUnique.mockResolvedValue({
+        ...baseChannel,
+        type: 'wecom_aibot',
+      });
+      prisma.teamMessageChannel.findMany.mockResolvedValue([{ teamId }]);
+      prisma.chatChannel.findFirst.mockResolvedValue({
+        id: groupChannelId,
+        type: 'team_group',
+        teamId,
+      });
+      externalUsers.resolveInboundIdentity.mockResolvedValue({
+        id: 'eu_guolong',
+        name: '郭龙',
+      });
+      chatService.createMessage.mockResolvedValue({
+        message: { id: 'm_1' },
+        triggers: [
+          { status: 'dispatched', instanceId: 'tmm_main', agentId: 'a_pm' },
+          { status: 'no_session', instanceId: 'tmm_other', agentId: 'a_dev' },
+        ],
+      });
+
+      await service.submitInbound(channelId, [
+        {
+          kind: 'post_message',
+          text: '部署怎么配',
+          dedupKey: 'ext_w1',
+          wecomUserId: 'guolong',
+          wecomUserName: 'GuoLong',
+          chattype: 'group',
+          chatid: 'chat_1',
+        } as any,
+      ]);
+
+      // 只记 dispatched（no_session 没有应答者）
+      expect(externalQuestions.recordInbound).toHaveBeenCalledTimes(1);
+      expect(externalQuestions.recordInbound).toHaveBeenCalledWith(
+        expect.objectContaining({
+          teamId,
+          channelId: groupChannelId,
+          messageId: 'm_1',
+          toInstanceId: 'tmm_main',
+          senderName: '郭龙',
+          externalUserId: 'eu_guolong',
+          externalUserIdRaw: 'guolong',
+          externalChatId: 'chat_1',
+          bodyPreview: '部署怎么配',
+        }),
+      );
+    });
+
+    it('非企微渠道入站不记待答账本（账本只服务企微协议标记）', async () => {
+      prisma.messageChannel.findUnique.mockResolvedValue(baseChannel);
+      prisma.teamMessageChannel.findMany.mockResolvedValue([{ teamId }]);
+      prisma.chatChannel.findFirst.mockResolvedValue({
+        id: groupChannelId,
+        type: 'team_group',
+        teamId,
+      });
+      chatService.createMessage.mockResolvedValue({
+        message: { id: 'm_1' },
+        triggers: [{ status: 'dispatched', instanceId: 'tmm_main' }],
+      });
+
+      await service.submitInbound(channelId, [
+        { kind: 'post_message', text: 'hello', dedupKey: 'ext_g1' } as any,
+      ]);
+
+      expect(externalQuestions.recordInbound).not.toHaveBeenCalled();
     });
 
     it('fans out to multiple bound teams', async () => {

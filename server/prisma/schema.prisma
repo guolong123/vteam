@@ -114,6 +114,7 @@ model Workspace {
   chatChannels               ChatChannel[]
   messages                   Message[]
   messageReceipts            MessageReceipt[]
+  externalQuestions          ExternalQuestion[]
   issues                     Issue[]
   artifacts                  Artifact[]
   agents                     Agent[]
@@ -794,6 +795,59 @@ model MessageReceipt {
   @@index([fromInstanceId, teamId, status], map: "idx_message_receipts_from_status")
   @@index([workspaceId], map: "idx_message_receipts_workspace")
   @@map("message_receipts")
+}
+
+// ==================================================================
+// 外部用户待应答账本（问题 2：企微多人并发漏答）
+//
+// 与上面的「派发回执」是两本账：
+// - message_receipts 记 Agent↔Agent 的派发债（from=派发者、to=执行者），驱动 fan-out drain；
+// - external_questions 记「外部用户问了、应答者还没回」的债（to=被派发的席位），
+//   驱动逐条作答清单注入与到期催办。
+//
+// 一行 = 一条外部入站消息 × 一个被派发的目标席位（同一消息 fan-out 给多人则多行）。
+// 销账依据只有两种（用户要求）：回复正文精确引用了该消息 id（quoted），
+// 或回复显式标注了该发送者（named）。到期未销 → 催办（最多 N 次）→ expired。
+// id 列均为逻辑关联（不建 FK），与回执域同风格。
+// ==================================================================
+model ExternalQuestion {
+  workspaceId       String    @default("ws_default") @map("workspace_id")
+  workspace         Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  id                String    @id // eq_ 前缀，服务层 IdGeneratorService 生成
+  teamId            String    @map("team_id")
+  /// 入站消息所在频道（团队群聊，或成员私聊）——催办与清单注入的定位维度。
+  channelId         String    @map("channel_id")
+  /// 外部用户的入站消息 id（m_ 前缀）——引用即销账时按它精确匹配。
+  messageId         String    @map("message_id")
+  /// 应答者席位（TeamMember.id，tmm_ 前缀）：被这条入站消息派发的目标。
+  toInstanceId      String    @map("to_instance_id")
+  /// 发送者稳定键：eu_ 目录 id > `id:<企微userid>` > `name:<展示名>`。
+  senderKey         String    @map("sender_key") @db.VarChar(191)
+  /// 发送者展示名（external_users.name 优先），清单与「显式标注对象」销账用。
+  senderName        String    @map("sender_name") @db.VarChar(191)
+  externalUserId    String?   @map("external_user_id")
+  externalChatId    String?   @map("external_chat_id")
+  /// 入站正文摘要（去 [WeCom:] 前缀，截断）——注入清单展示用。
+  bodyPreview       String    @map("body_preview") @db.Text
+  status            String    @default("pending") // pending|answered|expired
+  /// 销账依据：quoted|named|expired
+  settledReason     String?   @map("settled_reason")
+  answeredMessageId String?   @map("answered_message_id")
+  nudgeCount        Int       @default(0) @map("nudge_count")
+  lastNudgedAt      DateTime? @map("last_nudged_at")
+  /// 本次到期时间：首次 = 入站 + 超时；每次催办后顺延一个超时窗口。
+  expiresAt         DateTime  @map("expires_at")
+  /// 幂等键：`<messageId>|<toInstanceId>`（同一入站同一声席只记一行）。
+  dedupKey          String    @unique @map("dedup_key")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  settledAt         DateTime? @map("settled_at")
+
+  @@index([teamId, toInstanceId, status], map: "idx_external_questions_team_to_status")
+  @@index([channelId, status], map: "idx_external_questions_channel_status")
+  @@index([messageId], map: "idx_external_questions_message")
+  @@index([status, expiresAt], map: "idx_external_questions_status_expires")
+  @@index([workspaceId], map: "idx_external_questions_workspace")
+  @@map("external_questions")
 }
 
 // ==================================================================

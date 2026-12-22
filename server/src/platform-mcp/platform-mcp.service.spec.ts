@@ -72,6 +72,7 @@ import {
 import { NotificationDispatcherService } from '../notifications/notification-dispatcher.service';
 import { ExecutionPolicyService } from '../execution-policies/execution-policy.service';
 import { MessageReceiptsService } from '../chat/message-receipts.service';
+import { ExternalQuestionLedgerService } from '../chat/external-question-ledger.service';
 import { HookService } from '../triggers/hook.service';
 
 describe('PlatformMcpService', () => {
@@ -203,6 +204,7 @@ describe('PlatformMcpService', () => {
     countPendingFor: jest.Mock;
   };
   let hookService: { cancelHook: jest.Mock; registerHook: jest.Mock };
+  let externalQuestionsService: { settleByReply: jest.Mock };
   const allowPolicy = () => {
     executionPolicyService.resolveByRole.mockResolvedValue({
       policyId: 'ep_developer',
@@ -416,6 +418,9 @@ describe('PlatformMcpService', () => {
       cancelHook: jest.fn(),
       registerHook: jest.fn(),
     };
+    externalQuestionsService = {
+      settleByReply: jest.fn().mockResolvedValue({ settled: 1 }),
+    };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -439,6 +444,10 @@ describe('PlatformMcpService', () => {
         { provide: GitReposService, useValue: gitReposService },
         { provide: MessageReceiptsService, useValue: receiptsService },
         { provide: HookService, useValue: hookService },
+        {
+          provide: ExternalQuestionLedgerService,
+          useValue: externalQuestionsService,
+        },
       ],
     }).compile();
 
@@ -9348,6 +9357,15 @@ describe('PlatformMcpService', () => {
         channelId: 'c_team_1',
       });
       expect(result.content[0].text).toContain('团队群聊');
+      // 销账接线：企微发出后按「引用消息 id / 显式对象」清待答账本
+      expect(externalQuestionsService.settleByReply).toHaveBeenCalledWith(
+        expect.objectContaining({
+          teamId: 'tm_1',
+          responderInstanceId: senderInstanceId,
+          text: 'hello',
+          answeredMessageId: 'm_team_1',
+        }),
+      );
       expect(prisma.task.findUnique).not.toHaveBeenCalled();
       expect(prisma.session.findFirst).toHaveBeenCalledWith({
         where: {

@@ -194,6 +194,7 @@ describe('WorkerDispatcher', () => {
   const createDispatcher = (
     policyService?: PolicyResolverStub,
     receipts?: { ackPendingFor: jest.Mock },
+    externalQuestions?: { listPending: jest.Mock },
   ) =>
     new WorkerDispatcher(
       prisma as any,
@@ -209,6 +210,10 @@ describe('WorkerDispatcher', () => {
       undefined,
       policyService as unknown as ExecutionPolicyService,
       receipts as any,
+      undefined,
+      undefined,
+      undefined,
+      externalQuestions as any,
     );
 
   beforeEach(() => {
@@ -859,6 +864,55 @@ describe('WorkerDispatcher', () => {
       const pipeNamePrompt = await promptFor('[WeCom:张|三|from 群聊] 你好');
       expect(pipeNamePrompt).toContain('企业微信用户 张|三');
       expect(pipeNamePrompt).toContain('（来源：群聊）');
+    });
+
+    it('C：企微触发注入待答清单（带序号/消息 id/发送者，限定本席位）', async () => {
+      prisma.chatChannel.findUnique.mockResolvedValue({
+        id: request.channelId,
+        type: 'team_group',
+      });
+      const listPending = jest.fn().mockResolvedValue([
+        {
+          id: 'eq_1',
+          messageId: 'm_0000000012',
+          senderName: '郭龙',
+          bodyPreview: '部署怎么配',
+          createdAt: new Date('2026-12-21T00:00:00Z'),
+        },
+        {
+          id: 'eq_2',
+          messageId: 'm_0000000013',
+          senderName: '罗工',
+          bodyPreview: '日志在哪看',
+          createdAt: new Date('2026-12-21T00:01:00Z'),
+        },
+      ]);
+      const d = createDispatcher(undefined, undefined, { listPending });
+      await d.dispatch({ ...request, text: '[WeCom:GuoLong] 请帮我看看进度' });
+
+      expect(listPending).toHaveBeenCalledWith({
+        teamId: 'tm_0000000001',
+        toInstanceId: 'tmm_0000000001',
+        limit: 10,
+      });
+      const prompt = workerClient.execute.mock.calls[0][1].prompt[0]
+        .text as string;
+      expect(prompt).toContain('【待回复问题清单】');
+      expect(prompt).toContain('1. [m_0000000012] 郭龙：部署怎么配');
+      expect(prompt).toContain('2. [m_0000000013] 罗工：日志在哪看');
+    });
+
+    it('C：无待答行时不注入清单块', async () => {
+      prisma.chatChannel.findUnique.mockResolvedValue({
+        id: request.channelId,
+        type: 'team_group',
+      });
+      const listPending = jest.fn().mockResolvedValue([]);
+      const d = createDispatcher(undefined, undefined, { listPending });
+      await d.dispatch({ ...request, text: '[WeCom:GuoLong] 请帮我看看进度' });
+      const prompt = workerClient.execute.mock.calls[0][1].prompt[0]
+        .text as string;
+      expect(prompt).not.toContain('【待回复问题清单】');
     });
 
     it('P0 默认不注入企微：非企微群聊触发 → prompt 注入 GROUP 指令，system 无企微段', async () => {
