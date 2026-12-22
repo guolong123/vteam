@@ -149,8 +149,69 @@ export interface StatsTeamDetailResponse {
   artifactMix: StatsArtifactTypeSlice[];
   /** 成员产能表（按 totalTokens 降序）。 */
   members: StatsMemberRow[];
+  /** 任务分配画像（按席位统计派发/回执/issue 指派 + 均衡度）。 */
+  workload: StatsWorkloadResponse;
   /** 任务状态快照（当前盘子，**非窗口口径**）。 */
   statusMix: Record<string, number>;
+}
+
+/**
+ * 单成员的任务分配画像（团队详情「任务分配」表一行）。
+ *
+ * 全部字段都是**窗口内**的量：
+ * - dispatches 等来自 `message_receipts`（主 Agent 派出的派发债），
+ * - issuesAssigned 来自 `issues.assignee_instance_id`。
+ */
+export interface StatsMemberWorkloadRow {
+  teamMemberId: string;
+  memberName: string;
+  agentName: string;
+  roleName: string | null;
+  /** 窗口内该席位收到的派发次数（分配量）。 */
+  dispatches: number;
+  /** 已回执（acked）次数。 */
+  acked: number;
+  /** 超时未回执（expired）次数。 */
+  expired: number;
+  /** 仍在途（pending）次数。 */
+  pending: number;
+  /** 窗口内指派给该席位的 issue 数（issues.assignee_instance_id）。 */
+  issuesAssigned: number;
+}
+
+/**
+ * 分配均衡度（只看**非主 Agent** 的派发数：主 Agent 是分配者，不是被分配者）。
+ *
+ * 口径诚实边界：min 含 0（有人一条没分到才是真不均），因此 maxMinRatio 在
+ * min=0 时为 null（除零无意义），此时看 stdDev 与 maxDispatches。
+ */
+export interface StatsWorkloadBalance {
+  /** 参与均衡度计算的席位成员数（排除主 Agent）。 */
+  memberCount: number;
+  /** 派发总数。 */
+  totalDispatches: number;
+  /** 最高/最低派发数（最低可为 0）。 */
+  maxDispatches: number;
+  minDispatches: number;
+  /** 极差比 = max / min；min=0 ⇒ null（不编造上限）。 */
+  maxMinRatio: number | null;
+  /** 派发数的总体标准差（2 位小数）。 */
+  stdDev: number;
+}
+
+/** 任务分配画像（`GET /stats/teams/:teamId` 的 workload 段）。 */
+export interface StatsWorkloadResponse {
+  /**
+   * 统计轴：
+   * - `main-agent`：只统计主 Agent 派出的回执（回答「PM 分配是否均匀」）；
+   * - `all-receivers`：团队未配置主 Agent 时退化为全部回执按接收方统计（口径降级，已回显）。
+   */
+  axis: 'main-agent' | 'all-receivers';
+  /** 主 Agent 席位 id（axis=all-receivers 时为 null）。 */
+  mainAgentMemberId: string | null;
+  /** 逐席位行（全部团队成员，含 0 派发；按派发数降序）。 */
+  members: StatsMemberWorkloadRow[];
+  balance: StatsWorkloadBalance;
 }
 
 /** 全局看板响应。 */

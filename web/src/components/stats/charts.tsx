@@ -23,6 +23,7 @@ import { Icon } from "@/src/components/ui/icon";
  * - 根节点带 `data-testid` + `role="img"` + `aria-label`。
  */
 import {
+  useId,
   useRef,
   useState,
   type CSSProperties,
@@ -125,6 +126,8 @@ export interface PanelProps {
   /** 副标题：写**口径**（如「去重产出物 · 日粒度」），不要写营销语。 */
   subtitle?: ReactNode;
   action?: ReactNode;
+  /** 详细说明（口径/算法）：渲染为标题旁的「?」悬停提示，避免长段文字占版面。 */
+  help?: ReactNode;
   children?: ReactNode;
   style?: CSSProperties;
   bodyStyle?: CSSProperties;
@@ -133,11 +136,87 @@ export interface PanelProps {
   flush?: boolean;
 }
 
+/**
+ * 「?」说明图标：把口径/算法等长段说明收进悬停/聚焦提示，不占版面。
+ * 纯展示组件；文字仍保留在 title/aria-label 中，键盘可达。
+ */
+export function HelpTip({ text, width = 280 }: { text: ReactNode; width?: number }) {
+  const [open, setOpen] = useState(false);
+  const tipId = useId();
+  const plain = typeof text === "string" ? text : undefined;
+  return (
+    <span
+      style={{ position: "relative", display: "inline-flex", alignItems: "center", flexShrink: 0 }}
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+    >
+      <span
+        role="img"
+        aria-label={plain ?? "说明"}
+        aria-describedby={open ? tipId : undefined}
+        tabIndex={0}
+        title={plain}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        style={{
+          width: 15,
+          height: 15,
+          borderRadius: "50%",
+          border: `1px solid ${neutral[300]}`,
+          backgroundColor: "var(--color-surface)",
+          color: neutral[500],
+          fontSize: 10,
+          fontWeight: 700,
+          lineHeight: 1,
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          cursor: "help",
+          userSelect: "none",
+          flexShrink: 0,
+          ...baseFont,
+        }}
+      >
+        ?
+      </span>
+      {open && (
+        <span
+          id={tipId}
+          role="tooltip"
+          style={{
+            position: "absolute",
+            top: "calc(100% + 6px)",
+            left: 0,
+            zIndex: 40,
+            width,
+            padding: `${space.sm}px ${space.md}px`,
+            borderRadius: radius.md,
+            border: `1px solid ${neutral[200]}`,
+            backgroundColor: "var(--color-surface)",
+            boxShadow: shadow.md,
+            fontSize: fontSize.xs,
+            fontWeight: 400,
+            color: neutral[600],
+            lineHeight: 1.55,
+            textAlign: "left",
+            whiteSpace: "normal",
+            pointerEvents: "none",
+            ...baseFont,
+          }}
+        >
+          {text}
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** 白底圆角面板（所有图表与表格的容器）。 */
 export function Panel({
   title,
   subtitle,
   action,
+  help,
   children,
   style,
   bodyStyle,
@@ -172,8 +251,9 @@ export function Panel({
         }}
       >
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: fontSize.lg, fontWeight: 600, color: neutral[900], lineHeight: 1.35 }}>
-            {title}
+          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: fontSize.lg, fontWeight: 600, color: neutral[900], lineHeight: 1.35 }}>
+            <span>{title}</span>
+            {help && <HelpTip text={help} />}
           </div>
           {subtitle && (
             <div style={{ fontSize: fontSize.xs, color: neutral[500], marginTop: 2, lineHeight: 1.4 }}>
@@ -198,6 +278,7 @@ export interface MetricCardProps {
   /** 环比语义：up-good = 涨了是好事；up-bad = 涨了要警惕（成本/返工）。 */
   deltaTone?: "up-good" | "up-bad" | "neutral";
   deltaHint?: string;
+  /** 口径/提示（渲染为标签旁的「?」悬停提示，不占卡片版面）。 */
   hint?: string;
   icon?: ReactNode;
   spark?: ReactNode;
@@ -304,6 +385,16 @@ export function MetricCard({
         >
           {label}
         </span>
+        {hint && <HelpTip text={hint} />}
+        {/* 可点击的卡给一个显式 affordance：没有它用户不知道卡片能下钻 */}
+        {onClick && (
+          <span
+            aria-hidden
+            style={{ marginLeft: "auto", color: neutral[400], fontSize: fontSize.md, flexShrink: 0 }}
+          >
+            ›
+          </span>
+        )}
       </div>
 
       <div style={{ display: "flex", alignItems: "baseline", gap: space.xs, minWidth: 0, flexWrap: "wrap" }}>
@@ -336,23 +427,22 @@ export function MetricCard({
               fontVariantNumeric: "tabular-nums",
             }}
           >
-            {delta === null || delta === undefined ? "—" : `${arrow} ${fmtSignedPct(delta)}`}
+            {delta === null || delta === undefined
+              ? deltaHint
+                ? null
+                : "—"
+              : `${arrow} ${fmtSignedPct(delta)}`}
           </span>
           {deltaHint && <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>{deltaHint}</span>}
         </div>
       )}
 
       {spark}
-
-      {hint && (
-        <div style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.45, marginTop: "auto" }}>{hint}</div>
-      )}
     </div>
   );
 }
 
-/** 「成本未知」小标：把「未知」与「免费」在视觉上区分开（本期最重要的口径可视化）。 */
-export function UnknownTag({ title = "上游未上报成本（未知 ≠ 0）" }: { title?: string }) {
+/** 「成本未知」小标：把「未知」与「免费」在视觉上区分开（本期最重要的口径可视化）。 */export function UnknownTag({ title = "上游未上报成本（未知 ≠ 0）" }: { title?: string }) {
   return (
     <span
       title={title}
@@ -460,6 +550,7 @@ export function LineChart({
   rightPad = R_PAD,
 }: LineChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const gradId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const n = labels.length;
   const visible = series.filter((s) => s.values.some((v) => v !== null));
@@ -552,7 +643,7 @@ export function LineChart({
               right: 0,
               bottom: `calc(6px + (100% - 32px) * ${i / ticks})`,
               height: 1,
-              backgroundColor: neutral[100],
+              backgroundColor: i === 0 ? neutral[200] : neutral[100],
             }}
           >
             <span
@@ -588,6 +679,18 @@ export function LineChart({
           overflow: "visible",
         }}
       >
+        <defs>
+          {visible.map((s, si) => {
+            if (!s.area) return null;
+            const color = s.color ?? PALETTE[si % PALETTE.length];
+            return (
+              <linearGradient key={s.key} id={`${gradId}-${si}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={color} stopOpacity={0.26} />
+                <stop offset="100%" stopColor={color} stopOpacity={0.02} />
+              </linearGradient>
+            );
+          })}
+        </defs>
         {visible.map((s, si) => {
           const color = s.color ?? PALETTE[si % PALETTE.length];
           const pts = s.values
@@ -602,12 +705,19 @@ export function LineChart({
               {s.area && (
                 <path
                   d={`M ${xAt(firstIdx)},100 L ${pts.join(" L ")} L ${xAt(lastIdx)},100 Z`}
-                  fill={color}
-                  fillOpacity={0.1}
+                  fill={`url(#${gradId}-${si})`}
                   stroke="none"
                 />
               )}
-              <path d={d} stroke={color} strokeWidth={0.55} fill="none" vectorEffect="non-scaling-stroke" />
+              <path
+                d={d}
+                stroke={color}
+                strokeWidth={1.8}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                fill="none"
+                vectorEffect="non-scaling-stroke"
+              />
             </g>
           );
         })}
@@ -852,6 +962,8 @@ export function BarChart({
     mode === "stack"
       ? Math.max(...labels.map((_, i) => series.reduce((a, s) => a + (s.values[i] ?? 0), 0)), 1)
       : Math.max(...series.flatMap((s) => s.values), 1);
+  const Y_PAD = 44;
+  const ticks = [0, 0.25, 0.5, 0.75, 1];
 
   return (
     <div
@@ -860,27 +972,115 @@ export function BarChart({
       aria-label={ariaLabel ?? `${mode === "stack" ? "堆叠" : "分组"}柱状图，共 ${n} 组`}
       style={{ display: "flex", flexDirection: "column", gap: space.sm, ...baseFont }}
     >
-      <div style={{ position: "relative", height, display: "flex", alignItems: "flex-end", gap: 4 }}>
+      <div style={{ position: "relative", height, paddingLeft: Y_PAD }}>
+        {/* 横向网格 + y 轴刻度（刻度和网格是同一层，保证 0 刻度贴底） */}
+        {ticks.map((t) => (
+          <div
+            key={t}
+            aria-hidden
+            style={{
+              position: "absolute",
+              left: Y_PAD,
+              right: 0,
+              bottom: `${t * 100}%`,
+              height: 1,
+              backgroundColor: t === 0 ? neutral[200] : neutral[100],
+            }}
+          >
+            <span
+              style={{
+                position: "absolute",
+                left: -Y_PAD,
+                top: -8,
+                width: Y_PAD - 8,
+                textAlign: "right",
+                fontSize: fontSize.xs,
+                color: neutral[500],
+                fontVariantNumeric: "tabular-nums",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {format(max * t)}
+            </span>
+          </div>
+        ))}
+        {/* 柱体 */}
         <div
-          aria-hidden
-          style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 1, backgroundColor: neutral[200] }}
-        />
-        {labels.map((label, i) => {
-          if (mode === "stack") {
-            const total = series.reduce((a, s) => a + (s.values[i] ?? 0), 0);
+          style={{
+            position: "absolute",
+            left: Y_PAD,
+            right: 0,
+            top: 0,
+            bottom: 0,
+            display: "flex",
+            alignItems: "flex-end",
+            gap: 4,
+          }}
+        >
+          {labels.map((label, i) => {
+            if (mode === "stack") {
+              const total = series.reduce((a, s) => a + (s.values[i] ?? 0), 0);
+              return (
+                <div
+                  key={label}
+                  title={`${label}: ${format(total)}`}
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    height: "100%",
+                    display: "flex",
+                    flexDirection: "column-reverse",
+                    justifyContent: "flex-start",
+                    position: "relative",
+                  }}
+                >
+                  {series.map((s) => {
+                    const v = s.values[i] ?? 0;
+                    return (
+                      <div
+                        key={s.key}
+                        style={{
+                          height: `${(v / max) * 100}%`,
+                          backgroundColor: s.color,
+                          borderRadius: 2,
+                          minHeight: v > 0 ? 2 : 0,
+                        }}
+                      />
+                    );
+                  })}
+                  {/* 总量标签只在柱子够宽时显示 */}
+                  {showTotal && total > 0 && n <= 14 && (
+                    <span
+                      title={`${label} 合计 ${format(total)}`}
+                      style={{
+                        position: "absolute",
+                        bottom: `calc(${(total / max) * 100}% + 2px)`,
+                        left: "50%",
+                        transform: "translateX(-50%)",
+                        fontSize: 12,
+                        color: neutral[500],
+                        whiteSpace: "nowrap",
+                        fontVariantNumeric: "tabular-nums",
+                        pointerEvents: "none",
+                      }}
+                    >
+                      {format(total)}
+                    </span>
+                  )}
+                </div>
+              );
+            }
             return (
               <div
                 key={label}
-                title={`${label}: ${format(total)}`}
                 style={{
                   flex: 1,
                   minWidth: 0,
                   height: "100%",
                   display: "flex",
-                  flexDirection: "column-reverse",
-                  justifyContent: "flex-start",
+                  alignItems: "flex-end",
+                  gap: 2,
                   position: "relative",
-                  zIndex: 1,
                 }}
               >
                 {series.map((s) => {
@@ -888,75 +1088,25 @@ export function BarChart({
                   return (
                     <div
                       key={s.key}
+                      title={`${s.name} · ${label}: ${format(v)}`}
                       style={{
+                        flex: 1,
+                        minWidth: 0,
                         height: `${(v / max) * 100}%`,
                         backgroundColor: s.color,
-                        borderRadius: 2,
+                        borderRadius: "4px 4px 0 0",
                         minHeight: v > 0 ? 2 : 0,
                       }}
                     />
                   );
                 })}
-                {/* 总量标签只在柱子够宽时显示：30 根柱的日粒度下每根仅 ~14px，
-                    标签（1.68M 约 30px）必然互相压住 —— 那比不显示更糟。 */}
-                {showTotal && total > 0 && n <= 14 && (
-                  <span
-                    title={`${label} 合计 ${format(total)}`}
-                    style={{
-                      position: "absolute",
-                      bottom: `calc(${(total / max) * 100}% + 2px)`,
-                      left: "50%",
-                      transform: "translateX(-50%)",
-                      fontSize: 12,
-                      color: neutral[500],
-                      whiteSpace: "nowrap",
-                      fontVariantNumeric: "tabular-nums",
-                      pointerEvents: "none",
-                    }}
-                  >
-                    {format(total)}
-                  </span>
-                )}
               </div>
             );
-          }
-          return (
-            <div
-              key={label}
-              style={{
-                flex: 1,
-                minWidth: 0,
-                height: "100%",
-                display: "flex",
-                alignItems: "flex-end",
-                gap: 2,
-                position: "relative",
-                zIndex: 1,
-              }}
-            >
-              {series.map((s) => {
-                const v = s.values[i] ?? 0;
-                return (
-                  <div
-                    key={s.key}
-                    title={`${s.name} · ${label}: ${format(v)}`}
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      height: `${(v / max) * 100}%`,
-                      backgroundColor: s.color,
-                      borderRadius: "2px 2px 0 0",
-                      minHeight: v > 0 ? 2 : 0,
-                    }}
-                  />
-                );
-              })}
-            </div>
-          );
-        })}
+          })}
+        </div>
       </div>
       {/* x 轴标签：绝对定位而非 flex 均分 —— 均分给每格只有柱宽，标签一长就被截成「1…」 */}
-      <div aria-hidden style={{ position: "relative", height: 16, margin: "0 -2px" }}>
+      <div aria-hidden style={{ position: "relative", height: 16, marginLeft: Y_PAD, marginRight: -2 }}>
         {labels.map((label, i) => {
           const step = Math.max(1, Math.ceil(n / 8));
           const isLast = i === n - 1;
@@ -1324,6 +1474,7 @@ export function Heatmap({
   testId = "heatmap",
   ariaLabel,
   columnLabelStep = 10,
+  cellGap = 2,
   /** 点击行名（传 row.key）——用于「点团队名跳转到该团队详情」。缺省 = 纯展示。 */
   onRowClick,
 }: {
@@ -1336,6 +1487,7 @@ export function Heatmap({
   testId?: string;
   ariaLabel?: string;
   columnLabelStep?: number;
+  cellGap?: number;
 }) {
   if (rows.length === 0 || columns.length === 0) return <EmptyChart height={120} title="没有热力数据" />;
   const peak = Math.max(max ?? 0, ...rows.flatMap((r) => r.values.filter((v): v is number => v !== null)), 1);
@@ -1348,38 +1500,56 @@ export function Heatmap({
       style={{ display: "flex", flexDirection: "column", gap: 4, overflowX: "auto", ...baseFont }}
     >
       {rows.map((row) => (
-        <div key={row.key} style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-          <div
-            {...(onRowClick
-              ? {
-                  role: "button",
-                  tabIndex: 0,
-                  onClick: () => onRowClick(row.key),
-                  onKeyDown: (e: React.KeyboardEvent) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      onRowClick(row.key);
-                    }
-                  },
-                }
-              : {})}
-            style={{
-              width: labelWidth,
-              flexShrink: 0,
-              fontSize: fontSize.xs,
-              color: onRowClick ? neutral[700] : neutral[600],
-              whiteSpace: "nowrap",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              cursor: onRowClick ? "pointer" : undefined,
-              textDecoration: onRowClick ? "underline" : undefined,
-              textUnderlineOffset: 2,
-            }}
-            title={row.name}
-          >
-            {row.name}
-          </div>
-          <div style={{ display: "flex", gap: 2, flexShrink: 0 }}>
+        <div key={row.key} style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+          {onRowClick ? (
+            <button
+              type="button"
+              aria-label={`查看 ${row.name} 团队详情`}
+              title={`查看 ${row.name} 团队详情`}
+              onClick={() => onRowClick(row.key)}
+              style={{
+                width: labelWidth,
+                flexShrink: 0,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 4,
+                padding: "3px 8px",
+                borderRadius: radius.sm,
+                border: `1px solid ${neutral[200]}`,
+                backgroundColor: "var(--color-surface)",
+                color: neutral[700],
+                fontSize: fontSize.xs,
+                fontWeight: 500,
+                cursor: "pointer",
+                fontFamily: fontFamily.body,
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                textAlign: "left",
+              }}
+            >
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{row.name}</span>
+              <span aria-hidden style={{ marginLeft: "auto", color: neutral[400], flexShrink: 0 }}>
+                ›
+              </span>
+            </button>
+          ) : (
+            <div
+              style={{
+                width: labelWidth,
+                flexShrink: 0,
+                fontSize: fontSize.xs,
+                color: neutral[600],
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+              }}
+              title={row.name}
+            >
+              {row.name}
+            </div>
+          )}
+          <div style={{ display: "flex", gap: cellGap, flexShrink: 0 }}>
             {row.values.map((v, i) => {
               const ratio = v === null || v === 0 ? 0 : Math.min(1, v / peak);
               const alpha = v === null ? 0 : v === 0 ? 0.06 : 0.16 + 0.8 * ratio;
@@ -1402,9 +1572,9 @@ export function Heatmap({
           </div>
         </div>
       ))}
-      <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 2 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 2 }}>
         <div style={{ width: labelWidth, flexShrink: 0 }} />
-        <div style={{ display: "flex", gap: 2, flexShrink: 0 }}>
+        <div style={{ display: "flex", gap: cellGap, flexShrink: 0 }}>
           {columns.map((c, i) => (
             <div key={c} style={{ width: cell, fontSize: 12, color: neutral[500], whiteSpace: "nowrap", overflow: "visible" }}>
               {i % columnLabelStep === 0 ? c.slice(5) : ""}

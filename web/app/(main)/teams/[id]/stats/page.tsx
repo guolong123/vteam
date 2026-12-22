@@ -42,6 +42,7 @@ import {
   Heatmap,
   Funnel,
   Legend,
+  HelpTip,
   StackedBar,
   UnknownTag,
   fmtInt,
@@ -202,6 +203,8 @@ export default function TeamStatsPage() {
 
   /** 成员扮演的角色键（用于头像色）。 */
   const memberRows = data.members;
+  /** 任务分配画像（旧后端无该段时静默不渲染，避免整页崩）。 */
+  const workload = data.workload ?? null;
 
   /** 状态快照段（七态全覆盖，过滤 0 值段以免堆叠条出现零宽碎片）。 */
   const statusSegments = Object.keys(STATUS_LABEL)
@@ -260,6 +263,13 @@ export default function TeamStatsPage() {
             {data.description}
           </span>
         )}
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: fontSize.xs, color: neutral[500] }}>
+          口径说明
+          <HelpTip
+            width={360}
+            text={`① 未知 ≠ 0：成本为空是上游未上报，显示「—」。② 去重产出物 ≠ 版本数：同一产出物改 3 版 = 1 个 artifact + 3 个 version。③ 区间含头含尾 + ${data.window.timezone} 日切（${data.window.from} ~ ${data.window.to}）；周期/排队无样本时为「—」而非 0。排队口径来源：${data.queueWaitSource}（近似）。`}
+          />
+        </span>
 
         <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: space.md, flexWrap: "wrap" }}>
           <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>粒度</span>
@@ -359,15 +369,15 @@ export default function TeamStatsPage() {
           />
         </div>
 
-        {/* 主区两列 */}
-        <div style={{ display: "flex", flexWrap: "wrap", gap: space.lg, alignItems: "flex-start" }}>
-          {/* 左列 */}
-          <div style={{ flex: "1 1 430px", minWidth: 0, display: "flex", flexDirection: "column", gap: space.lg }}>
+        {/* 主区网格：逐行排布、同行等高，表格独占整行避免横向截断 */}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(6, minmax(0, 1fr))", gap: space.lg, alignItems: "stretch" }}>
             {/* 生命周期漏斗 */}
             <Panel
               testId="funnel-panel"
+              style={{ gridColumn: "span 3", gridRow: 1, height: "100%" }}
               title="任务生命周期漏斗"
-              subtitle="按当前状态快照分阶段；「待验收」是当前卡住的真实位置"
+              subtitle="当前状态快照「待验收」是卡住的真实位置"
+              help="口径：这是当前状态快照（团队盘子里各状态有多少任务），不是区间内「进入各阶段」的计数。区间维度的阶段流转需按 task_events.to_status 去重统计，本轮未接入。"
             >
               <div data-testid="funnel">
                 <Funnel
@@ -385,46 +395,61 @@ export default function TeamStatsPage() {
                     }))}
                 />
               </div>
-              <div style={{ marginTop: space.md, paddingTop: space.sm, borderTop: `1px solid ${neutral[100]}`, fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.55 }}>
-                口径：这是**当前状态快照**（团队盘子里各状态有多少任务），不是区间内「进入各阶段」的计数。
-                区间维度的阶段流转需按 `task_events.to_status` 去重统计，本轮未接入。
-              </div>
             </Panel>
 
             {/* 交付周期分布 */}
             <Panel
               testId="cycle-panel"
+              style={{ gridColumn: "span 3", gridRow: 1, height: "100%" }}
               title="交付周期分布"
-              subtitle="按当前粒度分桶 · 平均周期（P90 见右下角指标）"
+              subtitle="按当前粒度分桶 · 平均周期"
+              help={`均值 ${fmtHours(data.avgCycleHours)}（无样本显示「—」）· P90 ${fmtHours(data.cycleHoursP90)}。周期 = completedAt − startedAt，仅统计两者都存在的任务。`}
               action={<Legend items={[{ name: "平均周期", color: CHART_COLORS.tasksCompleted }]} />}
             >
               <div data-testid="cycle-chart">
-                <BarChart
-                  mode="group"
-                  labels={data.buckets.map((b) => b.label)}
-                  series={[
-                    {
-                      key: "avg",
-                      name: "平均周期（小时）",
-                      values: data.buckets.map(() => data.avgCycleHours ?? 0),
-                      color: CHART_COLORS.tasksCompleted,
-                    },
-                  ]}
-                  height={150}
-                  format={(v) => `${v.toFixed(0)}h`}
-                />
-              </div>
-              <div style={{ marginTop: space.sm, fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.55 }}>
-                均值 {fmtHours(data.avgCycleHours)}（无样本显示「—」）· P90 {fmtHours(data.cycleHoursP90)}。
-                周期 = completedAt − startedAt，仅统计两者都存在的任务。
+                {data.avgCycleHours === null ? (
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      height: 120,
+                      borderRadius: radius.md,
+                      border: `1px dashed ${neutral[300]}`,
+                      color: neutral[500],
+                      fontSize: fontSize.sm,
+                      textAlign: "center",
+                      padding: space.md,
+                    }}
+                  >
+                    暂无已完成任务样本 —— 完成一个任务后这里会出现周期分布
+                  </div>
+                ) : (
+                  <BarChart
+                    mode="group"
+                    labels={data.buckets.map((b) => b.label)}
+                    series={[
+                      {
+                        key: "avg",
+                        name: "平均周期（小时）",
+                        values: data.buckets.map(() => data.avgCycleHours ?? 0),
+                        color: CHART_COLORS.tasksCompleted,
+                      },
+                    ]}
+                    height={150}
+                    format={(v) => `${v.toFixed(0)}h`}
+                  />
+                )}
               </div>
             </Panel>
 
             {/* 产出物构成 */}
             <Panel
               testId="artifact-panel"
+              style={{ gridColumn: "span 2", gridRow: 3, height: "100%" }}
               title="产出物构成"
-              subtitle="按类型拆分（去重口径）；版本数是另一个口径，不可相加"
+              subtitle="按类型拆分（去重口径）"
+              help="版本数是另一个口径，不可相加；中心数字为去重产出物数。"
               action={<span style={{ fontSize: fontSize.xs, color: neutral[500] }}>版本 {fmtInt(totals.artifactVersions)}</span>}
             >
               <div data-testid="artifact-donut">
@@ -445,8 +470,9 @@ export default function TeamStatsPage() {
             {/* 每日活跃热力 */}
             <Panel
               testId="active-heatmap-panel"
+              style={{ gridColumn: "span 2", gridRow: 4, height: "100%" }}
               title="活跃热力"
-              subtitle={`近 ${data.window.days} 天 · 格子越深 = 当天「新建任务 + 产出物」越多`}
+              subtitle="格子越深 = 当天新建任务 + 产出物越多"
             >
               <div data-testid="active-heatmap">
                 <Heatmap
@@ -458,21 +484,21 @@ export default function TeamStatsPage() {
                       values: data.buckets.map((b) => b.totals.tasksCreated + b.totals.artifacts),
                     },
                   ]}
-                  cell={8}
+                  cell={7}
+                  cellGap={1}
                   labelWidth={92}
-                  columnLabelStep={Math.max(1, Math.ceil(data.buckets.length / 8))}
+                  columnLabelStep={5}
                 />
               </div>
             </Panel>
-          </div>
 
-          {/* 右列 */}
-          <div style={{ flex: "1 1 400px", minWidth: 0, display: "flex", flexDirection: "column", gap: space.lg }}>
             {/* Token 与成本趋势 */}
             <Panel
               testId="token-trend-panel"
+              style={{ gridColumn: "span 4", gridRow: "3 / span 2", height: "100%" }}
               title="Token 与成本趋势"
-              subtitle="上：输入/输出折线；下：成本（未知日留空，不补 0）"
+              subtitle="输入 / 输出折线 · 成本（未知日留空）"
+              help="上：输入/输出 token 折线；下：成本折线（未知日留空不补 0）。命中率 = 缓存读 /（输入 + 缓存读），分母不含缓存写：写缓存是成本项，计入会虚高。"
               action={
                 <Legend
                   items={[
@@ -519,7 +545,7 @@ export default function TeamStatsPage() {
                 >
                   <UnknownTag />
                   <span style={{ fontSize: fontSize.xs, color: "var(--color-warn-text)", lineHeight: 1.5 }}>
-                    整个窗口没有费用上报，成本曲线为空、成本类指标显示「—」；这不是「花了 0 元」。
+                    整个窗口无费用上报，成本显示「—」；这不是「花了 0 元」。
                   </span>
                 </div>
               )}
@@ -565,14 +591,11 @@ export default function TeamStatsPage() {
                   format={(v) => `${Math.round(v)}%`}
                 />
               </div>
-              <div style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.55, marginTop: space.sm }}>
-                命中率 = 缓存读 /（输入 + 缓存读）。分母不含缓存写：写缓存是成本项，计入会虚高。
-              </div>
             </Panel>
 
             {/* 质量与协作 */}
-            <Panel testId="quality-panel" title="质量与协作" subtitle="一次通过率 / 评审轮次 / 返工 / 阻塞：回答「快但反复返工吗」">
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(136px, 1fr))", gap: space.md }}>
+            <Panel testId="quality-panel" style={{ gridColumn: "span 6", gridRow: 2, height: "100%" }} title="质量与协作" subtitle="一次通过率 / 评审轮次 / 返工 / 阻塞" help="回答「快但反复返工吗」。评审轮次当前无采集点，如实显示 0 并标注待接入。">
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: space.md }}>
                 {[
                   {
                     key: "firstpass",
@@ -633,8 +656,10 @@ export default function TeamStatsPage() {
             {/* 成员产能表 */}
             <Panel
               testId="member-panel"
+              style={{ gridColumn: "span 6", gridRow: 5, height: "100%" }}
               title="成员产能"
-              subtitle="按 Token 降序；成本未知时成员侧同样显示「—」（不拆解散步，避免伪造「某成员免费」）"
+              subtitle="按 Token 降序"
+              help="成本未知时成员侧同样显示「—」（不拆分到成员，避免伪造「某成员免费」）。"
               flush
               bodyStyle={{ padding: 0 }}
             >
@@ -642,7 +667,7 @@ export default function TeamStatsPage() {
                 <table data-testid="member-table" style={{ width: "100%", borderCollapse: "collapse", minWidth: 560, ...baseFont }}>
                   <thead>
                     <tr style={{ backgroundColor: neutral[50] }}>
-                      {["成员", "角色", "任务", "产出物", "Token", "成本", "消息"].map((h, i) => (
+                      {["成员", "角色", "任务", "产出物", "Token", "成本", "消息", "操作"].map((h, i) => (
                         <th
                           key={h}
                           style={{
@@ -663,7 +688,7 @@ export default function TeamStatsPage() {
                   <tbody>
                     {memberRows.length === 0 ? (
                       <tr>
-                        <td colSpan={7} style={{ padding: space.xl, textAlign: "center", fontSize: fontSize.md, color: neutral[500] }}>
+                        <td colSpan={8} style={{ padding: space.xl, textAlign: "center", fontSize: fontSize.md, color: neutral[500] }}>
                           该区间内没有成员产出
                         </td>
                       </tr>
@@ -693,6 +718,31 @@ export default function TeamStatsPage() {
                             </span>
                           </NumCell>
                           <NumCell>{fmtInt(m.messages)}</NumCell>
+                          <td style={{ padding: `${space.xs}px ${space.md}px`, textAlign: "right", whiteSpace: "nowrap" }}>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                router.push(`/teams/${teamId}/session`);
+                              }}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 4,
+                                padding: "3px 10px",
+                                borderRadius: radius.pill,
+                                border: `1px solid ${neutral[200]}`,
+                                backgroundColor: "var(--color-surface)",
+                                color: neutral[600],
+                                fontSize: fontSize.xs,
+                                fontWeight: 500,
+                                cursor: "pointer",
+                                fontFamily: fontFamily.body,
+                              }}
+                            >
+                              进入会话 →
+                            </button>
+                          </td>
                         </ClickableMemberRow>
                       ))
                     )}
@@ -700,7 +750,194 @@ export default function TeamStatsPage() {
                 </table>
               </div>
             </Panel>
-          </div>
+
+            {/* 任务分配（每席位派发/回执/issue 指派 + 均衡度） */}
+            {workload && (
+              <Panel
+                testId="workload-panel"
+                style={{ gridColumn: "span 6", gridRow: 6, height: "100%" }}
+                title="任务分配"
+                subtitle={
+                  workload.axis === "main-agent"
+                    ? "主 Agent 派发按席位统计"
+                    : "按回执接收方统计（口径降级）"
+                }
+                help={
+                  workload.axis === "main-agent"
+                    ? "主 Agent 派出的任务按席位统计；均衡度只看非主 Agent（最少可为 0 = 有人没分到活）。"
+                    : "团队未配置主 Agent：按全部回执的接收方统计（口径降级）。"
+                }
+                flush
+                bodyStyle={{ padding: 0 }}
+              >
+                <div
+                  data-testid="workload-balance"
+                  style={{
+                    display: "flex",
+                    gap: space.lg,
+                    flexWrap: "wrap",
+                    padding: `${space.md}px ${space.md}px 0`,
+                  }}
+                >
+                  {[
+                    {
+                      label: "派发总数",
+                      value: fmtInt(workload.balance.totalDispatches),
+                    },
+                    {
+                      label: "最多 / 最少",
+                      value: `${fmtInt(workload.balance.maxDispatches)} / ${fmtInt(workload.balance.minDispatches)}`,
+                    },
+                    {
+                      label: "极差比",
+                      value:
+                        workload.balance.maxMinRatio === null
+                          ? "—"
+                          : `${workload.balance.maxMinRatio.toFixed(2)}×`,
+                    },
+                    {
+                      label: "标准差",
+                      value: workload.balance.stdDev.toFixed(2),
+                    },
+                  ].map((item) => (
+                    <div key={item.label} style={{ minWidth: 84 }}>
+                      <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
+                        {item.label}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: fontSize.lg,
+                          fontWeight: 650,
+                          color: neutral[900],
+                          fontVariantNumeric: "tabular-nums",
+                        }}
+                      >
+                        {item.value}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div style={{ overflowX: "auto", marginTop: space.sm }}>
+                  <table
+                    data-testid="workload-table"
+                    style={{
+                      width: "100%",
+                      borderCollapse: "collapse",
+                      minWidth: 560,
+                      ...baseFont,
+                    }}
+                  >
+                    <thead>
+                      <tr style={{ backgroundColor: neutral[50] }}>
+                        {[
+                          "成员",
+                          "角色",
+                          "派发",
+                          "已回执",
+                          "超时",
+                          "在途",
+                          "Issue 指派",
+                        ].map((h, i) => (
+                          <th
+                            key={h}
+                            style={{
+                              padding: `${space.sm}px ${space.md}px`,
+                              textAlign: i < 2 ? "left" : "right",
+                              fontSize: fontSize.xs,
+                              fontWeight: 600,
+                              color: neutral[500],
+                              whiteSpace: "nowrap",
+                              borderBottom: `1px solid ${neutral[200]}`,
+                            }}
+                          >
+                            {h}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {workload.members.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={7}
+                            style={{
+                              padding: space.xl,
+                              textAlign: "center",
+                              fontSize: fontSize.md,
+                              color: neutral[500],
+                            }}
+                          >
+                            该区间内没有派发记录
+                          </td>
+                        </tr>
+                      ) : (
+                        workload.members.map((m) => (
+                          <tr key={m.teamMemberId} data-testid="workload-row">
+                            <td
+                              style={{
+                                padding: `${space.sm}px ${space.md}px`,
+                                fontSize: fontSize.sm,
+                                color: neutral[800],
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              <span
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: space.sm,
+                                }}
+                              >
+                                <AgentAvatar
+                                  role={roleKeyOf(m.roleName)}
+                                  initials={[...m.memberName][0]}
+                                  size="sm"
+                                  dot={false}
+                                />
+                                {m.memberName}
+                                {m.teamMemberId ===
+                                  workload.mainAgentMemberId && (
+                                  <span
+                                    style={{
+                                      fontSize: 10,
+                                      padding: "0 5px",
+                                      borderRadius: radius.sm,
+                                      border: `1px solid ${neutral[300]}`,
+                                      color: neutral[500],
+                                    }}
+                                  >
+                                    主 Agent
+                                  </span>
+                                )}
+                              </span>
+                            </td>
+                            <td
+                              style={{
+                                padding: `${space.sm}px ${space.md}px`,
+                                fontSize: fontSize.xs,
+                                color: neutral[500],
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {m.roleName ?? "—"}
+                            </td>
+                            <NumCell>{fmtInt(m.dispatches)}</NumCell>
+                            <NumCell>{fmtInt(m.acked)}</NumCell>
+                            <NumCell muted={m.expired === 0}>
+                              {fmtInt(m.expired)}
+                            </NumCell>
+                            <NumCell muted={m.pending === 0}>
+                              {fmtInt(m.pending)}
+                            </NumCell>
+                            <NumCell>{fmtInt(m.issuesAssigned)}</NumCell>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </Panel>
+            )}
         </div>
 
         {/* 状态快照条 */}
@@ -725,29 +962,6 @@ export default function TeamStatsPage() {
               </div>
             </div>
           </Panel>
-        </div>
-
-        {/* 口径脚注 */}
-        <div
-          style={{
-            marginTop: space.lg,
-            padding: `${space.md}px ${space.lg}px`,
-            border: `1px dashed ${neutral[300]}`,
-            borderRadius: radius.md,
-            backgroundColor: "var(--color-surface)",
-            display: "flex",
-            flexDirection: "column",
-            gap: 4,
-            ...baseFont,
-          }}
-        >
-          <div style={{ fontSize: fontSize.xs, fontWeight: 600, color: neutral[600] }}>口径说明（三条必读）</div>
-          <div style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.6 }}>
-            ① <strong>未知 ≠ 0</strong>：成本为空是上游未上报，显示「—」。
-            <br />② <strong>去重产出物 ≠ 版本数</strong>：同一产出物改 3 版 = 1 个 artifact + 3 个 version。
-            <br />③ <strong>区间含头含尾 + {data.window.timezone} 日切</strong>（{data.window.from} ~ {data.window.to}）；
-            周期/排队无样本时为「—」而非 0。排队口径来源：{data.queueWaitSource}（近似）。
-          </div>
         </div>
       </div>
     </main>

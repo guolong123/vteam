@@ -25,18 +25,16 @@ import { useMemo, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { isApiError } from "@/lib/errors";
-import { statsApi, statsOverviewQueryKey, type StatsGranularity, type StatsQuery } from "@/src/api/stats-dashboard";
+import { statsApi, statsOverviewQueryKey, type StatsGranularity, type StatsOverviewResponse, type StatsQuery, type StatsTotals } from "@/src/api/stats-dashboard";
 import { SegmentedTabs, EmptyState } from "@/src/components/ui";
 import {
   Panel,
   MetricCard,
   LineChart,
   BarChart,
-  DonutChart,
-  RankBar,
-  Heatmap,
   Sparkline,
   Legend,
+  HelpTip,
   UnknownTag,
   fmtInt,
   fmtCompact,
@@ -49,6 +47,17 @@ import { neutral, space, radius, fontSize, fontFamily } from "@/src/theme/tokens
 
 const baseFont: CSSProperties = { fontFamily: fontFamily.body };
 
+/** 口径总说明（收入筛选栏的「?」，不再占页面底部一大段）。 */
+const CALIBER_NOTE =
+  "① 未知 ≠ 0：成本为空表示上游未上报，显示「—」；$0.00 会把没统计到误读为不花钱。" +
+  "② 去重产出物 ≠ 版本数：同一产出物改 3 版 = 1 个 artifact + 3 个 version，不可相加。" +
+  "③ 区间含头含尾 + Asia/Shanghai 日切；环比对比上一个等长区间。排队等待为近似口径（队列表已退役），仅供参考。";
+
+/** 团队对比表的说明（收进「?」）。 */
+const COMPARE_HELP =
+  "每任务/每产出物成本是真正可比的分母。合计行的成本是已知部分之和" +
+  "（有团队成本未知，故不等于真实总额）；每任务/每产出物成本与比率类指标不做跨团队加总（加总无意义）。";
+
 const GRA_OPTIONS = [
   { key: "day", label: "日" },
   { key: "week", label: "周" },
@@ -60,8 +69,6 @@ const RANGE_OPTIONS = [
   { key: 30, label: "近 30 天" },
   { key: 90, label: "近 90 天" },
 ];
-
-type RankDimension = "completed" | "artifacts" | "tokens";
 
 /** 环比：当前窗口 vs 上一个等长窗口（同粒度、同团队过滤）。 */
 function computeDelta(
@@ -79,7 +86,6 @@ export default function StatsDashboardPage() {
   const [granularity, setGranularity] = useState<StatsGranularity>("day");
   const [days, setDays] = useState(30);
   const [activeTeamIds, setActiveTeamIds] = useState<string[]>([]);
-  const [rankDim, setRankDim] = useState<RankDimension>("completed");
 
   const teamIdsParam = activeTeamIds.length > 0 ? activeTeamIds.join(",") : undefined;
   const query: StatsQuery = { days, granularity, teamIds: teamIdsParam };
@@ -133,43 +139,6 @@ export default function StatsDashboardPage() {
   const teams = useMemo(() => data?.teams ?? [], [data?.teams]);
   const totals = data?.totals;
 
-  // 团队多选 chip：空数组 = 全部（避免维护 N 个勾选态）
-  const toggleTeam = (id: string) => {
-    setActiveTeamIds((cur) => {
-      if (cur.length === 0) return [id];
-      if (cur.includes(id)) {
-        const next = cur.filter((x) => x !== id);
-        return next.length === 0 ? [] : next;
-      }
-      const next = [...cur, id];
-      return next.length === teams.length ? [] : next;
-    });
-  };
-
-  const rankItems = useMemo(
-    () =>
-      [...teams]
-        .map((t) => ({
-          key: t.teamId,
-          name: t.teamName,
-          value:
-            rankDim === "completed"
-              ? t.totals.tasksCompleted
-              : rankDim === "artifacts"
-                ? t.totals.artifacts
-                : t.totals.totalTokens,
-          display:
-            rankDim === "tokens" ? fmtCompact(t.totals.totalTokens) : undefined,
-          meta:
-            rankDim === "completed"
-              ? `完成率 ${fmtPct(t.totals.completionRate, 0)}`
-              : rankDim === "artifacts"
-                ? `周期 ${fmtHours(t.avgCycleHours)}`
-                : `成本 ${fmtMoney(t.totals.cost)}`,
-        }))
-        .sort((a, b) => b.value - a.value),
-    [teams, rankDim],
-  );
 
   /* ------------------------------ 无权限 / 加载 / 错误 ------------------------------ */
 
@@ -216,26 +185,45 @@ export default function StatsDashboardPage() {
           flexShrink: 0,
         }}
       >
-        {/* 团队多选 */}
-        <div data-testid="team-filter" style={{ display: "flex", alignItems: "center", gap: space.xs, flexWrap: "wrap" }}>
-          <ChipButton
-            active={activeTeamIds.length === 0}
-            testId="team-filter-chip"
-            dataKey="all"
-            onClick={() => setActiveTeamIds([])}
-            label="全部团队"
-          />
-          {teams.map((t) => (
-            <ChipButton
-              key={t.teamId}
-              active={activeTeamIds.includes(t.teamId)}
-              testId="team-filter-chip"
-              dataKey={t.teamId}
-              onClick={() => toggleTeam(t.teamId)}
-              label={t.teamName}
-            />
-          ))}
+        {/* 团队范围（单选下拉，比一排 pill 更聚焦） */}
+        <div data-testid="team-filter" style={{ display: "flex", alignItems: "center", gap: space.sm }}>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>团队</span>
+          <select
+            aria-label="团队范围"
+            data-testid="team-filter-select"
+            value={activeTeamIds.length === 1 ? activeTeamIds[0] : "all"}
+            onChange={(e) => {
+              const v = e.target.value;
+              setActiveTeamIds(v === "all" ? [] : [v]);
+            }}
+            style={{
+              padding: `${space.xs + 3}px ${space.md}px`,
+              borderRadius: radius.pill,
+              border: `1px solid ${neutral[200]}`,
+              backgroundColor: "var(--color-surface)",
+              color: neutral[700],
+              fontSize: fontSize.sm,
+              fontWeight: 500,
+              fontFamily: fontFamily.body,
+              cursor: "pointer",
+              maxWidth: 220,
+            }}
+          >
+            <option value="all">全部团队（{teams.length}）</option>
+            {teams.map((t) => (
+              <option key={t.teamId} value={t.teamId}>
+                {t.teamName}
+              </option>
+            ))}
+          </select>
         </div>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: fontSize.xs, color: neutral[500] }}>
+          口径说明
+          <HelpTip
+            width={360}
+            text={`${CALIBER_NOTE}（当前区间：${data?.window.from ?? "—"} ~ ${data?.window.to ?? "—"}，${data?.window.timezone ?? "Asia/Shanghai"} 日切）`}
+          />
+        </span>
 
         <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: space.md, flexWrap: "wrap" }}>
           <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>粒度</span>
@@ -352,14 +340,147 @@ export default function StatsDashboardPage() {
               />
             </div>
 
-            {/* 主区两列 */}
-            <div style={{ display: "flex", flexWrap: "wrap", gap: space.lg, alignItems: "flex-start" }}>
-              {/* 左列 */}
-              <div style={{ flex: "1 1 460px", minWidth: 0, display: "flex", flexDirection: "column", gap: space.lg }}>
+            {/* 要点条：同一份数据派生的异常信号（一眼看出问题，不引入新口径） */}
+            <InsightStrip insights={deriveInsights(data, totals)} />
+
+            {/* 团队对比表（整幅宽：10 列在侧栏里放不下，会横向溢出） */}
+            <div style={{ marginTop: 0 }}>
+              <Panel
+                testId="compare-panel"
+                title="团队对比"
+                subtitle="点击行或「查看详情」进入团队统计详情"
+                help={COMPARE_HELP}
+                flush
+                bodyStyle={{ padding: 0 }}
+              >
+                <div style={{ overflowX: "auto" }}>
+                  <table data-testid="team-compare-table" style={{ width: "100%", borderCollapse: "collapse", minWidth: 840, ...baseFont }}>
+                    <thead>
+                      <tr style={{ backgroundColor: neutral[50] }}>
+                        {["团队", "新建任务", "完成率", "产出物", "Token", "成本", "每任务成本", "每产出物成本", "平均周期", "操作"].map((h, i) => (
+                          <th
+                            key={h}
+                            style={{
+                              padding: `${space.sm}px ${space.md}px`,
+                              textAlign: i === 0 ? "left" : "right",
+                              fontSize: fontSize.xs,
+                              fontWeight: 600,
+                              color: neutral[500],
+                              whiteSpace: "nowrap",
+                              borderBottom: `1px solid ${neutral[200]}`,
+                            }}
+                          >
+                            {h}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {teams.map((t) => {
+                        const costUnknown = t.totals.cost === null;
+                        return (
+                          <ClickableRow
+                            key={t.teamId}
+                            testId="team-compare-row"
+                            dataTeam={t.teamId}
+                            onActivate={() => router.push(`/teams/${t.teamId}/stats`)}
+                          >
+                            <td style={{ padding: `${space.sm}px ${space.md}px`, fontSize: fontSize.sm, fontWeight: 500, color: neutral[800], whiteSpace: "nowrap" }}>
+                              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                                {t.teamName}
+                              </span>
+                            </td>
+                            <NumCell>{fmtInt(t.totals.tasksCreated)}</NumCell>
+                            {/* 完成率与一次通过的**分母是任务/完成数**：分母为 0 时服务端返回 0，
+                                但这不是「完成率是 0%」，而是「没有样本」。直接渲染 0% 会让运营者
+                                误以为团队质量差 —— 故无样本时显示「—」。 */}
+                            <NumCell>{t.totals.tasksCreated > 0 ? fmtPct(t.totals.completionRate, 0) : "—"}</NumCell>
+                            <NumCell>{fmtInt(t.totals.artifacts)}</NumCell>
+                            <NumCell>{fmtCompact(t.totals.totalTokens)}</NumCell>
+                            <NumCell>
+                              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                                {fmtMoney(t.totals.cost)}
+                                {(costUnknown || t.totals.costUnknownRatio > 0) && <UnknownTag />}
+                              </span>
+                            </NumCell>
+                            {/* 成本「部分未知」时服务端已把每单位成本置 null —— 这里统一按
+                                「值为 null」渲染「—」并标未知，不再自己判断 ratio（口径只在服务端一处）。 */}
+                            <NumCell muted={t.totals.costPerTask === null}>
+                              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                                {fmtMoney(t.totals.costPerTask)}
+                                {t.totals.costPerTask === null && t.totals.cost !== null && <UnknownTag title="成本覆盖不全，每单位成本不可用" />}
+                              </span>
+                            </NumCell>
+                            <NumCell muted={t.totals.costPerArtifact === null}>
+                              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                                {fmtMoney(t.totals.costPerArtifact)}
+                                {t.totals.costPerArtifact === null && t.totals.cost !== null && <UnknownTag title="成本覆盖不全，每单位成本不可用" />}
+                              </span>
+                            </NumCell>
+                            <NumCell>{fmtHours(t.avgCycleHours)}</NumCell>
+                            <td style={{ padding: `${space.xs}px ${space.md}px`, textAlign: "right", whiteSpace: "nowrap" }}>
+                              <button
+                                type="button"
+                                data-testid="team-compare-action"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  router.push(`/teams/${t.teamId}/stats`);
+                                }}
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: 4,
+                                  padding: `3px 10px`,
+                                  borderRadius: radius.pill,
+                                  border: `1px solid ${neutral[200]}`,
+                                  backgroundColor: "var(--color-surface)",
+                                  color: neutral[600],
+                                  fontSize: fontSize.xs,
+                                  fontWeight: 500,
+                                  cursor: "pointer",
+                                  fontFamily: fontFamily.body,
+                                }}
+                              >
+                                查看详情 →
+                              </button>
+                            </td>
+                          </ClickableRow>
+                        );
+                      })}
+                      {/* 合计行：成本只汇总已知部分 */}
+                      <tr style={{ backgroundColor: neutral[50], fontWeight: 600 }}>
+                        <td style={{ padding: `${space.sm}px ${space.md}px`, fontSize: fontSize.sm, color: neutral[700], whiteSpace: "nowrap" }}>
+                          合计（{teams.length} 个团队）
+                        </td>
+                        <NumCell>{fmtInt(totals.tasksCreated)}</NumCell>
+                        <NumCell>{totals.tasksCreated > 0 ? fmtPct(totals.completionRate, 0) : "—"}</NumCell>
+                        <NumCell>{fmtInt(totals.artifacts)}</NumCell>
+                        <NumCell>{fmtCompact(totals.totalTokens)}</NumCell>
+                        <NumCell>
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                            {fmtMoney(totals.cost)}
+                            {totals.costUnknownRatio > 0 && <UnknownTag title="合计仅含已知成本，未知团队未计入" />}
+                          </span>
+                        </NumCell>
+                        <NumCell>—</NumCell>
+                        <NumCell>—</NumCell>
+                        <NumCell>—</NumCell>
+                        <NumCell>—</NumCell>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </Panel>
+            </div>
+
+            {/* 主区网格（2:1、同行等高）：上排趋势 + 健康度，下排 Token 用量通栏 */}
+            <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(0, 1fr)", gap: space.lg, alignItems: "stretch", marginTop: space.lg }}>
                 <Panel
                   testId="trend-panel"
+                  style={{ height: "100%", gridColumn: "1", gridRow: "1" }}
                   title="任务与产出趋势"
                   subtitle={`粒度：${GRA_OPTIONS.find((g) => g.key === granularity)?.label} · 共 ${data.buckets.length} 个刻度`}
+                  help="切线说明：新建与完成不构成因果对（完成回填的是更早期新建的任务），完成率只在足够长的区间才有意义。"
                   action={
                     <Legend
                       items={[
@@ -382,15 +503,14 @@ export default function StatsDashboardPage() {
                       showLastValue
                     />
                   </div>
-                  <div style={{ marginTop: space.sm, fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.5 }}>
-                    切线说明：新建与完成**不构成因果对**（完成回填的是更早期新建的任务），完成率只在足够长的区间才有意义。
-                  </div>
                 </Panel>
 
                 <Panel
                   testId="token-panel"
+                  style={{ height: "100%", gridColumn: "1 / span 2", gridRow: "2" }}
                   title="Token 用量与成本"
-                  subtitle="堆叠柱 = 四类 token（输入/输出/缓存读写）；费用趋势见下方"
+                  subtitle="四类 token 堆叠（输入 / 输出 / 缓存读写）"
+                  help="成本折线仅在本区间有费用时绘制；费用为 0（免费档模型）时省略，避免一条贴地直线占版面。"
                   action={
                     <Legend
                       items={[
@@ -416,29 +536,9 @@ export default function StatsDashboardPage() {
                       showTotal
                     />
                   </div>
-                  {/* 成本折线：只在**真的有钱花**时才画。
-                      当前库里全是 free 档模型，cost 全为 0 —— 画出来是一条贴地直线 + 一个
-                      「$0.00」末点标签，既没有信息量又白占 96px 高度（用户直接反馈「空了一大片」）。
-                      cost 为 0 时改为一行说明，把高度让给真正有信息量的堆叠柱。 */}
-                  <div style={{ marginTop: space.md }}>
-                    {totals.cost === 0 ? (
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: space.sm,
-                          padding: `${space.sm}px ${space.md}px`,
-                          borderRadius: radius.md,
-                          backgroundColor: neutral[50],
-                          border: `1px solid ${neutral[200]}`,
-                        }}
-                      >
-                        <span style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.55 }}>
-                          本区间费用合计为 <strong>0</strong>（当前模型均为 free 档），故不绘制成本曲线；
-                          换用付费模型后这里会自动出现成本趋势。
-                        </span>
-                      </div>
-                    ) : (
+                  {/* 成本折线：只在**真的有钱花**时才画（cost=0 免费档省略，避免贴地直线白占高度）。 */}
+                  {totals.cost !== 0 && (
+                    <div style={{ marginTop: space.md }}>
                       <LineChart
                         labels={data.buckets.map((b) => b.label)}
                         series={[{ key: "cost", name: "成本（美元）", values: data.buckets.map((b) => b.totals.cost), color: CHART_COLORS.cost, area: true }]}
@@ -447,85 +547,44 @@ export default function StatsDashboardPage() {
                         showLastValue
                         format={(v) => fmtMoney(v)}
                       />
-                    )}
-                  </div>
+                    </div>
+                  )}
 
                   <div
                     style={{
                       display: "flex",
                       alignItems: "center",
-                      gap: space.xl,
+                      gap: space.sm,
                       marginTop: space.md,
                       paddingTop: space.md,
                       borderTop: `1px solid ${neutral[100]}`,
                       flexWrap: "wrap",
                     }}
                   >
-                    <DonutChart
-                      testId="cost-coverage-donut"
-                      size={104}
-                      thickness={0.3}
-                      slices={[
-                        { key: "known", name: "有成本上报", value: Math.round((1 - totals.costUnknownRatio) * data.window.days), color: CHART_COLORS.cost },
-                        { key: "unknown", name: "未知（未上报）", value: Math.round(totals.costUnknownRatio * data.window.days), color: neutral[300] },
-                      ]}
-                      centerValue={fmtPct(1 - totals.costUnknownRatio, 0)}
-                      centerLabel="成本覆盖"
-                      format={fmtInt}
+                    <span style={{ fontSize: fontSize.sm, color: neutral[700], fontWeight: 600 }}>
+                      缓存命中率 {fmtPct(totals.cacheHitRate, 1)}
+                    </span>
+                    <HelpTip
+                      text="命中率 = 缓存读 /（输入 + 缓存读）。分母不含缓存写：写缓存是成本项，计入会虚高。"
                     />
-                    <div style={{ display: "flex", flexDirection: "column", gap: space.xs, minWidth: 0, flex: "1 1 220px" }}>
-                      <div style={{ fontSize: fontSize.sm, color: neutral[700], fontWeight: 600 }}>
-                        缓存命中率 {fmtPct(totals.cacheHitRate, 1)}
-                        <span style={{ fontWeight: 400, color: neutral[500], marginLeft: space.sm, fontSize: fontSize.xs }}>
-                          缓存读 /（输入 + 缓存读）
+                    {totals.costUnknownRatio > 0 && (
+                      <>
+                        <UnknownTag />
+                        <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
+                          另有 {fmtPct(totals.costUnknownRatio, 0)} 的日行未上报费用（成本未知 ≠ 0）
                         </span>
-                      </div>
-                      {totals.costUnknownRatio > 0 && (
-                        <div style={{ display: "inline-flex", alignItems: "center", gap: space.xs, flexWrap: "wrap" }}>
-                          <UnknownTag />
-                          <span style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.5 }}>
-                            另有 {fmtPct(totals.costUnknownRatio, 0)} 的日行未上报费用（成本未知 ≠ 0）
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </Panel>
-
-              </div>
-
-              {/* 右列 */}
-              <div style={{ flex: "1 1 380px", minWidth: 0, display: "flex", flexDirection: "column", gap: space.lg }}>
-                <Panel
-                  testId="rank-panel"
-                  title="团队产能排行"
-                  subtitle="同一区间内的横向比较；条长按当前维度归一"
-                  action={
-                    <SegmentedTabs
-                      items={[
-                        { key: "completed", label: "按完成任务" },
-                        { key: "artifacts", label: "按产出物" },
-                        { key: "tokens", label: "按 Token" },
-                      ]}
-                      active={rankDim}
-                      onChange={(k) => setRankDim(k as RankDimension)}
-                      testId="rank-dimension"
-                      optionTestId="rank-dimension-option"
-                    />
-                  }
-                >
-                  <div data-testid="rank-bar">
-                    {/* 点任意团队名 → 该团队统计详情（与下方对比表同一目标页） */}
-                    <RankBar items={rankItems} onItemClick={(teamId) => router.push(`/teams/${teamId}/stats`)} />
+                      </>
+                    )}
                   </div>
                 </Panel>
 
                 <Panel
                   testId="health-panel"
+                  style={{ height: "100%", gridColumn: "2", gridRow: "1" }}
                   title="协作健康度"
                   subtitle="效率与质量指标：看「快不快 / 顺不顺 / 返工多不多」"
                 >
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(132px, 1fr))", gap: space.md }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: space.md }}>
                     {[
                       {
                         key: "cycle",
@@ -584,160 +643,6 @@ export default function StatsDashboardPage() {
                     ))}
                   </div>
                 </Panel>
-
-                <Panel
-                  testId="heatmap-panel"
-                  title="活跃热力图"
-                  subtitle={`${data.window.days} 天 × ${teams.length} 个团队 · 格子越深 = 当天「新建任务 + 产出物」越多；虚线格 = 无数据`}
-                >
-                  <div data-testid="heatmap">
-                    <Heatmap
-                      columns={data.buckets.map((b) => b.key)}
-                      rows={teams.map((t) => ({
-                        key: t.teamId,
-                        name: t.teamName,
-                        // 用桶里的「任务 + 产出物」作为活跃强度（与总量卡同一口径来源）
-                        values: data.buckets.map((b) => b.totals.tasksCreated + b.totals.artifacts),
-                      }))}
-                      cell={7}
-                      labelWidth={104}
-                      columnLabelStep={Math.max(1, Math.ceil(data.buckets.length / 8))}
-                      onRowClick={(teamId) => router.push(`/teams/${teamId}/stats`)}
-                    />
-                  </div>
-                </Panel>
-              </div>
-            </div>
-
-            {/* 团队对比表（整幅宽：10 列在侧栏里放不下，会横向溢出） */}
-            <div style={{ marginTop: space.lg }}>
-              <Panel
-                testId="compare-panel"
-                title="团队对比"
-                subtitle="点击任意行 = 下钻到该团队详情；「每任务/每产出物成本」是真正可比的分母"
-                flush
-                bodyStyle={{ padding: 0 }}
-              >
-                <div style={{ overflowX: "auto" }}>
-                  <table data-testid="team-compare-table" style={{ width: "100%", borderCollapse: "collapse", minWidth: 760, ...baseFont }}>
-                    <thead>
-                      <tr style={{ backgroundColor: neutral[50] }}>
-                        {["团队", "任务", "完成率", "产出物", "Token", "成本", "每任务成本", "每产出物成本", "平均周期", "一次通过"].map((h, i) => (
-                          <th
-                            key={h}
-                            style={{
-                              padding: `${space.sm}px ${space.md}px`,
-                              textAlign: i === 0 ? "left" : "right",
-                              fontSize: fontSize.xs,
-                              fontWeight: 600,
-                              color: neutral[500],
-                              whiteSpace: "nowrap",
-                              borderBottom: `1px solid ${neutral[200]}`,
-                            }}
-                          >
-                            {h}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {teams.map((t) => {
-                        const costUnknown = t.totals.cost === null;
-                        return (
-                          <ClickableRow
-                            key={t.teamId}
-                            testId="team-compare-row"
-                            dataTeam={t.teamId}
-                            onActivate={() => router.push(`/teams/${t.teamId}/stats`)}
-                          >
-                            <td style={{ padding: `${space.sm}px ${space.md}px`, fontSize: fontSize.sm, fontWeight: 500, color: neutral[800], whiteSpace: "nowrap" }}>
-                              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                                {t.teamName}
-                                <span aria-hidden style={{ color: neutral[300], fontSize: fontSize.sm }}>›</span>
-                              </span>
-                            </td>
-                            <NumCell>{fmtInt(t.totals.tasksCreated)}</NumCell>
-                            {/* 完成率与一次通过的**分母是任务/完成数**：分母为 0 时服务端返回 0，
-                                但这不是「完成率是 0%」，而是「没有样本」。直接渲染 0% 会让运营者
-                                误以为团队质量差 —— 故无样本时显示「—」。 */}
-                            <NumCell>{t.totals.tasksCreated > 0 ? fmtPct(t.totals.completionRate, 0) : "—"}</NumCell>
-                            <NumCell>{fmtInt(t.totals.artifacts)}</NumCell>
-                            <NumCell>{fmtCompact(t.totals.totalTokens)}</NumCell>
-                            <NumCell>
-                              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                                {fmtMoney(t.totals.cost)}
-                                {(costUnknown || t.totals.costUnknownRatio > 0) && <UnknownTag />}
-                              </span>
-                            </NumCell>
-                            {/* 成本「部分未知」时服务端已把每单位成本置 null —— 这里统一按
-                                「值为 null」渲染「—」并标未知，不再自己判断 ratio（口径只在服务端一处）。 */}
-                            <NumCell muted={t.totals.costPerTask === null}>
-                              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                                {fmtMoney(t.totals.costPerTask)}
-                                {t.totals.costPerTask === null && t.totals.cost !== null && <UnknownTag title="成本覆盖不全，每单位成本不可用" />}
-                              </span>
-                            </NumCell>
-                            <NumCell muted={t.totals.costPerArtifact === null}>
-                              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                                {fmtMoney(t.totals.costPerArtifact)}
-                                {t.totals.costPerArtifact === null && t.totals.cost !== null && <UnknownTag title="成本覆盖不全，每单位成本不可用" />}
-                              </span>
-                            </NumCell>
-                            <NumCell>{fmtHours(t.avgCycleHours)}</NumCell>
-                            <NumCell>{t.totals.tasksCompleted > 0 ? fmtPct(data.firstPassRate, 0) : "—"}</NumCell>
-                          </ClickableRow>
-                        );
-                      })}
-                      {/* 合计行：成本只汇总已知部分 */}
-                      <tr style={{ backgroundColor: neutral[50], fontWeight: 600 }}>
-                        <td style={{ padding: `${space.sm}px ${space.md}px`, fontSize: fontSize.sm, color: neutral[700], whiteSpace: "nowrap" }}>
-                          合计（{teams.length} 个团队）
-                        </td>
-                        <NumCell>{fmtInt(totals.tasksCreated)}</NumCell>
-                        <NumCell>{totals.tasksCreated > 0 ? fmtPct(totals.completionRate, 0) : "—"}</NumCell>
-                        <NumCell>{fmtInt(totals.artifacts)}</NumCell>
-                        <NumCell>{fmtCompact(totals.totalTokens)}</NumCell>
-                        <NumCell>
-                          <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                            {fmtMoney(totals.cost)}
-                            {totals.costUnknownRatio > 0 && <UnknownTag title="合计仅含已知成本，未知团队未计入" />}
-                          </span>
-                        </NumCell>
-                        <NumCell>—</NumCell>
-                        <NumCell>—</NumCell>
-                        <NumCell>—</NumCell>
-                        <NumCell>—</NumCell>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-                <div style={{ padding: `${space.sm}px ${space.md}px`, fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.55, borderTop: `1px solid ${neutral[100]}` }}>
-                  合计行的成本是**已知部分之和**（有团队成本未知，故不等于真实总额）；「每任务/每产出物成本」与比率类指标不做跨团队加总（加总无意义）。
-                </div>
-              </Panel>
-            </div>
-
-            {/* 口径脚注 */}
-            <div
-              style={{
-                marginTop: space.lg,
-                padding: `${space.md}px ${space.lg}px`,
-                border: `1px dashed ${neutral[300]}`,
-                borderRadius: radius.md,
-                backgroundColor: "var(--color-surface)",
-                display: "flex",
-                flexDirection: "column",
-                gap: 4,
-                ...baseFont,
-              }}
-            >
-              <div style={{ fontSize: fontSize.xs, fontWeight: 600, color: neutral[600] }}>口径说明（三条必读）</div>
-              <div style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.6 }}>
-                ① <strong>未知 ≠ 0</strong>：成本列为空表示上游（worker）未上报，显示「—」；$0.00 会把「没统计到」误读为「不花钱」。
-                <br />② <strong>去重产出物 ≠ 版本数</strong>：同一产出物改 3 版 = 1 个 artifact + 3 个 version，不可相加。
-                <br />③ <strong>区间含头含尾 + {data.window.timezone} 日切</strong>（{data.window.from} ~ {data.window.to}）；环比对比上一个等长区间。
-                排队等待为近似口径（队列表已退役），仅供参考。
-              </div>
             </div>
           </>
         )}
@@ -747,6 +652,171 @@ export default function StatsDashboardPage() {
 }
 
 /* ------------------------------ 小控件 ------------------------------ */
+
+/** 要点条的一条信号（tone 只表达「需要关注 / 中性 / 正向」，不做数值分级）。 */
+interface Insight {
+  key: string;
+  tone: "warn" | "info" | "good";
+  text: string;
+}
+
+/**
+ * 从**同一份**看板数据派生要点（不新增口径、不猜测因果）：
+ *
+ * - 完成侧：有新建但零完成 ⇒ 最高优先级；完成率 < 40% 次之；无任务则陈述事实。
+ * - 质量侧：有返工才提，并附带一次通过率（无完成样本时不编造比率）。
+ * - 成本侧：未知（null）≠ 0；部分未知给覆盖率；为 0 时说明是免费档而不是没统计到。
+ * - 参与度：无模型调用的团队数、有产出成员占比（活跃口径 = 有模型调用）。
+ *
+ * warn 排前面，最多 4 条；一条 warn 都没有时保留中性/正向结论，避免条带空着。
+ */
+function deriveInsights(
+  data: StatsOverviewResponse,
+  totals: StatsTotals,
+): Insight[] {
+  const out: Insight[] = [];
+  const created = totals.tasksCreated;
+  const completed = totals.tasksCompleted;
+  if (created > 0 && completed === 0) {
+    out.push({ key: "no-completion", tone: "warn", text: `本区间新建 ${created} 个任务，0 个完成` });
+  } else if (created > 0 && totals.completionRate < 0.4) {
+    out.push({
+      key: "low-completion",
+      tone: "warn",
+      text: `完成率仅 ${fmtPct(totals.completionRate, 0)}（新建 ${created} / 完成 ${completed}）`,
+    });
+  } else if (created === 0) {
+    out.push({ key: "no-task", tone: "info", text: "本区间没有新建任务" });
+  }
+  if (data.reworkCount > 0) {
+    out.push({
+      key: "rework",
+      tone: "warn",
+      text:
+        `${data.reworkCount} 个任务被驳回后返工` +
+        (completed > 0 ? `（一次通过率 ${fmtPct(data.firstPassRate, 0)}）` : ""),
+    });
+  }
+  if (totals.cost === null) {
+    out.push({ key: "cost-unknown", tone: "warn", text: "成本完全未知：上游未上报费用（不是 0）" });
+  } else if (totals.costUnknownRatio > 0) {
+    out.push({
+      key: "cost-partial",
+      tone: "info",
+      text: `仅 ${fmtPct(1 - totals.costUnknownRatio, 0)} 的日行有成本上报`,
+    });
+  } else if (totals.cost === 0) {
+    out.push({ key: "cost-free", tone: "info", text: "成本为 0：当前模型均为免费档" });
+  }
+  const idleTeams = data.teams.filter((t) => t.totals.activeMembers === 0).length;
+  if (idleTeams > 0) {
+    out.push({
+      key: "idle-teams",
+      tone: "info",
+      text: `${idleTeams}/${data.teams.length} 个团队本区间无模型调用`,
+    });
+  }
+  const memberTotal = data.teams.reduce((a, t) => a + t.memberCount, 0);
+  if (memberTotal > 0 && totals.activeMembers / memberTotal < 0.5) {
+    out.push({
+      key: "member-coverage",
+      tone: "info",
+      text: `仅 ${totals.activeMembers}/${memberTotal} 名成员有产出`,
+    });
+  }
+  if (out.length === 0) {
+    out.push({ key: "ok", tone: "good", text: "本区间没有发现异常信号" });
+  }
+  return [...out]
+    .sort((a, b) => (a.tone === "warn" ? 0 : 1) - (b.tone === "warn" ? 0 : 1))
+    .slice(0, 4);
+}
+
+/** 要点条：warn 用警示色，info 中性，good 正向；纯展示，不承载交互。 */
+function InsightStrip({ insights }: { insights: Insight[] }) {
+  if (insights.length === 0) return null;
+  return (
+    <div
+      data-testid="insight-strip"
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: space.sm,
+        flexWrap: "wrap",
+        padding: `${space.sm}px ${space.md}px`,
+        marginBottom: space.lg,
+        borderRadius: radius.md,
+        border: `1px solid ${neutral[200]}`,
+        backgroundColor: "var(--color-surface)",
+      }}
+    >
+      <span
+        style={{
+          fontSize: fontSize.xs,
+          fontWeight: 600,
+          color: neutral[500],
+          paddingRight: space.sm,
+          borderRight: `1px solid ${neutral[200]}`,
+          whiteSpace: "nowrap",
+        }}
+      >
+        本期要点
+      </span>
+      {insights.map((insight) => {
+        const warn = insight.tone === "warn";
+        const good = insight.tone === "good";
+        return (
+          <span
+            key={insight.key}
+            data-tone={insight.tone}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 5,
+              padding: "2px 9px",
+              borderRadius: radius.pill,
+              border: `1px solid ${
+                warn
+                  ? "var(--color-warn-border)"
+                  : good
+                    ? "var(--color-success-text)"
+                    : neutral[200]
+              }`,
+              backgroundColor: warn
+                ? "var(--color-warn-bg)"
+                : good
+                  ? "var(--color-accent-soft)"
+                  : neutral[50],
+              fontSize: fontSize.xs,
+              fontWeight: 500,
+              color: warn
+                ? "var(--color-warn-text)"
+                : good
+                  ? "var(--color-success-text)"
+                  : neutral[600],
+            }}
+          >
+            <span
+              aria-hidden
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: "50%",
+                backgroundColor: warn
+                  ? "var(--color-warn-text)"
+                  : good
+                    ? "var(--color-success-text)"
+                    : neutral[400],
+                flexShrink: 0,
+              }}
+            />
+            {insight.text}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
 
 /**
  * 可点击的表格行（整行跳转）。
@@ -799,51 +869,6 @@ function ClickableRow({
     >
       {children}
     </tr>
-  );
-}
-
-function ChipButton({
-  active,
-  testId,
-  dataKey,
-  onClick,
-  label,
-}: {
-  active: boolean;
-  testId: string;
-  dataKey: string;
-  onClick: () => void;
-  label: string;
-}) {
-  return (
-    <button
-      type="button"
-      data-testid={testId}
-      data-key={dataKey}
-      data-active={active ? "true" : "false"}
-      onClick={onClick}
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        gap: 5,
-        padding: `${space.xs + 2}px ${space.md}px`,
-        borderRadius: radius.pill,
-        border: `1px solid ${active ? "var(--color-primary)" : neutral[200]}`,
-        backgroundColor: active ? "var(--color-accent-soft)" : "var(--color-surface)",
-        color: active ? "var(--color-accent-text)" : neutral[500],
-        fontSize: fontSize.sm,
-        fontWeight: active ? 600 : 500,
-        cursor: "pointer",
-        fontFamily: fontFamily.body,
-        whiteSpace: "nowrap",
-      }}
-    >
-      <span
-        aria-hidden
-        style={{ width: 6, height: 6, borderRadius: "50%", backgroundColor: active ? "var(--color-accent-text)" : neutral[300] }}
-      />
-      {label}
-    </button>
   );
 }
 

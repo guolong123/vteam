@@ -31,11 +31,14 @@ import type {
   StatsArtifactTypeSlice,
   StatsBucket,
   StatsMemberRow,
+  StatsMemberWorkloadRow,
   StatsOverviewResponse,
   StatsTeamDetailResponse,
   StatsTeamRow,
   StatsTotals,
   StatsWindow,
+  StatsWorkloadBalance,
+  StatsWorkloadResponse,
 } from './stats.types';
 import { assertTeamAccess } from '../common/team-access';
 
@@ -187,6 +190,17 @@ export class StatsService {
     // 团队对比按 totalTokens 降序：运营者第一眼要看到「谁最费钱/最耗资源」。
     teamsInWindow.sort((a, b) => b.totals.totalTokens - a.totals.totalTokens);
 
+    // 每个团队的活跃成员数（团队行自己的 activeMembers 此前恒为 0：deriveTotals 只从
+    // 「日 × 团队」矩阵派生，矩阵没有成员维度）。不填会让前端把「无模型调用」
+    // 误报给所有团队——一次 groupBy 按 (team, member) 去重即可。
+    const activeByTeam = await this.countActiveMembersByTeam(
+      teams.map((t) => t.id),
+      window,
+    );
+    for (const row of teamsInWindow) {
+      row.totals.activeMembers = activeByTeam.get(row.teamId) ?? 0;
+    }
+
     const allRows = dailyRows;
     const totals = this.deriveTotals(allRows);
     // activeMembers 无法从「日 × 团队」稀疏矩阵推出（矩阵里没有成员维度），
@@ -261,10 +275,11 @@ export class StatsService {
     const queueSamples = this.queueSamplesByTeam.get(teamId) ?? [];
     const rework = await this.countRework(window, [teamId]);
 
-    const [artifactMix, members, statusMix] = await Promise.all([
+    const [artifactMix, members, statusMix, workload] = await Promise.all([
       this.loadArtifactMix(teamId, window),
       this.loadMembers(teamId, window),
       this.loadStatusMix(teamId),
+      this.loadWorkload(teamId, window),
     ]);
 
     const completed = totals.tasksCompleted;
@@ -287,6 +302,7 @@ export class StatsService {
       reworkCount: rework,
       artifactMix,
       members,
+      workload,
       statusMix,
     };
     this.writeCache(cacheKey, result);
@@ -823,6 +839,138 @@ export class StatsService {
     return rows;
   }
 
+  /**
+   * 任务分配画像（问题：项目经理分配任务不均）。
+   *
+   * 口径（全部窗口内、全部 DB 侧聚合）：
+   * - **派发**：`message_receipts` 中「主 Agent 派出」的行按 `to_instance_id` 计数
+   *   （一行 = 一次派活；join 审计行 from=子 Agent，天然不在此轴）；
+   * - **回执状态**：同批行的 acked / expired / pending 分布（在途与漏回一眼可见）；
+   * - **issue 指派**：`issues.assignee_instance_id`（经 task 归属团队）；
+   * - **均衡度**：只对非主 Agent 席位的派发数算 max/min/标准差（主 Agent 是分配者）。
+   *
+   * 主 Agent 解析与平台其他路径一致：`team.mainAgentMemberId` → 首位成员；
+   * 二者皆无时轴退化为「全部回执按接收方统计」（axis=all-receivers 回显）。
+   */
+  private async loadWorkload(
+    teamId: string,
+    window: StatsWindow,
+  ): Promise<StatsWorkloadResponse> {
+    const from = localDayStartUtc(window.from);
+    const to = localDayStartUtc(addDays(window.to, 1));
+
+    const team = await this.prisma.team.findUnique({
+      where: { id: teamId },
+      select: { mainAgentMemberId: true },
+    });
+    let mainAgentMemberId: string | null =
+      (team as { mainAgentMemberId?: string | null } | null)
+        ?.mainAgentMemberId ?? null;
+    if (!mainAgentMemberId) {
+      const first = await this.prisma.teamMember.findFirst({
+        where: { teamId },
+        orderBy: [{ seq: 'asc' }, { id: 'asc' }],
+        select: { id: true },
+      });
+      mainAgentMemberId = first?.id ?? null;
+    }
+    const axis: StatsWorkloadResponse['axis'] = mainAgentMemberId
+      ? 'main-agent'
+      : 'all-receivers';
+
+    const [memberRows, receiptRows, issueRows] = await Promise.all([
+      this.prisma.teamMember.findMany({
+        where: { teamId },
+        select: {
+          id: true,
+          alias: true,
+          agent: { select: { name: true } },
+          role: { select: { name: true } },
+        },
+      }),
+      this.prisma.messageReceipt.groupBy({
+        by: ['toInstanceId', 'status'],
+        where: {
+          teamId,
+          createdAt: { gte: from, lt: to },
+          ...(mainAgentMemberId ? { fromInstanceId: mainAgentMemberId } : {}),
+        },
+        _count: { _all: true },
+      }),
+      this.prisma.issue.findMany({
+        where: {
+          assigneeInstanceId: { not: null },
+          createdAt: { gte: from, lt: to },
+          task: { teamId },
+        },
+        select: { assigneeInstanceId: true },
+      }),
+    ]);
+
+    const receiptAgg = new Map<
+      string,
+      { dispatches: number; acked: number; expired: number; pending: number }
+    >();
+    for (const r of receiptRows) {
+      const agg = receiptAgg.get(r.toInstanceId) ?? {
+        dispatches: 0,
+        acked: 0,
+        expired: 0,
+        pending: 0,
+      };
+      const n = r._count._all;
+      agg.dispatches += n;
+      if (r.status === 'acked') {
+        agg.acked += n;
+      } else if (r.status === 'expired') {
+        agg.expired += n;
+      } else if (r.status === 'pending') {
+        agg.pending += n;
+      }
+      receiptAgg.set(r.toInstanceId, agg);
+    }
+    const issuesAgg = new Map<string, number>();
+    for (const i of issueRows) {
+      const id = i.assigneeInstanceId;
+      if (id) {
+        issuesAgg.set(id, (issuesAgg.get(id) ?? 0) + 1);
+      }
+    }
+
+    const members: StatsMemberWorkloadRow[] = memberRows.map((m) => {
+      const agg = receiptAgg.get(m.id) ?? {
+        dispatches: 0,
+        acked: 0,
+        expired: 0,
+        pending: 0,
+      };
+      return {
+        teamMemberId: m.id,
+        memberName: m.alias || m.agent?.name || m.id,
+        agentName: m.agent?.name ?? '',
+        roleName: m.role?.name ?? null,
+        dispatches: agg.dispatches,
+        acked: agg.acked,
+        expired: agg.expired,
+        pending: agg.pending,
+        issuesAssigned: issuesAgg.get(m.id) ?? 0,
+      };
+    });
+    members.sort(
+      (a, b) =>
+        b.dispatches - a.dispatches ||
+        b.issuesAssigned - a.issuesAssigned ||
+        a.teamMemberId.localeCompare(b.teamMemberId),
+    );
+
+    return {
+      axis,
+      mainAgentMemberId,
+      members,
+      balance: deriveWorkloadBalance(members, mainAgentMemberId),
+    };
+  }
+
   /** 产出物类型构成（三态全覆盖，缺类型补 0）。 */
   private async loadArtifactMix(
     teamId: string,
@@ -890,6 +1038,37 @@ export class StatsService {
       _count: { _all: true },
     });
     return rows.length;
+  }
+
+  /**
+   * 每个团队的活跃成员数（去重 `model_usages.team_member_id`）。
+   *
+   * 与全局口径同一判据（有模型调用），只是多一个 teamId 维度后按团队去重计数；
+   * 全局值是所有团队成员再去重（成员可跨团队），不等于各团队之和，故两处分开算。
+   */
+  private async countActiveMembersByTeam(
+    teamIds: string[],
+    window: StatsWindow,
+  ): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    if (teamIds.length === 0) {
+      return out;
+    }
+    const rows = await this.prisma.modelUsage.groupBy({
+      by: ['teamId', 'teamMemberId'],
+      where: {
+        teamId: { in: teamIds },
+        createdAt: {
+          gte: localDayStartUtc(window.from),
+          lt: localDayStartUtc(addDays(window.to, 1)),
+        },
+      },
+      _count: { _all: true },
+    });
+    for (const row of rows) {
+      out.set(row.teamId, (out.get(row.teamId) ?? 0) + 1);
+    }
+    return out;
   }
 
   /**
@@ -1046,6 +1225,45 @@ function escapeSqlLiteral(raw: string): string {
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
+}
+
+/**
+ * 分配均衡度：只对非主 Agent 席位的派发数计算（主 Agent 是分配者）。
+ *
+ * min 含 0（有人一条没分到才是真不均）⇒ maxMinRatio 在 min=0 时为 null，
+ * 此时由 stdDev 与 maxDispatches 表达离散程度。
+ */
+function deriveWorkloadBalance(
+  members: StatsMemberWorkloadRow[],
+  mainAgentMemberId: string | null,
+): StatsWorkloadBalance {
+  const counts = members
+    .filter((m) => m.teamMemberId !== mainAgentMemberId)
+    .map((m) => m.dispatches);
+  if (counts.length === 0) {
+    return {
+      memberCount: 0,
+      totalDispatches: 0,
+      maxDispatches: 0,
+      minDispatches: 0,
+      maxMinRatio: null,
+      stdDev: 0,
+    };
+  }
+  const total = counts.reduce((a, b) => a + b, 0);
+  const max = Math.max(...counts);
+  const min = Math.min(...counts);
+  const mean = total / counts.length;
+  const variance =
+    counts.reduce((s, c) => s + (c - mean) ** 2, 0) / counts.length;
+  return {
+    memberCount: counts.length,
+    totalDispatches: total,
+    maxDispatches: max,
+    minDispatches: min,
+    maxMinRatio: min > 0 ? round2(max / min) : null,
+    stdDev: round2(Math.sqrt(variance)),
+  };
 }
 
 function round6(n: number): number {
