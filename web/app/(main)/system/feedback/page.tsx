@@ -302,6 +302,48 @@ export default function FeedbackPage() {
     },
   });
 
+  /* ---------- 一键导出（按当前筛选导出全部，不分页） ---------- */
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const handleExportCsv = async () => {
+    if (exporting) return;
+    setExporting(true);
+    setExportError(null);
+    try {
+      const csv = await feedbackApi.exportCsv({
+        ...(statusFilter ? { status: statusFilter as FeedbackStatus } : {}),
+        ...(categoryFilter
+          ? { category: categoryFilter as FeedbackCategory }
+          : {}),
+        ...(severityFilter
+          ? { severity: severityFilter as FeedbackSeverity }
+          : {}),
+        ...(debouncedKeyword ? { query: debouncedKeyword } : {}),
+        ...(deleted ? { deleted: true } : {}),
+      });
+      // fetch response.text() 可能剥掉 BOM；补一次确保 Excel 打开中文不乱码
+      const content = csv.startsWith("\uFEFF") ? csv : `\uFEFF${csv}`;
+      const blob = new Blob([content], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, "0");
+      const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `feedback-export-${stamp}.csv`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      setExportError(
+        isApiError(error) ? error.message : "导出失败，请稍后重试",
+      );
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const errorBanner: CSSProperties = {
     display: "flex",
     alignItems: "center",
@@ -415,6 +457,30 @@ export default function FeedbackPage() {
               testId="feedback-archive-tabs"
               optionTestId="feedback-archive-tab"
             />
+            <button
+              type="button"
+              data-testid="feedback-export-button"
+              onClick={() => void handleExportCsv()}
+              disabled={exporting}
+              title="按当前筛选条件导出全部反馈为 CSV"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 4,
+                padding: `${space.sm}px ${space.md}px`,
+                borderRadius: radius.md,
+                border: `1px solid ${neutral[200]}`,
+                backgroundColor: surface,
+                color: neutral[700],
+                fontSize: fontSize.sm,
+                fontFamily: fontFamily.body,
+                cursor: exporting ? "wait" : "pointer",
+                opacity: exporting ? 0.6 : 1,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {exporting ? "导出中…" : "⤓ 一键导出"}
+            </button>
             <div
               style={{
                 display: "flex",
@@ -454,6 +520,34 @@ export default function FeedbackPage() {
               />
             </div>
           </div>
+
+          {exportError && (
+            <div
+              data-testid="feedback-export-error"
+              role="alert"
+              style={errorBanner}
+            >
+              <span aria-hidden style={{ fontWeight: 700 }}>
+                !
+              </span>
+              {exportError}
+              <button
+                type="button"
+                onClick={() => setExportError(null)}
+                style={{
+                  marginLeft: "auto",
+                  border: "none",
+                  background: "transparent",
+                  color: "#DC2626",
+                  cursor: "pointer",
+                  fontSize: fontSize.sm,
+                  fontFamily: fontFamily.body,
+                }}
+              >
+                关闭
+              </button>
+            </div>
+          )}
 
           {/* 加载/错误/空态 */}
           {listQuery.isError ? (

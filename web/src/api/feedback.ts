@@ -2,9 +2,10 @@
  * 平台反馈 API 封装（platform-feedback 域）
  * =============================================
  * 对齐 server/src/feedback：GET /feedback 分页检索（status / category / severity /
- * target / query / taskId / deleted / page / pageSize）、GET /feedback/:id（详情，
- * 含已软删行）、PATCH /feedback/:id（AdminGuard 审核流转：status / reviewNote /
- * duplicateOf）、DELETE /feedback/:id（**软删**，列表默认不可见）。
+ * target / query / taskId / deleted / page / pageSize）、GET /feedback/export
+ * （同筛选导出 CSV 文本）、GET /feedback/:id（详情，含已软删行）、PATCH
+ * /feedback/:id（AdminGuard 审核流转：status / reviewNote / duplicateOf）、
+ * DELETE /feedback/:id（**软删**，列表默认不可见）。
  *
  * 写入主通道是 Agent 侧 MCP 工具（vteam_feedback_report / vteam_feedback_list，
  * 白名单恒放行）；本封装只承载**人工审核面**，不开放人工上报。
@@ -107,6 +108,18 @@ export const feedbackApi = {
   list(params: FeedbacksListParams): Promise<FeedbacksResponse> {
     return api.get<FeedbacksResponse>("/feedback", {
       query: params as Record<string, string | number | boolean | undefined>,
+    });
+  },
+  /**
+   * 按当前筛选导出全部反馈（CSV 文本，不分页；服务端带 UTF-8 BOM）。
+   * 与 list 共用 status/category/severity/target/query/taskId/deleted 过滤。
+   */
+  exportCsv(
+    params: Omit<FeedbacksListParams, "page" | "pageSize">,
+  ): Promise<string> {
+    return api.get<string>("/feedback/export", {
+      query: params as Record<string, string | number | boolean | undefined>,
+      parse: "text",
     });
   },
   /** 详情（含已软删行——管理页需要看到软删历史）。 */

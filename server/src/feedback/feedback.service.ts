@@ -11,6 +11,7 @@ import { IdGeneratorService } from '../common/id-generator';
 import { resyncIdPrefix } from '../common/id-resync';
 import { PrismaService } from '../prisma/prisma.service';
 import { QueryFeedbackDto, UpdateFeedbackDto } from './dto/feedback.dto';
+import { buildFeedbackCsv } from './feedback-export.util';
 import {
   FEEDBACK_CATEGORIES,
   FEEDBACK_DEDUPE_ACTIVE_STATUSES,
@@ -227,7 +228,35 @@ export class FeedbackService implements OnModuleInit {
   async findAll(query: QueryFeedbackDto = {}) {
     const page = normalizePage(query.page);
     const pageSize = normalizePageSize(query.pageSize);
-    const where: Prisma.FeedbackWhereInput = {
+    const where = this.buildWhere(query);
+    const [items, total] = await Promise.all([
+      this.prisma.feedback.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      this.prisma.feedback.count({ where }),
+    ]);
+    return { items, total, page, pageSize };
+  }
+
+  /**
+   * GET /feedback/export：按当前筛选条件导出**全部**反馈为 CSV（不分页）。
+   * 与 findAll 共用 buildWhere，保证「页面看到什么筛选，就导出什么」。
+   */
+  async exportCsv(query: QueryFeedbackDto = {}): Promise<string> {
+    const where = this.buildWhere(query);
+    const rows = await this.prisma.feedback.findMany({
+      where,
+      orderBy: [{ createdAt: 'desc' }],
+    });
+    return buildFeedbackCsv(rows);
+  }
+
+  /** 列表/导出共用的筛选条件（软删三态 + status/category/severity/taskId/target/query）。 */
+  private buildWhere(query: QueryFeedbackDto): Prisma.FeedbackWhereInput {
+    return {
       ...(query.deleted === true
         ? { deletedAt: { not: null } }
         : { deletedAt: null }),
@@ -245,16 +274,6 @@ export class FeedbackService implements OnModuleInit {
           }
         : {}),
     };
-    const [items, total] = await Promise.all([
-      this.prisma.feedback.findMany({
-        where,
-        orderBy: [{ createdAt: 'desc' }],
-        skip: (page - 1) * pageSize,
-        take: pageSize,
-      }),
-      this.prisma.feedback.count({ where }),
-    ]);
-    return { items, total, page, pageSize };
   }
 
   /** GET /feedback/:id：详情（含已软删行，管理页需要看到软删历史）。 */

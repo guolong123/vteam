@@ -7,10 +7,11 @@ import {
   Patch,
   Query,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Request } from 'express';
+import { Request, Response } from 'express';
 import { AdminGuard } from '../users/admin.guard';
 import { FeedbackService } from './feedback.service';
 import { QueryFeedbackDto, UpdateFeedbackDto } from './dto/feedback.dto';
@@ -45,6 +46,28 @@ export class FeedbackController {
   })
   findAll(@Query() query: QueryFeedbackDto) {
     return this.feedbackService.findAll(query);
+  }
+
+  /**
+   * 导出反馈 CSV（管理员；同列表筛选，不分页；UTF-8 BOM 可直接用 Excel 打开）。
+   * 注意：必须声明在 `:id` 之前，否则会被 `GET /feedback/:id` 吞掉。
+   */
+  @Get('export')
+  @ApiOperation({
+    summary: '导出平台反馈 CSV（管理员；与列表相同的筛选条件，不分页）',
+  })
+  async exportCsv(
+    @Query() query: QueryFeedbackDto,
+    @Res() res: Response,
+  ): Promise<void> {
+    const csv = await this.feedbackService.exportCsv(query);
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="feedback-export-${stamp}.csv"`,
+    );
+    res.send(csv);
   }
 
   /**
