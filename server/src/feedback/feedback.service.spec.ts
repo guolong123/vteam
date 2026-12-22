@@ -218,6 +218,73 @@ describe('FeedbackService', () => {
     });
   });
 
+  describe('exportCsv（导出）', () => {
+    it('复用筛选条件且不分页（findMany 无 skip/take），输出中文标签 + BOM + 转义', async () => {
+      prisma.feedback.findMany.mockResolvedValue([
+        {
+          id: 'fb_0000000001',
+          category: 'platform_tool',
+          target: 'vteam_memory',
+          severity: 'blocker',
+          status: 'new',
+          title: '标题含,逗号和"引号"',
+          content: '第一行\n第二行',
+          evidence: { code: 'E1' },
+          teamId: 'tm_1',
+          taskId: null,
+          sessionId: null,
+          createdBy: 'tmm_1',
+          sourceType: 'agent',
+          sourceAgentId: 'a_dev',
+          sourceInstanceId: 'tmm_1',
+          duplicateOf: null,
+          reviewNote: '=SUM(A1:A2)',
+          reviewedBy: null,
+          reviewedAt: null,
+          deletedAt: null,
+          createdAt: new Date('2026-12-22T01:00:00.000Z'),
+          updatedAt: new Date('2026-12-22T02:00:00.000Z'),
+        },
+      ]);
+
+      const csv = await service.exportCsv({
+        status: 'new',
+        category: 'platform_tool',
+        page: 2,
+        pageSize: 10,
+      });
+
+      const call = prisma.feedback.findMany.mock.calls[0][0];
+      expect(call.where).toMatchObject({
+        status: 'new',
+        category: 'platform_tool',
+        deletedAt: null,
+      });
+      expect(call.skip).toBeUndefined();
+      expect(call.take).toBeUndefined();
+
+      expect(csv.startsWith('\uFEFF')).toBe(true);
+      expect(csv).toContain('反馈ID,类别,对象,严重度,状态,标题,正文');
+      expect(csv).toContain('平台工具');
+      expect(csv).toContain('阻塞');
+      expect(csv).toContain('新上报');
+      expect(csv).toContain('"标题含,逗号和""引号"""');
+      expect(csv).toContain('"第一行\n第二行"');
+      expect(csv).toContain("'=SUM(A1:A2)");
+      expect(csv).toContain('"{""code"":""E1""}"');
+      expect(csv).toContain('2026-12-22T01:00:00.000Z');
+      expect(csv.endsWith('\r\n')).toBe(true);
+    });
+
+    it('空结果也输出表头（可直接下载打开）', async () => {
+      prisma.feedback.findMany.mockResolvedValue([]);
+      const csv = await service.exportCsv({});
+      const lines = csv.replace('\uFEFF', '').trimEnd().split('\r\n');
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain('反馈ID');
+    });
+  });
+
   describe('findAll（列表过滤）', () => {
     it('默认只看活跃行（deletedAt=null）+ 分页', async () => {
       prisma.feedback.findMany.mockResolvedValue([existingRow]);

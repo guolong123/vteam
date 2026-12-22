@@ -12,6 +12,7 @@ describe('FeedbackController', () => {
   let controller: FeedbackController;
   let service: {
     findAll: jest.Mock;
+    exportCsv: jest.Mock;
     findOne: jest.Mock;
     update: jest.Mock;
     softDelete: jest.Mock;
@@ -20,6 +21,7 @@ describe('FeedbackController', () => {
   beforeEach(async () => {
     service = {
       findAll: jest.fn(),
+      exportCsv: jest.fn(),
       findOne: jest.fn(),
       update: jest.fn(),
       softDelete: jest.fn(),
@@ -48,6 +50,30 @@ describe('FeedbackController', () => {
     await controller.findAll(query);
 
     expect(service.findAll).toHaveBeenCalledWith(query);
+  });
+
+  it('exportCsv 委托 service，并设置 CSV 下载响应头', async () => {
+    const query = Object.assign(new QueryFeedbackDto(), {
+      status: 'new',
+      category: 'platform_tool',
+    });
+    service.exportCsv.mockResolvedValue('\uFEFF反馈ID\r\nfb_1\r\n');
+    const res = { setHeader: jest.fn(), send: jest.fn() };
+
+    await controller.exportCsv(query, res as never);
+
+    expect(service.exportCsv).toHaveBeenCalledWith(query);
+    expect(res.setHeader).toHaveBeenCalledWith(
+      'Content-Type',
+      'text/csv; charset=utf-8',
+    );
+    expect(res.setHeader).toHaveBeenCalledWith(
+      'Content-Disposition',
+      expect.stringMatching(
+        /^attachment; filename="feedback-export-\d{14}\.csv"$/,
+      ),
+    );
+    expect(res.send).toHaveBeenCalledWith('\uFEFF反馈ID\r\nfb_1\r\n');
   });
 
   it('findOne 委托 service', async () => {
