@@ -35,10 +35,12 @@ import { neutral, space, radius, fontSize, fontFamily, shadow, roles, layout, ty
 import type {
   CreateIssuePayload,
   IssueItem,
+  IssuePriority,
   IssueStatus,
   IssuesResponse,
   UpdateIssuePayload,
 } from "@/src/types/issues";
+import { ISSUE_PRIORITY_BADGE } from "@/src/components/tasks/task-detail-types";
 import { formatDateTime } from "@/lib/datetime-format";
 
 const baseFont: CSSProperties = { fontFamily: fontFamily.body };
@@ -150,6 +152,7 @@ interface IssueFormModalProps {
 function IssueFormModal({ open, editing, taskId, agents, submitting, error, onClose, onSubmit }: IssueFormModalProps) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [priority, setPriority] = useState<IssuePriority>("medium");
   const [tags, setTags] = useState("");
   const [assigneeInstanceId, setAssigneeInstanceId] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
@@ -169,6 +172,7 @@ function IssueFormModal({ open, editing, taskId, agents, submitting, error, onCl
     if (!open) return;
     setTitle(editing?.title ?? "");
     setDescription(editing?.description ?? "");
+    setPriority(editing?.priority ?? "medium");
     setTags((editing?.tags ?? []).join(", "));
     setAssigneeInstanceId(editing?.assigneeInstanceId ?? editing?.assigneeAgentId ?? "");
     setFormError(null);
@@ -192,6 +196,7 @@ function IssueFormModal({ open, editing, taskId, agents, submitting, error, onCl
       onSubmit({
         title: title.trim(),
         description: description.trim() ? description.trim() : null,
+        priority,
         tags: tagList,
         assigneeInstanceId: assigneeInstanceId || null,
       });
@@ -200,6 +205,7 @@ function IssueFormModal({ open, editing, taskId, agents, submitting, error, onCl
         taskId,
         title: title.trim(),
         description: description.trim() ? description.trim() : undefined,
+        priority,
         tags: tagList,
         assigneeInstanceId: assigneeInstanceId || undefined,
       });
@@ -331,6 +337,31 @@ function IssueFormModal({ open, editing, taskId, agents, submitting, error, onCl
               fontFamily: fontFamily.body,
             }}
           />
+        </label>
+
+        <label style={{ display: "flex", flexDirection: "column", gap: space.sm }}>
+          <span style={{ fontSize: fontSize.md, fontWeight: 500, color: neutral[700] }}>优先级</span>
+          <select
+            data-testid="issue-priority-select"
+            value={priority}
+            onChange={(e) => setPriority(e.target.value as IssuePriority)}
+            style={{
+              width: "100%",
+              boxSizing: "border-box",
+              padding: `${space.md}px ${space.lg}px`,
+              borderRadius: radius.md,
+              border: `1px solid ${neutral[200]}`,
+              backgroundColor: "var(--color-surface)",
+              fontSize: fontSize.md,
+              color: neutral[800],
+              fontFamily: fontFamily.body,
+              cursor: "pointer",
+            }}
+          >
+            <option value="high">高优先</option>
+            <option value="medium">中优先</option>
+            <option value="low">低优先</option>
+          </select>
         </label>
 
         <label style={{ display: "flex", flexDirection: "column", gap: space.sm }}>
@@ -495,6 +526,23 @@ function IssueRow({ issue, agents, onEdit, onDelete, onOpenDetail }: IssueRowPro
               ))}
             </span>
           )}
+          <span
+            data-testid="issue-priority-badge"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              padding: "2px 8px",
+              borderRadius: radius.pill,
+              backgroundColor: ISSUE_PRIORITY_BADGE[issue.priority ?? "medium"].bg,
+              border: `1px solid ${ISSUE_PRIORITY_BADGE[issue.priority ?? "medium"].border}`,
+              color: ISSUE_PRIORITY_BADGE[issue.priority ?? "medium"].color,
+              fontSize: fontSize.xs,
+              fontWeight: 500,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {ISSUE_PRIORITY_BADGE[issue.priority ?? "medium"].label}
+          </span>
           <IssueStatusBadge status={issue.status} />
         </div>
 

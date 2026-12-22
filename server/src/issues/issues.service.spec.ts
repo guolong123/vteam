@@ -10,6 +10,7 @@ const makeRow = (over: Record<string, any> = {}) => ({
   title: '测试 issue',
   description: null,
   status: 'open',
+  priority: 'medium',
   tags: ['需求'],
   assigneeAgentId: null,
   assigneeUserId: null,
@@ -151,6 +152,7 @@ describe('IssuesService', () => {
       const out = await service.create('u_admin', {
         ...base,
         title: '  测试 issue  ',
+        priority: 'high',
         tags: ['需求'],
         assigneeAgentId: 'a_developer',
       } as any);
@@ -161,6 +163,7 @@ describe('IssuesService', () => {
             taskId: 't_0000000001',
             title: '测试 issue', // trim 后
             status: 'open',
+            priority: 'high',
             tags: ['需求'],
             createdBy: 'u_admin',
             creatorAgentId: null,
@@ -494,6 +497,7 @@ describe('IssuesService', () => {
             id: 'is_0000000001',
             taskTitle: '测试任务',
             status: 'open',
+            priority: 'medium',
             tags: ['需求'],
           }),
         ],
@@ -501,6 +505,101 @@ describe('IssuesService', () => {
         page: 1,
         pageSize: 20,
       });
+    });
+
+    it('priority 过滤 + sortBy=priority 按高→低排序 + 分页', async () => {
+      prisma.task.findUnique.mockResolvedValue({
+        teamId: 'tm_0000000001',
+        status: 'pending',
+      });
+      prisma.teamUserMember.findUnique.mockResolvedValue({ id: 'tum_1' });
+      prisma.issue.count.mockResolvedValue(3);
+      prisma.issue.findMany
+        .mockResolvedValueOnce([
+          {
+            id: 'is_low',
+            priority: 'low',
+            status: 'open',
+            createdAt: new Date('2026-08-15T00:00:00Z'),
+          },
+          {
+            id: 'is_high',
+            priority: 'high',
+            status: 'open',
+            createdAt: new Date('2026-08-13T00:00:00Z'),
+          },
+          {
+            id: 'is_med',
+            priority: 'medium',
+            status: 'open',
+            createdAt: new Date('2026-08-14T00:00:00Z'),
+          },
+        ])
+        .mockResolvedValueOnce([
+          makeRow({ id: 'is_high', priority: 'high' }),
+          makeRow({ id: 'is_med', priority: 'medium' }),
+        ]);
+
+      const out = await service.findAll(
+        {
+          taskId: 't_0000000001',
+          priority: 'high',
+          sortBy: 'priority',
+          sortOrder: 'asc',
+          page: 1,
+          pageSize: 2,
+        } as any,
+        'u_admin',
+      );
+
+      expect(prisma.issue.count).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            taskId: 't_0000000001',
+            priority: 'high',
+          }),
+        }),
+      );
+      expect(out.total).toBe(3);
+      expect(out.pageSize).toBe(2);
+      expect(out.items.map((i: any) => i.id)).toEqual(['is_high', 'is_med']);
+    });
+
+    it('sortBy=status asc 按 待处理→进行中→已解决→已关闭→已拒绝 排序', async () => {
+      prisma.teamUserMember.findUnique.mockResolvedValue({ id: 'tum_1' });
+      prisma.issue.count.mockResolvedValue(2);
+      prisma.issue.findMany
+        .mockResolvedValueOnce([
+          {
+            id: 'is_closed',
+            priority: 'medium',
+            status: 'closed',
+            createdAt: new Date('2026-08-14T00:00:00Z'),
+          },
+          {
+            id: 'is_open',
+            priority: 'medium',
+            status: 'open',
+            createdAt: new Date('2026-08-13T00:00:00Z'),
+          },
+        ])
+        .mockResolvedValueOnce([
+          makeRow({ id: 'is_open', status: 'open' }),
+          makeRow({ id: 'is_closed', status: 'closed' }),
+        ]);
+
+      const out = await service.findAll(
+        {
+          teamId: 'tm_0000000001',
+          sortBy: 'status',
+          sortOrder: 'asc',
+          page: 1,
+          pageSize: 20,
+        } as any,
+        'u_admin',
+      );
+
+      expect(out.items.map((i: any) => i.id)).toEqual(['is_open', 'is_closed']);
     });
   });
 

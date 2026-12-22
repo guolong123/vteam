@@ -18,10 +18,12 @@ import { isApiError } from "@/lib/errors";
 import { neutral, space, radius, fontSize, fontFamily, shadow, roles, type RoleKey } from "@/src/theme/tokens";
 import { IssueStatusActions } from "@/src/components/tasks/issue-status-actions";
 import type {
+  IssuePriority,
   IssueStatus,
   IssueItem,
   UpdateIssuePayload,
 } from "@/src/types/issues";
+import { ISSUE_PRIORITY_BADGE } from "@/src/components/tasks/task-detail-types";
 import { formatDateTime } from "@/lib/datetime-format";
 
 const baseFont: CSSProperties = { fontFamily: fontFamily.body };
@@ -151,6 +153,7 @@ export function IssueDetailModal({ issueId, open, onClose, agents, onChanged }: 
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [priority, setPriority] = useState<IssuePriority>("medium");
   const [tags, setTags] = useState("");
   const [assigneeInstanceId, setAssigneeInstanceId] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
@@ -178,6 +181,7 @@ export function IssueDetailModal({ issueId, open, onClose, agents, onChanged }: 
     if (!issue) return;
     setTitle(issue.title);
     setDescription(issue.description ?? "");
+    setPriority(issue.priority ?? "medium");
     setTags((issue.tags ?? []).join(", "));
     setAssigneeInstanceId(issue.assigneeInstanceId ?? issue.assigneeAgentId ?? "");
     setFormError(null);
@@ -212,6 +216,7 @@ export function IssueDetailModal({ issueId, open, onClose, agents, onChanged }: 
     updateMutation.mutate({
       title: title.trim(),
       description: description.trim() ? description.trim() : null,
+      priority,
       tags: tagList,
       assigneeInstanceId: assigneeInstanceId || null,
     });
@@ -299,6 +304,22 @@ export function IssueDetailModal({ issueId, open, onClose, agents, onChanged }: 
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: space.sm, marginTop: space.sm, flexWrap: "wrap" }}>
                   <IssueStatusBadge status={issue.status} />
+                  <span
+                    data-testid="issue-detail-priority-badge"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      padding: `${space.xs - 1}px ${space.sm}px`,
+                      borderRadius: radius.pill,
+                      color: ISSUE_PRIORITY_BADGE[issue.priority ?? "medium"].color,
+                      backgroundColor: ISSUE_PRIORITY_BADGE[issue.priority ?? "medium"].bg,
+                      border: `1px solid ${ISSUE_PRIORITY_BADGE[issue.priority ?? "medium"].border}`,
+                      fontSize: fontSize.xs,
+                      fontWeight: 500,
+                    }}
+                  >
+                    {ISSUE_PRIORITY_BADGE[issue.priority ?? "medium"].label}
+                  </span>
                   <span style={{ fontSize: fontSize.xs, color: neutral[500], fontFamily: fontFamily.mono }}>{issue.id}</span>
                 </div>
               </div>
@@ -363,6 +384,23 @@ export function IssueDetailModal({ issueId, open, onClose, agents, onChanged }: 
                 </div>
               )}
             </div>
+
+            {/* 优先级（编辑态） */}
+            {editing && (
+              <label style={{ display: "flex", flexDirection: "column", gap: space.sm }}>
+                <span style={{ fontSize: fontSize.md, fontWeight: 500, color: neutral[700] }}>优先级</span>
+                <select
+                  data-testid="issue-detail-priority-select"
+                  value={priority}
+                  onChange={(e) => setPriority(e.target.value as IssuePriority)}
+                  style={{ ...inputBase, cursor: "pointer" }}
+                >
+                  <option value="high">高优先</option>
+                  <option value="medium">中优先</option>
+                  <option value="low">低优先</option>
+                </select>
+              </label>
+            )}
 
             {/* 标签（编辑态） */}
             {editing && (
@@ -542,6 +580,7 @@ export function IssueDetailModal({ issueId, open, onClose, agents, onChanged }: 
                       if (issue) {
                         setTitle(issue.title);
                         setDescription(issue.description ?? "");
+                        setPriority(issue.priority ?? "medium");
                         setTags((issue.tags ?? []).join(", "));
                         setAssigneeInstanceId(issue.assigneeInstanceId ?? issue.assigneeAgentId ?? "");
                       }

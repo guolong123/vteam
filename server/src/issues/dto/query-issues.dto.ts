@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsIn, IsOptional, IsString } from 'class-validator';
-import { ISSUE_STATUS } from '../issues.constants';
+import { ISSUE_PRIORITY, ISSUE_STATUS } from '../issues.constants';
 import { PaginatedQueryDto } from '../../common/dto/paginated-query.dto';
 
 /**
@@ -37,4 +37,30 @@ export class QueryIssuesDto extends PaginatedQueryDto {
   @IsOptional()
   @IsString()
   assigneeAgentId?: string;
+
+  @ApiPropertyOptional({
+    description: '优先级筛选（high/medium/low）',
+    enum: Object.values(ISSUE_PRIORITY),
+  })
+  @IsOptional()
+  @IsIn(Object.values(ISSUE_PRIORITY))
+  priority?: string;
+
+  @ApiPropertyOptional({
+    description: '排序字段（createdAt/priority/status）',
+    enum: ['createdAt', 'priority', 'status'],
+    default: 'createdAt',
+  })
+  @IsOptional()
+  @IsIn(['createdAt', 'priority', 'status'])
+  sortBy?: 'createdAt' | 'priority' | 'status';
+
+  @ApiPropertyOptional({
+    description: '排序方向（asc/desc）',
+    enum: ['asc', 'desc'],
+    default: 'desc',
+  })
+  @IsOptional()
+  @IsIn(['asc', 'desc'])
+  sortOrder?: 'asc' | 'desc';
 }

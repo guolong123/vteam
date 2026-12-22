@@ -77,13 +77,58 @@ export interface ArtifactsResponse {
   pageSize: number;
 }
 
+/** Issue 优先级（与任务优先级同口径）。 */
+export type IssuePriority = "high" | "medium" | "low";
+
 /** GET /issues 列表项。 */
 export interface TaskIssueItem {
   id: string;
   taskId: string;
   title: string;
   status: "open" | "in_progress" | "resolved" | "closed" | "rejected";
+  priority?: IssuePriority;
+  createdAt?: string;
 }
+
+/** 任务面板 Issue 列表筛选/排序状态。 */
+export interface TaskIssueFilterState {
+  status: "all" | TaskIssueItem["status"];
+  priority: "all" | IssuePriority;
+  sortBy: "createdAt" | "priority" | "status";
+  sortOrder: "asc" | "desc";
+}
+
+export const DEFAULT_TASK_ISSUE_FILTERS: TaskIssueFilterState = {
+  status: "all",
+  priority: "all",
+  sortBy: "createdAt",
+  sortOrder: "desc",
+};
+
+/** issue 优先级中文标签与徽章主题。 */
+export const ISSUE_PRIORITY_BADGE: Record<
+  IssuePriority,
+  { label: string; color: string; bg: string; border: string }
+> = {
+  high: {
+    label: "高优先",
+    color: "var(--color-danger-text)",
+    bg: "rgba(239,68,68,0.08)",
+    border: "rgba(239,68,68,0.22)",
+  },
+  medium: {
+    label: "中优先",
+    color: "#D97706",
+    bg: "rgba(245,158,11,0.10)",
+    border: "rgba(245,158,11,0.24)",
+  },
+  low: {
+    label: "低优先",
+    color: "var(--color-neutral-500)",
+    bg: "var(--color-neutral-100)",
+    border: "var(--color-neutral-200)",
+  },
+};
 
 /** GET /issues?taskId= 分页响应。 */
 export interface TaskIssuesResponse {

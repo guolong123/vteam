@@ -1,5 +1,12 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsArray, IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  IsArray,
+  IsIn,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
+import { ISSUE_PRIORITY } from '../issues.constants';
 
 /**
  * PATCH /issues/:id 请求体（全 optional 部分更新）。
@@ -26,6 +33,14 @@ export class UpdateIssueDto {
   @IsArray()
   @IsString({ each: true })
   tags?: string[];
+
+  @ApiPropertyOptional({
+    description: '优先级（high/medium/low）',
+    enum: Object.values(ISSUE_PRIORITY),
+  })
+  @IsOptional()
+  @IsIn(Object.values(ISSUE_PRIORITY))
+  priority?: string;
 
   @ApiPropertyOptional({
     description: '指派 Agent id（null 清除；变更须在任务团队未 removed）',

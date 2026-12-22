@@ -477,7 +477,7 @@ export default function TeamDetailPage() {
       if (currentTaskId && payload.taskId === currentTaskId) {
         queryClient.invalidateQueries({ queryKey: ["task", currentTaskId], exact: true });
         queryClient.invalidateQueries({ queryKey: ["task", currentTaskId, "artifacts"], exact: true });
-        queryClient.invalidateQueries({ queryKey: ["task-issues", currentTaskId], exact: true });
+        queryClient.invalidateQueries({ queryKey: ["task-issues", currentTaskId] });
         queryClient.invalidateQueries({ queryKey: ["questions", currentTaskId, "pending"], exact: true });
       }
     },

@@ -1,5 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsArray, IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  IsArray,
+  IsIn,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
+import { ISSUE_PRIORITY } from '../issues.constants';
 
 /**
  * POST /issues 请求体（issue-management plan todo 2）。
@@ -28,6 +35,15 @@ export class CreateIssueDto {
   @IsArray()
   @IsString({ each: true })
   tags?: string[];
+
+  @ApiPropertyOptional({
+    description: '优先级（high/medium/low，缺省 medium）',
+    enum: Object.values(ISSUE_PRIORITY),
+    default: 'medium',
+  })
+  @IsOptional()
+  @IsIn(Object.values(ISSUE_PRIORITY))
+  priority?: string;
 
   @ApiPropertyOptional({
     description: '指派 Agent id（须在任务团队未 removed，服务层校验）',

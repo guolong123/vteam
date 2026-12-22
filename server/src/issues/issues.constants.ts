@@ -20,6 +20,32 @@ export const ISSUE_STATUS = {
 
 export type IssueStatus = (typeof ISSUE_STATUS)[keyof typeof ISSUE_STATUS];
 
+/** Issue 优先级（高/中/低；与任务优先级同口径）。 */
+export const ISSUE_PRIORITY = {
+  high: 'high',
+  medium: 'medium',
+  low: 'low',
+} as const;
+
+export type IssuePriority =
+  (typeof ISSUE_PRIORITY)[keyof typeof ISSUE_PRIORITY];
+
+/** 优先级排序权重（数值越小优先级越高）。 */
+export const ISSUE_PRIORITY_RANK: Record<IssuePriority, number> = {
+  high: 0,
+  medium: 1,
+  low: 2,
+};
+
+/** 状态排序权重（待处理/进行中在前，已解决/关闭/拒绝沉底）。 */
+export const ISSUE_STATUS_RANK: Record<IssueStatus, number> = {
+  open: 0,
+  in_progress: 1,
+  resolved: 2,
+  closed: 3,
+  rejected: 4,
+};
+
 /** 合法迁移表（仿 task.constants TASK_TRANSITIONS：动作 → { from[], to }；from 支持多来源）。 */
 export const ISSUE_TRANSITIONS = {
   start: { from: [ISSUE_STATUS.open], to: ISSUE_STATUS.in_progress },
