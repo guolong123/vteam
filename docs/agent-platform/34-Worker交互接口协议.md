@@ -524,7 +524,7 @@ Server ──SSE──▶ Web 前端
 | `SERVER_PASSWORD`（v2 已移除） | `OPENCODE_SERVER_PASSWORD` | serve Basic Auth 密码（**控制面不再需要**——控制面不直连 serve；仅 worker 自身 serve 用） |
 | — | `SERVER_URL` | Server 基址（compose 内 `http://server:3000`） |
 | — | `WORKER_ID` / `WORKER_NAME` | Worker 身份 |
-| — | `WORKER_EXEC_PORT` | 执行端点端口（默认 4198） |
+| — | `WORKER_EXEC_PORT` | 执行端点端口（默认 4198）；**同宿主机多容器必须每容器不同**（如 4198/4199，配合 `-p <port>:<port>`），并配不同 `WORKER_ID`，否则后注册的会覆盖前一个且控制面都拨同一端口 |
 | — | `WORKER_ADVERTISE_HOST` | 上报基址的主机部分（`capabilities.baseUrl` = `${WORKER_ADVERTISE_HOST}:${serve 端口}`；控制面只取主机部分，端口由 `capabilities.execPort` 决定） |
 | — | `WORKER_MCP_URL` | 内置 vteam MCP 地址覆盖 |
 | — | `WORKER_DEFAULT_MODEL` | 默认模型 id |

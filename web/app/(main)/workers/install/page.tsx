@@ -314,6 +314,8 @@ export default function WorkerInstallPage() {
   /** 空间注册令牌（单令牌模式）：一个 token 即代表一个空间，注册/运行期都用它。 */
 
   const [concurrency, setConcurrency] = useState(8);
+  /** docker 执行端点端口（WORKER_EXEC_PORT / -p）：同机多容器必须不同，否则宿主机端口冲突且控制面都拨到同一端口。 */
+  const [dockerExecPortInput, setDockerExecPortInput] = useState("4198");
   /* opencode 版本（curl 脚本路径）：缺省 **latest** = npm 包 @opencode/cli 的 latest 标签
      （最新已发布的 v2）——跟随上游发布，避免把裸机安装钉死在两个硬编码版本上；
      需要可复现时在下拉里选具体版本（2.0.32 = 镜像锁版 / 2.0.28 = 实测版本）。
@@ -457,6 +459,21 @@ export default function WorkerInstallPage() {
   const dshCurlArgs = "";
   const dshDockerEnv = "-e WORKER_ENGINE=dsh";
 
+  /** docker 执行端口（1-65535）；非法输入回落 4198，避免生成不可执行命令。 */
+  const dockerExecPortRaw = dockerExecPortInput.trim();
+  const dockerExecPortNum = /^\d+$/.test(dockerExecPortRaw)
+    ? Number(dockerExecPortRaw)
+    : NaN;
+  const dockerExecPortValid =
+    Number.isInteger(dockerExecPortNum) &&
+    dockerExecPortNum >= 1 &&
+    dockerExecPortNum <= 65535;
+  const dockerExecPort = dockerExecPortValid ? dockerExecPortNum : 4198;
+  const workerIdTrimmed = workerId.trim();
+  /* 容器名：填了 Worker 标识用标识；留空时用端口后缀，避免多个空标识容器同名（端口本身也必须不同）。 */
+  const dockerContainerSuffix =
+    workerIdTrimmed !== "" ? workerIdTrimmed : `p${dockerExecPort}`;
+
   /* 单令牌模式：空间由 X_WORKER_TOKEN 反查，安装命令不再出现 WORKSPACE_ID / WORKER_JOIN_TOKEN */
 
   const curlCommand = isDsh
@@ -465,9 +482,12 @@ export default function WorkerInstallPage() {
   // `--init`：容器 PID1 必须当 reaper。node 直接当 PID1 时不回收 reparent 到 PID1 的
   // 孤儿孙进程 ⇒ agent-browser/Chrome 每次浏览器操作留下 ~20 个 Z 僵尸（PPID=1）。
   // 镜像内已有 tini ENTRYPOINT 双保险；这里显式加 --init，旧镜像/自定义 entrypoint 也不复发。
+  /* 始终显式写 -e WORKER_ID=：镜像 Dockerfile 内置了默认 WORKER_ID=w_keta-worker，
+     留空不写会被所有容器共用（后注册的 upsert 覆盖前一个）；显式传空串则 worker 回落
+     容器 hostname（每容器唯一）。填了标识则按标识注册，便于同机多容器区分/重建保号。 */
   const dockerCommand = isDsh
-    ? `docker run -d --init --name ${workerId !== "" ? `dsh-worker-${workerId}` : "vteam-worker-dsh-1"} -e SERVER_URL=${serverUrl} ${workerId !== "" ? `-e WORKER_ID=${workerId} ` : ""}-e WORKER_MAX_INSTANCES=${concurrency}${joinToken ? ` -e X_WORKER_TOKEN=${joinToken}` : ""} ${dshDockerEnv} -e WORKER_EXEC_PORT=4198 -p 4198:4198${advertiseHost ? ` -e WORKER_ADVERTISE_HOST=http://${sanitizeIp(advertiseHost)}` : ""} ${workerDshImage}`
-    : `docker run -d --init --name ${workerId !== "" ? `opencode-worker-${workerId}` : "vteam-worker-1"} -e SERVER_URL=${serverUrl} ${workerId !== "" ? `-e WORKER_ID=${workerId} ` : ""}-e WORKER_MAX_INSTANCES=${concurrency}${joinToken ? ` -e X_WORKER_TOKEN=${joinToken}` : ""} -e OPENCODE_SERVER_PASSWORD=$(openssl rand -hex 32) -e WORKER_EXEC_PORT=4198 -p 4198:4198${advertiseHost ? ` -e WORKER_ADVERTISE_HOST=http://${sanitizeIp(advertiseHost)}` : ""} ${workerImage}`;
+    ? `docker run -d --init --name dsh-worker-${dockerContainerSuffix} -e SERVER_URL=${serverUrl} -e WORKER_ID=${workerIdTrimmed} -e WORKER_MAX_INSTANCES=${concurrency}${joinToken ? ` -e X_WORKER_TOKEN=${joinToken}` : ""} ${dshDockerEnv} -e WORKER_EXEC_PORT=${dockerExecPort} -p ${dockerExecPort}:${dockerExecPort}${advertiseHost ? ` -e WORKER_ADVERTISE_HOST=http://${sanitizeIp(advertiseHost)}` : ""} ${workerDshImage}`
+    : `docker run -d --init --name opencode-worker-${dockerContainerSuffix} -e SERVER_URL=${serverUrl} -e WORKER_ID=${workerIdTrimmed} -e WORKER_MAX_INSTANCES=${concurrency}${joinToken ? ` -e X_WORKER_TOKEN=${joinToken}` : ""} -e OPENCODE_SERVER_PASSWORD=$(openssl rand -hex 32) -e WORKER_EXEC_PORT=${dockerExecPort} -p ${dockerExecPort}:${dockerExecPort}${advertiseHost ? ` -e WORKER_ADVERTISE_HOST=http://${sanitizeIp(advertiseHost)}` : ""} ${workerImage}`;
 
   /**
    * Windows 原生安装命令（M1）。
@@ -505,14 +525,14 @@ export default function WorkerInstallPage() {
 
   const dockerSteps = [
     "先填「上报 IP」（宿主机 IP）+ SERVER_URL 不要留 127.0.0.1：否则注册成功但控制面拨不到执行端点",
-    "在目标机器执行 docker run 命令（镜像需含 opencode v2 适配，≥ v1.1.0；-p 4198:4198 已含在命令里）",
-    "容器读取 SERVER_URL / WORKER_ID / X_WORKER_TOKEN（空间注册令牌）后注册入池：空间由令牌反查",
+    `在目标机器执行 docker run 命令（镜像需含 opencode v2 适配，≥ v1.1.0；-p ${dockerExecPort}:${dockerExecPort} 已含在命令里）`,
+    "容器读取 SERVER_URL / WORKER_ID / WORKER_EXEC_PORT / X_WORKER_TOKEN（空间注册令牌）后注册入池：空间由令牌反查；同机多容器请为每个容器填不同「Worker 标识」和「执行端口」（如 4198、4199）",
   ];
 
   const dockerDshSteps = [
     "先填「上报 IP」（宿主机 IP）：容器内自动探测的是容器 IP，控制面连不上 ⇒ 会表现为注册成功但派发 fetch failed",
-    "在目标机器执行 docker run 命令（镜像缺省 vteam-worker-dsh，已内置沙箱补丁）；容器需把 4198 映射到宿主机（命令里已有 -p 4198:4198）",
-    "只带 WORKER_ENGINE=dsh 即可：模型与凭据由控制面下发、按任务派发",
+    `在目标机器执行 docker run 命令（镜像缺省 vteam-worker-dsh，已内置沙箱补丁）；容器需把 ${dockerExecPort} 映射到宿主机（命令里已有 -p ${dockerExecPort}:${dockerExecPort}）`,
+    "只带 WORKER_ENGINE=dsh 即可：模型与凭据由控制面下发、按任务派发；同机多容器同样需不同 Worker 标识与执行端口",
   ];
 
   const windowsSteps = [
@@ -656,14 +676,22 @@ export default function WorkerInstallPage() {
 
               <FieldRow
                 label="Worker 标识"
-                hint="留空 = 用主机名（推荐：同机器重装/升级后仍是同一节点）"
+                hint={
+                  method === "docker"
+                    ? "同机多容器必须填且唯一（留空 = 用容器 hostname，重建容器会变新节点）"
+                    : "留空 = 用主机名（推荐：同机器重装/升级后仍是同一节点）"
+                }
               >
                 <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
                   <input
                     data-testid="worker-id-input"
                     value={workerId}
                     onChange={(e) => setWorkerId(e.target.value)}
-                    placeholder={`留空 = 使用主机名（如 w_${"<hostname>"}）`}
+                    placeholder={
+                      method === "docker"
+                        ? "如 worker-1（同机多容器填不同值）"
+                        : `留空 = 使用主机名（如 w_${"<hostname>"}）`
+                    }
                     spellCheck={false}
                     style={{ ...inputStyle, flex: 1 }}
                   />
@@ -805,7 +833,44 @@ export default function WorkerInstallPage() {
                       表现为「注册成功但派发报 worker 不可用: fetch failed」。请填宿主机 IP。
                     </span>
                   )}
+                  {method === "docker" && (
+                    <span style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.6 }}>
+                      同一台宿主机跑多个容器时 IP 可填同一个，靠「Worker 标识 + 执行端口」区分：
+                      每个容器填不同标识与不同端口（如 4198、4199），控制面会分别拨
+                      &lt;宿主机 IP&gt;:&lt;各自的执行端口&gt;。
+                    </span>
+                  )}
                 </FieldRow>
+
+                {method === "docker" && (
+                  <FieldRow
+                    label="执行端口（WORKER_EXEC_PORT）"
+                    hint="同机多容器必须不同：默认 4198，第二个可填 4199"
+                  >
+                    <input
+                      data-testid="docker-exec-port-input"
+                      value={dockerExecPortInput}
+                      onChange={(e) => setDockerExecPortInput(e.target.value)}
+                      placeholder="4198"
+                      inputMode="numeric"
+                      spellCheck={false}
+                      style={
+                        dockerExecPortValid
+                          ? inputStyle
+                          : { ...inputStyle, borderColor: "rgba(217,119,6,0.55)" }
+                      }
+                    />
+                    <span style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.6 }}>
+                      会同时写入 -e WORKER_EXEC_PORT 与 -p 映射（容器内与控制面拨号端口一致）；
+                      控制面只按上报的宿主机 IP + 该端口访问，不依赖容器内网 IP。
+                    </span>
+                    {!dockerExecPortValid && (
+                      <span style={{ fontSize: fontSize.xs, color: "var(--color-warn-text)", lineHeight: 1.6 }}>
+                        端口需为 1–65535 的整数，当前按 4198 生成命令。
+                      </span>
+                    )}
+                  </FieldRow>
+                )}
 
                 <FieldRow label="MCP 地址（mcp-url）" hint="缺省已填当前控制面内置 MCP 入口">
                   <input

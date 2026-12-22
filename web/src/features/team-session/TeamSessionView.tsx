@@ -1216,7 +1216,8 @@ export function TeamSessionView({
         : errorType === "model_busy"
           ? "retry"
           : "failed";
-    return { kind, detail: `${name} 处理失败：${detail}` };
+    const action = errorType === "dispatch_failed" ? "消息未送达" : "处理失败";
+    return { kind, detail: `${name} ${action}：${detail}` };
   }, [errorByAgent, errorTypeByAgent, stateName]);
   /**
    * 本团队已知的状态键集合（实例 id tmm_/ta_ + agentId）。
@@ -1676,6 +1677,17 @@ export function TeamSessionView({
       if (typeof p.errorType === "string" && p.errorType) {
         const errorType = p.errorType;
         setErrorTypeByAgent((prev) => ({ ...prev, [key]: errorType }));
+        // 派发失败不会再收到 agent 终态事件：清掉 loading 并滚到底部展示错误/系统消息，
+        // 否则成员视角（hideInlineStatus）或长列表底部之外看起来完全无反馈。
+        if (errorType === "dispatch_failed") {
+          removeLoadingKeys(
+            agentKeysFor({
+              instanceId: payload.instanceId,
+              agentId: payload.agentId,
+            }),
+          );
+          scrollToBottom();
+        }
       }
     },
     onAgentStatus: (payload: AgentStatusEvent) => {

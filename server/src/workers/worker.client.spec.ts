@@ -2,8 +2,10 @@ import { BadRequestException, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   DEFAULT_EXEC_PORT,
+  DEFAULT_EXECUTE_TIMEOUT_MS,
   DEFAULT_REQUEST_TIMEOUT_MS,
   DEFAULT_SECRET_COMMAND_TIMEOUT_MS,
+  DEFAULT_SESSION_CREATE_TIMEOUT_MS,
   isWorkerRateLimited,
   isWorkerSessionInvalid,
   SECRET_COMMAND_REQUEST_TIMEOUT_SLACK_MS,
@@ -95,6 +97,22 @@ describe('WorkerClient', () => {
   });
 
   describe('createSession（POST /sessions：建会话走 worker 执行端点）', () => {
+    it('建会话使用短超时（15s），控制面到执行端口被防火墙拦截时更快失败', async () => {
+      const client = makeClient();
+      mockFetch.mockResolvedValue(
+        response({ json: async () => ({ sessionId: 'ses_abc' }) }),
+      );
+      const spy = jest.spyOn(globalThis, 'setTimeout');
+      try {
+        await client.createSession(worker);
+        const delays = (spy.mock.calls as unknown[][]).map((c) => Number(c[1]));
+        expect(delays).toContain(DEFAULT_SESSION_CREATE_TIMEOUT_MS);
+        expect(delays).not.toContain(DEFAULT_REQUEST_TIMEOUT_MS);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
     it('POST /sessions 200 + {sessionId} → 返回 {sessionId}（vteam 协议拼写归一）', async () => {
       const client = makeClient();
       mockFetch.mockResolvedValue(
@@ -344,6 +362,20 @@ describe('WorkerClient', () => {
       await expect(
         client.execute(execWorker, { prompt: [] }),
       ).rejects.toMatchObject({ workerId: 'w_1', status: 503 });
+    });
+
+    it('execute 受理使用短超时（10s），防火墙拦截时尽快给出失败反馈', async () => {
+      const client = makeClient();
+      mockFetch.mockResolvedValue(response({ ok: true, status: 202 }));
+      const spy = jest.spyOn(globalThis, 'setTimeout');
+      try {
+        await client.execute(execWorker, { prompt: [] });
+        const delays = (spy.mock.calls as unknown[][]).map((c) => Number(c[1]));
+        expect(delays).toContain(DEFAULT_EXECUTE_TIMEOUT_MS);
+        expect(delays).not.toContain(DEFAULT_REQUEST_TIMEOUT_MS);
+      } finally {
+        spy.mockRestore();
+      }
     });
 
     it('fetch 抛错 → WorkerUnavailableException（503，带 workerId）', async () => {

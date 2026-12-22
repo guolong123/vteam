@@ -2165,6 +2165,20 @@ export class WorkerDispatcher
           message,
           teamId,
         });
+        // 用户消息派发失败（worker 不可达/执行端点被防火墙拦截/无可用 worker 等）：
+        // 只在 SSE 上闪一下 agent.error 不够——聊天页成员视角会隐藏页脚状态，刷新/重进
+        // 也看不到任何痕迹。补一条落库的 system 消息到触发频道，给出可见、可追溯的反馈。
+        if (request.isUserMessage) {
+          await this.publishDispatchFailureNotice({
+            channelId: request.channelId,
+            teamId,
+            agentId: target.agentId,
+            teamMemberId: target.instanceId ?? null,
+            sessionId: target.sessionId ?? null,
+            taskId: request.taskId || null,
+            reason: message,
+          });
+        }
       }
     }
     return { replies: [] };
@@ -4886,6 +4900,86 @@ export class WorkerDispatcher
       void err; // 故意忽略：降级路径，错误原因不改变语义
       this.logger.error(
         `agent ${agentId} 失败消息落库失败: ${this.describeError(err)}`,
+      );
+    }
+  }
+
+  /**
+   * 派发失败可见反馈：向触发消息所在频道落一条 system 消息并广播。
+   *
+   * 场景：控制面调 worker 执行端点（POST /execute、POST /sessions）失败——如 worker
+   * 心跳正常（出站可达）但宿主机 4198 端口被防火墙拦截（入站不可达）时，用户发消息后
+   * 不会收到任何回复；只有 SSE agent.error 且页面刷新即消失。本方法把失败原因与排查
+   * 提示持久化到聊天记录，确保用户/成员都能看到。
+   *
+   * 纯降级路径：落库或广播失败绝不覆盖原始错误（dispatch 仍会 emitError/agent.error）。
+   */
+  private async publishDispatchFailureNotice(params: {
+    channelId: string;
+    teamId: string | null;
+    agentId: string;
+    teamMemberId?: string | null;
+    sessionId?: string | null;
+    taskId?: string | null;
+    reason: string;
+  }): Promise<void> {
+    try {
+      const alias = params.teamMemberId
+        ? await this.memberAlias(params.teamMemberId, params.agentId)
+        : params.agentId;
+      const reason = params.reason.trim().replace(/[。.]+$/, '');
+      const reachability =
+        /请求超时|fetch failed|ECONN|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|socket hang up|worker\s+\S+\s+不可用|HTTP 50[23]/i.test(
+          reason,
+        );
+      const hint = reachability
+        ? '请检查该 worker 节点是否在线，以及控制面到 worker 执行端点（WORKER_EXEC_PORT，默认 4198 端口）的网络/防火墙是否放行，然后重试。'
+        : /无可用 worker/i.test(reason)
+          ? '请先启动或恢复可用的 worker 节点后重试。'
+          : '请检查失败原因后重试。';
+      const sessionPart = params.sessionId
+        ? `（session ${params.sessionId}）`
+        : '';
+      const text =
+        `【消息未送达】${alias}${sessionPart}：${reason}。` +
+        `本轮消息未能送达该成员，未产生回复。${hint}`;
+      const created = await this.prisma.message.create({
+        data: {
+          id: await this.idGen.nextId(MESSAGE_ID_PREFIX),
+          channelId: params.channelId,
+          taskId: params.taskId ?? null,
+          senderType: SENDER_TYPE.system,
+          senderId: null,
+          senderInstanceId: null,
+          content: { text, parts: [] } as Prisma.InputJsonValue,
+          mentions: null,
+          status: MESSAGE_STATUS.sent,
+        } as any,
+      });
+      if (!created) {
+        return;
+      }
+      const dto = this.toMessageDto(created);
+      await this.realtime.broadcast(
+        EVENT_TYPES.CHAT_MESSAGE_NEW,
+        { message: dto },
+        { type: 'channel', id: params.channelId },
+      );
+      if (params.teamId) {
+        await this.realtime.broadcast(
+          EVENT_TYPES.CHAT_MESSAGE_NEW,
+          { message: dto },
+          { type: 'team', id: params.teamId } as any,
+        );
+      }
+      this.logger.warn(
+        `[dispatcher] 派发失败已通知会话 message=${created.id} channel=${params.channelId} ` +
+          `agent=${params.agentId} session=${params.sessionId ?? '-'}: ${reason}`,
+      );
+    } catch (err) {
+      void err; // 故意忽略：反馈落库失败不改变原始派发失败语义
+      this.logger.error(
+        `[dispatcher] 派发失败通知落库失败 channel=${params.channelId} agent=${params.agentId}: ${this.describeError(err)}`,
       );
     }
   }
