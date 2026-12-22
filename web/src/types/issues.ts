@@ -12,6 +12,9 @@
 export type { IssueStatus } from "./issue-status";
 import type { IssueStatus } from "./issue-status";
 
+/** Issue 优先级（与任务优先级同口径：high/medium/low）。 */
+export type IssuePriority = "high" | "medium" | "low";
+
 /** 操作记录条目（is_0000000013：IssueActivity 的 DTO，含操作人展示名）。 */
 export interface IssueActivityItem {
   id: string;
@@ -39,6 +42,7 @@ export interface IssueItem {
   title: string;
   description: string | null;
   status: IssueStatus;
+  priority: IssuePriority;
   tags: string[];
   assigneeAgentId: string | null;
   assigneeAgentName: string | null;
@@ -74,6 +78,7 @@ export interface CreateIssuePayload {
   taskId: string;
   title: string;
   description?: string;
+  priority?: IssuePriority;
   tags?: string[];
   /** T5：指派到任务实例（ta_ 前缀，后端 assertAssigneeInTeam 按前缀分流校验）。 */
   assigneeInstanceId?: string;
@@ -86,6 +91,7 @@ export interface CreateIssuePayload {
 export interface UpdateIssuePayload {
   title?: string;
   description?: string | null;
+  priority?: IssuePriority;
   tags?: string[];
   assigneeInstanceId?: string | null;
   assigneeAgentId?: string | null;

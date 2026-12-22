@@ -21,8 +21,13 @@ import { TransitionIssueDto } from './dto/transition-issue.dto';
 import { UpdateIssueDto } from './dto/update-issue.dto';
 import {
   ISSUE_ERRORS,
+  ISSUE_PRIORITY,
+  ISSUE_PRIORITY_RANK,
   ISSUE_STATUS,
+  ISSUE_STATUS_RANK,
   ISSUE_TRANSITIONS,
+  IssuePriority,
+  IssueStatus,
   IssueTransitionAction,
 } from './issues.constants';
 import { assertTeamMember } from '../common/team-access';
@@ -249,6 +254,7 @@ export class IssuesService implements OnModuleInit {
           title: dto.title.trim(),
           description: dto.description?.trim() || null,
           status: ISSUE_STATUS.open,
+          priority: dto.priority ?? ISSUE_PRIORITY.medium,
           tags: (dto.tags ?? []) as Prisma.InputJsonValue,
           assigneeAgentId: dto.assigneeAgentId ?? null,
           assigneeInstanceId: dto.assigneeInstanceId ?? null,
@@ -315,6 +321,7 @@ export class IssuesService implements OnModuleInit {
           title: dto.title.trim(),
           description: dto.description?.trim() || null,
           status: ISSUE_STATUS.open,
+          priority: dto.priority ?? ISSUE_PRIORITY.medium,
           tags: (dto.tags ?? []) as Prisma.InputJsonValue,
           assigneeAgentId: dto.assigneeAgentId ?? null,
           assigneeInstanceId: dto.assigneeInstanceId ?? null,
@@ -349,10 +356,15 @@ export class IssuesService implements OnModuleInit {
     return result;
   }
 
-  /** GET /issues：taskId 或 teamId 二选一过滤（均缺 → 400）+ status/assigneeAgentId 筛选 + 分页（不含软删）。 */
+  /**
+   * GET /issues：taskId 或 teamId 二选一过滤（均缺 → 400）+ status/priority/assigneeAgentId
+   * 筛选 + 排序（createdAt/priority/status + asc/desc）+ 分页（不含软删）。
+   */
   async findAll(query: QueryIssuesDto, userId: string) {
     const page = normalizePage(query.page);
     const pageSize = normalizePageSize(query.pageSize);
+    const sortBy = query.sortBy ?? 'createdAt';
+    const sortOrder: 'asc' | 'desc' = query.sortOrder ?? 'desc';
     let where: Prisma.IssueWhereInput = { deletedAt: null };
     if (query.taskId) {
       await this.assertTaskMember(query.taskId, userId);
@@ -369,21 +381,59 @@ export class IssuesService implements OnModuleInit {
     where = {
       ...where,
       ...(query.status ? { status: query.status } : {}),
+      ...(query.priority ? { priority: query.priority } : {}),
       ...(query.assigneeAgentId
         ? { assigneeAgentId: query.assigneeAgentId }
         : {}),
     };
 
-    const [total, rows] = await this.prisma.$transaction([
-      this.prisma.issue.count({ where }),
-      this.prisma.issue.findMany({
-        where,
-        include: ISSUE_INCLUDE,
-        orderBy: { createdAt: 'desc' },
-        skip: (page - 1) * pageSize,
-        take: pageSize,
-      }),
-    ]);
+    const skip = (page - 1) * pageSize;
+    let total: number;
+    let rows: IssueRow[];
+    if (sortBy === 'priority' || sortBy === 'status') {
+      // priority/status 是业务权重（high>medium>low / open>…>rejected），不能按字母序；
+      // 先取轻量元数据在应用层排序分页，再按页内 id 取完整 DTO（单任务几百条成本可控）。
+      const [count, refs] = await Promise.all([
+        this.prisma.issue.count({ where }),
+        this.prisma.issue.findMany({
+          where,
+          select: {
+            id: true,
+            priority: true,
+            status: true,
+            createdAt: true,
+          },
+        }),
+      ]);
+      total = count;
+      const sortedRefs = this.sortIssueRefs(refs, sortBy, sortOrder);
+      const pageIds = sortedRefs.slice(skip, skip + pageSize).map((r) => r.id);
+      if (pageIds.length === 0) {
+        rows = [];
+      } else {
+        const pageRows = await this.prisma.issue.findMany({
+          where: { id: { in: pageIds } },
+          include: ISSUE_INCLUDE,
+        });
+        const byId = new Map(pageRows.map((r) => [r.id, r]));
+        rows = pageIds
+          .map((id) => byId.get(id))
+          .filter((r): r is IssueRow => !!r);
+      }
+    } else {
+      const [count, found] = await this.prisma.$transaction([
+        this.prisma.issue.count({ where }),
+        this.prisma.issue.findMany({
+          where,
+          include: ISSUE_INCLUDE,
+          orderBy: { createdAt: sortOrder },
+          skip,
+          take: pageSize,
+        }),
+      ]);
+      total = count;
+      rows = found;
+    }
 
     return {
       items: await Promise.all(rows.map((row) => this.toIssueDto(row))),
@@ -391,6 +441,42 @@ export class IssuesService implements OnModuleInit {
       page,
       pageSize,
     };
+  }
+
+  /** 按优先级/状态业务权重排序（createdAt 做稳定次级键，最后以 id 兜底）。 */
+  private sortIssueRefs(
+    refs: Array<{
+      id: string;
+      priority?: string | null;
+      status: string;
+      createdAt: Date;
+    }>,
+    sortBy: 'priority' | 'status',
+    sortOrder: 'asc' | 'desc',
+  ): Array<{
+    id: string;
+    priority?: string | null;
+    status: string;
+    createdAt: Date;
+  }> {
+    const dir = sortOrder === 'asc' ? 1 : -1;
+    const rankOf = (r: {
+      priority?: string | null;
+      status: string;
+    }): number => {
+      if (sortBy === 'priority') {
+        const key = (r.priority ?? ISSUE_PRIORITY.medium) as IssuePriority;
+        return ISSUE_PRIORITY_RANK[key] ?? 99;
+      }
+      return ISSUE_STATUS_RANK[r.status as IssueStatus] ?? 99;
+    };
+    return [...refs].sort((a, b) => {
+      const rankDiff = rankOf(a) - rankOf(b);
+      if (rankDiff !== 0) return rankDiff * dir;
+      const timeDiff = b.createdAt.getTime() - a.createdAt.getTime();
+      if (timeDiff !== 0) return timeDiff;
+      return a.id.localeCompare(b.id);
+    });
   }
 
   /** GET /issues/:id：详情（含 task 标题/指派/创建者名）。 */
@@ -672,6 +758,9 @@ export class IssuesService implements OnModuleInit {
     if (dto.tags !== undefined) {
       data.tags = dto.tags as Prisma.InputJsonValue;
     }
+    if (dto.priority !== undefined) {
+      data.priority = dto.priority;
+    }
     if (dto.assigneeAgentId !== undefined) {
       data.assigneeAgentId = dto.assigneeAgentId;
     }
@@ -693,6 +782,7 @@ export class IssuesService implements OnModuleInit {
       title: row.title,
       description: row.description,
       status: row.status,
+      priority: row.priority ?? ISSUE_PRIORITY.medium,
       tags: this.toTags(row.tags),
       assigneeAgentId: row.assigneeAgentId,
       assigneeAgentName: row.assigneeAgent?.name ?? null,

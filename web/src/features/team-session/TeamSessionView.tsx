@@ -108,8 +108,12 @@ import type {
   TaskInstance,
   ArtifactItem,
   ArtifactsResponse,
+  TaskIssueFilterState,
 } from "@/src/components/tasks/task-detail-types";
-import { docIdFor } from "@/src/components/tasks/task-detail-types";
+import {
+  DEFAULT_TASK_ISSUE_FILTERS,
+  docIdFor,
+} from "@/src/components/tasks/task-detail-types";
 import {
   type RoleKey,
   ROLE_KEYS,
@@ -390,6 +394,9 @@ export function TeamSessionView({
     setQuestionSubmitting(false);
   }, [pendingQuestion?.id]);
   const [detailIssueId, setDetailIssueId] = useState<string | null>(null);
+  const [issueFilters, setIssueFilters] = useState<TaskIssueFilterState>({
+    ...DEFAULT_TASK_ISSUE_FILTERS,
+  });
   const [taskEditOpen, setTaskEditOpen] = useState(false);
   const [taskDetailOpen, setTaskDetailOpen] = useState(false);
   /** 详情抽屉目标任务 id（顶栏胶囊/任务列表行点击写入，与聚焦任务解耦）。 */
@@ -816,11 +823,35 @@ export function TeamSessionView({
     refetchInterval: 30_000,
   });
 
+  // 切换聚焦任务时重置 Issue 筛选/排序，避免跨任务沿用旧条件
+  useEffect(() => {
+    setIssueFilters({ ...DEFAULT_TASK_ISSUE_FILTERS });
+  }, [effectivePanelTaskId]);
+
   const issuesQuery = useQuery({
-    queryKey: ["task-issues", effectivePanelTaskId],
+    queryKey: [
+      "task-issues",
+      effectivePanelTaskId,
+      issueFilters.status,
+      issueFilters.priority,
+      issueFilters.sortBy,
+      issueFilters.sortOrder,
+    ],
     queryFn: () =>
       api.get("/issues", {
-        query: { taskId: effectivePanelTaskId!, page: 1, pageSize: 100 },
+        query: {
+          taskId: effectivePanelTaskId!,
+          page: 1,
+          pageSize: 100,
+          ...(issueFilters.status !== "all"
+            ? { status: issueFilters.status }
+            : {}),
+          ...(issueFilters.priority !== "all"
+            ? { priority: issueFilters.priority }
+            : {}),
+          sortBy: issueFilters.sortBy,
+          sortOrder: issueFilters.sortOrder,
+        },
       }),
     enabled: !!effectivePanelTaskId && !!user?.id,
     refetchInterval: 30_000,
@@ -1362,7 +1393,6 @@ export function TeamSessionView({
       });
       queryClient.invalidateQueries({
         queryKey: ["task-issues", taskId],
-        exact: true,
       });
       queryClient.invalidateQueries({
         queryKey: ["questions", taskId, "pending"],
@@ -1765,7 +1795,6 @@ export function TeamSessionView({
       if (effectivePanelTaskId && payload.taskId === effectivePanelTaskId) {
         queryClient.invalidateQueries({
           queryKey: ["task-issues", effectivePanelTaskId],
-          exact: true,
         });
       }
     },
@@ -4048,6 +4077,10 @@ export function TeamSessionView({
                     }}
                     artifactsQuery={artifactsQuery}
                     issuesQuery={issuesQuery}
+                    issueFilters={issueFilters}
+                    onIssueFiltersChange={(patch) =>
+                      setIssueFilters((prev) => ({ ...prev, ...patch }))
+                    }
                     agents={panelAgentMembers}
                     onEditTaskInfo={() => setTaskEditOpen(true)}
                     onOpenArtifacts={() =>
@@ -4124,7 +4157,6 @@ export function TeamSessionView({
           onChanged={() =>
             queryClient.invalidateQueries({
               queryKey: ["task-issues", effectivePanelTaskId],
-              exact: true,
             })
           }
         />

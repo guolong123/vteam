@@ -41,10 +41,13 @@ import type {
   TaskApiStatus,
   ArtifactItem,
   TaskIssueItem,
+  TaskIssueFilterState,
 } from "@/src/components/tasks/task-detail-types";
 import {
   ARTIFACT_TYPE_THEME,
   ARTIFACT_TYPE_LABEL,
+  DEFAULT_TASK_ISSUE_FILTERS,
+  ISSUE_PRIORITY_BADGE,
   ISSUE_STATUS_BADGE,
 } from "@/src/components/tasks/task-detail-types";
 import { formatDateOnly } from "@/lib/datetime-format";
@@ -1847,6 +1850,48 @@ const TASK_PRIORITY_LABEL: Record<string, string> = {
   low: "低",
 };
 
+const ISSUE_STATUS_FILTER_OPTIONS: Array<{
+  value: TaskIssueFilterState["status"];
+  label: string;
+}> = [
+  { value: "all", label: "全部状态" },
+  { value: "open", label: "待处理" },
+  { value: "in_progress", label: "进行中" },
+  { value: "resolved", label: "已解决" },
+  { value: "closed", label: "已关闭" },
+  { value: "rejected", label: "已拒绝" },
+];
+
+const ISSUE_PRIORITY_FILTER_OPTIONS: Array<{
+  value: TaskIssueFilterState["priority"];
+  label: string;
+}> = [
+  { value: "all", label: "全部优先级" },
+  { value: "high", label: "高优先" },
+  { value: "medium", label: "中优先" },
+  { value: "low", label: "低优先" },
+];
+
+const ISSUE_SORT_FIELD_OPTIONS: Array<{
+  value: TaskIssueFilterState["sortBy"];
+  label: string;
+}> = [
+  { value: "createdAt", label: "按创建时间" },
+  { value: "priority", label: "按优先级" },
+  { value: "status", label: "按状态" },
+];
+
+/** 排序方向按钮文案：按当前排序字段给出直观方向语义。 */
+function issueSortDirectionLabel(filters: TaskIssueFilterState): string {
+  if (filters.sortBy === "priority") {
+    return filters.sortOrder === "asc" ? "高→低" : "低→高";
+  }
+  if (filters.sortBy === "status") {
+    return filters.sortOrder === "asc" ? "待处理在前" : "已拒绝在前";
+  }
+  return filters.sortOrder === "asc" ? "最旧优先" : "最新优先";
+}
+
 /**
  * GET /triggers 服务端展示富化（triggers-display 契约；字段缺失时逐项降级，老服务端兼容）。
  * 对齐 server `TriggerDisplay`（timers/triggers.service.ts）与
@@ -2326,6 +2371,8 @@ function TaskSubTabs({
   taskId,
   artifactsQuery,
   issuesQuery,
+  issueFilters,
+  onIssueFiltersChange,
   agents,
   onEditTaskInfo,
   onOpenArtifacts,
@@ -2343,6 +2390,8 @@ function TaskSubTabs({
   taskId: string;
   artifactsQuery: any;
   issuesQuery: any;
+  issueFilters?: TaskIssueFilterState;
+  onIssueFiltersChange?: (patch: Partial<TaskIssueFilterState>) => void;
   agents: any[];
   onEditTaskInfo: () => void;
   onOpenArtifacts: () => void;
@@ -2902,6 +2951,133 @@ function TaskSubTabs({
                   {issuesQuery.data?.total ?? 0} 个
                 </span>
               </div>
+              <div
+                data-testid="task-issues-controls"
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 6,
+                  marginBottom: space.sm,
+                }}
+              >
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <select
+                    data-testid="task-issues-status-filter"
+                    aria-label="按状态筛选 Issue"
+                    value={(issueFilters ?? DEFAULT_TASK_ISSUE_FILTERS).status}
+                    onChange={(e) =>
+                      onIssueFiltersChange?.({
+                        status: e.target
+                          .value as TaskIssueFilterState["status"],
+                      })
+                    }
+                    style={{
+                      flex: 1,
+                      minWidth: 96,
+                      padding: "4px 6px",
+                      borderRadius: radius.md,
+                      border: `1px solid ${neutral[200]}`,
+                      backgroundColor: "var(--color-surface)",
+                      color: neutral[700],
+                      fontSize: fontSize.xs,
+                      fontFamily: fontFamily.body,
+                    }}
+                  >
+                    {ISSUE_STATUS_FILTER_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    data-testid="task-issues-priority-filter"
+                    aria-label="按优先级筛选 Issue"
+                    value={
+                      (issueFilters ?? DEFAULT_TASK_ISSUE_FILTERS).priority
+                    }
+                    onChange={(e) =>
+                      onIssueFiltersChange?.({
+                        priority: e.target
+                          .value as TaskIssueFilterState["priority"],
+                      })
+                    }
+                    style={{
+                      flex: 1,
+                      minWidth: 96,
+                      padding: "4px 6px",
+                      borderRadius: radius.md,
+                      border: `1px solid ${neutral[200]}`,
+                      backgroundColor: "var(--color-surface)",
+                      color: neutral[700],
+                      fontSize: fontSize.xs,
+                      fontFamily: fontFamily.body,
+                    }}
+                  >
+                    {ISSUE_PRIORITY_FILTER_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <select
+                    data-testid="task-issues-sort-by"
+                    aria-label="Issue 排序字段"
+                    value={(issueFilters ?? DEFAULT_TASK_ISSUE_FILTERS).sortBy}
+                    onChange={(e) => {
+                      const sortBy = e.target
+                        .value as TaskIssueFilterState["sortBy"];
+                      onIssueFiltersChange?.({
+                        sortBy,
+                        sortOrder: sortBy === "createdAt" ? "desc" : "asc",
+                      });
+                    }}
+                    style={{
+                      flex: 1,
+                      padding: "4px 6px",
+                      borderRadius: radius.md,
+                      border: `1px solid ${neutral[200]}`,
+                      backgroundColor: "var(--color-surface)",
+                      color: neutral[700],
+                      fontSize: fontSize.xs,
+                      fontFamily: fontFamily.body,
+                    }}
+                  >
+                    {ISSUE_SORT_FIELD_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    data-testid="task-issues-sort-order"
+                    aria-label="切换 Issue 排序方向"
+                    onClick={() => {
+                      const cur = issueFilters ?? DEFAULT_TASK_ISSUE_FILTERS;
+                      onIssueFiltersChange?.({
+                        sortOrder: cur.sortOrder === "asc" ? "desc" : "asc",
+                      });
+                    }}
+                    style={{
+                      padding: "4px 8px",
+                      borderRadius: radius.md,
+                      border: `1px solid ${neutral[200]}`,
+                      backgroundColor: "var(--color-surface)",
+                      color: neutral[600],
+                      fontSize: fontSize.xs,
+                      fontFamily: fontFamily.body,
+                      cursor: "pointer",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {issueSortDirectionLabel(
+                      issueFilters ?? DEFAULT_TASK_ISSUE_FILTERS,
+                    )}
+                  </button>
+                </div>
+              </div>
               {issuesQuery.isError ? (
                 <div
                   data-testid="issues-error"
@@ -2947,6 +3123,10 @@ function TaskSubTabs({
                   {(issuesQuery.data?.items ?? []).map((it: TaskIssueItem) => {
                     const badge =
                       ISSUE_STATUS_BADGE[it.status] ?? ISSUE_STATUS_BADGE.open;
+                    const priorityBadge =
+                      ISSUE_PRIORITY_BADGE[
+                        (it.priority ?? "medium") as keyof typeof ISSUE_PRIORITY_BADGE
+                      ] ?? ISSUE_PRIORITY_BADGE.medium;
                     const row = (
                       <>
                         <span
@@ -2967,8 +3147,31 @@ function TaskSubTabs({
                           >
                             {it.title}
                           </span>
-                          <span style={{ fontSize: 10, color: badge.color }}>
-                            {badge.label}
+                          <span
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 5,
+                              fontSize: 10,
+                            }}
+                          >
+                            <span style={{ color: badge.color }}>
+                              {badge.label}
+                            </span>
+                            <span
+                              data-testid="task-issue-priority"
+                              data-priority={it.priority ?? "medium"}
+                              style={{
+                                color: priorityBadge.color,
+                                backgroundColor: priorityBadge.bg,
+                                border: `1px solid ${priorityBadge.border}`,
+                                borderRadius: radius.pill,
+                                padding: "0 5px",
+                                lineHeight: 1.5,
+                              }}
+                            >
+                              {priorityBadge.label}
+                            </span>
                           </span>
                         </span>
                         {onOpenIssueDetail && (
@@ -3066,6 +3269,8 @@ export function TaskRightTabs({
   taskId,
   artifactsQuery,
   issuesQuery,
+  issueFilters,
+  onIssueFiltersChange,
   agents,
   onEditTaskInfo,
   onOpenArtifacts,
@@ -3084,6 +3289,8 @@ export function TaskRightTabs({
   taskId: string;
   artifactsQuery: any;
   issuesQuery: any;
+  issueFilters?: TaskIssueFilterState;
+  onIssueFiltersChange?: (patch: Partial<TaskIssueFilterState>) => void;
   agents: any[];
   onEditTaskInfo: () => void;
   onOpenArtifacts: () => void;
@@ -3178,6 +3385,8 @@ export function TaskRightTabs({
             taskId={taskId}
             artifactsQuery={artifactsQuery}
             issuesQuery={issuesQuery}
+            issueFilters={issueFilters}
+            onIssueFiltersChange={onIssueFiltersChange}
             agents={agents}
             onEditTaskInfo={onEditTaskInfo}
             onOpenArtifacts={onOpenArtifacts}
