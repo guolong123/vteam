@@ -542,6 +542,8 @@ export class ArtifactsService implements OnModuleInit {
     const pageSize = normalizePageSizeValue(query.pageSize);
     const accepted =
       query.accepted === undefined ? undefined : query.accepted === 'true';
+    const sortBy = query.sortBy ?? 'createdAt';
+    const sortOrder = query.sortOrder ?? 'desc';
 
     const artifacts = await this.prisma.artifact.findMany({
       where: {
@@ -579,8 +581,10 @@ export class ArtifactsService implements OnModuleInit {
               : r.current?.acceptedFlag === false,
           );
 
-    const total = filtered.length;
-    const items = filtered
+    const sorted = this.sortArtifactRows(filtered, sortBy, sortOrder);
+
+    const total = sorted.length;
+    const items = sorted
       .slice((page - 1) * pageSize, page * pageSize)
       .map((r) => this.toArtifactListItem(r.artifact, r.current));
 
@@ -609,6 +613,8 @@ export class ArtifactsService implements OnModuleInit {
     const pageSize = normalizePageSizeValue(query.pageSize);
     const accepted =
       query.accepted === undefined ? undefined : query.accepted === 'true';
+    const sortBy = query.sortBy ?? 'createdAt';
+    const sortOrder = query.sortOrder ?? 'desc';
 
     const tasks = await (this.prisma as any).task.findMany({
       where: { teamId },
@@ -661,8 +667,10 @@ export class ArtifactsService implements OnModuleInit {
               : r.current?.acceptedFlag === false,
           );
 
-    const total = filtered.length;
-    const items = filtered
+    const sorted = this.sortArtifactRows(filtered, sortBy, sortOrder);
+
+    const total = sorted.length;
+    const items = sorted
       .slice((page - 1) * pageSize, page * pageSize)
       .map((r) => ({
         ...this.toArtifactListItem(r.artifact, r.current),
@@ -670,6 +678,31 @@ export class ArtifactsService implements OnModuleInit {
       }));
 
     return { items, total, page, pageSize };
+  }
+
+  /** 产出物列表内存排序（accepted 过滤已在内存完成，按创建/更新时间 + 升/降序排序）。 */
+  private sortArtifactRows<
+    T extends {
+      artifact: { id: string; createdAt: Date; updatedAt: Date };
+    },
+  >(
+    rows: T[],
+    sortBy: 'createdAt' | 'updatedAt',
+    sortOrder: 'asc' | 'desc',
+  ): T[] {
+    const dir = sortOrder === 'asc' ? 1 : -1;
+    return [...rows].sort((a, b) => {
+      const at =
+        sortBy === 'updatedAt'
+          ? a.artifact.updatedAt.getTime()
+          : a.artifact.createdAt.getTime();
+      const bt =
+        sortBy === 'updatedAt'
+          ? b.artifact.updatedAt.getTime()
+          : b.artifact.createdAt.getTime();
+      if (at !== bt) return (at - bt) * dir;
+      return a.artifact.id.localeCompare(b.artifact.id);
+    });
   }
 
   /**

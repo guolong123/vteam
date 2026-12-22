@@ -108,9 +108,11 @@ import type {
   TaskInstance,
   ArtifactItem,
   ArtifactsResponse,
+  TaskArtifactFilterState,
   TaskIssueFilterState,
 } from "@/src/components/tasks/task-detail-types";
 import {
+  DEFAULT_TASK_ARTIFACT_FILTERS,
   DEFAULT_TASK_ISSUE_FILTERS,
   docIdFor,
 } from "@/src/components/tasks/task-detail-types";
@@ -397,6 +399,9 @@ export function TeamSessionView({
   const [issueFilters, setIssueFilters] = useState<TaskIssueFilterState>({
     ...DEFAULT_TASK_ISSUE_FILTERS,
   });
+  const [artifactFilters, setArtifactFilters] = useState<TaskArtifactFilterState>(
+    { ...DEFAULT_TASK_ARTIFACT_FILTERS },
+  );
   const [taskEditOpen, setTaskEditOpen] = useState(false);
   const [taskDetailOpen, setTaskDetailOpen] = useState(false);
   /** 详情抽屉目标任务 id（顶栏胶囊/任务列表行点击写入，与聚焦任务解耦）。 */
@@ -813,11 +818,34 @@ export function TeamSessionView({
     : null;
 
   /* ---------- 当前任务派生查询（三 Tab 数据源） ---------- */
+  // 切换聚焦任务时重置产出物筛选/排序
+  useEffect(() => {
+    setArtifactFilters({ ...DEFAULT_TASK_ARTIFACT_FILTERS });
+  }, [effectivePanelTaskId]);
+
   const artifactsQuery = useQuery({
-    queryKey: ["task", effectivePanelTaskId, "artifacts"],
+    queryKey: [
+      "task",
+      effectivePanelTaskId,
+      "artifacts",
+      artifactFilters.type,
+      artifactFilters.accepted,
+      artifactFilters.sortBy,
+      artifactFilters.sortOrder,
+    ],
     queryFn: () =>
       api.get<ArtifactsResponse>(`/tasks/${effectivePanelTaskId}/artifacts`, {
-        query: { pageSize: 50 },
+        query: {
+          pageSize: 50,
+          ...(artifactFilters.type !== "all"
+            ? { type: artifactFilters.type }
+            : {}),
+          ...(artifactFilters.accepted !== "all"
+            ? { accepted: artifactFilters.accepted }
+            : {}),
+          sortBy: artifactFilters.sortBy,
+          sortOrder: artifactFilters.sortOrder,
+        },
       }),
     enabled: !!effectivePanelTaskId && !!user?.id,
     refetchInterval: 30_000,
@@ -4076,6 +4104,10 @@ export function TeamSessionView({
                       setTaskDetailOpen(true);
                     }}
                     artifactsQuery={artifactsQuery}
+                    artifactFilters={artifactFilters}
+                    onArtifactFiltersChange={(patch) =>
+                      setArtifactFilters((prev) => ({ ...prev, ...patch }))
+                    }
                     issuesQuery={issuesQuery}
                     issueFilters={issueFilters}
                     onIssueFiltersChange={(patch) =>
