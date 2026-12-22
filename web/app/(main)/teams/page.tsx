@@ -4,12 +4,12 @@
  * 团队与成员 · 团队 Tab（列表 + 右侧详情/编辑抽屉）
  * 与成员库共用同一入口：顶部 Tab 切换「团队 / 成员」，团队用列表展示。
  */
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { teamsApi, type TeamDto } from "@/src/api/teams";
+import { teamsApi, type TeamDto, type TeamMemberDto } from "@/src/api/teams";
 import { isApiError, readableErrorMessage } from "@/lib/errors";
-import { AgentAvatar, ConfirmDialog, EmptyState, InlineNotice, PageWindow, Pagination, PrimaryButton, QueryErrorState, RowAction, Skeleton } from "@/src/components/ui";
+import { AgentAvatar, ConfirmDialog, EmptyState, InlineNotice, MetricCard, PageWindow, Pagination, PrimaryButton, QueryErrorState, RowAction, Skeleton } from "@/src/components/ui";
 import { Icon } from "@/src/components/ui/icon";
 import { useReadOnlyView } from "@/hooks/use-read-only-view";
 import {
@@ -20,32 +20,39 @@ import {
   fontFamily,
   shadow,
   layout,
+  roles,
+  ROLE_KEYS,
+  type RoleKey,
 } from "@/src/theme/tokens";
 
-/** 数据表格统一观感（视觉优化清单 AES-08）：
- * - hover 浅底：此前行背景全透明、hover 无任何变化，长表容易串行；
- * - 表头 sticky：此前 position:static，表体滚动后列名消失；
- * - 行高统一 56（原 teams 57 / members 55 / users 69）。 */
-const TABLE_CSS = `
-.table-row { transition: background-color .15s ease; }
-.table-row:hover { background-color: var(--color-neutral-50); }
-.table-head { position: sticky; top: 0; z-index: 1; }
-/* 移动端降级：表格转为竖向卡片，操作按钮不再被裁切 */
-@media (max-width: 767px) {
-  .teams-head { display: none !important; }
-  .teams-row { display: flex !important; flex-direction: column; align-items: stretch !important; gap: 6px !important; padding: 12px !important; }
-  .teams-row > span { text-align: left !important; }
-  .teams-row-actions { justify-content: flex-start !important; flex-wrap: wrap; padding-top: 4px; }
-  .teams-cell-members::before { content: "成员："; color: var(--color-neutral-500); }
-  .teams-cell-main::before { content: "主 Agent："; color: var(--color-neutral-500); }
-  .teams-cell-active::before { content: "活跃任务："; color: var(--color-neutral-500); }
-  .teams-cell-reuse::before { content: "会话复用："; color: var(--color-neutral-500); }
-  .teams-cell-updated::before { content: "更新："; color: var(--color-neutral-500); }
-}
+/** 团队卡片网格与 hover 反馈（统一任务中心的卡片语言；窄屏自动单列）。 */
+const CARD_CSS = `
+.team-card { transition: box-shadow .15s ease, border-color .15s ease, transform .15s ease; }
+.team-card:hover { border-color: var(--color-neutral-300); box-shadow: ${shadow.md}; transform: translateY(-1px); }
+.team-card:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 `;
+const TEAM_GRID = "repeat(auto-fill, minmax(min(100%, 440px), 1fr))";
 
 const baseFont = { fontFamily: fontFamily.body } as const;
 const PAGE_SIZE = 12;
+
+/** 团队席位 → 头像角色 key（兼容 role 投影与旧 agent.role，非法值回落 developer）。 */
+function seatRoleKey(seat?: TeamMemberDto | null): RoleKey {
+  if (!seat) return "developer";
+  const joined = (seat as unknown as { role?: { key?: string | null } | null }).role?.key;
+  const candidate = joined ?? seat.agent?.role ?? null;
+  return candidate && (ROLE_KEYS as readonly string[]).includes(candidate)
+    ? (candidate as RoleKey)
+    : "developer";
+}
+
+const panelStyle = {
+  borderRadius: radius.lg,
+  backgroundColor: "var(--color-surface)",
+  border: `1px solid ${neutral[200]}`,
+  boxShadow: shadow.sm,
+  overflow: "hidden",
+} as const;
 
 /** 从粘贴的邀请链接 / 纯 token 中解析 token（支持 ?token= 与裸 token）。 */
 function parseInviteToken(raw: string): string {
@@ -61,9 +68,6 @@ function parseInviteToken(raw: string): string {
   }
   return trimmed;
 }
-// 团队列收窄到 minmax(200px,1.5fr)、数值列对齐用等宽数字（视觉优化清单 AES-09）
-const GRID = "minmax(200px,1.5fr) 80px 150px 90px 90px 120px 190px";
-
 export default function TeamsPage() {
   const router = useRouter();
   const readOnlyView = useReadOnlyView();
@@ -121,6 +125,27 @@ export default function TeamsPage() {
   const total = teamsQuery.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
+  // 顶部概览：取全部可见团队聚合（团队数一般不大；与列表共用 ["teams"] 失效前缀）
+  const summaryQuery = useQuery({
+    queryKey: ["teams", "summary"],
+    queryFn: () => teamsApi.list({ page: 1, pageSize: 100 }),
+  });
+  const allTeams = useMemo(
+    () => summaryQuery.data?.items ?? [],
+    [summaryQuery.data],
+  );
+  const summary = useMemo(
+    () => ({
+      total: summaryQuery.data?.total ?? 0,
+      members: allTeams.reduce((sum, t) => sum + (t.members?.length ?? 0), 0),
+      activeTasks: allTeams.reduce((sum, t) => sum + (t.activeTaskCount ?? 0), 0),
+      reuseOn: allTeams.filter((t) => t.reuseSession).length,
+      teamCount: allTeams.length,
+    }),
+    [allTeams, summaryQuery.data?.total],
+  );
+  const summaryLoading = summaryQuery.isPending;
+
   /**
    * 删除团队：202 语义两段式。
    * 1) 先不带 force 调用；若团队有执行中任务（in_progress/blocked）服务端回 409
@@ -151,7 +176,7 @@ export default function TeamsPage() {
 
   return (
     <PageWindow testId="teams-list-root" maxWidth={layout.wide} gap={space.md} fill style={{ position: "relative" }}>
-      <style>{TABLE_CSS}</style>
+      <style>{CARD_CSS}</style>
       <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
         <div style={{ display: "flex", gap: 4, padding: 3, borderRadius: radius.md, backgroundColor: neutral[100], border: `1px solid ${neutral[200]}` }}>
           <button type="button" data-testid="unified-tab-teams" style={{ padding: "5px 16px", border: "none", borderRadius: radius.sm, backgroundColor: "var(--color-surface)", color: "var(--color-accent-text)", fontSize: fontSize.sm, fontWeight: 700, cursor: "pointer", fontFamily: fontFamily.body, boxShadow: shadow.sm, whiteSpace: "nowrap" }}>团队</button>
@@ -197,49 +222,150 @@ export default function TeamsPage() {
         />
       )}
 
-      <div style={{ display: "flex", gap: space.sm, alignItems: "center" }}>
-        <input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder="搜索团队名" style={{ width: 280, padding: `${space.sm}px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", fontSize: fontSize.sm, color: neutral[800], fontFamily: fontFamily.body, outline: "none" }} />
-
+      {/* 概览指标卡（统一 MetricCard 规格） */}
+      <div
+        className="task-center-metrics"
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+          gap: space.md,
+        }}
+      >
+        <MetricCard
+          label="全部团队"
+          value={summaryLoading ? <Skeleton width={36} height={22} radius={6} /> : summary.total}
+          hint="可见团队"
+        />
+        <MetricCard
+          label="团队成员"
+          value={summaryLoading ? <Skeleton width={36} height={22} radius={6} /> : summary.members}
+          hint="各团队 Agent 席位合计"
+          valueColor="var(--color-primary)"
+          dotColor="var(--color-primary)"
+        />
+        <MetricCard
+          label="活跃任务"
+          value={summaryLoading ? <Skeleton width={36} height={22} radius={6} /> : summary.activeTasks}
+          hint="进行中 / 阻塞中"
+          valueColor={summary.activeTasks > 0 ? "var(--color-accent-text)" : undefined}
+          dotColor={summary.activeTasks > 0 ? "var(--color-accent-text)" : undefined}
+        />
+        <MetricCard
+          label="会话复用"
+          value={
+            summaryLoading ? (
+              <Skeleton width={44} height={22} radius={6} />
+            ) : (
+              `${summary.reuseOn}/${summary.teamCount}`
+            )
+          }
+          hint="开启复用的团队"
+          valueColor="#059669"
+          dotColor="#059669"
+        />
       </div>
 
-      {/* 列表卡：flex:1 撑满可用高度 + 表体独立滚动（视觉优化清单 AES-03）
-          此前卡片按内容高度渲染 → 只有 3~5 行时下方空出 340px 页面底色，像没加载完。 */}
-      <div style={{ flexShrink: 0, maxHeight: "100%", minHeight: 0, display: "flex", flexDirection: "column", border: `1px solid ${neutral[200]}`, borderRadius: radius.lg, overflow: "hidden", backgroundColor: "var(--color-surface)" }}>
-        <div className="table-head teams-head" style={{ flexShrink: 0, display: "grid", gridTemplateColumns: GRID, gap: space.sm, padding: `${space.sm}px ${space.md}px`, backgroundColor: neutral[50], borderBottom: `1px solid ${neutral[200]}`, fontSize: fontSize.xs, color: neutral[500], fontWeight: 600 }}>
-          <span>团队</span><span style={{ textAlign: "right" }}>成员</span><span>主 Agent</span><span style={{ textAlign: "right" }}>活跃任务</span><span style={{ textAlign: "center" }}>会话复用</span><span>更新时间</span><span style={{ textAlign: "right" }}>操作</span>
+      {/* 工具条：搜索 + 数量 */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: space.sm,
+          padding: space.md,
+          borderRadius: radius.lg,
+          backgroundColor: "var(--color-surface)",
+          border: `1px solid ${neutral[200]}`,
+          boxShadow: shadow.sm,
+        }}
+      >
+        <div
+          style={{
+            flex: 1,
+            minWidth: 180,
+            display: "flex",
+            alignItems: "center",
+            gap: space.sm,
+            padding: `6px ${space.md}px`,
+            borderRadius: radius.md,
+            border: `1px solid ${neutral[200]}`,
+            backgroundColor: "var(--color-surface)",
+          }}
+        >
+          <Icon name="search" size={14} style={{ color: neutral[500] }} />
+          <input
+            value={search}
+            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+            placeholder="搜索团队名"
+            aria-label="搜索团队名"
+            style={{
+              flex: 1,
+              minWidth: 0,
+              border: "none",
+              outline: "none",
+              background: "transparent",
+              fontSize: fontSize.sm,
+              color: neutral[800],
+              fontFamily: fontFamily.body,
+            }}
+          />
         </div>
-        {teamsQuery.isPending ? (
-          <div data-testid="teams-loading" aria-busy="true" aria-label="团队列表加载中" style={{ display: "flex", flexDirection: "column" }}>
-            {[0, 1, 2, 3].map((i) => (
-              <div key={i} style={{ display: "grid", gridTemplateColumns: GRID, gap: space.sm, padding: `${space.sm + 2}px ${space.md}px`, alignItems: "center", borderBottom: `1px solid ${neutral[100]}`, minHeight: 56 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
-                  <Skeleton width={32} height={32} radius={8} />
-                  <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 5 }}>
-                    <Skeleton width="52%" height={12} />
-                    <Skeleton width="68%" height={10} />
-                  </div>
-                </div>
-                <Skeleton width={20} height={12} style={{ marginLeft: "auto" }} />
-                <Skeleton width="70%" height={12} />
-                <Skeleton width={20} height={12} style={{ marginLeft: "auto" }} />
-                <Skeleton width={32} height={12} style={{ margin: "0 auto" }} />
-                <Skeleton width={84} height={12} />
-                <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-                  <Skeleton width={32} height={12} />
-                  <Skeleton width={32} height={12} />
-                  <Skeleton width={32} height={12} />
+        <span style={{ fontSize: fontSize.xs, color: neutral[500], whiteSpace: "nowrap" }}>
+          共 {total} 个团队
+        </span>
+      </div>
+
+      {teamsQuery.isPending ? (
+        <div
+          data-testid="teams-loading"
+          aria-busy="true"
+          aria-label="团队列表加载中"
+          style={{ display: "grid", gridTemplateColumns: TEAM_GRID, gap: space.md }}
+        >
+          {[0, 1, 2, 3].map((i) => (
+            <div
+              key={i}
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: space.md,
+                padding: space.lg,
+                borderRadius: radius.lg,
+                backgroundColor: "var(--color-surface)",
+                border: `1px solid ${neutral[200]}`,
+                boxShadow: shadow.sm,
+              }}
+            >
+              <div style={{ display: "flex", gap: space.md }}>
+                <Skeleton width={44} height={44} radius={10} />
+                <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
+                  <Skeleton width="46%" height={14} />
+                  <Skeleton width="80%" height={11} />
                 </div>
               </div>
-            ))}
-          </div>
-        ) : teamsQuery.isError && items.length === 0 ? (
+              <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
+                {[0, 1, 2, 3].map((j) => (
+                  <Skeleton key={j} width={28} height={28} radius="50%" />
+                ))}
+                <Skeleton width="30%" height={11} style={{ marginLeft: "auto" }} />
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: space.sm, paddingTop: space.sm, borderTop: `1px solid ${neutral[100]}` }}>
+                <Skeleton width={84} height={18} radius={999} />
+                <Skeleton width={110} height={12} />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : teamsQuery.isError && items.length === 0 ? (
+        <div style={panelStyle}>
           <QueryErrorState
             testid="teams-list-error"
             message={readableErrorMessage(teamsQuery.error, "加载团队列表失败，请重试")}
             onRetry={() => void teamsQuery.refetch()}
           />
-        ) : items.length === 0 ? (
-          debouncedSearch ? (
+        </div>
+      ) : items.length === 0 ? (
+        <div style={panelStyle}>
+          {debouncedSearch ? (
             <EmptyState
               title="没有匹配的团队"
               description={`未找到名称包含「${debouncedSearch}」的团队，换个关键词试试`}
@@ -280,86 +406,209 @@ export default function TeamsPage() {
                 )
               }
             />
-          )
-        ) : (
-          <div style={{ minHeight: 0, overflowY: "auto" }}>
-          {items.map((team) => {
-            const mainSeat = team.members.find((m) => m.id === team.mainAgentMemberId);
-            return (
-              <div key={team.id} data-testid="team-row" data-team-id={team.id} onClick={() => router.push(`/teams/${team.id}`)} className="table-row teams-row" style={{ display: "grid", gridTemplateColumns: GRID, gap: space.sm, padding: `${space.sm + 2}px ${space.md}px`, alignItems: "center", borderBottom: `1px solid ${neutral[100]}`, cursor: "pointer", minHeight: 56 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: space.sm, minWidth: 0 }}>
-                  <AgentAvatar role="product" size="md" shape="square" dot={false} initials={team.name.slice(0, 1)} style={{ backgroundImage: "linear-gradient(135deg, var(--color-brand-fill-hover), var(--color-brand-fill))", color: "#FFF", border: "none" }} />
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{team.name}</div>
-                    <div style={{ fontSize: fontSize.xs, color: neutral[500], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{team.description || "暂无描述"}</div>
+          )}
+        </div>
+      ) : (
+        <>
+          <div
+            data-testid="teams-grid"
+            style={{ display: "grid", gridTemplateColumns: TEAM_GRID, gap: space.md, alignItems: "stretch" }}
+          >
+            {items.map((team) => {
+              const mainSeat = team.members.find((m) => m.id === team.mainAgentMemberId) ?? null;
+              const mainRoleKey = seatRoleKey(mainSeat);
+              const mainName = mainSeat?.member?.name ?? mainSeat?.alias ?? null;
+              return (
+                <div
+                  key={team.id}
+                  data-testid="team-row"
+                  data-team-id={team.id}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`查看团队：${team.name}`}
+                  title="点击查看团队详情"
+                  onClick={() => router.push(`/teams/${team.id}`)}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      router.push(`/teams/${team.id}`);
+                    }
+                  }}
+                  className="team-card"
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: space.md,
+                    padding: space.lg,
+                    borderRadius: radius.lg,
+                    backgroundColor: "var(--color-surface)",
+                    border: `1px solid ${neutral[200]}`,
+                    boxShadow: shadow.sm,
+                    cursor: "pointer",
+                    minWidth: 0,
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "flex-start", gap: space.md, minWidth: 0 }}>
+                    <AgentAvatar
+                      role="product"
+                      size="lg"
+                      shape="square"
+                      dot={false}
+                      initials={team.name.slice(0, 1)}
+                      style={{
+                        backgroundImage: "linear-gradient(135deg, var(--color-brand-fill-hover), var(--color-brand-fill))",
+                        color: "#FFF",
+                        border: "none",
+                      }}
+                    />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
+                        <span style={{ fontSize: fontSize.lg, fontWeight: 700, color: neutral[900], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
+                          {team.name}
+                        </span>
+                        <span
+                          style={{
+                            flexShrink: 0,
+                            fontSize: fontSize.xs,
+                            fontWeight: 600,
+                            padding: "1px 8px",
+                            borderRadius: radius.pill,
+                            color: team.reuseSession ? "var(--color-success-text)" : neutral[500],
+                            backgroundColor: team.reuseSession ? "rgba(16,185,129,0.10)" : neutral[50],
+                            border: `1px solid ${team.reuseSession ? "rgba(16,185,129,0.28)" : neutral[200]}`,
+                          }}
+                        >
+                          {team.reuseSession ? "复用会话 · 开启" : "每任务新会话"}
+                        </span>
+                      </div>
+                      <div
+                        style={{
+                          marginTop: 4,
+                          fontSize: fontSize.sm,
+                          color: neutral[500],
+                          lineHeight: 1.6,
+                          display: "-webkit-box",
+                          WebkitLineClamp: 2,
+                          WebkitBoxOrient: "vertical",
+                          overflow: "hidden",
+                        }}
+                      >
+                        {team.description || "暂无描述"}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ display: "flex", alignItems: "center", gap: space.md, flexWrap: "wrap" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: space.sm, minWidth: 0 }}>
+                      <div style={{ display: "flex", alignItems: "center" }} aria-hidden>
+                        {team.members.slice(0, 5).map((seat, idx) => (
+                          <span
+                            key={seat.id}
+                            style={{
+                              display: "inline-flex",
+                              marginLeft: idx === 0 ? 0 : -8,
+                              borderRadius: "50%",
+                              zIndex: 10 - idx,
+                              boxShadow: "0 0 0 2px var(--color-surface)",
+                            }}
+                          >
+                            <AgentAvatar role={seatRoleKey(seat)} size="sm" dot={false} />
+                          </span>
+                        ))}
+                        {team.members.length === 0 && (
+                          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>暂无成员</span>
+                        )}
+                      </div>
+                      <span style={{ fontSize: fontSize.xs, color: neutral[500], whiteSpace: "nowrap" }}>
+                        成员 {team.members.length}
+                        {team.members.length > 5 ? `（+${team.members.length - 5}）` : ""}
+                      </span>
+                    </div>
+                    <span aria-hidden style={{ width: 1, height: 16, backgroundColor: neutral[200], flexShrink: 0 }} />
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                      <span style={{ fontSize: fontSize.xs, color: neutral[500], whiteSpace: "nowrap" }}>主 Agent</span>
+                      {mainSeat ? (
+                        <>
+                          <AgentAvatar role={mainRoleKey} size="sm" dot={false} />
+                          <span style={{ fontSize: fontSize.xs, fontWeight: 600, color: neutral[800], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {mainName}
+                          </span>
+                          <span style={{ fontSize: fontSize.xs, color: neutral[500], whiteSpace: "nowrap" }}>
+                            {roles[mainRoleKey].label}
+                          </span>
+                        </>
+                      ) : (
+                        <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>未设置</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap", paddingTop: space.sm, borderTop: `1px solid ${neutral[100]}` }}>
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        fontSize: fontSize.xs,
+                        fontWeight: 600,
+                        padding: "2px 8px",
+                        borderRadius: radius.pill,
+                        color: team.activeTaskCount ? "var(--color-accent-text)" : neutral[500],
+                        backgroundColor: team.activeTaskCount ? "var(--color-accent-soft)" : neutral[50],
+                        border: `1px solid ${team.activeTaskCount ? "color-mix(in srgb, var(--color-primary) 30%, transparent)" : neutral[200]}`,
+                      }}
+                    >
+                      活跃任务 {team.activeTaskCount ?? 0}
+                    </span>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: fontSize.xs, color: neutral[500] }}>
+                      <Icon name="refresh" size={12} />
+                      更新于 {new Date(team.updatedAt).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}
+                    </span>
+                    <span style={{ flex: 1 }} />
+                    <div className="teams-row-actions" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                      <RowAction
+                        tone="accent"
+                        onClick={(e) => { e.stopPropagation(); router.push(`/chat?c=${encodeURIComponent(`group:${team.id}`)}`); }}
+                      >
+                        会话
+                      </RowAction>
+                      <RowAction
+                        tone="accent"
+                        onClick={(e) => { e.stopPropagation(); router.push(`/teams/${team.id}`); }}
+                      >
+                        编辑
+                      </RowAction>
+                      <RowAction
+                        tone="danger"
+                        testid="team-row-delete"
+                        onClick={(e) => { e.stopPropagation(); setActionError(null); setDeleteTarget(team); }}
+                      >
+                        删除
+                      </RowAction>
+                    </div>
                   </div>
                 </div>
-                <span className="teams-cell-members" style={{ textAlign: "right", fontSize: fontSize.sm, color: neutral[700], fontVariantNumeric: "tabular-nums" }}>{team.members.length}</span>
-                <span className="teams-cell-main" style={{ fontSize: fontSize.xs, color: neutral[700], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{mainSeat?.member?.name ?? mainSeat?.alias ?? "—"}</span>
-                <span className="teams-cell-active" style={{ textAlign: "right", fontSize: fontSize.sm, color: team.activeTaskCount ? "var(--color-accent-text)" : neutral[500], fontVariantNumeric: "tabular-nums" }}>{team.activeTaskCount ?? 0}</span>
-                <span className="teams-cell-reuse" style={{ textAlign: "center", fontSize: fontSize.xs, color: team.reuseSession ? "var(--color-success-text)" : neutral[500] }}>{team.reuseSession ? "开启" : "关闭"}</span>
-                <span className="teams-cell-updated" style={{ fontSize: 12, color: neutral[500] }}>{new Date(team.updatedAt).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
-                <div className="teams-row-actions" style={{ display: "flex", gap: 8, justifyContent: "flex-end", alignItems: "center" }}>
-                  <RowAction
-                    tone="accent"
-                    onClick={(e) => { e.stopPropagation(); router.push(`/chat?c=${encodeURIComponent(`group:${team.id}`)}`); }}
-                  >
-                    会话
-                  </RowAction>
-                  <RowAction
-                    tone="accent"
-                    onClick={(e) => { e.stopPropagation(); router.push(`/teams/${team.id}`); }}
-                  >
-                    编辑
-                  </RowAction>
-                  <RowAction
-                    tone="danger"
-                    testid="team-row-delete"
-                    onClick={(e) => { e.stopPropagation(); setActionError(null); setDeleteTarget(team); }}
-                  >
-                    删除
-                  </RowAction>
-                </div>
-              </div>
-            );
-          })}
-          {/* 列表收尾提示：数据不足一屏时，用一条弱文案给滚动区收口，
-              避免大片纯白看起来像「没加载完」（AES-03） */}
-          {items.length < PAGE_SIZE && (
-            <div
-              style={{
-                padding: `${space.lg}px 0`,
-                textAlign: "center",
-                fontSize: fontSize.xs,
-                color: neutral[300],
-                letterSpacing: "0.02em",
-              }}
-            >
-              — 已显示全部 {items.length} 个团队 —
-            </div>
-          )}
+              );
+            })}
           </div>
-        )}
-        {/* 卡片固定底条：统计 + 分页（视觉优化清单 AES-03 —— 让撑满的容器底部有内容锚点，
-            而不是一整块空白；分页也从上方的浮动块收进表格内，符合数据表格的通行布局） */}
-        <div
-          style={{
-            flexShrink: 0,
-            display: "flex",
-            alignItems: "center",
-            gap: space.sm,
-            padding: `${space.sm}px ${space.md}px`,
-            borderTop: `1px solid ${neutral[100]}`,
-            backgroundColor: "var(--color-surface)",
-            fontSize: fontSize.xs,
-            color: neutral[500],
-          }}
-        >
-          <span>共 {total} 个团队 · 每页 {PAGE_SIZE} 条</span>
-          <span style={{ flex: 1 }} />
-          {totalPages > 1 && <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />}
-        </div>
-      </div>
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: space.sm,
+              padding: `${space.sm}px ${space.xs}px`,
+              fontSize: fontSize.xs,
+              color: neutral[500],
+            }}
+          >
+            <span>共 {total} 个团队 · 每页 {PAGE_SIZE} 条</span>
+            <span style={{ flex: 1 }} />
+            {totalPages > 1 && <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />}
+          </div>
+        </>
+      )}
 
       {/* 删除团队：普通确认（无执行中任务时一次删掉；有执行中任务则由 onError 转强制确认框） */}
       <ConfirmDialog
