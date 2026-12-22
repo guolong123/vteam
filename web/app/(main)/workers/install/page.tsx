@@ -316,6 +316,11 @@ export default function WorkerInstallPage() {
   const [concurrency, setConcurrency] = useState(8);
   /** docker 执行端点端口（WORKER_EXEC_PORT / -p）：同机多容器必须不同，否则宿主机端口冲突且控制面都拨到同一端口。 */
   const [dockerExecPortInput, setDockerExecPortInput] = useState("4198");
+  /** docker 持久化目录与资源限制（空 = 自动命名卷 / 不限制）。 */
+  const [dockerDataDir, setDockerDataDir] = useState("");
+  const [dockerCpuLimit, setDockerCpuLimit] = useState("4");
+  const [dockerMemoryLimit, setDockerMemoryLimit] = useState("8g");
+  const [dockerPidsLimit, setDockerPidsLimit] = useState("512");
   /* opencode 版本（curl 脚本路径）：缺省 **latest** = npm 包 @opencode/cli 的 latest 标签
      （最新已发布的 v2）——跟随上游发布，避免把裸机安装钉死在两个硬编码版本上；
      需要可复现时在下拉里选具体版本（2.0.32 = 镜像锁版 / 2.0.28 = 实测版本）。
@@ -474,6 +479,55 @@ export default function WorkerInstallPage() {
   const dockerContainerSuffix =
     workerIdTrimmed !== "" ? workerIdTrimmed : `p${dockerExecPort}`;
 
+  /* docker 持久化挂载：
+     - 未填宿主机目录 → 按 Worker 标识/执行端口生成稳定命名卷（容器删除重建后仍保留数据）
+     - 填了宿主机目录 → 绑定挂载 <dir>/work、<dir>/home（dsh 另加 <dir>/dsh-home）
+     挂载点与 compose / k8s 对齐：/data/vteam-worker（工作目录）、/root（opencode.db/auth/浏览器状态）、
+     dsh 的 /data/dsh-home（DSH_HOME_DIR）。 */
+  const dockerVolumeKey =
+    dockerContainerSuffix.replace(/[^a-zA-Z0-9_.-]/g, "-") || "default";
+  const dockerDataDirRaw = dockerDataDir.trim().replace(/\/+$/, "");
+  const dockerVolumeFlags = [
+    dockerDataDirRaw
+      ? `${dockerDataDirRaw}/work:/data/vteam-worker`
+      : `vteam-worker-${dockerVolumeKey}-work:/data/vteam-worker`,
+    dockerDataDirRaw
+      ? `${dockerDataDirRaw}/home:/root`
+      : `vteam-worker-${dockerVolumeKey}-home:/root`,
+    ...(isDsh
+      ? [
+          dockerDataDirRaw
+            ? `${dockerDataDirRaw}/dsh-home:/data/dsh-home`
+            : `vteam-worker-${dockerVolumeKey}-dsh-home:/data/dsh-home`,
+        ]
+      : []),
+  ]
+    .map((mount) => ` -v ${mount}`)
+    .join("");
+
+  /* docker 资源限制（CPU/内存/PID）：留空 = 不限制；非法输入提示并按“不限制”处理。 */
+  const dockerCpuRaw = dockerCpuLimit.trim();
+  const dockerCpuValid =
+    dockerCpuRaw === "" ||
+    (/^\d+(?:\.\d+)?$/.test(dockerCpuRaw) && Number(dockerCpuRaw) > 0);
+  const dockerMemoryRaw = dockerMemoryLimit.trim();
+  const dockerMemoryValid =
+    dockerMemoryRaw === "" ||
+    (/^\d+(?:\.\d+)?(?:[bkmg]b?)?$/i.test(dockerMemoryRaw) &&
+      Number.parseFloat(dockerMemoryRaw) > 0);
+  const dockerPidsRaw = dockerPidsLimit.trim();
+  const dockerPidsValid =
+    dockerPidsRaw === "" ||
+    (/^\d+$/.test(dockerPidsRaw) && Number(dockerPidsRaw) > 0);
+  const dockerResourceFlags =
+    (dockerCpuValid && dockerCpuRaw !== "" ? ` --cpus=${dockerCpuRaw}` : "") +
+    (dockerMemoryValid && dockerMemoryRaw !== ""
+      ? ` --memory=${dockerMemoryRaw}`
+      : "") +
+    (dockerPidsValid && dockerPidsRaw !== ""
+      ? ` --pids-limit=${dockerPidsRaw}`
+      : "");
+
   /* 单令牌模式：空间由 X_WORKER_TOKEN 反查，安装命令不再出现 WORKSPACE_ID / WORKER_JOIN_TOKEN */
 
   const curlCommand = isDsh
@@ -486,8 +540,8 @@ export default function WorkerInstallPage() {
      留空不写会被所有容器共用（后注册的 upsert 覆盖前一个）；显式传空串则 worker 回落
      容器 hostname（每容器唯一）。填了标识则按标识注册，便于同机多容器区分/重建保号。 */
   const dockerCommand = isDsh
-    ? `docker run -d --init --name dsh-worker-${dockerContainerSuffix} -e SERVER_URL=${serverUrl} -e WORKER_ID=${workerIdTrimmed} -e WORKER_MAX_INSTANCES=${concurrency}${joinToken ? ` -e X_WORKER_TOKEN=${joinToken}` : ""} ${dshDockerEnv} -e WORKER_EXEC_PORT=${dockerExecPort} -p ${dockerExecPort}:${dockerExecPort}${advertiseHost ? ` -e WORKER_ADVERTISE_HOST=http://${sanitizeIp(advertiseHost)}` : ""} ${workerDshImage}`
-    : `docker run -d --init --name opencode-worker-${dockerContainerSuffix} -e SERVER_URL=${serverUrl} -e WORKER_ID=${workerIdTrimmed} -e WORKER_MAX_INSTANCES=${concurrency}${joinToken ? ` -e X_WORKER_TOKEN=${joinToken}` : ""} -e OPENCODE_SERVER_PASSWORD=$(openssl rand -hex 32) -e WORKER_EXEC_PORT=${dockerExecPort} -p ${dockerExecPort}:${dockerExecPort}${advertiseHost ? ` -e WORKER_ADVERTISE_HOST=http://${sanitizeIp(advertiseHost)}` : ""} ${workerImage}`;
+    ? `docker run -d --init --restart unless-stopped --name dsh-worker-${dockerContainerSuffix}${dockerResourceFlags}${dockerVolumeFlags} -e SERVER_URL=${serverUrl} -e WORKER_ID=${workerIdTrimmed} -e WORKER_MAX_INSTANCES=${concurrency}${joinToken ? ` -e X_WORKER_TOKEN=${joinToken}` : ""} ${dshDockerEnv} -e WORKER_EXEC_PORT=${dockerExecPort} -p ${dockerExecPort}:${dockerExecPort}${advertiseHost ? ` -e WORKER_ADVERTISE_HOST=http://${sanitizeIp(advertiseHost)}` : ""} ${workerDshImage}`
+    : `docker run -d --init --restart unless-stopped --name opencode-worker-${dockerContainerSuffix}${dockerResourceFlags}${dockerVolumeFlags} -e SERVER_URL=${serverUrl} -e WORKER_ID=${workerIdTrimmed} -e WORKER_MAX_INSTANCES=${concurrency}${joinToken ? ` -e X_WORKER_TOKEN=${joinToken}` : ""} -e OPENCODE_SERVER_PASSWORD=$(openssl rand -hex 32) -e WORKER_EXEC_PORT=${dockerExecPort} -p ${dockerExecPort}:${dockerExecPort}${advertiseHost ? ` -e WORKER_ADVERTISE_HOST=http://${sanitizeIp(advertiseHost)}` : ""} ${workerImage}`;
 
   /**
    * Windows 原生安装命令（M1）。
@@ -525,13 +579,13 @@ export default function WorkerInstallPage() {
 
   const dockerSteps = [
     "先填「上报 IP」（宿主机 IP）+ SERVER_URL 不要留 127.0.0.1：否则注册成功但控制面拨不到执行端点",
-    `在目标机器执行 docker run 命令（镜像需含 opencode v2 适配，≥ v1.1.0；-p ${dockerExecPort}:${dockerExecPort} 已含在命令里）`,
-    "容器读取 SERVER_URL / WORKER_ID / WORKER_EXEC_PORT / X_WORKER_TOKEN（空间注册令牌）后注册入池：空间由令牌反查；同机多容器请为每个容器填不同「Worker 标识」和「执行端口」（如 4198、4199）",
+    `在目标机器执行 docker run 命令（镜像需含 opencode v2 适配，≥ v1.1.0；-p ${dockerExecPort}:${dockerExecPort}、持久化 -v 挂载与资源限制参数已含在命令里）`,
+    "容器读取 SERVER_URL / WORKER_ID / WORKER_EXEC_PORT / X_WORKER_TOKEN（空间注册令牌）后注册入池：空间由令牌反查；工作目录 /data/vteam-worker、HOME /root 已挂载持久卷；同机多容器请为每个容器填不同「Worker 标识」「执行端口」（如 4198、4199）与数据目录/命名卷",
   ];
 
   const dockerDshSteps = [
     "先填「上报 IP」（宿主机 IP）：容器内自动探测的是容器 IP，控制面连不上 ⇒ 会表现为注册成功但派发 fetch failed",
-    `在目标机器执行 docker run 命令（镜像缺省 vteam-worker-dsh，已内置沙箱补丁）；容器需把 ${dockerExecPort} 映射到宿主机（命令里已有 -p ${dockerExecPort}:${dockerExecPort}）`,
+    `在目标机器执行 docker run 命令（镜像缺省 vteam-worker-dsh，已内置沙箱补丁）；容器需把 ${dockerExecPort} 映射到宿主机（命令里已有 -p ${dockerExecPort}:${dockerExecPort}），并已挂载 /data/vteam-worker、/data/dsh-home、/root 持久卷`,
     "只带 WORKER_ENGINE=dsh 即可：模型与凭据由控制面下发、按任务派发；同机多容器同样需不同 Worker 标识与执行端口",
   ];
 
@@ -883,6 +937,113 @@ export default function WorkerInstallPage() {
                   />
                 </FieldRow>
               </div>
+
+              {method === "docker" && (
+                <div
+                  data-testid="docker-persistence-limits"
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: space.md,
+                    paddingTop: space.sm,
+                    borderTop: `1px solid ${neutral[100]}`,
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "baseline", gap: space.sm }}>
+                    <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[700] }}>
+                      持久化与资源限制（docker）
+                    </span>
+                    <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
+                      容器重建不丢数据 · 防止占满宿主机
+                    </span>
+                  </div>
+
+                  <FieldRow
+                    label="宿主机数据目录（可选）"
+                    hint="留空 = 自动创建命名卷（推荐）"
+                  >
+                    <input
+                      data-testid="docker-data-dir-input"
+                      value={dockerDataDir}
+                      onChange={(e) => setDockerDataDir(e.target.value)}
+                      placeholder="例如 /data/vteam-worker（留空 = Docker 命名卷）"
+                      spellCheck={false}
+                      style={inputStyle}
+                    />
+                    <span style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.6 }}>
+                      映射 <code>/data/vteam-worker</code>（工作目录）与 <code>/root</code>（opencode.db / 模型凭据 / 浏览器状态）
+                      {isDsh ? "，dsh 另映射 /data/dsh-home" : ""}；
+                      填写后会挂载宿主机目录下的 work、home{isDsh ? "、dsh-home" : ""}（Docker 会自动创建）；
+                      同机多容器请为每个容器使用不同目录或留空（按 Worker 标识/执行端口自动区分命名卷）。
+                    </span>
+                  </FieldRow>
+
+                  <FieldRow label="CPU 上限（--cpus）" hint="留空 = 不限制；默认 4 核">
+                    <input
+                      data-testid="docker-cpu-input"
+                      value={dockerCpuLimit}
+                      onChange={(e) => setDockerCpuLimit(e.target.value)}
+                      placeholder="4"
+                      inputMode="decimal"
+                      spellCheck={false}
+                      style={
+                        dockerCpuValid
+                          ? inputStyle
+                          : { ...inputStyle, borderColor: "rgba(217,119,6,0.55)" }
+                      }
+                    />
+                    {!dockerCpuValid && (
+                      <span style={{ fontSize: fontSize.xs, color: "var(--color-warn-text)", lineHeight: 1.6 }}>
+                        CPU 上限需为正数（如 4、1.5），当前不写入 --cpus。
+                      </span>
+                    )}
+                  </FieldRow>
+
+                  <FieldRow label="内存上限（--memory）" hint="留空 = 不限制；默认 8g">
+                    <input
+                      data-testid="docker-memory-input"
+                      value={dockerMemoryLimit}
+                      onChange={(e) => setDockerMemoryLimit(e.target.value)}
+                      placeholder="8g"
+                      spellCheck={false}
+                      style={
+                        dockerMemoryValid
+                          ? inputStyle
+                          : { ...inputStyle, borderColor: "rgba(217,119,6,0.55)" }
+                      }
+                    />
+                    <span style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.6 }}>
+                      使用 Docker 单位后缀（b / k / m / g，如 8g、512m）；worker + 浏览器子进程共用此上限。
+                    </span>
+                    {!dockerMemoryValid && (
+                      <span style={{ fontSize: fontSize.xs, color: "var(--color-warn-text)", lineHeight: 1.6 }}>
+                        内存上限格式无效（示例 8g、512m），当前不写入 --memory。
+                      </span>
+                    )}
+                  </FieldRow>
+
+                  <FieldRow label="进程数上限（--pids-limit）" hint="留空 = 不限制；默认 512">
+                    <input
+                      data-testid="docker-pids-input"
+                      value={dockerPidsLimit}
+                      onChange={(e) => setDockerPidsLimit(e.target.value)}
+                      placeholder="512"
+                      inputMode="numeric"
+                      spellCheck={false}
+                      style={
+                        dockerPidsValid
+                          ? inputStyle
+                          : { ...inputStyle, borderColor: "rgba(217,119,6,0.55)" }
+                      }
+                    />
+                    {!dockerPidsValid && (
+                      <span style={{ fontSize: fontSize.xs, color: "var(--color-warn-text)", lineHeight: 1.6 }}>
+                        进程数上限需为正整数，当前不写入 --pids-limit。
+                      </span>
+                    )}
+                  </FieldRow>
+                </div>
+              )}
             </section>
 
             {/* ② 安装方式选择 */}
