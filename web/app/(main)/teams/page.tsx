@@ -9,7 +9,7 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { teamsApi, type TeamDto } from "@/src/api/teams";
 import { isApiError, readableErrorMessage } from "@/lib/errors";
-import { AgentAvatar, ConfirmDialog, EmptyState, PageWindow, Pagination, PrimaryButton, QueryErrorState, RowAction } from "@/src/components/ui";
+import { AgentAvatar, ConfirmDialog, EmptyState, InlineNotice, PageWindow, Pagination, PrimaryButton, QueryErrorState, RowAction, Skeleton } from "@/src/components/ui";
 import { Icon } from "@/src/components/ui/icon";
 import { useReadOnlyView } from "@/hooks/use-read-only-view";
 import {
@@ -121,14 +121,13 @@ export default function TeamsPage() {
       </div>
 
       {actionError && (
-        <div
-          data-testid="teams-action-error"
-          role="alert"
-          style={{ display: "flex", alignItems: "center", gap: space.sm, padding: `${space.sm}px ${space.md}px`, borderRadius: radius.md, backgroundColor: "rgba(239,68,68,0.10)", border: "1px solid rgba(239,68,68,0.22)", color: "var(--color-danger-text)", fontSize: fontSize.sm }}
-        >
-          <span style={{ flex: 1, lineHeight: 1.6 }}>{actionError}</span>
-          <button type="button" aria-label="关闭错误提示" onClick={() => setActionError(null)} style={{ border: "none", background: "none", color: neutral[500], cursor: "pointer", fontSize: fontSize.sm, fontFamily: fontFamily.body }}>✕</button>
-        </div>
+        <InlineNotice
+          testid="teams-action-error"
+          kind="error"
+          text={actionError}
+          onClose={() => setActionError(null)}
+          closeLabel="关闭错误提示"
+        />
       )}
 
       <div style={{ display: "flex", gap: space.sm, alignItems: "center" }}>
@@ -143,7 +142,29 @@ export default function TeamsPage() {
           <span>团队</span><span style={{ textAlign: "right" }}>成员</span><span>主 Agent</span><span style={{ textAlign: "right" }}>活跃任务</span><span style={{ textAlign: "center" }}>会话复用</span><span>更新时间</span><span style={{ textAlign: "right" }}>操作</span>
         </div>
         {teamsQuery.isPending ? (
-          <div style={{ padding: space.xl, textAlign: "center", color: neutral[500], fontSize: fontSize.sm }}>加载中…</div>
+          <div data-testid="teams-loading" aria-busy="true" aria-label="团队列表加载中" style={{ display: "flex", flexDirection: "column" }}>
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} style={{ display: "grid", gridTemplateColumns: GRID, gap: space.sm, padding: `${space.sm + 2}px ${space.md}px`, alignItems: "center", borderBottom: `1px solid ${neutral[100]}`, minHeight: 56 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
+                  <Skeleton width={32} height={32} radius={8} />
+                  <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 5 }}>
+                    <Skeleton width="52%" height={12} />
+                    <Skeleton width="68%" height={10} />
+                  </div>
+                </div>
+                <Skeleton width={20} height={12} style={{ marginLeft: "auto" }} />
+                <Skeleton width="70%" height={12} />
+                <Skeleton width={20} height={12} style={{ marginLeft: "auto" }} />
+                <Skeleton width={32} height={12} style={{ margin: "0 auto" }} />
+                <Skeleton width={84} height={12} />
+                <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                  <Skeleton width={32} height={12} />
+                  <Skeleton width={32} height={12} />
+                  <Skeleton width={32} height={12} />
+                </div>
+              </div>
+            ))}
+          </div>
         ) : teamsQuery.isError && items.length === 0 ? (
           <QueryErrorState
             testid="teams-list-error"

@@ -16,7 +16,7 @@ import { api } from "@/lib/api";
 import { isApiError, readableErrorMessage } from "@/lib/errors";
 import { hasPermission } from "@/lib/permissions";
 import { useAuthStore } from "@/lib/stores/authStore";
-import { AgentAvatar, ConfirmDialog, EmptyState, MetricCard, PageWindow, PrimaryButton, QueryErrorState, RowAction, RowActions, SearchableSelect } from "@/src/components/ui";
+import { AgentAvatar, ConfirmDialog, EmptyState, InlineNotice, MetricCard, PageWindow, PrimaryButton, QueryErrorState, RowAction, RowActions, SearchableSelect, Skeleton } from "@/src/components/ui";
 import { useConfirmDialog } from "@/src/hooks/use-confirm-dialog";
 import { NAV_TOPBAR_HEIGHT } from "@/src/components/layout";
 import { agentRolesApi, type AgentRoleDto } from "@/src/api/agent-roles";
@@ -540,20 +540,9 @@ export default function MembersPage() {
       </div>
 
       {notice && (
-        <div
-          data-testid="members-notice"
-          role={noticeKind === "error" ? "alert" : "status"}
-          style={{
-            padding: `${space.sm}px ${space.md}px`,
-            borderRadius: radius.md,
-            backgroundColor: noticeKind === "error" ? "rgba(239,68,68,0.10)" : "var(--color-accent-soft)",
-            border: noticeKind === "error" ? "1px solid rgba(239,68,68,0.22)" : "1px solid color-mix(in srgb, var(--color-primary) 30%, transparent)",
-            color: noticeKind === "error" ? "var(--color-danger-text)" : "var(--color-accent-text)",
-            fontSize: fontSize.sm,
-          }}
-        >
+        <InlineNotice testid="members-notice" kind={noticeKind}>
           {notice}
-        </div>
+        </InlineNotice>
       )}
 
       <div style={{ display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap" }}>
@@ -597,7 +586,25 @@ export default function MembersPage() {
           <span style={{ textAlign: "right" }}>操作</span>
         </div>
         {membersQuery.isPending ? (
-          <div style={{ padding: space.xl, textAlign: "center", color: neutral[500], fontSize: fontSize.sm }}>加载中…</div>
+          <div data-testid="members-loading" aria-busy="true" aria-label="成员列表加载中" style={{ display: "flex", flexDirection: "column" }}>
+            {[0, 1, 2, 3, 4].map((i) => (
+              <div key={i} style={{ display: "grid", gridTemplateColumns: GRID_COLUMNS, gap: space.sm, padding: `${space.sm + 2}px ${space.md}px`, alignItems: "center", borderBottom: `1px solid ${neutral[100]}`, minHeight: 56 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
+                  <Skeleton width={32} height={32} radius="50%" />
+                  <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 5 }}>
+                    <Skeleton width="58%" height={12} />
+                    <Skeleton width="36%" height={10} />
+                  </div>
+                </div>
+                <Skeleton width={54} height={18} radius={999} />
+                <Skeleton width="72%" height={12} />
+                <Skeleton width="80%" height={12} />
+                <Skeleton width={20} height={12} style={{ marginLeft: "auto" }} />
+                <Skeleton width={40} height={18} radius={999} style={{ justifySelf: "center" }} />
+                <Skeleton width={74} height={12} style={{ marginLeft: "auto" }} />
+              </div>
+            ))}
+          </div>
         ) : membersQuery.isError && items.length === 0 ? (
           <QueryErrorState
             testid="members-list-error"
@@ -735,6 +742,9 @@ export default function MembersPage() {
         >
           <form
             data-testid="member-edit-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label={editing === "new" ? "新建成员" : "编辑成员"}
             onSubmit={submitForm}
             style={{ width: "min(560px, 100%)", height: "100%", display: "flex", flexDirection: "column", backgroundColor: "var(--color-surface)", borderLeft: `1px solid ${neutral[100]}`, boxShadow: shadow.lg }}
           >
@@ -745,14 +755,24 @@ export default function MembersPage() {
                   <div style={{ fontSize: fontSize.xs, color: neutral[500], marginTop: 4, lineHeight: 1.6 }}>成员属于平台，创建后可在任意群聊中被勾选；一个成员可加入多个群聊。</div>
                 </div>
                 <span style={{ flex: 1 }} />
-                <button type="button" onClick={closeForm} style={{ border: "none", background: "none", fontSize: 20, lineHeight: 1, color: neutral[500], cursor: "pointer" }}>×</button>
+                <button type="button" aria-label="关闭成员表单" onClick={closeForm} style={{ border: "none", background: "none", fontSize: 20, lineHeight: 1, color: neutral[500], cursor: "pointer" }}>×</button>
               </div>
             </div>
 
             <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: space.xl, display: "flex", flexDirection: "column", gap: space.lg }}>
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>成员名称 <span style={{ color: "var(--color-danger-text)" }}>必填</span></span>
-                <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="留空自动生成，例如：胡一开" style={inputStyle} />
+                <label htmlFor="member-name-input" style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>
+                  成员名称{" "}
+                  <span style={{ fontWeight: 400, color: neutral[500] }}>（新建时可留空自动生成）</span>
+                </label>
+                <input
+                  id="member-name-input"
+                  aria-label="成员名称"
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  placeholder="留空自动生成，例如：胡一开"
+                  style={inputStyle}
+                />
               </div>
 
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -766,6 +786,7 @@ export default function MembersPage() {
                         key={role.id}
                         type="button"
                         data-testid="member-role-chip"
+                        aria-pressed={active}
                         onClick={() => setForm({ ...form, roleId: role.id })}
                         style={{ padding: "5px 12px", borderRadius: radius.pill, border: `1px solid ${active ? "var(--color-accent-text)" : neutral[200]}`, backgroundColor: active ? "var(--color-accent-soft)" : "var(--color-surface)", color: active ? "var(--color-accent-text)" : neutral[600], fontSize: fontSize.xs, fontWeight: active ? 700 : 500, cursor: "pointer", fontFamily: fontFamily.body }}
                       >
@@ -782,6 +803,7 @@ export default function MembersPage() {
                 <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>影响该成员表达与协作风格（成员级，优先于 Agent 配置）</span>
                 <select
                   data-testid="member-persona-select"
+                  aria-label="性格配置"
                   value={form.persona}
                   onChange={(e) => setForm({ ...form, persona: e.target.value })}
                   style={{ ...inputStyle, cursor: "pointer" }}
@@ -828,6 +850,7 @@ export default function MembersPage() {
                 </div>
                 <textarea
                   data-testid="member-prompt-input"
+                  aria-label="成员提示词"
                   rows={5}
                   value={form.prompt}
                   onChange={(e) => setForm({ ...form, prompt: e.target.value })}
@@ -886,8 +909,8 @@ export default function MembersPage() {
               )}
 
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>执行 Agent</span>
-                <select value={form.agentId} onChange={(e) => setForm({ ...form, agentId: e.target.value })} style={inputStyle}>
+                <label htmlFor="member-agent-select" style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>执行 Agent</label>
+                <select id="member-agent-select" aria-label="执行 Agent" value={form.agentId} onChange={(e) => setForm({ ...form, agentId: e.target.value })} style={inputStyle}>
                   <option value="">跟随岗位默认 Agent</option>
                   {agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}{agent.agentKey ? ` · ${agent.agentKey}` : ""}</option>)}
                 </select>
@@ -898,6 +921,7 @@ export default function MembersPage() {
                   <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>默认模型</span>
                   <SearchableSelect
                     testId="member-edit-model-select"
+                    ariaLabel="默认模型"
                     value={form.defaultModelId}
                     onChange={(value) => setForm({ ...form, defaultModelId: value })}
                     placeholder="跟随 Agent / Worker"
@@ -914,7 +938,7 @@ export default function MembersPage() {
                 </label>
                 <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                   <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>首选 Worker</span>
-                  <select value={form.preferredWorkerId} onChange={(e) => setForm({ ...form, preferredWorkerId: e.target.value })} style={inputStyle}>
+                  <select aria-label="首选 Worker" value={form.preferredWorkerId} onChange={(e) => setForm({ ...form, preferredWorkerId: e.target.value })} style={inputStyle}>
                     <option value="">自动调度</option>
                     {workerOptions.map((w) => <option key={w.id} value={w.id}>{w.name ?? w.id}{w.status !== "online" ? "（离线）" : ""}</option>)}
                   </select>
@@ -922,8 +946,8 @@ export default function MembersPage() {
               </div>
 
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>私有工作目录</span>
-                <input value={form.privateWorkDir} onChange={(e) => setForm({ ...form, privateWorkDir: e.target.value })} placeholder="~/work/<成员名>" style={{ ...inputStyle, fontFamily: fontFamily.mono }} />
+                <label htmlFor="member-workdir-input" style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>私有工作目录</label>
+                <input id="member-workdir-input" aria-label="私有工作目录" value={form.privateWorkDir} onChange={(e) => setForm({ ...form, privateWorkDir: e.target.value })} placeholder="~/work/<成员名>" style={{ ...inputStyle, fontFamily: fontFamily.mono }} />
                 <span style={{ fontSize: 12, color: neutral[500] }}>默认工作目录（会话默认 cwd）：个人工作台。</span>
               </div>
 
@@ -946,8 +970,8 @@ export default function MembersPage() {
               </div>
 
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>备注 <span style={{ fontSize: 12, color: neutral[500], fontWeight: 400 }}>可选</span></span>
-                <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={3} style={{ ...inputStyle, resize: "vertical" }} />
+                <label htmlFor="member-desc-input" style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>备注 <span style={{ fontSize: 12, color: neutral[500], fontWeight: 400 }}>可选</span></label>
+                <textarea id="member-desc-input" aria-label="备注" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={3} style={{ ...inputStyle, resize: "vertical" }} />
               </div>
 
               {editing !== "new" && (
@@ -1032,7 +1056,11 @@ export default function MembersPage() {
               <span style={{ flex: 1 }} />
               <button type="button" onClick={closeForm} style={secondaryButtonStyle}>取消</button>
               <PrimaryButton type="submit" disabled={createMutation.isPending || updateMutation.isPending}>
-                {createMutation.isPending || updateMutation.isPending ? "保存中…" : "保存修改"}
+                {createMutation.isPending || updateMutation.isPending
+                  ? "保存中…"
+                  : editing === "new"
+                    ? "创建成员"
+                    : "保存修改"}
               </PrimaryButton>
             </div>
           </form>

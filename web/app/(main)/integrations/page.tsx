@@ -10,7 +10,7 @@ import { api } from "@/lib/api";
 import { isApiError } from "@/lib/errors";
 import { useAuthStore } from "@/lib/stores/authStore";
 import { canManageCurrentSpace } from "@/lib/permissions";
-import { ConfirmDialog, PageWindow, SegmentedTabs } from "@/src/components/ui";
+import { ConfirmDialog, InlineNotice, PageWindow, SegmentedTabs } from "@/src/components/ui";
 import {
   neutral,
   space,
@@ -2943,27 +2943,11 @@ function MessageChannelsTab() {
         )}
       </div>
       {notice && (
-        <div
-          role="status"
-          data-testid="integration-notice"
-          data-kind={notice.kind}
-          style={{
-            padding: `${space.sm}px ${space.lg}px`,
-            borderRadius: radius.md,
-            backgroundColor:
-              notice.kind === "success"
-                ? "rgba(16,185,129,0.10)"
-                : "var(--color-danger-soft)",
-            border: "1px solid rgba(16,185,129,0.28)",
-            color:
-              notice.kind === "success"
-                ? "#065F46"
-                : "var(--color-danger-text)",
-            fontSize: fontSize.sm,
-          }}
-        >
-          {notice.text}
-        </div>
+        <InlineNotice
+          testid="integration-notice"
+          kind={notice.kind === "success" ? "success" : "error"}
+          text={notice.text}
+        />
       )}
       {channelsQuery.isPending ? (
         <div
@@ -3809,27 +3793,11 @@ function NotificationChannelsTab() {
         )}
       </div>
       {notice && (
-        <div
-          role="status"
-          data-testid="notification-notice"
-          data-kind={notice.kind}
-          style={{
-            padding: `${space.sm}px ${space.lg}px`,
-            borderRadius: radius.md,
-            backgroundColor:
-              notice.kind === "success"
-                ? "rgba(16,185,129,0.10)"
-                : "var(--color-danger-soft)",
-            border: "1px solid rgba(16,185,129,0.28)",
-            color:
-              notice.kind === "success"
-                ? "#065F46"
-                : "var(--color-danger-text)",
-            fontSize: fontSize.sm,
-          }}
-        >
-          {notice.text}
-        </div>
+        <InlineNotice
+          testid="notification-notice"
+          kind={notice.kind === "success" ? "success" : "error"}
+          text={notice.text}
+        />
       )}
       {q.isPending ? (
         <div

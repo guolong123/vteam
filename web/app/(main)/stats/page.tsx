@@ -24,7 +24,7 @@
 import { useMemo, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { isApiError } from "@/lib/errors";
+import { isApiError, readableErrorMessage } from "@/lib/errors";
 import { statsApi, statsOverviewQueryKey, type StatsGranularity, type StatsOverviewResponse, type StatsQuery, type StatsTotals } from "@/src/api/stats-dashboard";
 import { SegmentedTabs, EmptyState } from "@/src/components/ui";
 import {
@@ -151,9 +151,28 @@ export default function StatsDashboardPage() {
           description={
             forbidden
               ? "全局跨团队数据属于平台经营视角，需要管理员权限；团队自身的统计可进入团队详情查看。"
-              : isApiError(overview.error)
-                ? overview.error.message
-                : "请稍后重试。"
+              : readableErrorMessage(overview.error, "请稍后重试。")
+          }
+          action={
+            forbidden ? undefined : (
+              <button
+                type="button"
+                data-testid="stats-retry"
+                onClick={() => void overview.refetch()}
+                style={{
+                  padding: `6px ${space.lg}px`,
+                  borderRadius: radius.md,
+                  border: `1px solid ${neutral[200]}`,
+                  backgroundColor: "var(--color-surface)",
+                  color: neutral[600],
+                  fontSize: fontSize.sm,
+                  cursor: "pointer",
+                  fontFamily: fontFamily.body,
+                }}
+              >
+                重试
+              </button>
+            )
           }
         />
       </main>

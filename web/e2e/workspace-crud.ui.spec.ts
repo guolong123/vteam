@@ -292,7 +292,7 @@ test.describe.serial("真实页面 CRUD", () => {
     await expect(drawer).toBeVisible({ timeout: 15_000 });
     await drawer.getByPlaceholder("留空自动生成，例如：胡一开").fill(name);
     await drawer.getByTestId("member-role-chip").first().click();
-    await drawer.getByRole("button", { name: "保存修改" }).click();
+    await drawer.getByRole("button", { name: "创建成员" }).click();
     const row = page.getByTestId("member-row").filter({ hasText: name }).first();
     await expect(row).toBeVisible({ timeout: 15_000 });
     await shot(page, "成员-已创建");

@@ -58,8 +58,9 @@ type InstancesByRole = Record<string, InstanceDraft[]>;
 function defaultAliasOf(roleName: string, seq: number): string {
   return `${roleName}-${seq}`;
 }
-function defaultWorkDirOf(roleName: string, seq: number): string {
-  return seq > 1 ? `/data/vteam-worker/${roleName}-${seq}` : `/data/vteam-worker/${roleName}`;
+function defaultWorkDirOf(roleKey: string, seq: number): string {
+  // 用稳定 ASCII 的岗位 key（如 developer）而非中文岗位名拼路径，避免非 ASCII 目录名。
+  return seq > 1 ? `/data/vteam-worker/${roleKey}-${seq}` : `/data/vteam-worker/${roleKey}`;
 }
 function findRoleOf(instancesByRole: InstancesByRole, key: string): string | null {
   for (const bucket of Object.keys(instancesByRole)) {
@@ -179,7 +180,7 @@ export default function TeamNewPage() {
     roleKey: role.key,
     roleName: role.name,
     alias: defaultAliasOf(role.name, seq),
-    workDir: defaultWorkDirOf(role.name, seq),
+    workDir: defaultWorkDirOf(role.key, seq),
     seq,
   });
   const handleToggleRole = (role: AgentRoleDto) => {
@@ -247,7 +248,7 @@ export default function TeamNewPage() {
       const members = allInstances.map((inst) => ({
         roleId: inst.roleId,
         ...(inst.alias !== defaultAliasOf(inst.roleName, inst.seq) ? { alias: inst.alias } : {}),
-        ...(inst.workDir.trim() !== defaultWorkDirOf(inst.roleName, inst.seq) ? { workDir: inst.workDir.trim() } : {}),
+        ...(inst.workDir.trim() !== defaultWorkDirOf(inst.roleKey, inst.seq) ? { workDir: inst.workDir.trim() } : {}),
       }));
       const idx = mainAgentKey
         ? allInstances.findIndex((i) => i.key === mainAgentKey)
@@ -331,7 +332,6 @@ export default function TeamNewPage() {
             <span aria-hidden style={{ color: "var(--color-accent-text)", fontWeight: 700 }}>i</span>
             团队成员支持多实例（同一 Agent 可添加多个实例，alias/workDir 独立）。
           </div>
-          {createError && <div data-testid="team-create-error" role="alert" style={{ padding: `${space.md}px ${space.lg}px`, borderRadius: radius.md, backgroundColor: "rgba(239,68,68,0.10)", border: "1px solid rgba(239,68,68,0.22)", fontSize: fontSize.sm, color: "var(--color-danger-text)" }}>{createError}</div>}
         </section>
 
         {/* 右栏成员选择 */}
@@ -400,24 +400,24 @@ export default function TeamNewPage() {
                     if (!member) return null;
                     const isMain = mainMemberId === id;
                     return (
-                      <span key={id} data-testid="selected-member" data-main={isMain ? "true" : "false"} onClick={() => { setMainMemberId(id); setMainAgentError(null); }} style={{ display: "inline-flex", alignItems: "center", gap: space.xs, padding: `${space.xs - 1}px ${space.sm}px`, borderRadius: radius.pill, backgroundColor: isMain ? "var(--color-warn-bg)" : "color-mix(in srgb, var(--color-primary) 10%, transparent)", border: `1px solid ${isMain ? "#F59E0B" : "color-mix(in srgb, var(--color-primary) 35%, transparent)"}`, color: isMain ? "var(--color-warn-text)" : "var(--color-accent-text)", fontSize: fontSize.sm, fontWeight: 500, cursor: "pointer" }}>
+                      <button type="button" key={id} data-testid="selected-member" data-main={isMain ? "true" : "false"} aria-pressed={isMain} onClick={() => { setMainMemberId(id); setMainAgentError(null); }} style={{ display: "inline-flex", alignItems: "center", gap: space.xs, padding: `${space.xs - 1}px ${space.sm}px`, borderRadius: radius.pill, backgroundColor: isMain ? "var(--color-warn-bg)" : "color-mix(in srgb, var(--color-primary) 10%, transparent)", border: `1px solid ${isMain ? "#F59E0B" : "color-mix(in srgb, var(--color-primary) 35%, transparent)"}`, color: isMain ? "var(--color-warn-text)" : "var(--color-accent-text)", fontSize: fontSize.sm, fontWeight: 500, cursor: "pointer", fontFamily: fontFamily.body }}>
                         <span aria-hidden style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 16, height: 16, borderRadius: "50%", border: `1.5px solid ${isMain ? "#F59E0B" : neutral[300]}`, backgroundColor: isMain ? "#F59E0B" : "transparent", color: "#FFF", fontSize: 12 }}>{isMain ? "★" : ""}</span>
                         {member.name}
                         <span style={{ fontSize: 12, color: isMain ? "var(--color-warn-text)" : neutral[500] }}>{member.role?.name ?? "成员"}</span>
                         {isMain && <span style={{ fontSize: 12, fontWeight: 700, color: "var(--color-warn-text)" }}>主 Agent</span>}
-                      </span>
+                      </button>
                     );
                   })
                 : allInstances.map((inst) => {
                     const palette = rolePaletteOf(inst.roleKey);
                     const isMain = mainAgentKey === inst.key;
                     return (
-                      <span key={inst.key} data-testid="selected-member" data-main={isMain ? "true" : "false"} onClick={() => { setMainAgentKey(inst.key); setMainAgentError(null); }} style={{ display: "inline-flex", alignItems: "center", gap: space.xs, padding: `${space.xs - 1}px ${space.sm}px`, borderRadius: radius.pill, backgroundColor: isMain ? "var(--color-warn-bg)" : palette.bg, border: `1px solid ${isMain ? "#F59E0B" : palette.border}`, color: isMain ? "var(--color-warn-text)" : palette.color, fontSize: fontSize.sm, fontWeight: 500, cursor: "pointer" }}>
+                      <button type="button" key={inst.key} data-testid="selected-member" data-main={isMain ? "true" : "false"} aria-pressed={isMain} onClick={() => { setMainAgentKey(inst.key); setMainAgentError(null); }} style={{ display: "inline-flex", alignItems: "center", gap: space.xs, padding: `${space.xs - 1}px ${space.sm}px`, borderRadius: radius.pill, backgroundColor: isMain ? "var(--color-warn-bg)" : palette.bg, border: `1px solid ${isMain ? "#F59E0B" : palette.border}`, color: isMain ? "var(--color-warn-text)" : palette.color, fontSize: fontSize.sm, fontWeight: 500, cursor: "pointer", fontFamily: fontFamily.body }}>
                         <span aria-hidden style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 16, height: 16, borderRadius: "50%", border: `1.5px solid ${isMain ? "#F59E0B" : neutral[300]}`, backgroundColor: isMain ? "#F59E0B" : "transparent", color: "#FFF", fontSize: 12 }}>{isMain ? "★" : ""}</span>
                         <span aria-hidden style={{ width: 6, height: 6, borderRadius: "50%", backgroundColor: palette.color }} />
                         {inst.alias}
                         {isMain && <span style={{ fontSize: 12, fontWeight: 700, color: "var(--color-warn-text)" }}>主 Agent</span>}
-                      </span>
+                      </button>
                     );
                   })}
               {(mode === "members" ? selectedMemberIds.length : allInstances.length) === 0 && <span style={{ fontSize: fontSize.sm, color: neutral[500] }}>{mode === "members" ? "尚未勾选成员" : "尚未选择成员"}</span>}
@@ -440,6 +440,11 @@ export default function TeamNewPage() {
             )}
           </div>
 
+          {createError && (
+            <div data-testid="team-create-error" role="alert" style={{ padding: `${space.md}px ${space.lg}px`, borderRadius: radius.md, backgroundColor: "rgba(239,68,68,0.10)", border: "1px solid rgba(239,68,68,0.22)", fontSize: fontSize.sm, color: "var(--color-danger-text)" }}>
+              {createError}
+            </div>
+          )}
           {readOnlyView ? (
             <div
               data-testid="team-create-read-only-hint"

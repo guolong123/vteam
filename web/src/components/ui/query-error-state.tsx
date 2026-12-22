@@ -21,6 +21,7 @@ export interface QueryErrorStateProps {
   message: string;
   onRetry?: () => void;
   retryLabel?: string;
+  retryTestid?: string;
   testid?: string;
   /** 窄容器紧凑形态（左对齐、padding 更小） */
   compact?: boolean;
@@ -31,6 +32,7 @@ export function QueryErrorState({
   message,
   onRetry,
   retryLabel = "重试",
+  retryTestid,
   testid,
   compact = false,
   style,
@@ -63,6 +65,7 @@ export function QueryErrorState({
       {onRetry && (
         <button
           type="button"
+          data-testid={retryTestid}
           onClick={onRetry}
           style={{
             padding: `6px ${space.lg}px`,

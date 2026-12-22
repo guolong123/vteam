@@ -252,6 +252,9 @@ export function IssueDetailModal({ issueId, open, onClose, agents, onChanged }: 
 
       <div
         data-testid="issue-detail-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Issue 详情"
         style={{
           position: "relative",
           width: 620,
