@@ -40,12 +40,14 @@ import type {
   TaskDetail,
   TaskApiStatus,
   ArtifactItem,
+  TaskArtifactFilterState,
   TaskIssueItem,
   TaskIssueFilterState,
 } from "@/src/components/tasks/task-detail-types";
 import {
   ARTIFACT_TYPE_THEME,
   ARTIFACT_TYPE_LABEL,
+  DEFAULT_TASK_ARTIFACT_FILTERS,
   DEFAULT_TASK_ISSUE_FILTERS,
   ISSUE_PRIORITY_BADGE,
   ISSUE_STATUS_BADGE,
@@ -1881,6 +1883,37 @@ const ISSUE_SORT_FIELD_OPTIONS: Array<{
   { value: "status", label: "按状态" },
 ];
 
+const ARTIFACT_TYPE_FILTER_OPTIONS: Array<{
+  value: TaskArtifactFilterState["type"];
+  label: string;
+}> = [
+  { value: "all", label: "全部类型" },
+  { value: "text", label: "结论文本" },
+  { value: "doc", label: "文档" },
+  { value: "file", label: "文件" },
+];
+
+const ARTIFACT_ACCEPTED_FILTER_OPTIONS: Array<{
+  value: TaskArtifactFilterState["accepted"];
+  label: string;
+}> = [
+  { value: "all", label: "全部验收状态" },
+  { value: "true", label: "已验收" },
+  { value: "false", label: "未验收" },
+];
+
+const ARTIFACT_SORT_FIELD_OPTIONS: Array<{
+  value: TaskArtifactFilterState["sortBy"];
+  label: string;
+}> = [
+  { value: "createdAt", label: "按创建时间" },
+  { value: "updatedAt", label: "按更新时间" },
+];
+
+function artifactSortDirectionLabel(filters: TaskArtifactFilterState): string {
+  return filters.sortOrder === "asc" ? "最旧优先" : "最新优先";
+}
+
 /** 排序方向按钮文案：按当前排序字段给出直观方向语义。 */
 function issueSortDirectionLabel(filters: TaskIssueFilterState): string {
   if (filters.sortBy === "priority") {
@@ -2370,6 +2403,8 @@ function TaskSubTabs({
   task,
   taskId,
   artifactsQuery,
+  artifactFilters,
+  onArtifactFiltersChange,
   issuesQuery,
   issueFilters,
   onIssueFiltersChange,
@@ -2389,6 +2424,8 @@ function TaskSubTabs({
   task: any;
   taskId: string;
   artifactsQuery: any;
+  artifactFilters?: TaskArtifactFilterState;
+  onArtifactFiltersChange?: (patch: Partial<TaskArtifactFilterState>) => void;
   issuesQuery: any;
   issueFilters?: TaskIssueFilterState;
   onIssueFiltersChange?: (patch: Partial<TaskIssueFilterState>) => void;
@@ -2773,6 +2810,135 @@ function TaskSubTabs({
                 >
                   {artifactsQuery.data?.total ?? 0} 个
                 </span>
+              </div>
+              <div
+                data-testid="task-artifacts-controls"
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 6,
+                  marginBottom: space.sm,
+                }}
+              >
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <select
+                    data-testid="task-artifacts-type-filter"
+                    aria-label="按类型筛选产出物"
+                    value={(artifactFilters ?? DEFAULT_TASK_ARTIFACT_FILTERS).type}
+                    onChange={(e) =>
+                      onArtifactFiltersChange?.({
+                        type: e.target
+                          .value as TaskArtifactFilterState["type"],
+                      })
+                    }
+                    style={{
+                      flex: 1,
+                      minWidth: 90,
+                      padding: "4px 6px",
+                      borderRadius: radius.md,
+                      border: `1px solid ${neutral[200]}`,
+                      backgroundColor: "var(--color-surface)",
+                      color: neutral[700],
+                      fontSize: fontSize.xs,
+                      fontFamily: fontFamily.body,
+                    }}
+                  >
+                    {ARTIFACT_TYPE_FILTER_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    data-testid="task-artifacts-accepted-filter"
+                    aria-label="按验收状态筛选产出物"
+                    value={
+                      (artifactFilters ?? DEFAULT_TASK_ARTIFACT_FILTERS)
+                        .accepted
+                    }
+                    onChange={(e) =>
+                      onArtifactFiltersChange?.({
+                        accepted: e.target
+                          .value as TaskArtifactFilterState["accepted"],
+                      })
+                    }
+                    style={{
+                      flex: 1,
+                      minWidth: 100,
+                      padding: "4px 6px",
+                      borderRadius: radius.md,
+                      border: `1px solid ${neutral[200]}`,
+                      backgroundColor: "var(--color-surface)",
+                      color: neutral[700],
+                      fontSize: fontSize.xs,
+                      fontFamily: fontFamily.body,
+                    }}
+                  >
+                    {ARTIFACT_ACCEPTED_FILTER_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <select
+                    data-testid="task-artifacts-sort-by"
+                    aria-label="产出物排序字段"
+                    value={
+                      (artifactFilters ?? DEFAULT_TASK_ARTIFACT_FILTERS).sortBy
+                    }
+                    onChange={(e) =>
+                      onArtifactFiltersChange?.({
+                        sortBy: e.target
+                          .value as TaskArtifactFilterState["sortBy"],
+                      })
+                    }
+                    style={{
+                      flex: 1,
+                      padding: "4px 6px",
+                      borderRadius: radius.md,
+                      border: `1px solid ${neutral[200]}`,
+                      backgroundColor: "var(--color-surface)",
+                      color: neutral[700],
+                      fontSize: fontSize.xs,
+                      fontFamily: fontFamily.body,
+                    }}
+                  >
+                    {ARTIFACT_SORT_FIELD_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    data-testid="task-artifacts-sort-order"
+                    aria-label="切换产出物排序方向"
+                    onClick={() => {
+                      const cur =
+                        artifactFilters ?? DEFAULT_TASK_ARTIFACT_FILTERS;
+                      onArtifactFiltersChange?.({
+                        sortOrder: cur.sortOrder === "asc" ? "desc" : "asc",
+                      });
+                    }}
+                    style={{
+                      padding: "4px 8px",
+                      borderRadius: radius.md,
+                      border: `1px solid ${neutral[200]}`,
+                      backgroundColor: "var(--color-surface)",
+                      color: neutral[600],
+                      fontSize: fontSize.xs,
+                      fontFamily: fontFamily.body,
+                      cursor: "pointer",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {artifactSortDirectionLabel(
+                      artifactFilters ?? DEFAULT_TASK_ARTIFACT_FILTERS,
+                    )}
+                  </button>
+                </div>
               </div>
               {artifactsQuery.isError ? (
                 <div
@@ -3268,6 +3434,8 @@ export function TaskRightTabs({
   task,
   taskId,
   artifactsQuery,
+  artifactFilters,
+  onArtifactFiltersChange,
   issuesQuery,
   issueFilters,
   onIssueFiltersChange,
@@ -3288,6 +3456,8 @@ export function TaskRightTabs({
   task: any;
   taskId: string;
   artifactsQuery: any;
+  artifactFilters?: TaskArtifactFilterState;
+  onArtifactFiltersChange?: (patch: Partial<TaskArtifactFilterState>) => void;
   issuesQuery: any;
   issueFilters?: TaskIssueFilterState;
   onIssueFiltersChange?: (patch: Partial<TaskIssueFilterState>) => void;
@@ -3384,6 +3554,8 @@ export function TaskRightTabs({
             task={task}
             taskId={taskId}
             artifactsQuery={artifactsQuery}
+            artifactFilters={artifactFilters}
+            onArtifactFiltersChange={onArtifactFiltersChange}
             issuesQuery={issuesQuery}
             issueFilters={issueFilters}
             onIssueFiltersChange={onIssueFiltersChange}

@@ -75,6 +75,24 @@ export class QueryArtifactsDto extends PaginatedQueryDto {
   @IsOptional()
   @IsIn(ARTIFACT_CATEGORIES)
   category?: string;
+
+  @ApiPropertyOptional({
+    description: '排序字段（createdAt/updatedAt）',
+    enum: ['createdAt', 'updatedAt'],
+    default: 'createdAt',
+  })
+  @IsOptional()
+  @IsIn(['createdAt', 'updatedAt'])
+  sortBy?: 'createdAt' | 'updatedAt';
+
+  @ApiPropertyOptional({
+    description: '排序方向（asc/desc）',
+    enum: ['asc', 'desc'],
+    default: 'desc',
+  })
+  @IsOptional()
+  @IsIn(['asc', 'desc'])
+  sortOrder?: 'asc' | 'desc';
 }
 
 /**

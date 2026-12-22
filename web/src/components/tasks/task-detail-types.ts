@@ -77,6 +77,21 @@ export interface ArtifactsResponse {
   pageSize: number;
 }
 
+/** 任务面板产出物筛选/排序状态（精简方案：类型 + 验收状态；创建时间/更新时间排序）。 */
+export interface TaskArtifactFilterState {
+  type: "all" | ArtifactApiType;
+  accepted: "all" | "true" | "false";
+  sortBy: "createdAt" | "updatedAt";
+  sortOrder: "asc" | "desc";
+}
+
+export const DEFAULT_TASK_ARTIFACT_FILTERS: TaskArtifactFilterState = {
+  type: "all",
+  accepted: "all",
+  sortBy: "createdAt",
+  sortOrder: "desc",
+};
+
 /** Issue 优先级（与任务优先级同口径）。 */
 export type IssuePriority = "high" | "medium" | "low";
 
