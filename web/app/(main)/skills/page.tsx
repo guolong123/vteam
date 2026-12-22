@@ -1850,13 +1850,14 @@ function McpServerModal({
     <div
       data-testid="mcp-server-modal-root"
       style={{
-        position: "absolute",
+        position: "fixed",
         inset: 0,
         zIndex: 50,
         display: "flex",
         alignItems: "flex-start",
         justifyContent: "center",
-        paddingTop: "8%",
+        padding: `${space.lg}px`,
+        overflowY: "auto",
       }}
     >
       <div
@@ -2412,13 +2413,14 @@ function ToolDetailModal({
     <div
       data-testid="tool-detail-modal-root"
       style={{
-        position: "absolute",
+        position: "fixed",
         inset: 0,
         zIndex: 50,
         display: "flex",
         alignItems: "flex-start",
         justifyContent: "center",
-        paddingTop: "8%",
+        padding: `${space.lg}px`,
+        overflowY: "auto",
       }}
     >
       <div
@@ -3667,7 +3669,7 @@ export default function SkillToolManagePage() {
         return (
         <div
           data-testid="view-skill-modal-root"
-          style={{ position: "absolute", inset: 0, zIndex: 40, display: "flex", alignItems: "flex-start", justifyContent: "center", paddingTop: "6%" }}
+          style={{ position: "fixed", inset: 0, zIndex: 40, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: `${space.lg}px`, overflowY: "auto" }}
         >
           <div aria-hidden onClick={() => setViewingSkill(null)} style={{ position: "absolute", inset: 0, backgroundColor: "rgba(15,23,42,.32)" }} />
           <div
@@ -3675,7 +3677,7 @@ export default function SkillToolManagePage() {
               position: "relative",
               width: 820,
               maxWidth: "calc(100% - 48px)",
-              maxHeight: "82vh",
+              maxHeight: "min(82vh, calc(100vh - 32px))",
               display: "flex",
               flexDirection: "column",
               gap: space.lg,
@@ -3773,13 +3775,14 @@ export default function SkillToolManagePage() {
         <div
           data-testid="edit-skill-modal-root"
           style={{
-            position: "absolute",
+            position: "fixed",
             inset: 0,
             zIndex: 40,
             display: "flex",
             alignItems: "flex-start",
             justifyContent: "center",
-            paddingTop: "8%",
+            padding: `${space.lg}px`,
+            overflowY: "auto",
           }}
         >
           <div
@@ -3918,13 +3921,14 @@ export default function SkillToolManagePage() {
         <div
           data-testid="create-skill-modal-root"
           style={{
-            position: "absolute",
+            position: "fixed",
             inset: 0,
             zIndex: 40,
             display: "flex",
             alignItems: "flex-start",
             justifyContent: "center",
-            paddingTop: "8%",
+            padding: `${space.lg}px`,
+            overflowY: "auto",
           }}
         >
           <div
