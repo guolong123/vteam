@@ -1779,7 +1779,7 @@ function TeamSubTabs({
                 }}
               >
                 <PanelIcon name="task" size={13} />
-                历史任务 →
+                全部任务 →
               </button>
             </div>
             <div
@@ -1849,6 +1849,7 @@ type TaskSubTab = "status" | "output" | "issues" | "triggers";
 const TASK_PRIORITY_LABEL: Record<string, string> = {
   high: "高",
   medium: "中",
+  normal: "中",
   low: "低",
 };
 

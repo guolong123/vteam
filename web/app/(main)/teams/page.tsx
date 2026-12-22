@@ -8,8 +8,8 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { teamsApi, type TeamDto } from "@/src/api/teams";
-import { isApiError } from "@/lib/errors";
-import { AgentAvatar, ConfirmDialog, EmptyState, PageWindow, Pagination, PrimaryButton, RowAction } from "@/src/components/ui";
+import { isApiError, readableErrorMessage } from "@/lib/errors";
+import { AgentAvatar, ConfirmDialog, EmptyState, PageWindow, Pagination, PrimaryButton, QueryErrorState, RowAction } from "@/src/components/ui";
 import { Icon } from "@/src/components/ui/icon";
 import { useReadOnlyView } from "@/hooks/use-read-only-view";
 import {
@@ -47,6 +47,8 @@ export default function TeamsPage() {
   const [deleteTarget, setDeleteTarget] = useState<TeamDto | null>(null);
   /** 有执行中任务 → 二次确认强制删除的目标团队。 */
   const [forceTarget, setForceTarget] = useState<TeamDto | null>(null);
+  /** 删除失败等操作错误（此前静默关闭弹窗无任何反馈）。 */
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // 搜索防抖 300ms：避免每敲一个字符就发一次列表请求
   useEffect(() => {
@@ -77,6 +79,7 @@ export default function TeamsPage() {
       teamsApi.remove(id, { force }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["teams"] });
+      setActionError(null);
       setDeleteTarget(null);
       setForceTarget(null);
     },
@@ -88,6 +91,7 @@ export default function TeamsPage() {
       }
       setDeleteTarget(null);
       setForceTarget(null);
+      setActionError(isApiError(err) ? err.message : "删除团队失败，请稍后重试");
     },
   });
 
@@ -116,6 +120,17 @@ export default function TeamsPage() {
         团队是成员的集合；成员是平台级资产，可加入多个团队。
       </div>
 
+      {actionError && (
+        <div
+          data-testid="teams-action-error"
+          role="alert"
+          style={{ display: "flex", alignItems: "center", gap: space.sm, padding: `${space.sm}px ${space.md}px`, borderRadius: radius.md, backgroundColor: "rgba(239,68,68,0.10)", border: "1px solid rgba(239,68,68,0.22)", color: "var(--color-danger-text)", fontSize: fontSize.sm }}
+        >
+          <span style={{ flex: 1, lineHeight: 1.6 }}>{actionError}</span>
+          <button type="button" aria-label="关闭错误提示" onClick={() => setActionError(null)} style={{ border: "none", background: "none", color: neutral[500], cursor: "pointer", fontSize: fontSize.sm, fontFamily: fontFamily.body }}>✕</button>
+        </div>
+      )}
+
       <div style={{ display: "flex", gap: space.sm, alignItems: "center" }}>
         <input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder="搜索团队名" style={{ width: 280, padding: `${space.sm}px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", fontSize: fontSize.sm, color: neutral[800], fontFamily: fontFamily.body, outline: "none" }} />
         <span style={{ marginLeft: "auto", fontSize: fontSize.xs, color: neutral[500] }}>搜索按团队名过滤</span>
@@ -129,6 +144,12 @@ export default function TeamsPage() {
         </div>
         {teamsQuery.isPending ? (
           <div style={{ padding: space.xl, textAlign: "center", color: neutral[500], fontSize: fontSize.sm }}>加载中…</div>
+        ) : teamsQuery.isError && items.length === 0 ? (
+          <QueryErrorState
+            testid="teams-list-error"
+            message={readableErrorMessage(teamsQuery.error, "加载团队列表失败，请重试")}
+            onRetry={() => void teamsQuery.refetch()}
+          />
         ) : items.length === 0 ? (
           debouncedSearch ? (
             <EmptyState
@@ -193,7 +214,7 @@ export default function TeamsPage() {
                   <RowAction
                     tone="danger"
                     testid="team-row-delete"
-                    onClick={(e) => { e.stopPropagation(); setDeleteTarget(team); }}
+                    onClick={(e) => { e.stopPropagation(); setActionError(null); setDeleteTarget(team); }}
                   >
                     删除
                   </RowAction>

@@ -29,7 +29,7 @@ import {
 } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import { isApiError } from "@/lib/errors";
+import { isApiError, readableErrorMessage } from "@/lib/errors";
 import { isGroupedWithPrevious } from "@/lib/message-grouping";
 import { toolProducedMessageIds } from "@/lib/tool-summary";
 import {
@@ -60,6 +60,7 @@ import {
   ChatBubble,
   ConfirmDialog,
   MessageInput,
+  QueryErrorState,
 } from "@/src/components/ui";
 import type { MessageInputHandle } from "@/src/components/ui/message-input";
 import { useFileDrop } from "@/hooks/use-file-drop";
@@ -2503,6 +2504,12 @@ export function TeamSessionView({
   // MsgParts variant="line" 渲染路径（服务端 mergeSessionWithPlatform 已按 createdAt
   // 并入真实时间线）。群聊 Tab 渲染路径逐字节不变。
   const messages: RealtimeChatMessage[] = allMessages;
+  /** 当前激活的消息数据源（成员视角 / 群聊 / 私聊），用于加载、失败与空态判断。 */
+  const activeMessagesQuery = isMemberView
+    ? memberHistoryQuery
+    : isGroupTab
+      ? messagesQuery
+      : privateMessagesQuery;
 
   /**
    * 右侧导航条锚点：一条有文本的消息一个。
@@ -3394,6 +3401,41 @@ export function TeamSessionView({
                   style={{ flex: 1, height: 1, backgroundColor: neutral[200] }}
                 />
               </div>
+              {activeMessagesQuery.isLoading ? (
+                <div
+                  style={{
+                    margin: "auto",
+                    color: neutral[500],
+                    fontSize: fontSize.sm,
+                  }}
+                >
+                  加载消息中…
+                </div>
+              ) : activeMessagesQuery.isError && messages.length === 0 ? (
+                <QueryErrorState
+                  testid="messages-error"
+                  style={{ margin: "auto" }}
+                  message={readableErrorMessage(
+                    activeMessagesQuery.error,
+                    "加载消息失败，请重试",
+                  )}
+                  onRetry={() => void activeMessagesQuery.refetch()}
+                />
+              ) : messages.length === 0 ? (
+                <div
+                  style={{
+                    margin: "auto",
+                    color: neutral[500],
+                    fontSize: fontSize.sm,
+                  }}
+                >
+                  {isMemberView
+                    ? "该成员暂无会话记录"
+                    : isGroupTab
+                      ? "还没有消息，@ 一位成员开始协作"
+                      : "还没有消息"}
+                </div>
+              ) : null}
               {nextCursor && (
                 <div style={{ display: "flex", justifyContent: "center" }}>
                   <button

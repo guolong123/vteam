@@ -2,14 +2,14 @@
 
 Virtual team collaboration platform for AI agents — assemble role-based agent teams (PM, architect, developer, tester) per task; collaborate via group chat, issues, and artifact workflows.
 
-vteam 是任务驱动的多 Agent 虚拟团队协作平台。用户先创建**全局团队**（一团队一群，成员多实例），再为任务**指派团队**（`teamId` 必填），各角色实例通过群聊、私聊、Issue 与产出物工作流协作交付；同团队多任务串行 FIFO 排队，群聊与会话可按团队复用。
+vteam 是任务驱动的多 Agent 虚拟团队协作平台。用户先创建**全局团队**（一团队一群，成员多实例），再为任务**指派团队**（`teamId` 必填），各角色实例通过群聊、私聊、Issue 与产出物工作流协作交付；同团队多任务并行（可由团队并发上限约束），群聊与会话可按团队复用。
 
 ## 功能特性
 
 ### 任务驱动
 
-- 任务全生命周期：创建任务（指派全局团队 `teamId`）→ 排队/启动（`queued`/`pending` → 进行中）→ 验收 → 归档（状态机：排队中 / 进行中 / 待验收 / 已完成 / 已归档，队首自动晋升）
-- 全局团队与串行排队：一团队一群（`team_group`），同团队多任务 FIFO 串行（`current_task_id` 指队首，`team_queues` 按 `position` 排队，支持取消排队 `DELETE /teams/:id/queue/:taskId`）
+- 任务全生命周期：创建任务（指派全局团队 `teamId`）→ 开始（`pending` → 进行中）→ 提交验收 → 验收/驳回 → 归档（状态机：待开始 / 进行中 / 阻塞中 / 待验收 / 已完成 / 已归档；`queued` 为已退役历史态）
+- 全局团队与并行执行：一团队一群（`team_group`），同团队多任务并行，可用团队级 `maxConcurrentTasks` 设置活跃任务（进行中+阻塞）并发上限（不设则不限）
 - 角色多实例：同一模板 Agent 可在团队内创建多个实例（如开发者-1、开发者-2），各实例独立会话、私聊、被 @ 与 issue 指派；实例在团队侧管理，任务侧为快照
 - 主 Agent 动态化：主 Agent 由用户选择（默认产品经理，须在团队内），职责在运行时动态注入；群聊中无 @ 的消息自动路由给主 Agent
 - 记忆开关：团队 `reuseSession`（默认 true 跨任务复用）与任务 `resetAfterComplete`（覆盖开关，下任务开新会话）控制会话复用
@@ -25,7 +25,7 @@ vteam 是任务驱动的多 Agent 虚拟团队协作平台。用户先创建**�
  - 团队常驻会话：`/teams/:id/session` 为团队唯一聊天入口（群聊 + `team_member_id` 维度私聊 + 模型选择 + 成员管理 + 可拖拽面板 + 右侧状态/配置/产出三 Tab + 队列/记忆卡片），看板任务卡片点击改为任务详情抽屉（抽屉内“进入团队会话”统一指向该路由），团队列表/详情的“进入会话”统一指向该路由；`/tasks/:id` 已剥离中央聊天区（仅任务详情 + 右侧面板 + 迁移提示，深度编辑仍可跳该路由）
 - 群聊：一团队一群（`team_group` 复用，消息按 `taskId` 分区过滤 + 系统分隔），@ 触发、@all 广播、Agent 互 @（`notify_agent`）、SSE 流式输出（两阶段 loading），历史跨任务可见，按 `team:` + `channel:` 订阅
 - 私聊：按 `team_member_id` 复用（`teamId + teamMemberId` 维度幂等），与群聊并行，历史可跨任务保留（`reuseSession` 时）
-- 队列视图：团队详情队列预览与状态 Tab 任务列表 `TeamQueueCard`（FIFO 徽章、当前位置、取消排队，仅 `queued` 可取消）
+- 任务列表：团队会话右侧任务 Tab 展示团队任务卡片（状态、验收操作与任务详情入口）
 - Issue 管理：需求 / 缺陷 issue 创建指派，状态流转（start → resolve → close），支持标签
 - 产出物管理：Agent 通过 MCP `submit_artifact` 提交产出物，沉淀为文档库，验收时版本基线锁定
 
