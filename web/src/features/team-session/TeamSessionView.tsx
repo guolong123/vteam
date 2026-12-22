@@ -828,7 +828,7 @@ export function TeamSessionView({
       "task",
       effectivePanelTaskId,
       "artifacts",
-      artifactFilters.type,
+      artifactFilters.docType,
       artifactFilters.accepted,
       artifactFilters.sortBy,
       artifactFilters.sortOrder,
@@ -837,8 +837,8 @@ export function TeamSessionView({
       api.get<ArtifactsResponse>(`/tasks/${effectivePanelTaskId}/artifacts`, {
         query: {
           pageSize: 50,
-          ...(artifactFilters.type !== "all"
-            ? { type: artifactFilters.type }
+          ...(artifactFilters.docType !== "all"
+            ? { fileType: artifactFilters.docType }
             : {}),
           ...(artifactFilters.accepted !== "all"
             ? { accepted: artifactFilters.accepted }
