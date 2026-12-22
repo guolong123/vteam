@@ -1883,14 +1883,21 @@ const ISSUE_SORT_FIELD_OPTIONS: Array<{
   { value: "status", label: "按状态" },
 ];
 
-const ARTIFACT_TYPE_FILTER_OPTIONS: Array<{
-  value: TaskArtifactFilterState["type"];
+const ARTIFACT_DOC_TYPE_FILTER_OPTIONS: Array<{
+  value: TaskArtifactFilterState["docType"];
   label: string;
 }> = [
-  { value: "all", label: "全部类型" },
+  { value: "all", label: "全部文档类型" },
+  { value: "md", label: "Markdown（md）" },
+  { value: "word", label: "Word（doc/docx）" },
+  { value: "excel", label: "Excel（xls/xlsx）" },
+  { value: "ppt", label: "PPT（ppt/pptx）" },
+  { value: "pdf", label: "PDF" },
+  { value: "html", label: "HTML" },
+  { value: "image", label: "图片（png/jpg…）" },
+  { value: "code", label: "代码/配置/文本" },
   { value: "text", label: "结论文本" },
-  { value: "doc", label: "文档" },
-  { value: "file", label: "文件" },
+  { value: "other", label: "其他文件" },
 ];
 
 const ARTIFACT_ACCEPTED_FILTER_OPTIONS: Array<{
@@ -2823,12 +2830,14 @@ function TaskSubTabs({
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                   <select
                     data-testid="task-artifacts-type-filter"
-                    aria-label="按类型筛选产出物"
-                    value={(artifactFilters ?? DEFAULT_TASK_ARTIFACT_FILTERS).type}
+                    aria-label="按文档类型筛选产出物"
+                    value={
+                      (artifactFilters ?? DEFAULT_TASK_ARTIFACT_FILTERS).docType
+                    }
                     onChange={(e) =>
                       onArtifactFiltersChange?.({
-                        type: e.target
-                          .value as TaskArtifactFilterState["type"],
+                        docType: e.target
+                          .value as TaskArtifactFilterState["docType"],
                       })
                     }
                     style={{
@@ -2843,7 +2852,7 @@ function TaskSubTabs({
                       fontFamily: fontFamily.body,
                     }}
                   >
-                    {ARTIFACT_TYPE_FILTER_OPTIONS.map((opt) => (
+                    {ARTIFACT_DOC_TYPE_FILTER_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
                         {opt.label}
                       </option>
@@ -3016,9 +3025,13 @@ function TaskSubTabs({
                             {a.title ?? a.id}
                           </span>
                           <span style={{ fontSize: 10, color: neutral[400] }}>
-                            {ARTIFACT_TYPE_LABEL[a.type] ?? a.type} · v
-                            {a.currentVersion}
-                            {a.acceptedFlag ? " · 已验收" : ""}
+                            {(a.type === "text"
+                              ? "结论文本"
+                              : a.fileExt
+                                ? a.fileExt.toUpperCase()
+                                : (ARTIFACT_TYPE_LABEL[a.type] ?? a.type)) +
+                              ` · v${a.currentVersion}` +
+                              (a.acceptedFlag ? " · 已验收" : "")}
                           </span>
                         </span>
                         {onOpenArtifactDoc && (

@@ -8,7 +8,11 @@ import {
   IsString,
   Min,
 } from 'class-validator';
-import { ARTIFACT_CATEGORIES, ARTIFACT_TYPES } from '../artifacts.constants';
+import {
+  ARTIFACT_CATEGORIES,
+  ARTIFACT_DOC_TYPES,
+  ARTIFACT_TYPES,
+} from '../artifacts.constants';
 import { PaginatedQueryDto } from '../../common/dto/paginated-query.dto';
 
 /**
@@ -75,6 +79,15 @@ export class QueryArtifactsDto extends PaginatedQueryDto {
   @IsOptional()
   @IsIn(ARTIFACT_CATEGORIES)
   category?: string;
+
+  @ApiPropertyOptional({
+    description:
+      '文档类型筛选（按当前版本文件扩展名归类：md/word/excel/ppt/pdf/html/image/code/text/other）',
+    enum: ARTIFACT_DOC_TYPES,
+  })
+  @IsOptional()
+  @IsIn(ARTIFACT_DOC_TYPES)
+  fileType?: string;
 
   @ApiPropertyOptional({
     description: '排序字段（createdAt/updatedAt）',

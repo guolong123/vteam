@@ -67,6 +67,8 @@ export interface ArtifactItem {
   createdAt: string;
   updatedAt: string;
   fileUrl?: string;
+  /** 当前版本文件扩展名（小写；doc/file 且可识别时返回）。 */
+  fileExt?: string;
 }
 
 /** GET /tasks/:id/artifacts 分页响应。 */
@@ -77,16 +79,29 @@ export interface ArtifactsResponse {
   pageSize: number;
 }
 
-/** 任务面板产出物筛选/排序状态（精简方案：类型 + 验收状态；创建时间/更新时间排序）。 */
+/** 文档类型筛选值（按当前版本文件扩展名归类；text=结论文本）。 */
+export type ArtifactDocType =
+  | "md"
+  | "word"
+  | "excel"
+  | "ppt"
+  | "pdf"
+  | "html"
+  | "image"
+  | "code"
+  | "text"
+  | "other";
+
+/** 任务面板产出物筛选/排序状态（精简方案：文档类型 + 验收状态；创建时间/更新时间排序）。 */
 export interface TaskArtifactFilterState {
-  type: "all" | ArtifactApiType;
+  docType: "all" | ArtifactDocType;
   accepted: "all" | "true" | "false";
   sortBy: "createdAt" | "updatedAt";
   sortOrder: "asc" | "desc";
 }
 
 export const DEFAULT_TASK_ARTIFACT_FILTERS: TaskArtifactFilterState = {
-  type: "all",
+  docType: "all",
   accepted: "all",
   sortBy: "createdAt",
   sortOrder: "desc",

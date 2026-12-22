@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { extname } from 'node:path';
 import {
   BadRequestException,
   ConflictException,
@@ -21,8 +22,10 @@ import { ACTOR_TYPE, EVENT_TYPES } from '../common/constants/event.constants';
 import { TASK_STATUS } from '../common/constants/task.constants';
 import {
   ARTIFACT_CATEGORIES,
+  ARTIFACT_DOC_TYPE_EXTENSIONS,
   ARTIFACT_ERRORS,
   ARTIFACT_TYPES,
+  type ArtifactDocType,
 } from './artifacts.constants';
 import { QueryArtifactsDto, QueryTeamArtifactsDto } from './dto/artifact.dto';
 import { FileStorageService } from '../uploads/uploads.service';
@@ -572,7 +575,7 @@ export class ArtifactsService implements OnModuleInit {
       artifact,
       current: currentByArtifact.get(artifact.id) ?? null,
     }));
-    const filtered =
+    const acceptedFiltered =
       accepted === undefined
         ? rows
         : rows.filter((r) =>
@@ -580,6 +583,11 @@ export class ArtifactsService implements OnModuleInit {
               ? r.current?.acceptedFlag === true
               : r.current?.acceptedFlag === false,
           );
+    const filtered = query.fileType
+      ? acceptedFiltered.filter(
+          (r) => this.artifactDocType(r.artifact, r.current) === query.fileType,
+        )
+      : acceptedFiltered;
 
     const sorted = this.sortArtifactRows(filtered, sortBy, sortOrder);
 
@@ -658,7 +666,7 @@ export class ArtifactsService implements OnModuleInit {
       artifact,
       current: currentByArtifact.get(artifact.id) ?? null,
     }));
-    const filtered =
+    const acceptedFiltered =
       accepted === undefined
         ? rows
         : rows.filter((r) =>
@@ -666,6 +674,11 @@ export class ArtifactsService implements OnModuleInit {
               ? r.current?.acceptedFlag === true
               : r.current?.acceptedFlag === false,
           );
+    const filtered = query.fileType
+      ? acceptedFiltered.filter(
+          (r) => this.artifactDocType(r.artifact, r.current) === query.fileType,
+        )
+      : acceptedFiltered;
 
     const sorted = this.sortArtifactRows(filtered, sortBy, sortOrder);
 
@@ -868,12 +881,45 @@ export class ArtifactsService implements OnModuleInit {
     // doc/file（filePath 非空）→ 附加可访问 fileUrl（群聊转发附件映射：worker fileRef →
     // 落盘 URL，handleTaskCompleted 据此把 group_post 文件附件挂到群聊消息）
     if (current?.filePath && current?.contentRef) {
+      const ext = this.artifactFileExt(artifact, current);
       return {
         ...dto,
         fileUrl: FileStorageService.normalizeFileRef(current.contentRef),
+        ...(ext ? { fileExt: ext } : {}),
       };
     }
     return dto;
+  }
+
+  /** 取当前版本文件扩展名（小写、不含点；无文件/无扩展名 → null）。 */
+  private artifactFileExt(
+    _artifact: { type: string },
+    current?: { contentRef?: string; filePath?: string | null } | null,
+  ): string | null {
+    const raw = current?.filePath || current?.contentRef || '';
+    if (!raw) return null;
+    const ext = extname(raw.split('?')[0] ?? '')
+      .replace(/^\./, '')
+      .toLowerCase();
+    return ext || null;
+  }
+
+  /** 把产出物归类到文档类型（text=结论文本，其它按扩展名分组，未识别 → other）。 */
+  private artifactDocType(
+    artifact: { type: string },
+    current?: { contentRef?: string; filePath?: string | null } | null,
+  ): ArtifactDocType {
+    if (artifact.type === 'text') return 'text';
+    const ext = this.artifactFileExt(artifact, current);
+    if (!ext) return 'other';
+    for (const [docType, extensions] of Object.entries(
+      ARTIFACT_DOC_TYPE_EXTENSIONS,
+    ) as Array<
+      [Exclude<ArtifactDocType, 'text' | 'other'>, readonly string[]]
+    >) {
+      if (extensions.includes(ext)) return docType;
+    }
+    return 'other';
   }
 
   /** ArtifactVersionDto（id/version/contentRef/filePath/sha256/acceptedFlag/authorAgentId/changeNote/createdAt；doc/file 追加 fileUrl/fileName/fileExt/fileSize）。 */
