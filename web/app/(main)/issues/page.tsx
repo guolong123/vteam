@@ -23,12 +23,12 @@
  *   铁律 T15：无 fixed / 100vh / 100vw，弹窗 absolute 相对宿主）。
  */
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
-import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { isApiError } from "@/lib/errors";
 import { useAuthStore } from "@/lib/stores/authStore";
-import { ConfirmDialog, EmptyState } from "@/src/components/ui";
+import { ConfirmDialog, EmptyState, QueryErrorState } from "@/src/components/ui";
+import { teamsApi } from "@/src/api/teams";
 import { IssueStatusActions } from "@/src/components/tasks/issue-status-actions";
 import { IssueDetailModal } from "@/src/components/tasks/issue-detail-modal";
 import { neutral, space, radius, fontSize, fontFamily, shadow, roles, layout, type RoleKey } from "@/src/theme/tokens";
@@ -689,25 +689,30 @@ const STATUS_FILTERS: { key: StatusFilterKey; label: string }[] = [
 
 export default function IssuesPage() {
   const user = useAuthStore((s) => s.user);
-  const router = useRouter();
   const queryClient = useQueryClient();
 
-  // 团队上下文：URL ?teamId= 必填；无 teamId 且已登录 → 重定向 /teams（effect 内读 window）
+  // 团队上下文：URL ?teamId= 优先；无 teamId 时展示团队选择器并默认选中首个可见团队
+  // （Dock 已提供「Issue 管理」一级入口，不能把用户重定向走）。
   const [teamId, setTeamId] = useState<string | null>(null);
-  const [redirecting, setRedirecting] = useState(false);
   const [taskId, setTaskId] = useState<string>("");
   const [statusFilter, setStatusFilter] = useState<StatusFilterKey>("all");
 
   useEffect(() => {
     const urlTeamId = new URLSearchParams(window.location.search).get("teamId");
-    if (urlTeamId) {
-      setTeamId(urlTeamId);
-    } else if (user?.id) {
-      setRedirecting(true);
-      const t = setTimeout(() => router.replace("/teams"), 1500);
-      return () => clearTimeout(t);
-    }
-  }, [user, router]);
+    if (urlTeamId) setTeamId(urlTeamId);
+  }, []);
+
+  const teamsQuery = useQuery({
+    queryKey: ["teams", "issues-page"],
+    queryFn: () => teamsApi.list({ page: 1, pageSize: 100 }),
+    enabled: !!user?.id,
+  });
+  const teams = useMemo(() => teamsQuery.data?.items ?? [], [teamsQuery.data]);
+
+  // 无 URL 指定时默认选中第一个可见团队，避免空页；用户仍可在工具条切换团队。
+  useEffect(() => {
+    if (!teamId && teams.length > 0) setTeamId(teams[0].id);
+  }, [teamId, teams]);
 
   // 弹窗状态：创建（null 关闭）+ 编辑（issue 非空）
   const [formOpen, setFormOpen] = useState(false);
@@ -826,11 +831,6 @@ export default function IssuesPage() {
         overflow: "auto",
       }}
     >
-      {redirecting && (
-        <div data-testid="team-redirect-hint" style={{ padding: `${space.md}px ${space.xl}px`, backgroundColor: "color-mix(in srgb, var(--color-primary) 8%, transparent)", color: "var(--color-primary)", fontSize: fontSize.sm }}>
-          未指定团队，正在返回团队列表，请从团队进入 Issue 列表…
-        </div>
-      )}
       <main style={{ flex: 1, minHeight: 0, padding: `${space.xl}px` }}>
         <div
           style={{
@@ -841,8 +841,46 @@ export default function IssuesPage() {
             gap: space.lg,
           }}
         >
-          {/* ① 工具条：任务筛选 + 状态筛选 + 新建按钮 */}
+          {/* ① 工具条：团队筛选 + 任务筛选 + 状态筛选 + 新建按钮 */}
           <div data-testid="issues-toolbar" style={{ display: "flex", alignItems: "center", gap: space.md, flexWrap: "wrap" }}>
+            {/* 团队筛选下拉（全局入口进入时默认首个可见团队，可切换） */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: space.sm,
+                padding: `${space.sm}px ${space.md}px`,
+                borderRadius: radius.md,
+                backgroundColor: "var(--color-surface)",
+                border: `1px solid ${neutral[200]}`,
+                boxShadow: shadow.sm,
+              }}
+            >
+              <span aria-hidden style={{ fontSize: fontSize.md, color: neutral[500], lineHeight: 1 }}>◎</span>
+              <select
+                data-testid="issue-team-select"
+                aria-label="选择团队"
+                value={teamId ?? ""}
+                onChange={(e) => setTeamId(e.target.value || null)}
+                disabled={teamsQuery.isPending || teams.length === 0}
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  fontSize: fontSize.md,
+                  color: neutral[800],
+                  fontFamily: fontFamily.body,
+                  cursor: "pointer",
+                  maxWidth: 200,
+                }}
+              >
+                {teams.length === 0 && (
+                  <option value="">{teamsQuery.isPending ? "团队加载中…" : "暂无团队"}</option>
+                )}
+                {teams.map((t) => (
+                  <option key={t.id} value={t.id}>{t.name}</option>
+                ))}
+              </select>
+            </div>
             {/* 任务筛选下拉（teamId 下任务） */}
             <div
               style={{
@@ -950,9 +988,28 @@ export default function IssuesPage() {
             )}
           </div>
 
-          {/* ② 列表区：未选团队引导（teamId 缺失通常已重定向 /teams）；默认「全部任务」直接展示列表 */}
-          {!teamId ? (
-            /* 未选团队：引导选择（空态） */
+          {/* ② 列表区：团队加载/失败/为空 → 对应状态；否则展示所选团队（或所选任务）的 Issue 列表 */}
+          {teamsQuery.isError && teams.length === 0 ? (
+            <QueryErrorState
+              testid="issues-teams-error"
+              message={isApiError(teamsQuery.error) ? teamsQuery.error.message : "加载团队列表失败，请重试"}
+              onRetry={() => void teamsQuery.refetch()}
+            />
+          ) : teamsQuery.isPending ? (
+            <div
+              data-testid="issues-loading"
+              style={{ fontSize: fontSize.md, color: neutral[500], padding: `${space.xxl}px 0`, textAlign: "center" }}
+            >
+              加载中…
+            </div>
+          ) : teams.length === 0 ? (
+            <EmptyState
+              title="还没有团队"
+              description="先创建或加入团队后，再管理团队任务的 Issue"
+              icon={<span aria-hidden style={{ fontSize: 26 }}>☰</span>}
+            />
+          ) : !teamId ? (
+            /* 有团队但尚未选中（自动选中的过渡帧）：引导选择 */
             <div
               data-testid="issues-no-task"
               style={{
@@ -971,7 +1028,7 @@ export default function IssuesPage() {
               <span aria-hidden style={{ fontSize: 26, color: neutral[300] }}>☰</span>
               <div style={{ fontSize: fontSize.lg, fontWeight: 600, color: neutral[700] }}>请先选择团队</div>
               <div style={{ fontSize: fontSize.md, color: neutral[500] }}>
-                从团队进入 Issue 管理，即可查看与管理该团队所有任务的 issue
+                在工具条选择团队，即可查看与管理该团队所有任务的 issue
               </div>
             </div>
           ) : issuesQuery.isPending ? (

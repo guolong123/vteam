@@ -26,7 +26,7 @@ import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/lib/stores/authStore";
 import { isPlatformAdmin } from "@/lib/permissions";
-import { Badge, Button, ConfirmDialog, EmptyState, Input, PageWindow } from "@/src/components/ui";
+import { Badge, Button, ConfirmDialog, EmptyState, Input, PageWindow, Toast } from "@/src/components/ui";
 import {
   neutral,
   radius,
@@ -1137,28 +1137,11 @@ export default function WorkspacesPage() {
       />
 
       {toast ? (
-        <div
-          data-testid={toast.ok ? "workspace-notice" : "workspace-error"}
-          role="status"
-          style={{
-            position: "fixed",
-            right: space.xl,
-            bottom: space.xl,
-            zIndex: 60,
-            maxWidth: 360,
-            padding: `${space.sm}px ${space.lg}px`,
-            borderRadius: radius.md,
-            backgroundColor: toast.ok ? "#0F766E" : "#B91C1C",
-            color: "#FFFFFF",
-            fontSize: fontSize.md,
-            fontWeight: 500,
-            boxShadow: shadow.md,
-            ...baseFont,
-          }}
-        >
-          {toast.ok ? "✓ " : "✕ "}
-          {toast.text}
-        </div>
+        <Toast
+          kind={toast.ok ? "success" : "error"}
+          text={toast.text}
+          testid={toast.ok ? "workspace-notice" : "workspace-error"}
+        />
       ) : null}
     </PageWindow>
   );

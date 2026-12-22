@@ -12,7 +12,7 @@ import { useEffect, type CSSProperties, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import { isApiError } from "@/lib/errors";
+import { readableErrorMessage } from "@/lib/errors";
 import { useAuthStore } from "@/lib/stores/authStore";
 import { TaskStatusActions } from "@/src/components/tasks/task-status-actions";
 import { teamsApi } from "@/src/api/teams";
@@ -96,6 +96,50 @@ function SectionTitle({ children }: { children: ReactNode }) {
   return (
     <div style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[600] }}>
       {children}
+    </div>
+  );
+}
+
+/** 抽屉内分区查询失败：给文案 + 重试（此前仅 console.error，界面会被误读为「暂无」）。 */
+function SectionError({
+  testid,
+  message,
+  onRetry,
+}: {
+  testid: string;
+  message: string;
+  onRetry: () => void;
+}) {
+  return (
+    <div
+      data-testid={testid}
+      role="alert"
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: space.sm,
+        fontSize: fontSize.sm,
+        color: "var(--color-danger-text)",
+      }}
+    >
+      <span style={{ flex: 1, minWidth: 0 }}>{message}</span>
+      <button
+        type="button"
+        onClick={onRetry}
+        style={{
+          padding: "2px 10px",
+          borderRadius: radius.md,
+          border: `1px solid ${neutral[200]}`,
+          backgroundColor: "var(--color-surface)",
+          color: neutral[600],
+          fontSize: fontSize.xs,
+          cursor: "pointer",
+          fontFamily: fontFamily.body,
+          flexShrink: 0,
+        }}
+      >
+        重试
+      </button>
     </div>
   );
 }
@@ -229,7 +273,7 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
 
         {taskQuery.isError ? (
           <div role="alert" style={{ fontSize: fontSize.sm, color: "var(--color-danger-text)" }}>
-            {isApiError(taskQuery.error) ? taskQuery.error.message : "加载任务详情失败"}
+            {readableErrorMessage(taskQuery.error, "加载任务详情失败")}
           </div>
         ) : null}
 
@@ -289,6 +333,12 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
               <SectionTitle>产出物（{artifactsQuery.data?.total ?? artifacts.length}）</SectionTitle>
               {artifactsQuery.isPending ? (
                 <div style={{ fontSize: fontSize.sm, color: neutral[500] }}>加载中…</div>
+              ) : artifactsQuery.isError ? (
+                <SectionError
+                  testid="task-drawer-artifacts-error"
+                  message={readableErrorMessage(artifactsQuery.error, "加载产出物失败")}
+                  onRetry={() => void artifactsQuery.refetch()}
+                />
               ) : artifacts.length === 0 ? (
                 <div data-testid="task-drawer-artifacts-empty" style={{ fontSize: fontSize.sm, color: neutral[500] }}>暂无产出物</div>
               ) : (
@@ -307,6 +357,12 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
               <SectionTitle>Issue（{issuesQuery.data?.total ?? issues.length}）</SectionTitle>
               {issuesQuery.isPending ? (
                 <div style={{ fontSize: fontSize.sm, color: neutral[500] }}>加载中…</div>
+              ) : issuesQuery.isError ? (
+                <SectionError
+                  testid="task-drawer-issues-error"
+                  message={readableErrorMessage(issuesQuery.error, "加载 Issue 失败")}
+                  onRetry={() => void issuesQuery.refetch()}
+                />
               ) : issues.length === 0 ? (
                 <div data-testid="task-drawer-issues-empty" style={{ fontSize: fontSize.sm, color: neutral[500] }}>暂无 Issue</div>
               ) : (

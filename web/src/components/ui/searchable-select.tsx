@@ -22,6 +22,8 @@ export interface SearchableSelectProps {
   disabled?: boolean;
   style?: CSSProperties;
   testId?: string;
+  /** 无障碍标签（无可见 label 时提供） */
+  ariaLabel?: string;
 }
 
 export function SearchableSelect({
@@ -33,6 +35,7 @@ export function SearchableSelect({
   disabled = false,
   style,
   testId,
+  ariaLabel,
 }: SearchableSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -76,6 +79,8 @@ export function SearchableSelect({
       <button
         type="button"
         data-testid={testId}
+        aria-label={ariaLabel}
+        aria-expanded={open}
         disabled={disabled}
         onClick={() => setOpen((v) => !v)}
         style={{

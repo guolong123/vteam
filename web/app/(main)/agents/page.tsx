@@ -42,6 +42,7 @@ import { Icon } from "@/src/components/ui/icon";
  */
 import { CreateSpaceHint, SpaceBadge } from "@/src/components/ui/space-badge";
 import { useReadOnlyView } from "@/hooks/use-read-only-view";
+import { useFocusTrap } from "@/hooks/use-focus-trap";
 import {
   useCallback,
   useEffect,
@@ -2155,6 +2156,8 @@ function CreateAgentModal({
   const [agentRoleId, setAgentRoleId] = useState<string | null>(null);
   const [agentKey, setAgentKey] = useState("");
   const [touchedKey, setTouchedKey] = useState(false);
+  const [touchedName, setTouchedName] = useState(false);
+  const dialogRef = useFocusTrap<HTMLFormElement>(open, onClose, "#agent-name");
 
   // Esc 关闭
   useEffect(() => {
@@ -2174,6 +2177,7 @@ function CreateAgentModal({
       setAgentRoleId(null);
       setAgentKey("");
       setTouchedKey(false);
+      setTouchedName(false);
     }
   }, [open]);
 
@@ -2181,10 +2185,13 @@ function CreateAgentModal({
 
   const keyError = validateAgentKey(agentKey);
   const showKeyError = touchedKey && keyError !== null;
+  const nameError = name.trim() === "" ? "请输入 Agent 名称" : null;
+  const showNameError = touchedName && nameError !== null;
   const canSubmit = name.trim() !== "" && keyError === null && !submitting;
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    setTouchedName(true);
     setTouchedKey(true);
     if (!canSubmit) return;
     onSubmit({
@@ -2235,6 +2242,10 @@ function CreateAgentModal({
       />
       {/* 弹窗卡片 */}
       <form
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="create-agent-title"
         onSubmit={handleSubmit}
         noValidate
         style={{
@@ -2263,6 +2274,7 @@ function CreateAgentModal({
         >
           <div>
             <div
+              id="create-agent-title"
               style={{
                 fontSize: fontSize.xl,
                 fontWeight: 600,
@@ -2334,9 +2346,30 @@ function CreateAgentModal({
               autoFocus
               value={name}
               onChange={(e) => setName(e.target.value)}
+              onBlur={() => setTouchedName(true)}
               disabled={submitting}
-              style={inputBase}
+              aria-invalid={showNameError}
+              aria-describedby={showNameError ? "agent-name-error" : undefined}
+              style={{
+                ...inputBase,
+                borderColor: showNameError
+                  ? "var(--color-danger-text)"
+                  : neutral[200],
+              }}
             />
+            {/* 预留固定高度错误位：避免 onBlur 出现错误时把下方提交按钮顶走导致点击落空 */}
+            <span
+              id="agent-name-error"
+              data-testid={showNameError ? "agent-name-error" : "agent-name-error-placeholder"}
+              role={showNameError ? "alert" : undefined}
+              style={{
+                minHeight: 16,
+                fontSize: fontSize.xs,
+                color: "var(--color-danger-text)",
+              }}
+            >
+              {showNameError ? nameError : "\u00a0"}
+            </span>
           </div>
           <div
             style={{ display: "flex", flexDirection: "column", gap: space.xs }}
@@ -2379,18 +2412,19 @@ function CreateAgentModal({
               ；小写字母开头，仅含小写字母/数字/_/-，最多63字符，且不能以 vteam-
               开头
             </span>
-            {showKeyError && (
-              <span
-                data-testid="agent-key-error"
-                role="alert"
-                style={{
-                  fontSize: fontSize.xs,
-                  color: "var(--color-danger-text)",
-                }}
-              >
-                {keyError}
-              </span>
-            )}
+            {/* 预留固定高度错误位：同上，避免 onBlur 错误撑开布局吞掉点击 */}
+            <span
+              id="agent-key-error"
+              data-testid={showKeyError ? "agent-key-error" : "agent-key-error-placeholder"}
+              role={showKeyError ? "alert" : undefined}
+              style={{
+                minHeight: 16,
+                fontSize: fontSize.xs,
+                color: "var(--color-danger-text)",
+              }}
+            >
+              {showKeyError ? keyError : "\u00a0"}
+            </span>
           </div>
           <div
             style={{ display: "flex", flexDirection: "column", gap: space.xs }}
@@ -2498,7 +2532,7 @@ function CreateAgentModal({
           <button
             type="submit"
             data-testid="create-agent-confirm"
-            disabled={!canSubmit}
+            disabled={submitting}
             style={{
               padding: `${space.sm + 2}px ${space.lg}px`,
               borderRadius: radius.md,
@@ -2507,8 +2541,8 @@ function CreateAgentModal({
               color: "#FFFFFF",
               fontSize: fontSize.md,
               fontWeight: 500,
-              cursor: !canSubmit ? "default" : "pointer",
-              opacity: !canSubmit ? 0.6 : 1,
+              cursor: submitting ? "default" : "pointer",
+              opacity: submitting ? 0.6 : 1,
               boxShadow: "0 6px 16px color-mix(in srgb, var(--color-primary) 30%, transparent)",
               fontFamily: fontFamily.body,
             }}

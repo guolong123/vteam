@@ -10,12 +10,22 @@
  */
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { isApiError } from "@/lib/errors";
 import { teamsApi } from "@/src/api/teams";
 import { tasksApi, type TaskHistoryItem } from "@/src/api/tasks";
-import { EmptyState, Pagination } from "@/src/components/ui";
+import { EmptyState, MetricCard, Pagination, Skeleton } from "@/src/components/ui";
 import { Icon } from "@/src/components/ui/icon";
+import { TaskDetailDrawer } from "@/src/components/tasks/TaskDetailDrawer";
+import { TaskCenterIssuesTab } from "@/src/features/task-center/issues-tab";
+import { TaskCenterDocsTab } from "@/src/features/task-center/docs-tab";
+import {
+  primaryLinkStyle,
+  secondaryButtonStyle,
+  selectInputStyle,
+  toolbarStyle,
+} from "@/src/features/task-center/shared";
 import { formatDateTime } from "@/lib/datetime-format";
 import {
   neutral,
@@ -136,9 +146,11 @@ function TaskStatusPill({ status }: { status: TaskApiStatus }) {
 function TaskRow({
   task,
   teamName,
+  onOpen,
 }: {
   task: TaskHistoryItem;
   teamName: string;
+  onOpen: () => void;
 }) {
   const priority = normalizePriority(task.priority);
   const priorityColor =
@@ -152,6 +164,18 @@ function TaskRow({
       data-testid="task-list-item"
       data-task-id={task.id}
       data-status={task.status}
+      role="button"
+      tabIndex={0}
+      aria-label={`查看任务详情：${task.title}`}
+      title="点击查看任务详情"
+      onClick={onOpen}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpen();
+        }
+      }}
       style={{
         display: "flex",
         flexDirection: "column",
@@ -162,6 +186,7 @@ function TaskRow({
         border: `1px solid ${neutral[200]}`,
         boxShadow: shadow.sm,
         minWidth: 0,
+        cursor: "pointer",
       }}
     >
       <div
@@ -231,9 +256,14 @@ function TaskRow({
             </div>
           )}
         </div>
-        {task.teamId && (
-          <Link
-            href={`/chat?c=${encodeURIComponent(`group:${task.teamId}`)}&task=${encodeURIComponent(task.id)}`}
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+          <button
+            type="button"
+            data-testid="task-open-detail"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpen();
+            }}
             style={{
               display: "inline-flex",
               alignItems: "center",
@@ -243,18 +273,42 @@ function TaskRow({
               borderRadius: radius.md,
               border: `1px solid ${neutral[200]}`,
               backgroundColor: "var(--color-surface)",
-              color: "var(--color-accent-text)",
+              color: neutral[700],
               fontSize: fontSize.xs,
               fontWeight: 600,
-              textDecoration: "none",
+              cursor: "pointer",
               fontFamily: fontFamily.body,
               whiteSpace: "nowrap",
             }}
           >
-            查看会话
-            <Icon name="chevron-right" size={12} />
-          </Link>
-        )}
+            详情
+          </button>
+          {task.teamId && (
+            <Link
+              href={`/chat?c=${encodeURIComponent(`group:${task.teamId}`)}&task=${encodeURIComponent(task.id)}`}
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 4,
+                flexShrink: 0,
+                padding: `5px ${space.sm + 2}px`,
+                borderRadius: radius.md,
+                border: `1px solid ${neutral[200]}`,
+                backgroundColor: "var(--color-surface)",
+                color: "var(--color-accent-text)",
+                fontSize: fontSize.xs,
+                fontWeight: 600,
+                textDecoration: "none",
+                fontFamily: fontFamily.body,
+                whiteSpace: "nowrap",
+              }}
+            >
+              查看会话
+              <Icon name="chevron-right" size={12} />
+            </Link>
+          )}
+        </div>
       </div>
 
       <div
@@ -302,19 +356,59 @@ function TaskRow({
   );
 }
 
+type TaskCenterTabKey = "tasks" | "issues" | "docs";
+
 export default function TasksHistoryPage() {
+  const router = useRouter();
+  const [tab, setTab] = useState<TaskCenterTabKey>("tasks");
   const [teamId, setTeamId] = useState("");
   const [status, setStatus] = useState("");
   const [keyword, setKeyword] = useState("");
   const [debouncedKeyword, setDebouncedKeyword] = useState("");
   const [page, setPage] = useState(1);
+  /** 任务详情抽屉的目标任务（点击任务卡片/「详情」打开，支持状态流转与验收）。 */
+  const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
 
-  // 从 URL ?teamId= 预选团队（/tasks?teamId= 链接入口）。
+  // 从 URL 预选：?teamId= 团队筛选、?tab=issues|docs 初始视图（旧链接兼容）。
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     const tid = q.get("teamId");
     if (tid) setTeamId(tid);
+    const urlTab = q.get("tab");
+    if (urlTab === "issues" || urlTab === "docs" || urlTab === "tasks") {
+      setTab(urlTab);
+    }
   }, []);
+
+  const switchTab = (next: TaskCenterTabKey) => {
+    if (next === tab) return;
+    setTab(next);
+    const q = new URLSearchParams(window.location.search);
+    if (next === "tasks") q.delete("tab");
+    else q.set("tab", next);
+    const qs = q.toString();
+    router.replace(`/tasks${qs ? `?${qs}` : ""}`, { scroll: false });
+  };
+
+  // 顶部 KPI 汇总（并行轻量 count 查询，pageSize=1 取 total）
+  const tasksSummaryQuery = useQuery({
+    queryKey: ["tasks", "task-center-summary"],
+    queryFn: async () => {
+      const [all, inProgress, pendingReview, completed] = await Promise.all([
+        tasksApi.list({ page: 1, pageSize: 1 }),
+        tasksApi.list({ status: "in_progress", page: 1, pageSize: 1 }),
+        tasksApi.list({ status: "pending_review", page: 1, pageSize: 1 }),
+        tasksApi.list({ status: "completed", page: 1, pageSize: 1 }),
+      ]);
+      return {
+        all: all.total,
+        inProgress: inProgress.total,
+        pendingReview: pendingReview.total,
+        completed: completed.total,
+      };
+    },
+    enabled: tab === "tasks",
+  });
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedKeyword(keyword.trim()), 300);
@@ -328,6 +422,7 @@ export default function TasksHistoryPage() {
   const teamsQuery = useQuery({
     queryKey: ["teams", "task-history-filter"],
     queryFn: () => teamsApi.list({ page: 1, pageSize: 100 }),
+    enabled: tab === "tasks",
   });
   const teams = useMemo(
     () => teamsQuery.data?.items ?? [],
@@ -347,15 +442,17 @@ export default function TasksHistoryPage() {
   }, [teamsQuery.data, teams, teamId]);
 
   const tasksQuery = useQuery({
+    // 前缀 "tasks"：任务状态流转（TaskStatusActions）失效 ["tasks"] 时自动刷新列表
     queryKey: [
-      "tasks-history",
+      "tasks",
+      "history",
       teamId,
       status,
       debouncedKeyword,
       page,
     ],
-    // 带 teamId 进入时先等可见团队列表加载并校验（避免对不可见团队发一次 403 请求）
-    enabled: !teamId || !teamsQuery.isPending,
+    // 带 teamId 进入时先等可见团队列表加载并校验（避免对不可见团队发一次 403 请求）；非任务 Tab 不请求
+    enabled: tab === "tasks" && (!teamId || !teamsQuery.isPending),
     queryFn: () =>
       tasksApi.list({
         teamId: teamId || undefined,
@@ -370,20 +467,10 @@ export default function TasksHistoryPage() {
   const total = tasksQuery.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const isFiltered = !!(teamId || status || debouncedKeyword);
-
-  const selectStyle: CSSProperties = {
-    padding: `6px ${space.md}px`,
-    borderRadius: radius.md,
-    border: `1px solid ${neutral[200]}`,
-    backgroundColor: "var(--color-surface)",
-    color: neutral[800],
-    fontSize: fontSize.sm,
-    fontFamily: fontFamily.body,
-    cursor: "pointer",
-    minWidth: 0,
-  };
+  const summaryLoading = tasksSummaryQuery.isPending;
 
   return (
+    <div style={{ flex: 1, minHeight: 0, position: "relative", display: "flex" }}>
     <div
       data-testid="tasks-history-root"
       style={{
@@ -404,6 +491,7 @@ export default function TasksHistoryPage() {
           gap: space.lg,
         }}
       >
+        {/* 任务中心统一页头 */}
         <div
           style={{
             display: "flex",
@@ -421,7 +509,7 @@ export default function TasksHistoryPage() {
                 color: neutral[900],
               }}
             >
-              任务
+              任务中心
             </div>
             <div
               style={{
@@ -431,44 +519,111 @@ export default function TasksHistoryPage() {
                 lineHeight: 1.6,
               }}
             >
-              查看你有权限访问的团队任务，支持按团队、状态和标题筛选。
+              任务 · Issue · 文档，跨团队协作总览
             </div>
           </div>
-          <Link
-            href="/tasks/new"
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              padding: `${space.sm}px ${space.lg}px`,
-              borderRadius: radius.md,
-              backgroundColor: "var(--color-primary)",
-              color: "#FFF",
-              fontSize: fontSize.sm,
-              fontWeight: 600,
-              textDecoration: "none",
-              flexShrink: 0,
-            }}
-          >
+          <Link href="/tasks/new" style={primaryLinkStyle}>
             <Icon name="plus" size={14} />
             新建任务
           </Link>
         </div>
 
-        {/* 筛选条 */}
+        {/* 三视图 Tabs：任务 / Issue / 文档（合并为一个入口） */}
         <div
+          role="tablist"
+          aria-label="任务中心视图"
+          data-testid="task-center-tabs"
           style={{
-            display: "flex",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: space.sm,
-            padding: space.md,
-            borderRadius: radius.lg,
-            backgroundColor: "var(--color-surface)",
+            display: "inline-flex",
+            alignSelf: "flex-start",
+            gap: 4,
+            padding: 3,
+            borderRadius: radius.md,
+            backgroundColor: neutral[100],
             border: `1px solid ${neutral[200]}`,
-            boxShadow: shadow.sm,
           }}
         >
+          {(
+            [
+              { key: "tasks", label: "任务", icon: "tasks" as const },
+              { key: "issues", label: "Issue", icon: "issues" as const },
+              { key: "docs", label: "文档", icon: "docs" as const },
+            ] as const
+          ).map((item) => {
+            const active = tab === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                data-testid={`task-center-tab-${item.key}`}
+                data-active={active ? "true" : "false"}
+                onClick={() => switchTab(item.key)}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  padding: `${space.sm - 2}px ${space.lg}px`,
+                  border: "none",
+                  borderRadius: radius.sm,
+                  backgroundColor: active ? "var(--color-surface)" : "transparent",
+                  color: active ? "var(--color-accent-text)" : neutral[500],
+                  fontSize: fontSize.sm,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  fontFamily: fontFamily.body,
+                  boxShadow: active ? shadow.sm : undefined,
+                }}
+              >
+                <Icon name={item.icon} size={14} />
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {tab === "tasks" ? (
+          <>
+            {/* 任务汇总指标（统一走 MetricCard 规格） */}
+            <div
+              data-testid="task-center-task-summary"
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+                gap: space.md,
+              }}
+            >
+              <MetricCard
+                label="全部任务"
+                value={summaryLoading ? <Skeleton width={36} height={22} radius={6} /> : (tasksSummaryQuery.data?.all ?? 0)}
+                hint="跨可见团队"
+              />
+              <MetricCard
+                label="进行中"
+                value={summaryLoading ? <Skeleton width={36} height={22} radius={6} /> : (tasksSummaryQuery.data?.inProgress ?? 0)}
+                hint="正在执行"
+                valueColor="var(--color-primary)"
+                dotColor="var(--color-primary)"
+              />
+              <MetricCard
+                label="待验收"
+                value={summaryLoading ? <Skeleton width={36} height={22} radius={6} /> : (tasksSummaryQuery.data?.pendingReview ?? 0)}
+                hint="等待验收确认"
+                valueColor="#D97706"
+                dotColor="#D97706"
+              />
+              <MetricCard
+                label="已完成"
+                value={summaryLoading ? <Skeleton width={36} height={22} radius={6} /> : (tasksSummaryQuery.data?.completed ?? 0)}
+                hint="验收通过"
+                valueColor="#059669"
+                dotColor="#059669"
+              />
+            </div>
+
+            {/* 筛选条 */}
+            <div data-testid="task-center-task-toolbar" style={toolbarStyle}>
           <label
             style={{
               display: "inline-flex",
@@ -485,7 +640,7 @@ export default function TasksHistoryPage() {
               value={teamId}
               onChange={(e) => setTeamId(e.target.value)}
               disabled={teamsQuery.isPending}
-              style={{ ...selectStyle, maxWidth: 220 }}
+              style={{ ...selectInputStyle, maxWidth: 220 }}
               aria-label="按团队筛选"
             >
               <option value="">
@@ -514,7 +669,7 @@ export default function TasksHistoryPage() {
               data-testid="task-status-filter"
               value={status}
               onChange={(e) => setStatus(e.target.value)}
-              style={{ ...selectStyle, maxWidth: 160 }}
+              style={{ ...selectInputStyle, maxWidth: 160 }}
               aria-label="按状态筛选"
             >
               {STATUS_OPTIONS.map((opt) => (
@@ -596,14 +751,34 @@ export default function TasksHistoryPage() {
         {/* 列表状态 */}
         {tasksQuery.isPending ? (
           <div
-            style={{
-              padding: `${space.xxl}px 0`,
-              textAlign: "center",
-              fontSize: fontSize.sm,
-              color: neutral[500],
-            }}
+            data-testid="tasks-loading"
+            aria-busy="true"
+            aria-label="任务列表加载中"
+            style={{ display: "flex", flexDirection: "column", gap: 10 }}
           >
-            加载中…
+            {[0, 1, 2].map((i) => (
+              <div
+                key={i}
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: space.sm,
+                  padding: space.md,
+                  borderRadius: radius.md,
+                  backgroundColor: "var(--color-surface)",
+                  border: `1px solid ${neutral[200]}`,
+                  boxShadow: shadow.sm,
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
+                  <Skeleton width="34%" height={14} />
+                  <Skeleton width={48} height={18} radius={999} />
+                  <Skeleton width={54} height={18} radius={999} />
+                </div>
+                <Skeleton width="92%" height={11} />
+                <Skeleton width="64%" height={11} />
+              </div>
+            ))}
           </div>
         ) : tasksQuery.isError ? (
           <div
@@ -628,16 +803,7 @@ export default function TasksHistoryPage() {
             <button
               type="button"
               onClick={() => void tasksQuery.refetch()}
-              style={{
-                padding: `6px ${space.lg}px`,
-                borderRadius: radius.md,
-                border: `1px solid ${neutral[200]}`,
-                backgroundColor: "var(--color-surface)",
-                color: neutral[600],
-                fontSize: fontSize.sm,
-                cursor: "pointer",
-                fontFamily: fontFamily.body,
-              }}
+              style={secondaryButtonStyle}
             >
               重试
             </button>
@@ -659,32 +825,12 @@ export default function TasksHistoryPage() {
                     setStatus("");
                     setKeyword("");
                   }}
-                  style={{
-                    padding: `6px ${space.lg}px`,
-                    borderRadius: radius.md,
-                    border: `1px solid ${neutral[200]}`,
-                    backgroundColor: "var(--color-surface)",
-                    color: neutral[600],
-                    fontSize: fontSize.sm,
-                    cursor: "pointer",
-                    fontFamily: fontFamily.body,
-                  }}
+                  style={secondaryButtonStyle}
                 >
                   清空筛选
                 </button>
               ) : (
-                <Link
-                  href="/tasks/new"
-                  style={{
-                    padding: `6px ${space.lg}px`,
-                    borderRadius: radius.md,
-                    backgroundColor: "var(--color-primary)",
-                    color: "#FFF",
-                    fontSize: fontSize.sm,
-                    fontWeight: 600,
-                    textDecoration: "none",
-                  }}
-                >
+                <Link href="/tasks/new" style={primaryLinkStyle}>
                   新建任务
                 </Link>
               )
@@ -717,6 +863,7 @@ export default function TasksHistoryPage() {
                 <TaskRow
                   key={task.id}
                   task={task}
+                  onOpen={() => setDetailTaskId(task.id)}
                   teamName={
                     task.teamId
                       ? (teamNameById.get(task.teamId) ?? "已删除 / 不可见团队")
@@ -735,7 +882,18 @@ export default function TasksHistoryPage() {
             </div>
           </>
         )}
+          </>
+        ) : tab === "issues" ? (
+          <TaskCenterIssuesTab />
+        ) : (
+          <TaskCenterDocsTab />
+        )}
       </div>
+    </div>
+    <TaskDetailDrawer
+      taskId={detailTaskId}
+      onClose={() => setDetailTaskId(null)}
+    />
     </div>
   );
 }

@@ -375,12 +375,15 @@ test.describe("18 页 testid 断言（seed-admin 登录态）", () => {
       .filter((l) => l !== "新建任务")
       .sort();
     expect(cmdkNavLabels).toEqual(navLabels);
-    // Todo 14 起 memories 已移出 NAV_ITEMS；stats-dashboard 起新增「统计看板」、
-    // 二期指标新增「运行监控」⇒ 导航组共 11 项、仍以「系统管理」收尾。
+    // 任务 / Issue / 文档 合并为单一「任务中心」入口（内部三个 Tab），导航按
+    // 协作/资源/运维/管理分组 ⇒ 导航组共 14 项、仍以「系统管理」收尾。
     // 搜「系统」必须命中「系统管理」；搜「记忆」不再命中任何「记忆管理」项。
     // 顺序即 NAV_ITEMS 声明序（与 cmdk「导航」组同源）。
     const navLabelsOrdered = (await page.getByTestId("nav-item").allInnerTexts()).map(stripIcon);
-    expect(navLabelsOrdered).toHaveLength(11);
+    expect(navLabelsOrdered).toHaveLength(14);
+    expect(navLabelsOrdered).toContain("任务中心");
+    expect(navLabelsOrdered).not.toContain("文档站");
+    expect(navLabelsOrdered).not.toContain("Issue 管理");
     expect(navLabelsOrdered).toContain("统计看板");
     expect(navLabelsOrdered[navLabelsOrdered.length - 1]).toBe("系统管理");
     await page.getByTestId("cmdk-search").locator("input").fill("系统");

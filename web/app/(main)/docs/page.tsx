@@ -49,7 +49,7 @@ import { docIdFor } from "@/src/lib/artifact-slug";
 import { useDeleteArtifact } from "@/src/features/docs-site/hooks";
 import { FilePreview, extractExtFromUrl } from "@/src/features/docs-site/file-preview";
 import { DocExportButtons } from "@/src/features/docs-site/doc-export-buttons";
-import { ConfirmDialog, EmptyState, PageWindow } from "@/src/components/ui";
+import { ConfirmDialog, EmptyState, PageWindow, QueryErrorState } from "@/src/components/ui";
 import { Icon } from "@/src/components/ui/icon";
 import { ResizeHandle } from "@/src/components/teams/ResizeHandle";
 import { useResizableWidth } from "@/src/hooks/use-resizable";
@@ -1211,9 +1211,12 @@ export default function DocsUnifiedPage() {
           {teamsQuery.isPending ? (
             <div style={{ fontSize: fontSize.md, color: neutral[500], textAlign: "center" }}>加载团队中…</div>
           ) : teamsQuery.isError ? (
-            <div data-testid="docs-error" role="alert" style={{ fontSize: fontSize.md, color: "var(--color-danger-text)", textAlign: "center" }}>
-              {isApiError(teamsQuery.error) ? teamsQuery.error.message : "加载团队失败"}
-            </div>
+            <QueryErrorState
+              testid="docs-error"
+              retryTestid="docs-retry"
+              message={isApiError(teamsQuery.error) ? teamsQuery.error.message : "加载团队失败"}
+              onRetry={() => void teamsQuery.refetch()}
+            />
           ) : teams.length === 0 ? (
             <EmptyState
               title="暂无团队"

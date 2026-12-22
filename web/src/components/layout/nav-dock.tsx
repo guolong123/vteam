@@ -12,7 +12,7 @@
  *
  * 铁律（T15）：浮层 position: absolute 相对宿主容器（宿主需 position: relative）。
  */
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useState, type CSSProperties, type ReactNode } from "react";
 import { neutral, space, radius, fontSize, fontFamily, shadow } from "@/src/theme/tokens";
 import { Icon, type IconName } from "@/src/components/ui/icon";
 
@@ -34,24 +34,28 @@ export interface NavItem {
   key: string;
   label: string;
   icon: IconName;
+  /** 导航分组（展开态分组标题 + 收起态分组分隔线） */
+  group?: string;
 }
 
+/** 导航项：按「协作 / 资源 / 运维 / 管理」分组，高频协作入口在前，低频配置入口在后。 */
 export const NAV_ITEMS: NavItem[] = [
-  { key: "teams", label: "团队与成员", icon: "teams" },
-  { key: "chat", label: "会话", icon: "chat" },
-  { key: "agents", label: "Agent 管理", icon: "agents" },
-  { key: "workers", label: "Worker 节点", icon: "workers" },
-  { key: "monitor", label: "运行监控", icon: "monitor" },
-  { key: "models", label: "模型管理", icon: "models" },
-  { key: "git-repos", label: "仓库管理", icon: "git-repos" },
-  { key: "skills", label: "技能与工具", icon: "skills" },
-  { key: "plugins", label: "插件管理", icon: "plugins" },
-  { key: "integrations", label: "集成渠道", icon: "integrations" },
+  { key: "teams", label: "团队与成员", icon: "teams", group: "协作" },
+  { key: "tasks", label: "任务中心", icon: "tasks", group: "协作" },
+  { key: "chat", label: "会话", icon: "chat", group: "协作" },
+  { key: "agents", label: "Agent 管理", icon: "agents", group: "资源" },
+  { key: "models", label: "模型管理", icon: "models", group: "资源" },
+  { key: "git-repos", label: "仓库管理", icon: "git-repos", group: "资源" },
+  { key: "skills", label: "技能与工具", icon: "skills", group: "资源" },
+  { key: "plugins", label: "插件管理", icon: "plugins", group: "资源" },
+  { key: "integrations", label: "集成渠道", icon: "integrations", group: "资源" },
+  { key: "workers", label: "Worker 节点", icon: "workers", group: "运维" },
+  { key: "monitor", label: "运行监控", icon: "monitor", group: "运维" },
   // 统计看板：跨团队经营数据（管理员视角）。放在「系统管理」之前——它是日常运营
   // 要看的东西，不是配置项。
-  { key: "stats", label: "统计看板", icon: "stats" },
-  { key: "workspaces", label: "工作空间", icon: "workspaces" },
-  { key: "system", label: "系统管理", icon: "system" },
+  { key: "stats", label: "统计看板", icon: "stats", group: "运维" },
+  { key: "workspaces", label: "工作空间", icon: "workspaces", group: "管理" },
+  { key: "system", label: "系统管理", icon: "system", group: "管理" },
 ];
 
 /* ------------------------------ scoped 动画与样式 ------------------------------ */
@@ -114,17 +118,17 @@ const dockCss = navAnimStyle + `
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: ${space.sm}px;
-  padding: ${space.lg}px 0;
+  gap: 2px;
+  padding: ${space.sm}px 0;
   position: relative;
   z-index: 2;
-  /* 收起态超高兜底（7 图标一般不触发） */
+  /* 16 项分组导航：收紧间距保证常规视口一屏放下，极端小视口可滚动 */
   overflow-y: auto;
 }
 .navdock-icon {
   position: relative;
   width: 40px;
-  height: 40px;
+  height: 36px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -142,6 +146,8 @@ const dockCss = navAnimStyle + `
 .navdock-icon[data-active="true"] { background: color-mix(in srgb, var(--color-primary) 12%, transparent); color: ${NAV_ACTIVE}; }
 .navdock-icon svg { width: 20px; height: 20px; }
 .navdock-icon[data-active="true"] svg { stroke-width: 2; }
+.navdock-group-divider { width: 22px; height: 1px; flex-shrink: 0; background: rgba(15,23,42,.12); margin: 1px 0; }
+.dark .navdock-group-divider { background: rgba(255,255,255,.12); }
 .navdock-toggle { margin-top: auto; opacity: .65; }
 .navdock-toggle:hover { opacity: 1; transform: none; }
 /* Activity Bar 指示条 */
@@ -234,6 +240,17 @@ export function NavDock({
   className,
 }: NavDockProps) {
   const navItems = items ?? NAV_ITEMS;
+  // 按 group 聚合成组（保持声明顺序）：展开态渲染分组标题，收起态在组间插分隔线。
+  const navGroups = (() => {
+    const groups: Array<{ name: string; items: NavItem[] }> = [];
+    for (const item of navItems) {
+      const name = item.group ?? "";
+      const last = groups[groups.length - 1];
+      if (last && last.name === name) last.items.push(item);
+      else groups.push({ name, items: [item] });
+    }
+    return groups;
+  })();
   // 展开态：鼠标 hover / 键盘 focus-within / 触屏或键盘点击底部切换按钮固定（data-pinned）。
   // 此前仅 :hover，触屏与键盘用户无法展开看到文字导航。
   const [pinned, setPinned] = useState(false);
@@ -246,22 +263,27 @@ export function NavDock({
         className={`navdock-dock${className ? ` ${className}` : ""}`}
         style={style}
       >
-        {/* 收起态：图标列（hover 高亮 + Activity Bar 指示条） */}
+        {/* 收起态：图标列（hover 高亮 + Activity Bar 指示条；按组插分隔线） */}
         <div className="navdock-icons">
-          {navItems.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              data-testid="rail-icon"
-              data-nav={item.key}
-              data-active={item.key === activeKey ? "true" : "false"}
-              aria-label={item.label}
-              title={item.label}
-              className="navdock-icon"
-              onClick={onNavClick ? () => onNavClick(item.key) : undefined}
-            >
-              <Icon name={item.icon} size={20} strokeWidth={1.7} />
-            </button>
+          {navGroups.map((group, gi) => (
+            <Fragment key={group.name || `group-${gi}`}>
+              {gi > 0 && <span aria-hidden className="navdock-group-divider" />}
+              {group.items.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  data-testid="rail-icon"
+                  data-nav={item.key}
+                  data-active={item.key === activeKey ? "true" : "false"}
+                  aria-label={item.label}
+                  title={item.label}
+                  className="navdock-icon"
+                  onClick={onNavClick ? () => onNavClick(item.key) : undefined}
+                >
+                  <Icon name={item.icon} size={20} strokeWidth={1.7} />
+                </button>
+              ))}
+            </Fragment>
           ))}
           <button
             type="button"
@@ -277,7 +299,7 @@ export function NavDock({
           </button>
         </div>
 
-        {/* 展开态：浮层面板（项目名 + 导航列表 + children 扩展槽） */}
+        {/* 展开态：浮层面板（项目名 + 分组导航列表 + children 扩展槽） */}
         <div data-testid="rail-panel" id="navdock-panel" className="navdock-panel">
           <div className="navdock-panel-inner" style={baseFont}>
             <div className="navdock-product">
@@ -294,29 +316,38 @@ export function NavDock({
               </span>
             </div>
 
-            <div>
-              <div className="navdock-section-label" style={{ marginBottom: space.sm }}>
-                导航
+            {navGroups.map((group, gi) => (
+              <div key={group.name || `group-${gi}`}>
+                <div
+                  className="navdock-section-label"
+                  style={{
+                    marginBottom: space.xs,
+                    marginTop: gi === 0 ? 0 : space.xs,
+                    paddingLeft: space.sm + 2,
+                  }}
+                >
+                  {group.name || "导航"}
+                </div>
+                <div className="navdock-nav">
+                  {group.items.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      data-testid="nav-item"
+                      data-nav={item.key}
+                      data-active={item.key === activeKey ? "true" : "false"}
+                      className="navdock-nav-item"
+                      onClick={onNavClick ? () => onNavClick(item.key) : undefined}
+                    >
+                      <span className="navdock-nav-item-icon" aria-hidden>
+                        <Icon name={item.icon} size={16} />
+                      </span>
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className="navdock-nav">
-                {navItems.map((item) => (
-                  <button
-                    key={item.key}
-                    type="button"
-                    data-testid="nav-item"
-                    data-nav={item.key}
-                    data-active={item.key === activeKey ? "true" : "false"}
-                    className="navdock-nav-item"
-                    onClick={onNavClick ? () => onNavClick(item.key) : undefined}
-                  >
-                    <span className="navdock-nav-item-icon" aria-hidden>
-                      <Icon name={item.icon} size={16} />
-                    </span>
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+            ))}
 
             {children && <div className="navdock-extra">{children}</div>}
           </div>

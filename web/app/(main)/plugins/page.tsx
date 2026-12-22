@@ -27,6 +27,7 @@ import {
 import {
   ConfirmDialog,
   EmptyState,
+  InlineNotice,
   PageWindow,
   Pagination,
   PrimaryButton,
@@ -614,22 +615,7 @@ export default function PluginsPage() {
       )}
 
       {notice && canAccess && (
-        <div
-          data-testid="plugins-notice"
-          data-kind={notice.kind}
-          role="status"
-          style={{
-            padding: `${space.sm}px ${space.md}px`,
-            borderRadius: radius.md,
-            border: `1px solid ${notice.kind === "error" ? "rgba(239,68,68,0.22)" : notice.kind === "success" ? "rgba(16,185,129,0.28)" : "color-mix(in srgb, var(--color-primary) 22%, transparent)"}`,
-            backgroundColor: notice.kind === "error" ? "var(--color-danger-soft)" : notice.kind === "success" ? "rgba(16,185,129,0.10)" : "var(--color-accent-soft)",
-            color: notice.kind === "error" ? "var(--color-danger-text)" : notice.kind === "success" ? "#065F46" : "var(--color-accent-text)",
-            fontSize: fontSize.sm,
-            lineHeight: 1.6,
-          }}
-        >
-          {notice.text}
-        </div>
+        <InlineNotice testid="plugins-notice" kind={notice.kind} text={notice.text} />
       )}
 
       {listError && pluginsQuery.data && (

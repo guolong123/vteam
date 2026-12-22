@@ -17,7 +17,7 @@ import { api } from "@/lib/api";
 import { useAuthStore, type User } from "@/lib/stores/authStore";
 import { neutral, radius, fontSize, fontFamily } from "@/src/theme/tokens";
 import { NavDock, NavTopBar, CmdKPanel, NAV_ITEMS, DEFAULT_CMDK_ITEMS } from "./index";
-import type { CmdKItem } from "./index";
+import type { BreadcrumbItem, CmdKItem } from "./index";
 import { canManageCurrentSpace, hasPermission, isPlatformAdmin } from "@/lib/permissions";
 import { ThemeToggle } from "@/src/theme/theme-toggle";
 import { WorkspaceSwitcher } from "./workspace-switcher";
@@ -32,9 +32,8 @@ const CONTENT_LEFT_PAD = RAIL_W + 24;
 /** 导航 key → 路由路径（与 NAV_ITEMS 对齐，团队为登录后默认工作台） */
 const KEY_TO_PATH: Record<string, string> = {
   teams: "/teams",
+  tasks: "/tasks",
   chat: "/chat",
-  members: "/members",
-  issues: "/issues",
   agents: "/agents",
   workers: "/workers",
   monitor: "/monitor",
@@ -59,17 +58,18 @@ const KEY_LOOKUP: Record<string, string> = {
   ...Object.fromEntries(
     Object.entries(KEY_TO_PATH).map(([key, path]) => [path.slice(1), key])
   ),
-  /** Dock 无独立 board/tasks/docs 图标：任务看板/创建/文档站均归属团队上下文
-   * （/tasks/new?teamId=、/docs?teamId=；旧 /artifacts?teamId= 已重定向至 /docs）→ 高亮「团队管理」入口 */
+  /** 非独立导航 key 的路径别名：
+   * - /members 是「团队与成员」的成员 Tab；
+   * - 文档站 / Issue 管理 / 历史 artifacts 均归属「任务中心」二级视图，不再各占一级入口。 */
   members: "teams",
-  board: "teams",
-  tasks: "teams",
-  artifacts: "teams",
+  docs: "tasks",
+  issues: "tasks",
+  artifacts: "tasks",
+  board: "tasks",
 };
 
 /** 非导航页（无 Dock key）的标题兜底：全路径 → 页面标题 */
 const EXTRA_PAGE_TITLE: Record<string, { title: string; subtitle: string }> = {
-  "/tasks": { title: "任务", subtitle: "全部可见团队的任务 · 支持按团队筛选" },
   "/tasks/new": { title: "创建任务", subtitle: "提交需求，组建虚拟 AI 团队" },
   "/workers/[id]": { title: "Worker 详情", subtitle: "查看节点能力与运行状态" },
 };
@@ -81,8 +81,8 @@ const EXTRA_PAGE_TITLE: Record<string, { title: string; subtitle: string }> = {
  */
 const CMDK_NAV_PATH: Record<string, string> = {
   团队与成员: "/teams",
+  任务中心: "/tasks",
   会话: "/chat",
-  "Issue 管理": "/issues",
   "Agent 管理": "/agents",
   "Worker 节点": "/workers",
   模型管理: "/models",
@@ -107,7 +107,10 @@ type VisibilityCheck = (user: User | null) => boolean;
 
 const NAV_VISIBLE: Record<string, VisibilityCheck> = {
   teams: (user) => hasPermission(user?.permissions, "teams"),
+  tasks: (user) => hasPermission(user?.permissions, "tasks"),
   chat: (user) => hasPermission(user?.permissions, "chats"),
+  docs: (user) => hasPermission(user?.permissions, "artifacts"),
+  issues: (user) => hasPermission(user?.permissions, "tasks"),
   members: (user) => hasPermission(user?.permissions, "members"),
   agents: (user) => hasPermission(user?.permissions, "agents"),
   workers: (user) => hasPermission(user?.permissions, "workers"),
@@ -144,7 +147,9 @@ function roleLabel(name?: string): string {
 /** 页面标题（顶栏左侧，无面包屑时展示；对齐各页原型 NavTopBar） */
 const PAGE_TITLE: Record<string, { title: string; subtitle: string }> = {
   teams: { title: "团队与成员", subtitle: "团队列表与平台成员库 · 一个入口" },
+  tasks: { title: "任务中心", subtitle: "任务 · Issue · 文档，跨团队协作总览" },
   chat: { title: "会话", subtitle: "群聊与成员私聊 · 微信式会话列表" },
+  docs: { title: "文档站", subtitle: "团队产出物 · 预览与版本" },
   members: { title: "团队与成员", subtitle: "团队列表与平台成员库 · 一个入口" },
   issues: { title: "Issue 管理", subtitle: "任务内 issue 协作与状态流转" },
   agents: { title: "Agent 管理", subtitle: "配置角色、技能与权限" },
@@ -188,7 +193,37 @@ function resolvePageTitle(pathname: string): { title: string; subtitle: string }
     return { title: "文档站", subtitle: "团队产出物 · 预览与版本" };
   }
   const key = pathToKey(pathname);
-  return PAGE_TITLE[key] ?? { title: "任务看板", subtitle: "" };
+  return PAGE_TITLE[key] ?? { title: "任务", subtitle: "" };
+}
+
+/** 深层页面的面包屑（上级层带 href 可点击返回）；未命中的页面仍展示 title/subtitle。 */
+function resolveBreadcrumb(pathname: string): BreadcrumbItem[] | undefined {
+  const parts = pathname.split("/").filter(Boolean);
+  if (parts[0] === "tasks" && parts[1] === "new") {
+    return [{ label: "任务中心", href: "/tasks" }, "创建任务"];
+  }
+  if (parts[0] === "docs") {
+    return [{ label: "任务中心", href: "/tasks?tab=docs" }, "文档站"];
+  }
+  if (parts[0] === "issues") {
+    return [{ label: "任务中心", href: "/tasks?tab=issues" }, "Issue 管理"];
+  }
+  if (parts[0] === "teams" && parts[1] === "new") {
+    return [{ label: "团队与成员", href: "/teams" }, "新建团队"];
+  }
+  if (parts[0] === "teams" && parts.length === 2) {
+    return [{ label: "团队与成员", href: "/teams" }, "团队详情"];
+  }
+  if (parts[0] === "teams" && parts[2] === "stats") {
+    return [{ label: "团队与成员", href: "/teams" }, "团队统计"];
+  }
+  if (parts[0] === "workers" && parts[1] === "install") {
+    return [{ label: "Worker 节点", href: "/workers" }, "安装 Worker"];
+  }
+  if (parts[0] === "workers" && parts.length === 2) {
+    return [{ label: "Worker 节点", href: "/workers" }, "Worker 详情"];
+  }
+  return undefined;
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -208,6 +243,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const activeKey = pathToKey(pathname);
   const page = resolvePageTitle(pathname);
+  const breadcrumb = resolveBreadcrumb(pathname);
 
   // zustand persist 水合为异步 Promise 链：渲染时可能尚未完成。
   // 统一在 effect 中订阅，避免 useState 初始化与 hydrate 时序竞争。
@@ -348,6 +384,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* 顶栏（文档流顶部） */}
       <NavTopBar
+        breadcrumb={breadcrumb}
         title={page.title}
         subtitle={page.subtitle}
         userName={user?.displayName ?? "运营者"}
@@ -444,18 +481,18 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       ) : null}
 
-      {/* 内容区：左缘留白避开 Dock */}
+      {/* 内容区：左缘留白避开 Dock；Dock 限制在内容区内部，避免 16 项导航变高后盖住顶栏面包屑 */}
       <div
         data-testid="app-content"
-        style={{ flex: 1, minHeight: 0, display: "flex", paddingLeft: CONTENT_LEFT_PAD }}
+        style={{ flex: 1, minHeight: 0, display: "flex", paddingLeft: CONTENT_LEFT_PAD, position: "relative" }}
       >
         <main id="app-main-content" style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", overflow: "auto" }}>
           {children}
         </main>
-      </div>
 
-      {/* 左侧 Dock 悬浮导航条（z-index 50，浮于命令面板遮罩之上） */}
-      <NavDock activeKey={activeKey} items={visibleItems} onNavClick={goto} />
+        {/* 左侧 Dock 悬浮导航条（z-index 50，浮于命令面板遮罩之上） */}
+        <NavDock activeKey={activeKey} items={visibleItems} onNavClick={goto} />
+      </div>
 
       {/* Cmd+K 命令面板（受控开关） */}
       <CmdKPanel

@@ -14,6 +14,9 @@ import type { CSSProperties, ReactNode } from "react";
 
 export type IconName =
   | "teams"
+  | "tasks"
+  | "docs"
+  | "issues"
   | "chat"
   | "agents"
   | "workers"
@@ -213,6 +216,30 @@ const PATHS: Record<IconName, ReactNode> = {
       <path d="M14 3v5h5" />
       <path d="M9 13h6" />
       <path d="M9 17h4" />
+    </>
+  ),
+  tasks: (
+    <>
+      <rect x="4" y="4" width="16" height="16" rx="2.5" />
+      <path d="m8 9.5 1.4 1.4L12 8.3" />
+      <path d="M14 9.5h2.5" />
+      <path d="m8 15 1.4 1.4L12 13.8" />
+      <path d="M14 15h2.5" />
+    </>
+  ),
+  docs: (
+    <>
+      <path d="M6 3.5h8l4 4V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1z" />
+      <path d="M14 3.5V8h4" />
+      <path d="M8.5 12.5h7" />
+      <path d="M8.5 16h5" />
+    </>
+  ),
+  issues: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5v5.5" />
+      <circle cx="12" cy="16.2" r="0.8" fill="currentColor" stroke="none" />
     </>
   ),
   "chevron-right": <path d="m9 5 7 7-7 7" />,

@@ -8,6 +8,7 @@
  * 处于文档流（非浮层），height 60 固定。
  */
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import Link from "next/link";
 import { neutral, space, radius, fontSize, fontFamily, shadow } from "@/src/theme/tokens";
 import { Icon } from "@/src/components/ui/icon";
 
@@ -20,9 +21,12 @@ export const NAV_TOPBAR_HEIGHT = 60;
 
 const baseFont: CSSProperties = { fontFamily: fontFamily.body };
 
+/** 面包屑条目：纯文本，或带 href 的可点击上级层。 */
+export type BreadcrumbItem = string | { label: string; href?: string };
+
 export interface NavTopBarProps {
   /** 面包屑路径（按序用 › 连接）；提供时替代 title/subtitle 展示 */
-  breadcrumb?: string[];
+  breadcrumb?: BreadcrumbItem[];
   /** 无 breadcrumb 时的左侧标题 */
   title?: string;
   /** 无 breadcrumb 时的左侧副标题 */
@@ -82,6 +86,17 @@ export function NavTopBar({
         >
           {breadcrumb.map((crumb, i) => {
             const isLast = i === breadcrumb.length - 1;
+            const c = typeof crumb === "string" ? { label: crumb } : crumb;
+            const crumbStyle: CSSProperties = {
+              fontSize: fontSize.md,
+              fontWeight: isLast ? 600 : 500,
+              color: isLast ? neutral[900] : neutral[500],
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              textDecoration: "none",
+              fontFamily: fontFamily.body,
+            };
             return (
               <span
                 key={i}
@@ -92,18 +107,15 @@ export function NavTopBar({
                     ›
                   </span>
                 )}
-                <span
-                  style={{
-                    fontSize: fontSize.md,
-                    fontWeight: isLast ? 600 : 500,
-                    color: isLast ? neutral[900] : neutral[500],
-                    whiteSpace: "nowrap",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                  }}
-                >
-                  {crumb}
-                </span>
+                {!isLast && c.href ? (
+                  <Link href={c.href} style={crumbStyle}>
+                    {c.label}
+                  </Link>
+                ) : (
+                  <span style={crumbStyle} aria-current={isLast ? "page" : undefined}>
+                    {c.label}
+                  </span>
+                )}
               </span>
             );
           })}

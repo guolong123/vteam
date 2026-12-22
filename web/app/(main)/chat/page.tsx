@@ -26,7 +26,7 @@ import { useRealtimeEvents } from "@/hooks/use-realtime";
 import { api } from "@/lib/api";
 import { isApiError, readableErrorMessage } from "@/lib/errors";
 import { useAuthStore } from "@/lib/stores/authStore";
-import { AgentAvatar, ChatBubble, QueryErrorState, SearchableSelect } from "@/src/components/ui";
+import { AgentAvatar, ChatBubble, QueryErrorState, SearchableSelect, Skeleton } from "@/src/components/ui";
 import { MsgParts } from "@/src/components/chat";
 import {
   conversationsApi,
@@ -934,13 +934,20 @@ function ChatPageContent() {
                 )
               ) : conversationsQuery.isPending ? (
                 <div
-                  style={{
-                    padding: space.lg,
-                    color: neutral[500],
-                    fontSize: fontSize.sm,
-                  }}
+                  data-testid="conversations-loading"
+                  aria-busy="true"
+                  aria-label="会话列表加载中"
+                  style={{ display: "flex", flexDirection: "column", gap: space.sm, padding: `4px ${space.sm}px` }}
                 >
-                  加载中…
+                  {[0, 1, 2, 3].map((i) => (
+                    <div key={i} style={{ display: "flex", alignItems: "center", gap: space.sm, padding: `${space.sm}px 4px` }}>
+                      <Skeleton width={32} height={32} radius={10} />
+                      <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 5 }}>
+                        <Skeleton width="62%" height={12} />
+                        <Skeleton width="40%" height={10} />
+                      </div>
+                    </div>
+                  ))}
                 </div>
               ) : conversationsQuery.isError && items.length === 0 ? (
                 <QueryErrorState
@@ -1812,8 +1819,12 @@ function ChatPageContent() {
           }}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="新建群聊"
             style={{
               width: 520,
+              maxWidth: "calc(100% - 48px)",
               maxHeight: "82%",
               display: "flex",
               flexDirection: "column",
@@ -2130,8 +2141,12 @@ function ChatPageContent() {
           }}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="发起私聊"
             style={{
               width: 480,
+              maxWidth: "calc(100% - 48px)",
               maxHeight: "80%",
               display: "flex",
               flexDirection: "column",

@@ -61,6 +61,7 @@ import {
   ConfirmDialog,
   MessageInput,
   QueryErrorState,
+  Skeleton,
 } from "@/src/components/ui";
 import type { MessageInputHandle } from "@/src/components/ui/message-input";
 import { useFileDrop } from "@/hooks/use-file-drop";
@@ -3403,13 +3404,27 @@ export function TeamSessionView({
               </div>
               {activeMessagesQuery.isLoading ? (
                 <div
-                  style={{
-                    margin: "auto",
-                    color: neutral[500],
-                    fontSize: fontSize.sm,
-                  }}
+                  data-testid="messages-loading"
+                  aria-busy="true"
+                  aria-label="消息加载中"
+                  style={{ display: "flex", flexDirection: "column", gap: space.lg, paddingTop: space.sm }}
                 >
-                  加载消息中…
+                  {[0, 1, 2].map((i) => (
+                    <div
+                      key={i}
+                      style={{
+                        display: "flex",
+                        gap: space.sm,
+                        justifyContent: i % 2 === 0 ? "flex-start" : "flex-end",
+                      }}
+                    >
+                      <Skeleton width={30} height={30} radius="50%" />
+                      <div style={{ display: "flex", flexDirection: "column", gap: 6, maxWidth: "58%" }}>
+                        <Skeleton width={72} height={10} />
+                        <Skeleton width={i === 0 ? 260 : 200} height={i === 0 ? 54 : 38} radius={12} />
+                      </div>
+                    </div>
+                  ))}
                 </div>
               ) : activeMessagesQuery.isError && messages.length === 0 ? (
                 <QueryErrorState

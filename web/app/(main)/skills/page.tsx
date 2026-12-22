@@ -51,7 +51,7 @@ import { api } from "@/lib/api";
 import { isApiError } from "@/lib/errors";
 import { useAuthStore } from "@/lib/stores/authStore";
 import { canManageCurrentSpace } from "@/lib/permissions";
-import { AgentBadge, ConfirmDialog, Markdown, Pagination, PrimaryButton, RowAction, SectionTitle, SegmentedTabs } from "@/src/components/ui";
+import { AgentBadge, ConfirmDialog, InlineNotice, Markdown, Pagination, PrimaryButton, RowAction, SectionTitle, SegmentedTabs } from "@/src/components/ui";
 import {
   McpCredentialManager,
 } from "@/src/components/mcp/McpCredentialManager";
@@ -3147,31 +3147,7 @@ export default function SkillToolManagePage() {
         <CreateSpaceHint />
         {/* 页面内反馈条（编辑/启停/上传/注册 的操作反馈，3s 自动消失） */}
         {notice && (
-          <div
-            data-testid="skills-notice"
-            role="status"
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: space.sm,
-              padding: `${space.sm + 2}px ${space.md}px`,
-              borderRadius: radius.md,
-              backgroundColor:
-                notice.kind === "success" ? "rgba(16,185,129,0.10)" : notice.kind === "error" ? "var(--color-danger-soft)" : "var(--color-accent-soft)",
-              border:
-                notice.kind === "success" ? "1px solid rgba(16,185,129,0.28)" : notice.kind === "error" ? "1px solid rgba(239,68,68,0.22)" : "1px solid color-mix(in srgb, var(--color-primary) 22%, transparent)",
-              color:
-                notice.kind === "success" ? "#065F46" : notice.kind === "error" ? "var(--color-danger-text)" : "#1E40AF",
-              fontSize: fontSize.sm,
-              fontWeight: 500,
-              fontFamily: fontFamily.body,
-            }}
-          >
-            <span aria-hidden style={{ fontWeight: 700 }}>
-              {notice.kind === "success" ? "✓" : notice.kind === "error" ? "⚠" : "i"}
-            </span>
-            {notice.text}
-          </div>
+          <InlineNotice testid="skills-notice" kind={notice.kind} text={notice.text} />
         )}
 
         {/* 同步重复/冲突告警卡（sync 跳过项常驻展示，手动关闭；3s 反馈条放不下明细） */}

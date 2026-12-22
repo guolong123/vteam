@@ -527,3 +527,12 @@ a {
   --font-sans: var(--font-family-sans);
   --font-mono: var(--font-family-mono);
 }
+
+/* Skeleton 加载占位脉冲（放在全局避免每个组件重复注入 keyframes） */
+@keyframes vteam-skeleton-pulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vteam-skeleton { animation: none !important; }
+}
