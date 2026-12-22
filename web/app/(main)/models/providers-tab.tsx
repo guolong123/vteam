@@ -3770,6 +3770,7 @@ export default function ProvidersTab() {
               Provider 管理
             </span>
             <span
+              title="opencode 内置注册表中尚未配置凭据的 Provider 数量"
               style={{
                 fontSize: fontSize.xs,
                 color: neutral[500],
@@ -3780,7 +3781,7 @@ export default function ProvidersTab() {
                 fontFamily: fontFamily.mono,
               }}
             >
-              {allProviders.length} 个 Provider · 已配置 {configuredCount} · opencode 未填写{" "}
+              {allProviders.length} 个 Provider · 已配置 {configuredCount} · 待配置{" "}
               {opencodeUnfilledCount}
             </span>
             <span style={{ fontSize: fontSize.xs, color: neutral[500], marginLeft: "auto" }}>

@@ -1,12 +1,12 @@
 "use client";
 
 /**
- * 历史任务列表页（/tasks）
+ * 任务列表页（/tasks）
  * =============================================================
  * - 专门展示任务列表，支持按团队/状态筛选 + 标题关键词搜索 + 分页；
  * - 团队下拉只展示 GET /teams 返回的可见团队（管理员=当前空间全部团队，
  *   普通用户=已加入团队）；任务查询同样由服务端按可见团队过滤，不信任前端参数；
- * - 支持从 /tasks?teamId= 进入并预选团队（团队右栏「历史任务」入口）。
+ * - 支持从 /tasks?teamId= 进入并预选团队（团队右栏「全部任务」入口）。
  */
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import Link from "next/link";
@@ -88,6 +88,13 @@ const PRIORITY_LABEL: Record<string, string> = {
   low: "低优先级",
 };
 
+/** 归一化历史/异构优先级值（旧数据里的 "normal" 视同中优先级），避免直接透出英文原值。 */
+function normalizePriority(raw?: string | null): "high" | "medium" | "low" {
+  if (raw === "high") return "high";
+  if (raw === "low") return "low";
+  return "medium";
+}
+
 function TaskStatusPill({ status }: { status: TaskApiStatus }) {
   const theme = STATUS_THEME[status] ?? STATUS_THEME.pending;
   const label = STATUS_LABEL[status] ?? status;
@@ -133,7 +140,7 @@ function TaskRow({
   task: TaskHistoryItem;
   teamName: string;
 }) {
-  const priority = task.priority ?? "medium";
+  const priority = normalizePriority(task.priority);
   const priorityColor =
     priority === "high"
       ? "var(--color-danger-text)"
@@ -414,7 +421,7 @@ export default function TasksHistoryPage() {
                 color: neutral[900],
               }}
             >
-              历史任务
+              任务
             </div>
             <div
               style={{
@@ -637,7 +644,7 @@ export default function TasksHistoryPage() {
           </div>
         ) : items.length === 0 ? (
           <EmptyState
-            title={isFiltered ? "没有符合条件的任务" : "暂无历史任务"}
+            title={isFiltered ? "没有符合条件的任务" : "暂无任务"}
             description={
               isFiltered
                 ? "可以尝试切换团队或状态，或清空搜索关键词。"

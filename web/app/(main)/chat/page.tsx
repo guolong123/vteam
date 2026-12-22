@@ -24,9 +24,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRealtimeEvents } from "@/hooks/use-realtime";
 import { api } from "@/lib/api";
-import { isApiError } from "@/lib/errors";
+import { isApiError, readableErrorMessage } from "@/lib/errors";
 import { useAuthStore } from "@/lib/stores/authStore";
-import { AgentAvatar, ChatBubble, SearchableSelect } from "@/src/components/ui";
+import { AgentAvatar, ChatBubble, QueryErrorState, SearchableSelect } from "@/src/components/ui";
 import { MsgParts } from "@/src/components/chat";
 import {
   conversationsApi,
@@ -896,6 +896,16 @@ function ChatPageContent() {
                   >
                     加载中…
                   </div>
+                ) : externalUsersQuery.isError && externalUsers.length === 0 ? (
+                  <QueryErrorState
+                    compact
+                    testid="external-users-error"
+                    message={readableErrorMessage(
+                      externalUsersQuery.error,
+                      "加载外部用户失败，请重试",
+                    )}
+                    onRetry={() => void externalUsersQuery.refetch()}
+                  />
                 ) : filteredExternalUsers.length === 0 ? (
                   <div
                     data-testid="external-user-empty"
@@ -932,6 +942,16 @@ function ChatPageContent() {
                 >
                   加载中…
                 </div>
+              ) : conversationsQuery.isError && items.length === 0 ? (
+                <QueryErrorState
+                  compact
+                  testid="conversations-error"
+                  message={readableErrorMessage(
+                    conversationsQuery.error,
+                    "加载会话列表失败，请重试",
+                  )}
+                  onRetry={() => void conversationsQuery.refetch()}
+                />
               ) : filteredItems.length === 0 ? (
                 <div
                   style={{
@@ -1561,6 +1581,16 @@ function ChatPageContent() {
                 <div style={{ color: neutral[500], fontSize: fontSize.sm }}>
                   加载消息中…
                 </div>
+              ) : messagesQuery.isError && messages.length === 0 ? (
+                <QueryErrorState
+                  compact
+                  testid="messages-error"
+                  message={readableErrorMessage(
+                    messagesQuery.error,
+                    "加载消息失败，请重试",
+                  )}
+                  onRetry={() => void messagesQuery.refetch()}
+                />
               ) : messages.length === 0 ? (
                 <div
                   style={{

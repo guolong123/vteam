@@ -146,7 +146,7 @@ function TeamSelectPanel({
       <div style={{ padding: space.xl, borderRadius: radius.lg, backgroundColor: "var(--color-surface)", border: `1px solid ${neutral[200]}`, boxShadow: shadow.sm, display: "flex", flexDirection: "column", gap: space.md }}>
         <div>
           <div style={{ fontSize: fontSize.lg, fontWeight: 600, color: neutral[900] }}>选择团队</div>
-          <div style={{ fontSize: fontSize.sm, color: neutral[500], marginTop: space.xs, lineHeight: 1.6 }}>团队全局复用，同一团队串行执行，群聊跨任务复用。</div>
+          <div style={{ fontSize: fontSize.sm, color: neutral[500], marginTop: space.xs, lineHeight: 1.6 }}>团队全局复用，同一团队按并发上限并行执行，群聊跨任务复用。</div>
         </div>
         {teamsLoading ? (
           <div data-testid="teams-loading" style={{ fontSize: fontSize.sm, color: neutral[500] }}>加载团队中…</div>
@@ -330,7 +330,7 @@ export default function TaskCreatePage() {
               ))}
             </div>
             <div style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.6 }}>
-              通知渠道不再绑定到任务：请到「团队详情 / 成员库」绑定通知渠道（团队级或成员级），任务事件会自动路由。
+              通知渠道（出站）请在「团队详情 / 成员库」中绑定，任务事件会自动路由。
             </div>
           </div>
         </div>

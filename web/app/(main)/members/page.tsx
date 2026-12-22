@@ -13,10 +13,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import { isApiError } from "@/lib/errors";
+import { isApiError, readableErrorMessage } from "@/lib/errors";
 import { hasPermission } from "@/lib/permissions";
 import { useAuthStore } from "@/lib/stores/authStore";
-import { AgentAvatar, ConfirmDialog, EmptyState, MetricCard, PageWindow, PrimaryButton, RowAction, RowActions, SearchableSelect } from "@/src/components/ui";
+import { AgentAvatar, ConfirmDialog, EmptyState, MetricCard, PageWindow, PrimaryButton, QueryErrorState, RowAction, RowActions, SearchableSelect } from "@/src/components/ui";
 import { useConfirmDialog } from "@/src/hooks/use-confirm-dialog";
 import { NAV_TOPBAR_HEIGHT } from "@/src/components/layout";
 import { agentRolesApi, type AgentRoleDto } from "@/src/api/agent-roles";
@@ -125,6 +125,9 @@ export default function MembersPage() {
   } | null>(null);
   const [resetTarget, setResetTarget] = useState<MemberDto | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [noticeKind, setNoticeKind] = useState<"success" | "error">("success");
+  const showSuccess = (text: string) => { setNoticeKind("success"); setNotice(text); };
+  const showError = (text: string) => { setNoticeKind("error"); setNotice(text); };
   const [page, setPage] = useState(1);
   const pageSize = 20;
 
@@ -317,7 +320,7 @@ export default function MembersPage() {
     mutationFn: (payload: CreateMemberPayload) => membersApi.create(payload),
     onSuccess: (member) => {
       queryClient.invalidateQueries({ queryKey: ["members"] });
-      setNotice(`已创建成员「${member.name}」`);
+      showSuccess(`已创建成员「${member.name}」`);
       closeForm();
     },
     onError: (err) => setFormError(errorText(err)),
@@ -337,16 +340,16 @@ export default function MembersPage() {
       membersApi.update(member.id, { status }),
     onSuccess: (member) => {
       queryClient.invalidateQueries({ queryKey: ["members"] });
-      setNotice(`已${member.status === "disabled" ? "停用" : "恢复"}成员「${member.name}」`);
+      showSuccess(`已${member.status === "disabled" ? "停用" : "恢复"}成员「${member.name}」`);
     },
-    onError: (err) => setNotice(errorText(err)),
+    onError: (err) => showError(errorText(err)),
   });
 
   const resetSessionMutation = useMutation({
     mutationFn: (member: MemberDto) => membersApi.resetSession(member.id),
     onSuccess: (result, member) => {
       queryClient.invalidateQueries({ queryKey: ["members"] });
-      setNotice(
+      showSuccess(
         result.reset > 0
           ? `已重置成员「${member.name}」的全局会话`
           : `成员「${member.name}」尚未建立会话`,
@@ -354,7 +357,7 @@ export default function MembersPage() {
       setResetTarget(null);
     },
     onError: (err) => {
-      setNotice(errorText(err));
+      showError(errorText(err));
       setResetTarget(null);
     },
   });
@@ -372,7 +375,7 @@ export default function MembersPage() {
       queryClient.invalidateQueries({ queryKey: ["members"] });
       queryClient.invalidateQueries({ queryKey: ["teams"] });
       const seats = res.removedSeats?.length ?? 0;
-      setNotice(
+      showSuccess(
         seats > 0
           ? `已删除成员「${member.name}」，并移出 ${seats} 个群聊`
           : `已删除成员「${member.name}」`,
@@ -390,7 +393,7 @@ export default function MembersPage() {
         setDeleteTarget(null);
         return;
       }
-      setNotice(errorText(err));
+      showError(errorText(err));
       setDeleteTarget(null);
       setCascadeTarget(null);
     },
@@ -487,7 +490,7 @@ export default function MembersPage() {
           }
         }
         queryClient.invalidateQueries({ queryKey: ["members"] });
-        setNotice(`已保存成员「${name}」`);
+        showSuccess(`已保存成员「${name}」`);
         closeForm();
       } catch (err) {
         setFormError(errorText(err));
@@ -537,7 +540,18 @@ export default function MembersPage() {
       </div>
 
       {notice && (
-        <div data-testid="members-notice" style={{ padding: `${space.sm}px ${space.md}px`, borderRadius: radius.md, backgroundColor: "var(--color-accent-soft)", border: "1px solid color-mix(in srgb, var(--color-primary) 30%, transparent)", color: "var(--color-accent-text)", fontSize: fontSize.sm }}>
+        <div
+          data-testid="members-notice"
+          role={noticeKind === "error" ? "alert" : "status"}
+          style={{
+            padding: `${space.sm}px ${space.md}px`,
+            borderRadius: radius.md,
+            backgroundColor: noticeKind === "error" ? "rgba(239,68,68,0.10)" : "var(--color-accent-soft)",
+            border: noticeKind === "error" ? "1px solid rgba(239,68,68,0.22)" : "1px solid color-mix(in srgb, var(--color-primary) 30%, transparent)",
+            color: noticeKind === "error" ? "var(--color-danger-text)" : "var(--color-accent-text)",
+            fontSize: fontSize.sm,
+          }}
+        >
           {notice}
         </div>
       )}
@@ -584,6 +598,12 @@ export default function MembersPage() {
         </div>
         {membersQuery.isPending ? (
           <div style={{ padding: space.xl, textAlign: "center", color: neutral[500], fontSize: fontSize.sm }}>加载中…</div>
+        ) : membersQuery.isError && items.length === 0 ? (
+          <QueryErrorState
+            testid="members-list-error"
+            message={readableErrorMessage(membersQuery.error, "加载成员列表失败，请重试")}
+            onRetry={() => void membersQuery.refetch()}
+          />
         ) : items.length === 0 ? (
           filterActive ? (
             <EmptyState
