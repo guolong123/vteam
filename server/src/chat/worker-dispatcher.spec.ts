@@ -2032,6 +2032,66 @@ describe('WorkerDispatcher', () => {
       ).toBe(true);
     });
 
+    it('用户消息派发失败（execute 超时/防火墙不可达）→ 落库【消息未送达】系统消息并广播，含 4198 提示', async () => {
+      prisma.message.create.mockResolvedValue(
+        messageRow({
+          id: 'm_0000000099',
+          senderType: SENDER_TYPE.system,
+          senderId: null,
+          content: { text: '【消息未送达】', parts: [] },
+          createdAt: new Date('2026-12-22T00:00:00Z'),
+        }),
+      );
+      workerClient.execute.mockRejectedValue(
+        new WorkerUnavailableException('w_0000000001', '请求超时（>10000ms）'),
+      );
+      const d = createDispatcher();
+
+      await d.dispatch({ ...request, isUserMessage: true });
+
+      const noticeCall = prisma.message.create.mock.calls.find((c: any[]) =>
+        String(c[0]?.data?.content?.text ?? '').includes('【消息未送达】'),
+      );
+      expect(noticeCall).toBeDefined();
+      const data = noticeCall![0].data;
+      expect(data.channelId).toBe(request.channelId);
+      expect(data.senderType).toBe(SENDER_TYPE.system);
+      expect(data.content.text).toContain('请求超时（>10000ms）');
+      expect(data.content.text).toContain('4198');
+      expect(data.content.text).toContain('防火墙');
+      expect(realtime.broadcast).toHaveBeenCalledWith(
+        EVENT_TYPES.CHAT_MESSAGE_NEW,
+        expect.objectContaining({
+          message: expect.objectContaining({
+            content: expect.objectContaining({
+              text: expect.stringContaining('【消息未送达】'),
+            }),
+          }),
+        }),
+        { type: 'channel', id: request.channelId },
+      );
+      expect(realtime.broadcast).toHaveBeenCalledWith(
+        EVENT_TYPES.CHAT_MESSAGE_NEW,
+        expect.anything(),
+        { type: 'team', id: request.teamId },
+      );
+    });
+
+    it('非用户消息（内部派发）失败不落【消息未送达】系统消息（避免内部唤醒刷屏）', async () => {
+      workerClient.execute.mockRejectedValue(
+        new WorkerUnavailableException('w_0000000001', 'fetch failed'),
+      );
+      const d = createDispatcher();
+
+      await d.dispatch(request);
+
+      expect(
+        prisma.message.create.mock.calls.some((c: any[]) =>
+          String(c[0]?.data?.content?.text ?? '').includes('【消息未送达】'),
+        ),
+      ).toBe(false);
+    });
+
     it('已绑 worker：复用（不 assignWorker/不 createSession），直接 promptSession', async () => {
       prisma.session.findUnique.mockResolvedValue({
         id: 's_0000000001',

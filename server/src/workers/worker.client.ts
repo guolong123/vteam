@@ -157,6 +157,13 @@ export const DEFAULT_EXEC_PORT = 4198;
 export const DEFAULT_WORKER_BASE_URL = 'http://localhost:4199';
 /** 单次 HTTP 请求超时：已从 15s 调整为 60s，适配长命令/思考执行 */
 export const DEFAULT_REQUEST_TIMEOUT_MS = 60_000;
+/**
+ * POST /execute 受理超时：fire-and-forget 接口正常毫秒级返回 202，不需要等模型执行；
+ * 超时通常意味着执行端点被防火墙拦截/网络不可达，设短超时让聊天页尽快给出失败反馈。
+ */
+export const DEFAULT_EXECUTE_TIMEOUT_MS = 10_000;
+/** POST /sessions 建会话超时：仅建引擎会话句柄（不跑模型），比默认 60s 短以尽快暴露不可达。 */
+export const DEFAULT_SESSION_CREATE_TIMEOUT_MS = 15_000;
 /** FR-41：GET /file 文件拉取超时（较大文件/网络慢） */
 export const DEFAULT_FILE_FETCH_TIMEOUT_MS = 60_000;
 /** 敏感命令缺省执行超时（对齐 worker SensitiveCommandInput.timeoutMs 缺省值 60000）。 */
@@ -472,14 +479,19 @@ export class WorkerClient {
         ? { system: agentSystem }
         : {}),
     };
-    const res = await this.requestExec(worker, '/sessions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Worker-Token': this.workerToken,
+    const res = await this.requestExec(
+      worker,
+      '/sessions',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Worker-Token': this.workerToken,
+        },
+        body: JSON.stringify(body),
       },
-      body: JSON.stringify(body),
-    });
+      DEFAULT_SESSION_CREATE_TIMEOUT_MS,
+    );
     if (!res.ok) {
       await this.failFromResponse(worker, res, 'createSession');
     }
@@ -558,27 +570,34 @@ export class WorkerClient {
     worker: WorkerEndpointRef,
     opts: ExecuteOptions,
   ): Promise<void> {
-    const res = await this.requestExec(worker, '/execute', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ...(opts.model ? { model: { ...opts.model } } : {}),
-        ...(opts.agent ? { agent: opts.agent } : {}),
-        ...(opts.taskId ? { taskId: opts.taskId } : {}),
-        ...(opts.agentId ? { agentId: opts.agentId } : {}),
-        ...(opts.channelId ? { channelId: opts.channelId } : {}),
-        ...(opts.sessionId ? { sessionId: opts.sessionId } : {}),
-        ...(opts.directory ? { directory: opts.directory } : {}),
-        ...(opts.system ? { system: opts.system } : {}),
-        ...(opts.executionConfig
-          ? { executionConfig: opts.executionConfig }
-          : {}),
-        ...(opts.attachments ? { attachments: opts.attachments } : {}),
-        ...(opts.inFlight ? { inFlight: true } : {}),
-        ...(opts.compactIfStale ? { compactIfStale: opts.compactIfStale } : {}),
-        prompt: opts.prompt,
-      }),
-    });
+    const res = await this.requestExec(
+      worker,
+      '/execute',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...(opts.model ? { model: { ...opts.model } } : {}),
+          ...(opts.agent ? { agent: opts.agent } : {}),
+          ...(opts.taskId ? { taskId: opts.taskId } : {}),
+          ...(opts.agentId ? { agentId: opts.agentId } : {}),
+          ...(opts.channelId ? { channelId: opts.channelId } : {}),
+          ...(opts.sessionId ? { sessionId: opts.sessionId } : {}),
+          ...(opts.directory ? { directory: opts.directory } : {}),
+          ...(opts.system ? { system: opts.system } : {}),
+          ...(opts.executionConfig
+            ? { executionConfig: opts.executionConfig }
+            : {}),
+          ...(opts.attachments ? { attachments: opts.attachments } : {}),
+          ...(opts.inFlight ? { inFlight: true } : {}),
+          ...(opts.compactIfStale
+            ? { compactIfStale: opts.compactIfStale }
+            : {}),
+          prompt: opts.prompt,
+        }),
+      },
+      DEFAULT_EXECUTE_TIMEOUT_MS,
+    );
     if (!res.ok) {
       throw new WorkerUnavailableException(
         worker.id,
