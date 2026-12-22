@@ -53,8 +53,10 @@ describe('StatsService', () => {
     artifact: { groupBy: jest.Mock };
     artifactVersion: { findMany: jest.Mock };
     modelUsage: { groupBy: jest.Mock };
-    teamMember: { findMany: jest.Mock };
+    teamMember: { findMany: jest.Mock; findFirst: jest.Mock };
     message: { groupBy: jest.Mock };
+    messageReceipt: { groupBy: jest.Mock };
+    issue: { findMany: jest.Mock };
     session: { findMany: jest.Mock };
     teamUserMember: { findUnique: jest.Mock };
     user: { findUnique: jest.Mock };
@@ -84,8 +86,13 @@ describe('StatsService', () => {
       artifact: { groupBy: jest.fn().mockResolvedValue([]) },
       artifactVersion: { findMany: jest.fn().mockResolvedValue([]) },
       modelUsage: { groupBy: jest.fn().mockResolvedValue([]) },
-      teamMember: { findMany: jest.fn().mockResolvedValue([]) },
+      teamMember: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
       message: { groupBy: jest.fn().mockResolvedValue([]) },
+      messageReceipt: { groupBy: jest.fn().mockResolvedValue([]) },
+      issue: { findMany: jest.fn().mockResolvedValue([]) },
       session: { findMany: jest.fn().mockResolvedValue([]) },
       teamUserMember: { findUnique: jest.fn().mockResolvedValue(null) },
       user: { findUnique: jest.fn().mockResolvedValue(null) },
@@ -117,6 +124,19 @@ describe('StatsService', () => {
   });
 
   describe('总量口径（deriveTotals 经 overview 暴露）', () => {
+    it('团队行的 activeMembers 按团队去重填充（不是恒 0）', async () => {
+      prisma.modelUsage.groupBy.mockImplementation(async (args: any) => {
+        if (Array.isArray(args?.by) && args.by.includes('teamId')) {
+          return [
+            { teamId: 'tm_1', teamMemberId: 'tmm_a', _count: { _all: 3 } },
+            { teamId: 'tm_1', teamMemberId: 'tmm_b', _count: { _all: 1 } },
+          ];
+        }
+        return [];
+      });
+      const result = await service.overview({ days: 30, granularity: 'day' });
+      expect(result.teams[0].totals.activeMembers).toBe(2);
+    });
     it('token 六元组：totalTokens = 五元组之和，不读 total_tokens 列', async () => {
       prisma.$queryRawUnsafe.mockResolvedValue([
         dayRow({
@@ -577,6 +597,102 @@ describe('StatsService', () => {
         { id: 'u_member' },
       );
       expect(result.members[0].cost).toBeNull();
+    });
+
+    it('任务分配画像：主 Agent 派出的回执按席位聚合 + issue 指派 + 均衡度', async () => {
+      prisma.teamUserMember.findUnique.mockResolvedValue({ id: 'tum_1' });
+      prisma.team.findUnique.mockImplementation(async (q: any) =>
+        q?.select?.mainAgentMemberId
+          ? { mainAgentMemberId: 'tmm_main' }
+          : { id: 'tm_1', name: '团队一', description: null },
+      );
+      prisma.teamMember.findMany.mockResolvedValue([
+        {
+          id: 'tmm_main',
+          alias: 'PM',
+          agent: { name: '项目经理' },
+          role: { name: '项目经理' },
+        },
+        {
+          id: 'tmm_a',
+          alias: '开发-1',
+          agent: { name: '开发者' },
+          role: { name: '开发者' },
+        },
+        {
+          id: 'tmm_b',
+          alias: '测试-1',
+          agent: { name: '测试者' },
+          role: { name: '测试者' },
+        },
+      ]);
+      prisma.messageReceipt.groupBy.mockResolvedValue([
+        { toInstanceId: 'tmm_a', status: 'acked', _count: { _all: 5 } },
+        { toInstanceId: 'tmm_a', status: 'expired', _count: { _all: 1 } },
+        { toInstanceId: 'tmm_b', status: 'acked', _count: { _all: 2 } },
+        { toInstanceId: 'tmm_b', status: 'pending', _count: { _all: 1 } },
+      ]);
+      prisma.issue.findMany.mockResolvedValue([
+        { assigneeInstanceId: 'tmm_a' },
+        { assigneeInstanceId: 'tmm_a' },
+        { assigneeInstanceId: 'tmm_b' },
+      ]);
+
+      const result = await service.teamDetail(
+        'tm_1',
+        { days: 7 },
+        { id: 'u_member' },
+      );
+
+      expect(result.workload.axis).toBe('main-agent');
+      expect(result.workload.mainAgentMemberId).toBe('tmm_main');
+      expect(prisma.messageReceipt.groupBy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          by: ['toInstanceId', 'status'],
+          where: expect.objectContaining({
+            teamId: 'tm_1',
+            fromInstanceId: 'tmm_main',
+          }),
+        }),
+      );
+      const a = result.workload.members.find((m) => m.teamMemberId === 'tmm_a');
+      expect(a).toMatchObject({
+        dispatches: 6,
+        acked: 5,
+        expired: 1,
+        pending: 0,
+        issuesAssigned: 2,
+      });
+      const b = result.workload.members.find((m) => m.teamMemberId === 'tmm_b');
+      expect(b).toMatchObject({
+        dispatches: 3,
+        acked: 2,
+        expired: 0,
+        pending: 1,
+        issuesAssigned: 1,
+      });
+      // 均衡度只算非主 Agent：派发数 [6, 3] → max=6 min=3 ratio=2 std=1.5
+      expect(result.workload.balance).toMatchObject({
+        memberCount: 2,
+        totalDispatches: 9,
+        maxDispatches: 6,
+        minDispatches: 3,
+        maxMinRatio: 2,
+        stdDev: 1.5,
+      });
+    });
+
+    it('未配置主 Agent 且无名册 → 统计轴退化为 all-receivers 并回显', async () => {
+      prisma.teamUserMember.findUnique.mockResolvedValue({ id: 'tum_1' });
+      const result = await service.teamDetail(
+        'tm_1',
+        { days: 7 },
+        { id: 'u_member' },
+      );
+      expect(result.workload.axis).toBe('all-receivers');
+      expect(result.workload.mainAgentMemberId).toBeNull();
+      expect(result.workload.members).toEqual([]);
+      expect(result.workload.balance.memberCount).toBe(0);
     });
   });
 

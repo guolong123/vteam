@@ -70,11 +70,13 @@ const TEAM_ID_DESC =
  */
 const SELF_INSTANCE_ID_DESC =
   '你的调用身份（可选；平台成员 id，mbr_ 前缀；兼容旧席位 id，tmm_ 前缀）。' +
-  '与 selfSessionId 同传时必须指向同一成员；都不传时按你在本 worker 的会话推断' +
+  'opencode 引擎会在 MCP 请求里自动携带本轮会话，平台据此覆盖本参数（填错也会被纠正）；' +
+  'dsh 引擎不携带，此时与 selfSessionId 同传必须指向同一成员，都不传则按你在本 worker 的会话推断' +
   '（该 worker 上有多个会话时会报错，请显式传）。';
 const SELF_SESSION_ID_DESC =
   '你的会话 id（可选；支持平台会话主键 s_ 前缀或引擎会话 id ses_ 前缀）。' +
-  '传它可让平台精确反查你的成员身份（多会话 worker 上也不会认错人）；' +
+  'opencode 引擎会自动携带本轮会话，平台会把它填成正确值；dsh 引擎下传它可让平台精确反查你的成员身份' +
+  '（多会话 worker 上也不会认错人）；' +
   '若该会话尚未绑定成员，同时传 selfInstanceId（平台成员 id，mbr_ 前缀）即可完成绑定。' +
   '与 selfInstanceId 同传时两者必须指向同一成员。';
 

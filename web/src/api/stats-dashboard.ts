@@ -106,6 +106,38 @@ export interface StatsMemberRow {
   messages: number;
 }
 
+/** 任务分配画像：单席位一行（窗口内）。 */
+export interface StatsMemberWorkloadRow {
+  teamMemberId: string;
+  memberName: string;
+  agentName: string;
+  roleName: string | null;
+  /** 收到的派发次数（分配量）。 */
+  dispatches: number;
+  acked: number;
+  expired: number;
+  pending: number;
+  issuesAssigned: number;
+}
+
+/** 分配均衡度（只对非主 Agent 席位计算）。 */
+export interface StatsWorkloadBalance {
+  memberCount: number;
+  totalDispatches: number;
+  maxDispatches: number;
+  minDispatches: number;
+  maxMinRatio: number | null;
+  stdDev: number;
+}
+
+/** `GET /stats/teams/:teamId` 的 workload 段。 */
+export interface StatsWorkloadResponse {
+  axis: "main-agent" | "all-receivers";
+  mainAgentMemberId: string | null;
+  members: StatsMemberWorkloadRow[];
+  balance: StatsWorkloadBalance;
+}
+
 /** GET /stats/overview 响应。 */
 export interface StatsOverviewResponse {
   window: StatsWindow;
@@ -134,6 +166,7 @@ export interface StatsTeamDetailResponse {
   reworkCount: number;
   artifactMix: StatsArtifactTypeSlice[];
   members: StatsMemberRow[];
+  workload: StatsWorkloadResponse;
   statusMix: Record<string, number>;
 }
 
