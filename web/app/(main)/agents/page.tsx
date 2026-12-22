@@ -373,6 +373,19 @@ const TYPE_LABEL: Record<string, string> = {
   clone: "克隆",
 };
 
+/** 列表/头部提示词摘要：剥离 Markdown 标记并截断，避免卡片里直接铺原始 `## 权限` 文本。 */
+function promptPreview(raw?: string | null): string {
+  if (!raw) return "暂无提示词";
+  const plain = raw
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/^#{1,6}\s*/gm, "")
+    .replace(/[*_`>#]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!plain) return "暂无提示词";
+  return plain.length > 42 ? `${plain.slice(0, 42)}…` : plain;
+}
+
 /**
  * 新建 Agent 的岗位选择项（弹窗下拉）。**提交 `agentRoleId`，绝不提交 `role` 字符串**
  * （agent-role-decommission todo 4：`Agent.role` 写路径已移除，且全局
@@ -477,7 +490,7 @@ function AgentListItem({
             textOverflow: "ellipsis",
           }}
         >
-          {agent.prompt || "暂无角色描述"}
+          {promptPreview(agent.prompt)}
         </div>
         <div
           style={{
@@ -1658,7 +1671,7 @@ function ConfigPanel({
                 whiteSpace: "nowrap",
               }}
             >
-              {agent.prompt || "暂无角色描述"}
+              {promptPreview(agent.prompt)}
             </div>
           </div>
         </div>
@@ -1823,7 +1836,7 @@ function ConfigPanel({
           spellCheck={false}
           value={promptDraft}
           onChange={(e) => setPromptDraft(e.target.value)}
-          placeholder="描述该 Agent 的角色定位与产出要求…"
+          placeholder="描述该 Agent 的职责定位与产出要求…"
           style={{
             width: "100%",
             boxSizing: "border-box",
@@ -2342,7 +2355,7 @@ function CreateAgentModal({
               id="agent-name"
               data-testid="agent-name-input"
               type="text"
-              placeholder="请输入自定义角色名（如 发布管家）"
+              placeholder="请输入 Agent 名称（如 发布管家）"
               autoFocus
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -2437,12 +2450,12 @@ function CreateAgentModal({
                 color: neutral[600],
               }}
             >
-              角色提示词
+              提示词
             </label>
             <textarea
               id="agent-prompt"
               data-testid="agent-prompt-input"
-              placeholder="描述该 Agent 的角色定位与产出要求（可选，创建后可在配置面板编辑）"
+              placeholder="描述该 Agent 的职责定位与产出要求（可选，创建后可在配置面板编辑）"
               rows={3}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
@@ -3107,7 +3120,7 @@ export default function AgentConfigPage() {
       <SegmentedTabs
         items={[
           { key: "agent", label: "Agent" },
-          { key: "role", label: "角色" },
+          { key: "role", label: "岗位" },
         ]}
         active={tab}
         onChange={(k) => {

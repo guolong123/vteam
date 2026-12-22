@@ -471,7 +471,7 @@ test("管理员：岗位/集成渠道也显示所属空间", async ({ page }) =>
 
   // Agent 页「角色」Tab：内置岗位显示平台共享徽章
   await page.goto("/agents");
-  await page.getByRole("button", { name: "角色", exact: true }).click();
+  await page.getByRole("button", { name: "岗位", exact: true }).click();
   await expect(page.getByTestId("space-badge").first()).toBeVisible();
   await shot(page, "管理员-岗位列表显示所属空间");
 

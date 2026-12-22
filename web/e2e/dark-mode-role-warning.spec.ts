@@ -52,7 +52,7 @@ async function setTheme(page: Page, theme: "light" | "dark") {
 async function openRolesTab(page: Page) {
   await page.goto("/agents");
   await expect(page.getByTestId("agent-config-root")).toBeVisible({ timeout: 20_000 });
-  await page.getByTestId("manage-tab").filter({ hasText: "角色" }).click();
+  await page.getByTestId("manage-tab").filter({ hasText: "岗位" }).click();
   await expect(page.getByTestId("agent-role-root")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId("role-item").first()).toBeVisible({ timeout: 15_000 });
 }

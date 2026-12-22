@@ -30,9 +30,37 @@ const TABLE_CSS = `
 .table-row { transition: background-color .15s ease; }
 .table-row:hover { background-color: var(--color-neutral-50); }
 .table-head { position: sticky; top: 0; z-index: 1; }
+/* 移动端降级：表格转为竖向卡片，操作按钮不再被裁切 */
+@media (max-width: 767px) {
+  .teams-head { display: none !important; }
+  .teams-row { display: flex !important; flex-direction: column; align-items: stretch !important; gap: 6px !important; padding: 12px !important; }
+  .teams-row > span { text-align: left !important; }
+  .teams-row-actions { justify-content: flex-start !important; flex-wrap: wrap; padding-top: 4px; }
+  .teams-cell-members::before { content: "成员："; color: var(--color-neutral-500); }
+  .teams-cell-main::before { content: "主 Agent："; color: var(--color-neutral-500); }
+  .teams-cell-active::before { content: "活跃任务："; color: var(--color-neutral-500); }
+  .teams-cell-reuse::before { content: "会话复用："; color: var(--color-neutral-500); }
+  .teams-cell-updated::before { content: "更新："; color: var(--color-neutral-500); }
+}
 `;
 
+const baseFont = { fontFamily: fontFamily.body } as const;
 const PAGE_SIZE = 12;
+
+/** 从粘贴的邀请链接 / 纯 token 中解析 token（支持 ?token= 与裸 token）。 */
+function parseInviteToken(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const match = trimmed.match(/[?&]token=([^&#\s]+)/);
+  if (match) {
+    try {
+      return decodeURIComponent(match[1]);
+    } catch {
+      return match[1];
+    }
+  }
+  return trimmed;
+}
 // 团队列收窄到 minmax(200px,1.5fr)、数值列对齐用等宽数字（视觉优化清单 AES-09）
 const GRID = "minmax(200px,1.5fr) 80px 150px 90px 90px 120px 190px";
 
@@ -49,6 +77,32 @@ export default function TeamsPage() {
   const [forceTarget, setForceTarget] = useState<TeamDto | null>(null);
   /** 删除失败等操作错误（此前静默关闭弹窗无任何反馈）。 */
   const [actionError, setActionError] = useState<string | null>(null);
+  /** 加入团队弹窗（粘贴邀请链接 / token）。 */
+  const [joinOpen, setJoinOpen] = useState(false);
+  const [joinInput, setJoinInput] = useState("");
+  const [joinError, setJoinError] = useState<string | null>(null);
+  const [joining, setJoining] = useState(false);
+
+  const handleJoinTeam = async () => {
+    const token = parseInviteToken(joinInput);
+    if (!token) {
+      setJoinError("请粘贴邀请链接或邀请码");
+      return;
+    }
+    setJoining(true);
+    setJoinError(null);
+    try {
+      const res = await teamsApi.joinByInvite(token);
+      queryClient.invalidateQueries({ queryKey: ["teams"] });
+      setJoinOpen(false);
+      setJoinInput("");
+      router.push(`/teams/${res.teamId}`);
+    } catch (err) {
+      setJoinError(isApiError(err) ? err.message : "加入团队失败，请稍后重试");
+    } finally {
+      setJoining(false);
+    }
+  };
 
   // 搜索防抖 300ms：避免每敲一个字符就发一次列表请求
   useEffect(() => {
@@ -98,12 +152,25 @@ export default function TeamsPage() {
   return (
     <PageWindow testId="teams-list-root" maxWidth={layout.wide} gap={space.md} fill style={{ position: "relative" }}>
       <style>{TABLE_CSS}</style>
-      <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
+      <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
         <div style={{ display: "flex", gap: 4, padding: 3, borderRadius: radius.md, backgroundColor: neutral[100], border: `1px solid ${neutral[200]}` }}>
-          <button type="button" data-testid="unified-tab-teams" style={{ padding: "5px 16px", border: "none", borderRadius: radius.sm, backgroundColor: "var(--color-surface)", color: "var(--color-accent-text)", fontSize: fontSize.sm, fontWeight: 700, cursor: "pointer", fontFamily: fontFamily.body, boxShadow: shadow.sm }}>团队</button>
-          <button type="button" data-testid="unified-tab-members" onClick={() => router.push("/members")} style={{ padding: "5px 16px", border: "none", borderRadius: radius.sm, backgroundColor: "transparent", color: neutral[500], fontSize: fontSize.sm, fontWeight: 600, cursor: "pointer", fontFamily: fontFamily.body }}>成员</button>
+          <button type="button" data-testid="unified-tab-teams" style={{ padding: "5px 16px", border: "none", borderRadius: radius.sm, backgroundColor: "var(--color-surface)", color: "var(--color-accent-text)", fontSize: fontSize.sm, fontWeight: 700, cursor: "pointer", fontFamily: fontFamily.body, boxShadow: shadow.sm, whiteSpace: "nowrap" }}>团队</button>
+          <button type="button" data-testid="unified-tab-members" onClick={() => router.push("/members")} style={{ padding: "5px 16px", border: "none", borderRadius: radius.sm, backgroundColor: "transparent", color: neutral[500], fontSize: fontSize.sm, fontWeight: 600, cursor: "pointer", fontFamily: fontFamily.body, whiteSpace: "nowrap" }}>成员</button>
         </div>
         <span style={{ flex: 1 }} />
+        <PrimaryButton
+          variant="outline"
+          testid="join-team-button"
+          disabled={!!readOnlyView}
+          title={readOnlyView ? `只读视图（${readOnlyView.name}）下不可加入团队` : "粘贴邀请链接加入团队"}
+          onClick={() => {
+            setJoinError(null);
+            setJoinInput("");
+            setJoinOpen(true);
+          }}
+        >
+          加入团队
+        </PrimaryButton>
         <PrimaryButton
           testid="create-team-button"
           disabled={!!readOnlyView}
@@ -132,13 +199,13 @@ export default function TeamsPage() {
 
       <div style={{ display: "flex", gap: space.sm, alignItems: "center" }}>
         <input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder="搜索团队名" style={{ width: 280, padding: `${space.sm}px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", fontSize: fontSize.sm, color: neutral[800], fontFamily: fontFamily.body, outline: "none" }} />
-        <span style={{ marginLeft: "auto", fontSize: fontSize.xs, color: neutral[500] }}>搜索按团队名过滤</span>
+
       </div>
 
       {/* 列表卡：flex:1 撑满可用高度 + 表体独立滚动（视觉优化清单 AES-03）
           此前卡片按内容高度渲染 → 只有 3~5 行时下方空出 340px 页面底色，像没加载完。 */}
       <div style={{ flexShrink: 0, maxHeight: "100%", minHeight: 0, display: "flex", flexDirection: "column", border: `1px solid ${neutral[200]}`, borderRadius: radius.lg, overflow: "hidden", backgroundColor: "var(--color-surface)" }}>
-        <div className="table-head" style={{ flexShrink: 0, display: "grid", gridTemplateColumns: GRID, gap: space.sm, padding: `${space.sm}px ${space.md}px`, backgroundColor: neutral[50], borderBottom: `1px solid ${neutral[200]}`, fontSize: fontSize.xs, color: neutral[500], fontWeight: 600 }}>
+        <div className="table-head teams-head" style={{ flexShrink: 0, display: "grid", gridTemplateColumns: GRID, gap: space.sm, padding: `${space.sm}px ${space.md}px`, backgroundColor: neutral[50], borderBottom: `1px solid ${neutral[200]}`, fontSize: fontSize.xs, color: neutral[500], fontWeight: 600 }}>
           <span>团队</span><span style={{ textAlign: "right" }}>成员</span><span>主 Agent</span><span style={{ textAlign: "right" }}>活跃任务</span><span style={{ textAlign: "center" }}>会话复用</span><span>更新时间</span><span style={{ textAlign: "right" }}>操作</span>
         </div>
         {teamsQuery.isPending ? (
@@ -194,9 +261,22 @@ export default function TeamsPage() {
               icon={<Icon name="teams" size={24} strokeWidth={1.5} />}
               action={
                 readOnlyView ? undefined : (
-                  <PrimaryButton onClick={() => router.push("/teams/new")}>
-                    ＋ 新建团队
-                  </PrimaryButton>
+                  <div style={{ display: "flex", gap: space.sm, flexWrap: "wrap", justifyContent: "center" }}>
+                    <PrimaryButton onClick={() => router.push("/teams/new")}>
+                      ＋ 新建团队
+                    </PrimaryButton>
+                    <PrimaryButton
+                      variant="outline"
+                      testid="empty-join-team-button"
+                      onClick={() => {
+                        setJoinError(null);
+                        setJoinInput("");
+                        setJoinOpen(true);
+                      }}
+                    >
+                      使用邀请链接加入
+                    </PrimaryButton>
+                  </div>
                 )
               }
             />
@@ -206,7 +286,7 @@ export default function TeamsPage() {
           {items.map((team) => {
             const mainSeat = team.members.find((m) => m.id === team.mainAgentMemberId);
             return (
-              <div key={team.id} data-testid="team-row" data-team-id={team.id} onClick={() => router.push(`/teams/${team.id}`)} className="table-row" style={{ display: "grid", gridTemplateColumns: GRID, gap: space.sm, padding: `${space.sm + 2}px ${space.md}px`, alignItems: "center", borderBottom: `1px solid ${neutral[100]}`, cursor: "pointer", minHeight: 56 }}>
+              <div key={team.id} data-testid="team-row" data-team-id={team.id} onClick={() => router.push(`/teams/${team.id}`)} className="table-row teams-row" style={{ display: "grid", gridTemplateColumns: GRID, gap: space.sm, padding: `${space.sm + 2}px ${space.md}px`, alignItems: "center", borderBottom: `1px solid ${neutral[100]}`, cursor: "pointer", minHeight: 56 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: space.sm, minWidth: 0 }}>
                   <AgentAvatar role="product" size="md" shape="square" dot={false} initials={team.name.slice(0, 1)} style={{ backgroundImage: "linear-gradient(135deg, var(--color-brand-fill-hover), var(--color-brand-fill))", color: "#FFF", border: "none" }} />
                   <div style={{ minWidth: 0 }}>
@@ -214,12 +294,12 @@ export default function TeamsPage() {
                     <div style={{ fontSize: fontSize.xs, color: neutral[500], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{team.description || "暂无描述"}</div>
                   </div>
                 </div>
-                <span style={{ textAlign: "right", fontSize: fontSize.sm, color: neutral[700], fontVariantNumeric: "tabular-nums" }}>{team.members.length}</span>
-                <span style={{ fontSize: fontSize.xs, color: neutral[700], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{mainSeat?.member?.name ?? mainSeat?.alias ?? "—"}</span>
-                <span style={{ textAlign: "right", fontSize: fontSize.sm, color: team.activeTaskCount ? "var(--color-accent-text)" : neutral[500], fontVariantNumeric: "tabular-nums" }}>{team.activeTaskCount ?? 0}</span>
-                <span style={{ textAlign: "center", fontSize: fontSize.xs, color: team.reuseSession ? "var(--color-success-text)" : neutral[500] }}>{team.reuseSession ? "开启" : "关闭"}</span>
-                <span style={{ fontSize: 12, color: neutral[500] }}>{new Date(team.updatedAt).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
-                <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", alignItems: "center" }}>
+                <span className="teams-cell-members" style={{ textAlign: "right", fontSize: fontSize.sm, color: neutral[700], fontVariantNumeric: "tabular-nums" }}>{team.members.length}</span>
+                <span className="teams-cell-main" style={{ fontSize: fontSize.xs, color: neutral[700], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{mainSeat?.member?.name ?? mainSeat?.alias ?? "—"}</span>
+                <span className="teams-cell-active" style={{ textAlign: "right", fontSize: fontSize.sm, color: team.activeTaskCount ? "var(--color-accent-text)" : neutral[500], fontVariantNumeric: "tabular-nums" }}>{team.activeTaskCount ?? 0}</span>
+                <span className="teams-cell-reuse" style={{ textAlign: "center", fontSize: fontSize.xs, color: team.reuseSession ? "var(--color-success-text)" : neutral[500] }}>{team.reuseSession ? "开启" : "关闭"}</span>
+                <span className="teams-cell-updated" style={{ fontSize: 12, color: neutral[500] }}>{new Date(team.updatedAt).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
+                <div className="teams-row-actions" style={{ display: "flex", gap: 8, justifyContent: "flex-end", alignItems: "center" }}>
                   <RowAction
                     tone="accent"
                     onClick={(e) => { e.stopPropagation(); router.push(`/chat?c=${encodeURIComponent(`group:${team.id}`)}`); }}
@@ -318,6 +398,93 @@ export default function TeamsPage() {
         }}
         onClose={() => setForceTarget(null)}
       />
+
+      {/* 加入团队：粘贴邀请链接 / token */}
+      {joinOpen && (
+        <div
+          data-testid="join-team-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label="加入团队"
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && !joining) setJoinOpen(false);
+          }}
+          style={{
+            position: "absolute",
+            inset: 0,
+            zIndex: 60,
+            display: "flex",
+            alignItems: "flex-start",
+            justifyContent: "center",
+            paddingTop: "10%",
+            ...baseFont,
+          }}
+        >
+          <div
+            aria-hidden
+            data-testid="join-team-mask"
+            onClick={() => {
+              if (!joining) setJoinOpen(false);
+            }}
+            style={{ position: "absolute", inset: 0, backgroundColor: "rgba(15,23,42,.32)" }}
+          />
+          <div
+            style={{
+              position: "relative",
+              width: 460,
+              maxWidth: "calc(100% - 48px)",
+              display: "flex",
+              flexDirection: "column",
+              gap: space.md,
+              padding: space.xl,
+              borderRadius: radius.lg,
+              backgroundColor: "var(--color-surface)",
+              border: `1px solid ${neutral[200]}`,
+              boxShadow: shadow.lg,
+            }}
+          >
+            <div>
+              <div style={{ fontSize: fontSize.xl, fontWeight: 600, color: neutral[900] }}>加入团队</div>
+              <div style={{ marginTop: space.xs, fontSize: fontSize.sm, color: neutral[500], lineHeight: 1.6 }}>
+                粘贴团队管理员分享的邀请链接或邀请码，加入后即可查看团队会话、任务与文档。
+              </div>
+            </div>
+            <input
+              autoFocus
+              data-testid="join-team-input"
+              aria-label="邀请链接或邀请码"
+              value={joinInput}
+              onChange={(e) => setJoinInput(e.target.value)}
+              placeholder="粘贴邀请链接（https://…/teams/join?token=…）或邀请码"
+              style={{
+                width: "100%",
+                boxSizing: "border-box",
+                padding: `${space.md}px ${space.lg}px`,
+                borderRadius: radius.md,
+                border: `1px solid ${joinError ? "var(--color-danger-text)" : neutral[200]}`,
+                backgroundColor: "var(--color-surface)",
+                color: neutral[800],
+                fontSize: fontSize.sm,
+                fontFamily: fontFamily.body,
+              }}
+            />
+            {joinError && (
+              <div data-testid="join-team-error" role="alert" style={{ fontSize: fontSize.sm, color: "var(--color-danger-text)" }}>
+                {joinError}
+              </div>
+            )}
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: space.sm }}>
+              <PrimaryButton variant="outline" disabled={joining} onClick={() => setJoinOpen(false)}>
+                取消
+              </PrimaryButton>
+              <PrimaryButton testid="join-team-confirm" disabled={joining} onClick={() => void handleJoinTeam()}>
+                {joining ? "加入中…" : "加入团队"}
+              </PrimaryButton>
+            </div>
+          </div>
+        </div>
+      )}
     </PageWindow>
   );
 }

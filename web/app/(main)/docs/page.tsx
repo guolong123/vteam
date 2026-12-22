@@ -37,6 +37,7 @@
  */
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
@@ -1222,6 +1223,26 @@ export default function DocsUnifiedPage() {
               title="暂无团队"
               description="你还没有加入任何团队，先创建或加入团队后再查看文档"
               icon={<Icon name="file-text" size={24} strokeWidth={1.5} />}
+              action={
+                <Link
+                  href="/teams"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    padding: `6px ${space.lg}px`,
+                    borderRadius: radius.md,
+                    backgroundColor: "var(--color-primary)",
+                    color: "#FFF",
+                    fontSize: fontSize.sm,
+                    fontWeight: 600,
+                    textDecoration: "none",
+                    fontFamily: fontFamily.body,
+                  }}
+                >
+                  创建或加入团队
+                </Link>
+              }
             />
           ) : (
             <div
@@ -1593,6 +1614,28 @@ export default function DocsUnifiedPage() {
                   title="暂无任务"
                   description="该团队下还没有任务，创建任务后即可产出文档"
                   icon={<Icon name="file-text" size={24} strokeWidth={1.5} />}
+                  action={
+                    teamId ? (
+                      <Link
+                        href={`/tasks/new?teamId=${encodeURIComponent(teamId)}`}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 6,
+                          padding: `6px ${space.lg}px`,
+                          borderRadius: radius.md,
+                          backgroundColor: "var(--color-primary)",
+                          color: "#FFF",
+                          fontSize: fontSize.sm,
+                          fontWeight: 600,
+                          textDecoration: "none",
+                          fontFamily: fontFamily.body,
+                        }}
+                      >
+                        去创建任务
+                      </Link>
+                    ) : undefined
+                  }
                 />
               ) : items.length === 0 ? (
                 <EmptyState

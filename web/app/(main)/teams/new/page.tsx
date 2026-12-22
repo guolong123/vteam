@@ -303,12 +303,16 @@ export default function TeamNewPage() {
 
   return (
     <div data-testid="team-create-root" style={{ flex: 1, display: "flex", flexDirection: "column", backgroundColor: neutral[100], ...baseFont }}>
-      <div style={{ flex: 1, overflow: "auto", padding: `${space.xl}px ${space.xl}px ${space.xl}px 0`, display: "flex", gap: space.xl, alignItems: "flex-start" }}>
+      <style>{`@media (max-width: 767px) {
+        .team-create-layout { flex-direction: column !important; gap: 12px !important; padding: 12px !important; }
+        .team-create-aside { width: 100% !important; }
+      }`}</style>
+      <div className="team-create-layout" style={{ flex: 1, overflow: "auto", padding: `${space.xl}px ${space.xl}px ${space.xl}px 0`, display: "flex", gap: space.xl, alignItems: "flex-start" }}>
         {/* 左栏表单 */}
         <section style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: space.lg, padding: space.xl, borderRadius: radius.lg, backgroundColor: "var(--color-surface)", border: `1px solid ${neutral[200]}`, boxShadow: shadow.sm }}>
           <div>
             <div style={{ fontSize: fontSize.lg, fontWeight: 600, color: neutral[900] }}>创建团队</div>
-            <div style={{ fontSize: fontSize.sm, color: neutral[500], marginTop: space.xs }}>团队全局复用，成员实例支持 alias/workDir 独立配置</div>
+            <div style={{ fontSize: fontSize.sm, color: neutral[500], marginTop: space.xs }}>团队全局复用，成员实例支持独立别名与工作目录</div>
           </div>
           <div style={{ display: "flex", flexDirection: "column" }}>
             <label htmlFor="team-name" style={labelStyle}>团队名称 <span style={{ color: "var(--color-danger-text)" }}>*</span></label>
@@ -324,18 +328,18 @@ export default function TeamNewPage() {
               <span style={{ position: "absolute", top: 2, left: reuseSession ? 20 : 2, width: 18, height: 18, borderRadius: "50%", backgroundColor: "var(--color-surface)", transition: "left .2s", boxShadow: shadow.sm }} />
             </span>
             <div style={{ display: "flex", flexDirection: "column" }}>
-              <span style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[800] }}>复用会话（reuseSession）</span>
+              <span style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[800] }}>复用会话</span>
               <span style={{ fontSize: fontSize.sm, color: neutral[500] }}>开启后跨任务复用会话历史，关闭则每任务开新会话</span>
             </div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: space.sm, padding: `${space.md}px ${space.lg}px`, borderRadius: radius.md, backgroundColor: neutral[50], border: `1px solid ${neutral[200]}`, fontSize: fontSize.sm, color: neutral[500], lineHeight: 1.6 }}>
             <span aria-hidden style={{ color: "var(--color-accent-text)", fontWeight: 700 }}>i</span>
-            团队成员支持多实例（同一 Agent 可添加多个实例，alias/workDir 独立）。
+            团队成员支持多实例（同一岗位可添加多个实例，别名与工作目录可独立配置）。
           </div>
         </section>
 
         {/* 右栏成员选择 */}
-        <section style={{ width: 340, flexShrink: 0, display: "flex", flexDirection: "column", gap: space.lg }}>
+        <section className="team-create-aside" style={{ width: 340, flexShrink: 0, display: "flex", flexDirection: "column", gap: space.lg }}>
           <div style={{ padding: space.xl, borderRadius: radius.lg, backgroundColor: "var(--color-surface)", border: `1px solid ${neutral[200]}`, boxShadow: shadow.sm, display: "flex", flexDirection: "column", gap: space.md }}>
             <div style={{ display: "flex", gap: space.xs, padding: 3, borderRadius: radius.md, backgroundColor: neutral[100], border: `1px solid ${neutral[200]}` }}>
               {(["members", "roles"] as const).map((m) => (
@@ -343,7 +347,7 @@ export default function TeamNewPage() {
               ))}
             </div>
             <div style={{ fontSize: fontSize.lg, fontWeight: 600, color: neutral[900] }}>{mode === "members" ? "选择团队成员" : "按岗位新建成员"}</div>
-            <div style={{ fontSize: fontSize.sm, color: neutral[500], lineHeight: 1.6 }}>{mode === "members" ? "从成员库勾选已有成员；成员可同时存在于多个群聊。" : "同一角色可多实例（如 开发者-1 / 开发者-2），alias/workDir 可行内编辑。"}</div>
+            <div style={{ fontSize: fontSize.sm, color: neutral[500], lineHeight: 1.6 }}>{mode === "members" ? "从成员库勾选已有成员；成员可同时存在于多个群聊。" : "同一岗位可多实例（如 开发者-1 / 开发者-2），别名与工作目录可行内编辑。"}</div>
             {mode === "members" ? (
               <>
                 {membersQuery.isPending ? (

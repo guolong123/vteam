@@ -220,6 +220,44 @@ const dockCss = navAnimStyle + `
   flex-direction: column;
   gap: ${space.xs + 2}px;
 }
+/* 移动端降级：左侧 Dock 变为底部横向可滚动导航条，图标保留标题与高亮 */
+@media (max-width: 767px) {
+  .navdock-dock {
+    left: 6px;
+    right: 6px;
+    bottom: 6px;
+    top: auto;
+    transform: none;
+    width: auto;
+    height: 52px;
+    min-height: 0;
+    max-height: none;
+    flex-direction: row;
+    border-radius: ${radius.lg}px;
+  }
+  .navdock-dock:hover,
+  .navdock-dock:focus-within,
+  .navdock-dock[data-pinned="true"] {
+    width: auto;
+    min-height: 0;
+  }
+  .navdock-icons {
+    flex-direction: row;
+    width: 100%;
+    height: 100%;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+  .navdock-icons::-webkit-scrollbar { display: none; }
+  .navdock-icon { flex-shrink: 0; width: 40px; height: 40px; }
+  .navdock-icon[data-active="true"]::before { display: none; }
+  .navdock-group-divider { width: 1px; height: 20px; margin: 0 2px; }
+  .navdock-toggle, .navdock-panel { display: none; }
+}
 .dark .navdock-dock {
   background: rgba(30,41,59,.72);
   border: 1px solid rgba(255,255,255,.08);

@@ -211,6 +211,21 @@ export interface AddUserMemberPayload {
   role?: string;
 }
 
+export interface TeamInviteLinkDto {
+  teamId: string;
+  teamName: string;
+  token: string;
+  /** 站内相对路径：/teams/join?token=… */
+  url: string;
+  expiresAt: string;
+}
+
+export interface JoinTeamResultDto {
+  teamId: string;
+  teamName: string;
+  alreadyMember: boolean;
+}
+
 export const teamsApi = {
   list(params: { page?: number; pageSize?: number; name?: string }): Promise<TeamsPage> {
     return api.get<TeamsPage>("/teams", { query: params as Record<string, string | number | undefined> });
@@ -255,6 +270,14 @@ export const teamsApi = {
   },
   removeUserMember(teamId: string, userId: string): Promise<TeamDto> {
     return api.delete<TeamDto>(`/teams/${teamId}/users/${userId}`);
+  },
+  /** 生成团队邀请链接（7 天有效；需 teams.edit 权限）。 */
+  createInviteLink(teamId: string): Promise<TeamInviteLinkDto> {
+    return api.post<TeamInviteLinkDto>(`/teams/${teamId}/invite-link`, {});
+  },
+  /** 通过邀请 token 加入团队（幂等：已是成员返回 alreadyMember=true）。 */
+  joinByInvite(token: string): Promise<JoinTeamResultDto> {
+    return api.post<JoinTeamResultDto>("/teams/join", { token });
   },
   resetSessions(teamId: string): Promise<{ reset: number; teamId: string }> {
     return api.post<{ reset: number; teamId: string }>(`/teams/${teamId}/reset-sessions`);

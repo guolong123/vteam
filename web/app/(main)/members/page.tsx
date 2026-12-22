@@ -131,6 +131,12 @@ export default function MembersPage() {
   const [page, setPage] = useState(1);
   const pageSize = 20;
 
+  // 支持 ?keyword= 直接带入搜索（Cmd+K 实体搜索跳转）
+  useEffect(() => {
+    const kw = new URLSearchParams(window.location.search).get("keyword");
+    if (kw) setKeyword(kw);
+  }, []);
+
   // 搜索防抖 300ms：避免每敲一个字符就发一次列表请求
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -619,7 +625,17 @@ export default function MembersPage() {
               action={<PrimaryButton variant="outline" onClick={resetFilters}>清除筛选</PrimaryButton>}
             />
           ) : (
-            <EmptyState title="还没有成员" description="先新建成员，再在创建群聊时从成员库中选择" />
+            <EmptyState
+              title="还没有成员"
+              description="先新建成员，再在创建群聊时从成员库中选择"
+              action={
+                canCreate ? (
+                  <PrimaryButton testid="empty-create-member-button" onClick={openCreate}>
+                    ＋ 新建成员
+                  </PrimaryButton>
+                ) : undefined
+              }
+            />
           )
         ) : (
           items.map((member) => {
@@ -776,7 +792,7 @@ export default function MembersPage() {
               </div>
 
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>角色 / 岗位</span>
+                <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[800] }}>岗位</span>
                 <span style={{ fontSize: fontSize.xs, color: neutral[500], marginTop: -4 }}>决定头像色与默认 Agent 策略</span>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                   {roleOptions.filter((role) => role.type === "builtin").map((role) => {

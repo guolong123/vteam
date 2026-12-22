@@ -536,3 +536,9 @@ a {
 @media (prefers-reduced-motion: reduce) {
   .vteam-skeleton { animation: none !important; }
 }
+
+/* 任务中心汇总指标：窄屏 2×2 排列，避免四列挤压折行 */
+@media (max-width: 767px) {
+  .task-center-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .panel-expand-rail-hint { display: none !important; }
+}

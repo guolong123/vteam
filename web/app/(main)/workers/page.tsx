@@ -1229,8 +1229,28 @@ export default function WorkersPage() {
       ) : items.length === 0 ? (
         <EmptyState
           title="暂无 Worker 节点"
-          description="点击右上角「安装 Worker」获取一键部署命令，节点注册即自动入池"
+          description="点击上方「安装 Worker」获取一键部署命令，节点注册即自动入池"
           icon={<span aria-hidden>⚙</span>}
+          action={
+            <Link
+              href="/workers/install"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                padding: `6px ${space.lg}px`,
+                borderRadius: radius.md,
+                backgroundColor: "var(--color-primary)",
+                color: "#FFF",
+                fontSize: fontSize.sm,
+                fontWeight: 600,
+                textDecoration: "none",
+                fontFamily: fontFamily.body,
+              }}
+            >
+              安装 Worker
+            </Link>
+          }
         />
       ) : (
         <div
