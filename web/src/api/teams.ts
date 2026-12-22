@@ -164,7 +164,8 @@ export interface CreateTeamPayload {
     alias?: string;
     workDir?: string;
   }>;
-  mainAgentMemberId?: string;
+  /** 主 Agent 成员 id（创建时必填，指向 members 中某个 TeamMember；索引/agentId/memberId/tmm_ 均可） */
+  mainAgentMemberId: string;
 }
 
 export interface UpdateTeamPayload {

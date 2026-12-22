@@ -392,6 +392,7 @@ test.describe.serial("真实页面 CRUD", () => {
     await page.getByTestId("team-name-input").fill(name);
     await page.getByTestId("team-member-mode-roles").click();
     await page.locator('[data-testid="role-card"]').first().locator('[data-testid="role-toggle"]').click();
+    await page.getByTestId("selected-member").first().click();
     await page.getByTestId("create-team-submit").click();
     await page.waitForURL(/\/teams\/tm_/, { timeout: 30_000 });
     await page.waitForLoadState("networkidle");

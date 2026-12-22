@@ -43,7 +43,7 @@ test.describe("team-user-members 团队用户成员管理", () => {
     expect(roleId).toBeTruthy();
     const created = await request.post("/api/v1/teams", {
       headers,
-      data: { name: `e2e-UserMembers-${Date.now()}`, members: [{ agentId, roleId }] },
+      data: { name: `e2e-UserMembers-${Date.now()}`, members: [{ agentId, roleId }], mainAgentMemberId: "0" },
     });
     expect(created.ok()).toBeTruthy();
     const teamId = ((await created.json()) as { id: string }).id;

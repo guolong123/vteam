@@ -218,6 +218,7 @@ test.describe("task-15 · 团队创建页岗位列表（/agent-roles 单一来�
       await card.getByTestId("role-toggle").click();
       await expect(card.getByTestId("instance-row")).toHaveCount(1);
       await expect(page.getByTestId("selected-member")).toHaveCount(1);
+      await page.getByTestId("selected-member").first().click();
 
       const teamName = `qa-t15-team-${RUN_TAG}`;
       await page.getByTestId("team-name-input").fill(teamName);
@@ -267,6 +268,7 @@ test.describe("task-15 · 团队创建页岗位列表（/agent-roles 单一来�
       const card = roleCard(page, external!);
       await expect(card).toBeVisible({ timeout: 20_000 });
       await card.getByTestId("role-toggle").click();
+      await page.getByTestId("selected-member").first().click();
 
       // 移除「外部岗位必须另选内部执行 Agent」的要求后：卡片内无任何执行 Agent 下拉。
       await expect(card.locator("select")).toHaveCount(0);

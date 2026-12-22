@@ -76,6 +76,7 @@ async function createFixture(request: APIRequestContext): Promise<void> {
         agentId: member.agentId,
         roleId: member.roleId,
       })),
+      mainAgentMemberId: "0",
     },
   });
   expect(teamResponse.status()).toBe(201);

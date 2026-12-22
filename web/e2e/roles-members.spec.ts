@@ -232,7 +232,7 @@ test.describe("Todo 7 · 角色 Tab 与成员⇄角色", () => {
     // 建团队（初始 1 名 developer）+ pending 任务（使会话页成员可编辑）
     const teamRes = await request.post(`${SERVER_URL}/api/v1/teams`, {
       headers: authHeaders(token),
-      data: { name: `qa-t7-team-${RUN_TAG}`, members: [{ roleId: "ar_developer" }] },
+      data: { name: `qa-t7-team-${RUN_TAG}`, members: [{ roleId: "ar_developer" }], mainAgentMemberId: "0" },
     });
     expect(teamRes.status()).toBe(201);
     const team = (await teamRes.json()) as TeamDto;

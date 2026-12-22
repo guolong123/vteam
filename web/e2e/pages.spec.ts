@@ -70,6 +70,7 @@ async function createPagesFixture(request: APIRequestContext): Promise<void> {
       // 原样复制会被后端判重复成员 → 400；若去重时保留了 roleId=null 的那个，
       // 则触发 MEMBER_ROLE_REQUIRED（成员必须绑定岗位）→ 也是 400。
       members: dedupeMembersByAgent(members),
+      mainAgentMemberId: "0",
     },
   });
   expect(teamResponse.status()).toBe(201);
@@ -307,7 +308,7 @@ test.describe("18 页 testid 断言（seed-admin 登录态）", () => {
     expect(agentId).toBeTruthy();
     const created = await request.post("/api/v1/teams", {
       headers,
-      data: { name: `e2e-ZeroTask-${Date.now()}`, members: [{ agentId, ...(roleId ? { roleId } : {}) }] },
+      data: { name: `e2e-ZeroTask-${Date.now()}`, members: [{ agentId, ...(roleId ? { roleId } : {}) }], mainAgentMemberId: "0" },
     });
     expect(created.ok()).toBeTruthy();
     const teamId = ((await created.json()) as { id: string }).id;
@@ -882,6 +883,7 @@ async function createHistoryFixture(request: APIRequestContext): Promise<void> {
       name: `e2e-History-${Date.now()}-${Math.random().toString(16).slice(2)}`,
       // 同 createPagesFixture：按 agentId 去重并优先保留有 roleId 的席位
       members: dedupeMembersByAgent(members),
+      mainAgentMemberId: "0",
     },
   });
   expect(teamResponse.status()).toBe(201);
