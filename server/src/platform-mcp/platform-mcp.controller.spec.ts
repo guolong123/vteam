@@ -34,6 +34,8 @@ describe('PlatformMcpController (HTTP)', () => {
   let prisma: {
     worker: { findUnique: jest.Mock };
     workspace: { findFirst: jest.Mock };
+    session: { findFirst: jest.Mock };
+    teamMember: { findFirst: jest.Mock };
   };
   let service: {
     resolveToolCallerId: jest.Mock;
@@ -89,6 +91,8 @@ describe('PlatformMcpController (HTTP)', () => {
         findUnique: jest.fn().mockResolvedValue({ workspaceId: 'ws_default' }),
       },
       workspace: { findFirst: jest.fn().mockResolvedValue(null) },
+      session: { findFirst: jest.fn().mockResolvedValue(null) },
+      teamMember: { findFirst: jest.fn().mockResolvedValue(null) },
     };
     service = {
       resolveToolCallerId: jest.fn().mockResolvedValue('tmm_sender'),
@@ -665,6 +669,93 @@ describe('PlatformMcpController (HTTP)', () => {
   });
 
   describe('tools/call', () => {
+    it('_meta 会话身份优先：忽略 agent 传入的 selfInstanceId/selfSessionId，以引擎会话反查的席位为准', async () => {
+      prisma.session.findFirst.mockResolvedValue({
+        id: 's_0000000085',
+        workerId: 'w_0001',
+        teamMemberId: 'tmm_0000000055',
+        memberId: null,
+        teamId: 'tm_0000000014',
+      });
+      service.resolveToolCallerWithContext.mockResolvedValue({
+        callerId: 'tmm_0000000055',
+      });
+      service.wecomReply.mockResolvedValue({
+        content: [{ type: 'text', text: 'ok' }],
+      });
+
+      await mcpPost()
+        .set('x-worker-id', 'w_0001')
+        .send({
+          jsonrpc: '2.0',
+          id: 99,
+          method: 'tools/call',
+          params: {
+            name: 'wecom_reply',
+            arguments: {
+              teamId: 'tm_0000000014',
+              selfInstanceId: 'tmm_0000000054',
+              selfSessionId: 's_0000000084',
+              text: 'hello',
+            },
+            _meta: { 'ai.opencode/sessionID': 'ses_d683d087' },
+          },
+        })
+        .expect(200);
+
+      expect(prisma.session.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { instanceRef: 'ses_d683d087' } }),
+      );
+      // 模型的 sessionId 被换成了权威值（工具内部二次解析也拿到正确会话）
+      expect(service.resolveMemberBySession).not.toHaveBeenCalled();
+      expect(service.wecomReply).toHaveBeenCalledWith(
+        expect.objectContaining({ workerId: 'w_0001' }),
+        expect.objectContaining({
+          selfInstanceId: 'tmm_0000000055',
+          selfSessionId: 's_0000000085',
+        }),
+      );
+    });
+
+    it('_meta 会话属于别的 worker → 不采信，保持既有参数链路', async () => {
+      prisma.session.findFirst.mockResolvedValue({
+        id: 's_other',
+        workerId: 'w_other',
+        teamMemberId: 'tmm_other',
+        memberId: null,
+        teamId: 'tm_1',
+      });
+      service.resolveToolCallerWithContext.mockResolvedValue({
+        callerId: 'tmm_sender',
+      });
+      service.wecomReply.mockResolvedValue({
+        content: [{ type: 'text', text: 'ok' }],
+      });
+
+      await mcpPost()
+        .set('x-worker-id', 'w_0001')
+        .send({
+          jsonrpc: '2.0',
+          id: 100,
+          method: 'tools/call',
+          params: {
+            name: 'wecom_reply',
+            arguments: {
+              teamId: 'tm_1',
+              selfInstanceId: 'tmm_0000000054',
+              text: 'hello',
+            },
+            _meta: { 'ai.opencode/sessionID': 'ses_foreign' },
+          },
+        })
+        .expect(200);
+
+      expect(service.wecomReply).toHaveBeenCalledWith(
+        expect.objectContaining({ workerId: 'w_0001' }),
+        expect.objectContaining({ selfInstanceId: 'tmm_0000000054' }),
+      );
+    });
+
     it('chat_history → service.chatHistory 携带 header 解析的 workerId + taskId', async () => {
       service.chatHistory.mockResolvedValue({
         items: [

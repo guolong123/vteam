@@ -5,6 +5,7 @@ import {
   Get,
   HttpCode,
   HttpException,
+  Logger,
   Post,
   Req,
   Res,
@@ -33,6 +34,7 @@ import {
 } from './platform-mcp.constants';
 import { PlatformMcpService } from './platform-mcp.service';
 import { PlatformToolPermissionService } from './platform-tool-permission.service';
+import { readEngineSessionId } from '../mcp-proxy/mcp-proxy.constants';
 import {
   buildPlatformMcpTools,
   zodObjectToJsonSchema,
@@ -163,6 +165,8 @@ export class PlatformMcpController {
   ) {
     this.tools = buildPlatformMcpTools(service);
   }
+
+  private readonly logger = new Logger(PlatformMcpController.name);
 
   @Public()
   @UseGuards(WorkerTokenGuard)
@@ -351,6 +355,67 @@ export class PlatformMcpController {
     };
   }
 
+  private async resolveMetaSeat(
+    workerId: string,
+    params: unknown,
+  ): Promise<{ seatId: string; sessionId: string } | null> {
+    const meta =
+      params && typeof params === 'object'
+        ? ((params as { _meta?: Record<string, unknown> })._meta ?? undefined)
+        : undefined;
+    const engineSessionId = readEngineSessionId(meta);
+    if (!engineSessionId) {
+      return null;
+    }
+    const select = {
+      id: true,
+      workerId: true,
+      teamMemberId: true,
+      memberId: true,
+      teamId: true,
+    } as const;
+    // 与 mcp-proxy.user-resolver 同口径：opencode 给引擎会话 id（ses_），
+    // 也有集成直接给平台主键（s_）；两种都接受。
+    const session = engineSessionId.startsWith('s_')
+      ? await this.prisma.session.findFirst({
+          where: { id: engineSessionId },
+          select,
+        })
+      : await this.prisma.session.findFirst({
+          where: { instanceRef: engineSessionId },
+          orderBy: { updatedAt: 'desc' },
+          select,
+        });
+    if (!session) {
+      this.logger.warn(
+        `[platform-mcp] _meta 会话 ${engineSessionId} 未映射到平台会话（保持参数链路）`,
+      );
+      return null;
+    }
+    // 归属校验：会话属于别的 worker 时不采信（workerId 为空 = 历史未绑定，放行同 mcp-proxy）。
+    if (session.workerId && session.workerId !== workerId) {
+      this.logger.warn(
+        `[platform-mcp] _meta 会话 ${session.id} 属于 worker ${session.workerId}，非本 worker ${workerId}（不采信）`,
+      );
+      return null;
+    }
+    let seatId = session.teamMemberId ?? null;
+    if (!seatId && session.memberId) {
+      const seat = await this.prisma.teamMember.findFirst({
+        where: {
+          memberId: session.memberId,
+          ...(session.teamId ? { teamId: session.teamId } : {}),
+        },
+        select: { id: true },
+      });
+      seatId = seat?.id ?? null;
+    }
+    if (!seatId) {
+      return null;
+    }
+    return { seatId, sessionId: session.id };
+  }
+
   private dispatch(
     body: unknown,
     workerId: string,
@@ -468,6 +533,35 @@ export class PlatformMcpController {
       const alwaysAllowTool = PLATFORM_MCP_ALWAYS_ALLOW_TOOLS.includes(
         tool.name,
       );
+      /**
+       * `_meta` 会话身份（opencode v2 每次 tools/call 带 `ai.opencode/sessionID`，
+       * 与 mcp-proxy 同一机制）：引擎会话 id → 平台 Session（instance_ref / s_ 主键）
+       * → 席位。
+       *
+       * 命中时**以它为准**覆盖 agent 传入的 selfInstanceId，并丢弃 selfSessionId：
+       * 这两个参数由模型填写，可能抄到别人的 id（线上事故：开发者-1 的回合传了
+       * 项目经理的 tmm_/s_，工具于是如实返回项目经理资料）；`_meta` 由引擎注入，
+       * 且会话必须属于本 worker，可信度与 worker token 同级（MCP 安全实践：
+       * `_meta` 只作路由，认证仍由 worker token 完成）。
+       *
+       * dsh 的 MCP 客户端默认不发 `_meta` → metaSeat 为 null，保持既有参数链路。
+       */
+      const metaSeat = await this.resolveMetaSeat(workerId, params);
+      if (
+        metaSeat &&
+        input.selfInstanceId &&
+        input.selfInstanceId !== metaSeat.seatId
+      ) {
+        this.logger.warn(
+          `[platform-mcp] _meta 身份归一：忽略 agent 传入的 selfInstanceId=${input.selfInstanceId}，以会话 ${metaSeat.sessionId} 的席位 ${metaSeat.seatId} 为准（tool=${tool.name}）`,
+        );
+      }
+      if (metaSeat) {
+        input.selfInstanceId = metaSeat.seatId;
+        // 同时换成**正确的**会话 id（s_ 主键）：my_groups/my_profile 等工具内部还会
+        // 用它做二次解析，删掉反而让它们回退推断；给对的值才是真的「自动记录」。
+        input.selfSessionId = metaSeat.sessionId;
+      }
       let fromFallback = false;
       if (!alwaysAllowTool) {
         /**
@@ -481,7 +575,7 @@ export class PlatformMcpController {
          *
          * 首次新会话（会话已建但未绑成员）：同时传 selfInstanceId 即就地绑定。
          */
-        const sessionRef = (input.selfSessionId ?? '').trim();
+        const sessionRef = metaSeat ? '' : (input.selfSessionId ?? '').trim();
         if (sessionRef) {
           const bySession = await this.service.resolveMemberBySession(
             sessionRef,
