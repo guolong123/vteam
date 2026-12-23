@@ -167,6 +167,14 @@ const mcpStatusTheme: Record<
 /* 连接中 ◐ 旋转动画（scoped：stmmcp 前缀避免污染其他原型） */
 const mcpAnimCss = `
 @keyframes stmmcpspin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@media (max-width: 767px) {
+  .skill-row { flex-wrap: wrap !important; align-items: flex-start !important; gap: 8px !important; padding: 12px !important; }
+  .skill-row-main { flex: 1 1 calc(100% - 52px) !important; max-width: calc(100% - 52px); }
+  .skill-row-title { flex-wrap: wrap !important; row-gap: 4px !important; }
+  .skill-row-roles { flex-wrap: wrap !important; }
+  .skill-row-actions { width: 100%; justify-content: flex-start !important; flex-wrap: wrap; padding-top: 8px; margin-top: 2px; border-top: 1px dashed var(--color-border); }
+  [data-testid="manage-toolbar"] > div:last-child { margin-left: 0 !important; width: 100%; flex-wrap: wrap; }
+}
 `;
 
 /* ------------------------------ API 数据模型（对齐 SkillsModule / ToolsModule 返回） ------------------------------
@@ -612,6 +620,7 @@ function SkillItemRow({
     <div
       data-testid="skill-item"
       data-skill-id={s.id}
+      className="skill-row"
       style={{
         display: "flex",
         alignItems: "center",
@@ -645,8 +654,8 @@ function SkillItemRow({
       </span>
 
       {/* 信息区 */}
-      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
+      <div className="skill-row-main" style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
+        <div className="skill-row-title" style={{ display: "flex", alignItems: "center", gap: space.sm }}>
           <span style={{ fontSize: fontSize.lg, fontWeight: 600, color: neutral[900] }}>
             {s.name}
           </span>
@@ -667,7 +676,7 @@ function SkillItemRow({
       </div>
 
       {/* 绑定角色（后端 Skill/Tool 无角色列 → 空态显示「未绑定」） */}
-      <div style={{ display: "flex", alignItems: "center", gap: space.xs, flexShrink: 0 }}>
+      <div className="skill-row-roles" style={{ display: "flex", alignItems: "center", gap: space.xs, flexShrink: 0 }}>
         {s.roles.length === 0 ? (
           <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>未绑定</span>
         ) : (
@@ -697,7 +706,7 @@ function SkillItemRow({
       />
 
       {/* 操作：查看对所有人可见（只读，渲染 SKILL.md）；编辑/启停仍是 [admin] 专属 */}
-      <div style={{ display: "flex", alignItems: "center", gap: space.xs, flexShrink: 0 }}>
+      <div className="skill-row-actions" style={{ display: "flex", alignItems: "center", gap: space.xs, flexShrink: 0 }}>
         <ActionButton label="查看" onClick={onView} testid="skill-view-button" />
         {canManage && (
           <>
@@ -829,6 +838,7 @@ function BuiltinToolRow({
       data-testid="tool-item"
       data-group="builtin"
       data-tool-id={t.id}
+      className="skill-row"
       style={{
         display: "flex",
         alignItems: "center",
@@ -862,8 +872,8 @@ function BuiltinToolRow({
       </span>
 
       {/* 信息区 */}
-      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
+      <div className="skill-row-main" style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
+        <div className="skill-row-title" style={{ display: "flex", alignItems: "center", gap: space.sm }}>
           <span style={{ fontSize: fontSize.lg, fontWeight: 600, color: neutral[900] }}>
             {t.name}
           </span>
@@ -884,7 +894,7 @@ function BuiltinToolRow({
       </div>
 
       {/* 绑定角色（后端 Tool 无角色列 → 空态显示「未绑定」） */}
-      <div style={{ display: "flex", alignItems: "center", gap: space.xs, flexShrink: 0 }}>
+      <div className="skill-row-roles" style={{ display: "flex", alignItems: "center", gap: space.xs, flexShrink: 0 }}>
         {t.roles.length === 0 ? (
           <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>未绑定</span>
         ) : (
@@ -912,7 +922,7 @@ function BuiltinToolRow({
       />
 
       {/* 操作（查看全员放开；启停 [admin] 专属，成员只读不渲染） */}
-      <div style={{ display: "flex", alignItems: "center", gap: space.xs, flexShrink: 0 }}>
+      <div className="skill-row-actions" style={{ display: "flex", alignItems: "center", gap: space.xs, flexShrink: 0 }}>
         <ActionButton label="查看" onClick={onView} testid="tool-view-button" />
         {canManage && (
           <ActionButton
@@ -1061,6 +1071,7 @@ function McpToolRow({
       data-server={t.server}
       data-status={t.status}
       data-type={t.type}
+      className="skill-row"
       style={{
         display: "flex",
         alignItems: "center",
@@ -1094,8 +1105,8 @@ function McpToolRow({
       </span>
 
       {/* 信息区：<server>_<tool>（mono）+ 版本；desc 标注来源语义 */}
-      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
+      <div className="skill-row-main" style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
+        <div className="skill-row-title" style={{ display: "flex", alignItems: "center", gap: space.sm }}>
           <span
             data-testid="mcp-tool-name"
             style={{
@@ -1128,7 +1139,7 @@ function McpToolRow({
       </div>
 
       {/* 绑定角色（后端 Tool 无角色列 → 空态显示「未绑定」） */}
-      <div style={{ display: "flex", alignItems: "center", gap: space.xs, flexShrink: 0 }}>
+      <div className="skill-row-roles" style={{ display: "flex", alignItems: "center", gap: space.xs, flexShrink: 0 }}>
         {t.roles.length === 0 ? (
           <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>未绑定</span>
         ) : (
@@ -1163,7 +1174,7 @@ function McpToolRow({
       />
 
       {/* 操作（查看全员放开；启停 [admin] 专属，成员只读不渲染；内置 server 工具只读无启停） */}
-      <div style={{ display: "flex", alignItems: "center", gap: space.xs, flexShrink: 0 }}>
+      <div className="skill-row-actions" style={{ display: "flex", alignItems: "center", gap: space.xs, flexShrink: 0 }}>
         <ActionButton label="查看" onClick={onView} testid="mcp-view-button" />
         {canManage && !builtin && (
           <ActionButton
@@ -1234,6 +1245,7 @@ function McpServerRow({
       data-server-id={server.id}
       data-type={server.type}
       data-status={toFrontendStatus(server.status)}
+      className="skill-row"
       onClick={onSelect}
       style={{
         position: "relative",
@@ -1249,7 +1261,7 @@ function McpServerRow({
       }}
     >
       {/* 信息区：名称 + endpoint 摘要 */}
-      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
+      <div className="skill-row-main" style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
         <span
           style={{
             fontSize: fontSize.md,
@@ -1320,7 +1332,7 @@ function McpServerRow({
       />
 
       {/* 操作列：下拉触发器（徽章行只展示标签，按钮统一收进下拉菜单） */}
-      <div style={{ display: "flex", alignItems: "center", flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
+      <div className="skill-row-actions" style={{ display: "flex", alignItems: "center", flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
         <button
           type="button"
           data-testid="mcp-server-actions-toggle"

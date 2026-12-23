@@ -291,7 +291,7 @@ export default function TeamStatsPage() {
         </div>
       </div>
 
-      <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: space.xl }}>
+      <div className="team-stats-scroll" style={{ flex: 1, minHeight: 0, overflow: "auto", padding: space.xl }}>
         {/* 指标卡行（6 张） */}
         <div
           style={{
@@ -370,7 +370,7 @@ export default function TeamStatsPage() {
         </div>
 
         {/* 主区网格：逐行排布、同行等高，表格独占整行避免横向截断 */}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(6, minmax(0, 1fr))", gap: space.lg, alignItems: "stretch" }}>
+        <div className="team-stats-grid" style={{ display: "grid", gridTemplateColumns: "repeat(6, minmax(0, 1fr))", gap: space.lg, alignItems: "stretch" }}>
             {/* 生命周期漏斗 */}
             <Panel
               testId="funnel-panel"

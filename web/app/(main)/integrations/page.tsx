@@ -23,6 +23,16 @@ import { EmptyState, PrimaryButton, SectionTitle } from "@/src/components/ui";
 
 const baseFont: CSSProperties = { fontFamily: fontFamily.body };
 
+const INTEGRATION_MOBILE_CSS = `
+@media (max-width: 767px) {
+  .integration-tab-header { flex-direction: column !important; align-items: stretch !important; gap: 8px !important; }
+  .integration-tab-header > * { margin-right: 0 !important; }
+  .integration-channel-card { flex-wrap: wrap !important; align-items: flex-start !important; padding: 12px !important; gap: 8px 10px !important; }
+  .integration-channel-main { flex: 1 1 calc(100% - 56px) !important; min-width: 0 !important; }
+  .integration-channel-actions { width: 100%; flex-wrap: wrap; justify-content: flex-start !important; }
+}
+`;
+
 /* ---------------- Webhook 消息策略（过滤 + 模板 + 路由）前端类型 ----------------
  * 与 server/src/message-channels/message-policy.util.ts 对齐；
  * 存储结构为 config.messagePolicyRules[]：一条规则只声明一个事件类型（下拉选择）。
@@ -2926,7 +2936,7 @@ function MessageChannelsTab() {
   const channels: any[] = (channelsQuery.data as any) ?? [];
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: space.lg }}>
-      <div style={{ display: "flex", alignItems: "center", gap: space.md }}>
+      <div className="integration-tab-header" style={{ display: "flex", alignItems: "center", gap: space.md }}>
         <div style={{ flex: 1 }}>
           <SectionTitle subtitle="入站 Webhook，按任务绑定分发；按事件配置消息策略，未匹配策略不投递消息">
             消息渠道（入站）
@@ -3002,6 +3012,7 @@ function MessageChannelsTab() {
                 data-testid="integration-channel-item"
                 data-channel-id={ch.id}
                 data-type={ch.type}
+                className="integration-channel-card"
                 style={{
                   display: "flex",
                   alignItems: "center",
@@ -3030,6 +3041,7 @@ function MessageChannelsTab() {
                   <Icon name="integrations" size={18} />
                 </span>
                 <div
+                  className="integration-channel-main"
                   style={{
                     flex: 1,
                     minWidth: 0,
@@ -3199,7 +3211,7 @@ function MessageChannelsTab() {
                     )}
                   </>
                 )}
-                <div style={{ display: "flex", gap: space.xs }}>
+                <div className="integration-channel-actions" style={{ display: "flex", gap: space.xs }}>
                   {isAdmin &&
                     (ch.type === "generic_webhook" ||
                       ch.type === "github_webhook" ||
@@ -3757,7 +3769,7 @@ function NotificationChannelsTab() {
   const channels: any[] = (q.data as any) ?? [];
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: space.lg }}>
-      <div style={{ display: "flex", alignItems: "center", gap: space.md }}>
+      <div className="integration-tab-header" style={{ display: "flex", alignItems: "center", gap: space.md }}>
         <div style={{ flex: 1 }}>
           <div
             style={{
@@ -3830,6 +3842,7 @@ function NotificationChannelsTab() {
                 data-testid="notification-channel-item"
                 data-channel-id={ch.id}
                 data-type={ch.type}
+                className="integration-channel-card"
                 style={{
                   display: "flex",
                   alignItems: "center",
@@ -3858,6 +3871,7 @@ function NotificationChannelsTab() {
                   <Icon name="integrations" size={18} />
                 </span>
                 <div
+                  className="integration-channel-main"
                   style={{
                     flex: 1,
                     minWidth: 0,
@@ -3946,7 +3960,7 @@ function NotificationChannelsTab() {
                     status={ch.enabled ? "enabled" : "disabled"}
                   />
                 )}
-                <div style={{ display: "flex", gap: space.xs }}>
+                <div className="integration-channel-actions" style={{ display: "flex", gap: space.xs }}>
                   <button
                     type="button"
                     data-testid="notification-delivery-button"
@@ -4354,6 +4368,7 @@ export default function IntegrationsPage() {
         ...baseFont,
       }}
     >
+      <style>{INTEGRATION_MOBILE_CSS}</style>
       <div style={{ display: "flex", alignItems: "center", gap: space.md }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div

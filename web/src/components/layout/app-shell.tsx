@@ -390,6 +390,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div
       data-testid="app-shell"
+      className="app-shell-root"
       style={{ height: "100vh", display: "flex", flexDirection: "column", position: "relative", backgroundColor: neutral[50], ...baseFont }}
     >
       {/* 跳转链接：键盘用户跳到主内容区 */}

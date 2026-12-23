@@ -265,7 +265,7 @@ export default function StatsDashboardPage() {
       </div>
 
       {/* ── 滚动主体 ── */}
-      <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: space.xl }}>
+      <div className="stats-scroll-body" style={{ flex: 1, minHeight: 0, overflow: "auto", padding: space.xl }}>
         {overview.isLoading || !data || !totals ? (
           <div style={{ padding: space.xxl, textAlign: "center", fontSize: fontSize.md, color: neutral[500] }}>
             正在加载统计…
@@ -493,7 +493,7 @@ export default function StatsDashboardPage() {
             </div>
 
             {/* 主区网格（2:1、同行等高）：上排趋势 + 健康度，下排 Token 用量通栏 */}
-            <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(0, 1fr)", gap: space.lg, alignItems: "stretch", marginTop: space.lg }}>
+            <div className="stats-main-grid" style={{ display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(0, 1fr)", gap: space.lg, alignItems: "stretch", marginTop: space.lg }}>
                 <Panel
                   testId="trend-panel"
                   style={{ height: "100%", gridColumn: "1", gridRow: "1" }}

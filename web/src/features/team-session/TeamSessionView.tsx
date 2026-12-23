@@ -94,6 +94,7 @@ import {
   type AddInstancePayload,
 } from "@/src/components/teams/TeamMembersPanel";
 import { PanelGutter, PanelExpandRail } from "@/src/components/layout";
+import { useIsMobile } from "@/src/components/auth/BrandPanel";
 import { TeamSwitcher } from "@/src/components/teams/TeamSwitcher";
 import { stripInjectedContext } from "@/lib/strip-injected-context";
 import { stripExternalChannelPrefix } from "@/lib/strip-external-channel";
@@ -325,6 +326,10 @@ export function TeamSessionView({
   /** embedded 模式下由 /chat 注入的群头（成员切换条 / 忙碌横幅），渲染在消息列顶部，
    *  这样外层 TeamSessionView 可撑满整行，右栏团队/任务面板从顶格开始（与成员面板一致）。 */
   embeddedHeader,
+  /** 移动端群聊顶栏：打开外层会话列表抽屉。传入时才会渲染移动端专用顶栏。 */
+  onOpenConversationList,
+  /** 移动端成员视角：选中成员后打开外层成员信息抽屉。 */
+  onOpenSelectedMemberPanel,
 }: {
   teamId?: string;
   embedded?: boolean;
@@ -350,6 +355,8 @@ export function TeamSessionView({
   organizeMode?: boolean;
   onOrganizeModeChange?: (next: boolean) => void;
   embeddedHeader?: React.ReactNode;
+  onOpenConversationList?: () => void;
+  onOpenSelectedMemberPanel?: () => void;
 } = {}) {
   const params = useParams<{ id: string }>();
   const teamId = teamIdProp ?? params?.id ?? "";
@@ -357,6 +364,7 @@ export function TeamSessionView({
   const pathname = usePathname();
   const streamStyle = useChatPrefsStore((s) => s.streamStyle);
   const compactHeight = useChatCompact(900);
+  const isMobile = useIsMobile();
   const user = useAuthStore((s) => s.user);
   const canManageSpace = canManageCurrentSpace(user);
   const queryClient = useQueryClient();
@@ -3141,6 +3149,100 @@ export function TeamSessionView({
             backgroundColor: neutral[50],
           }}
         >
+          {embedded && isMobile && onOpenConversationList && (
+            <div
+              data-testid="team-session-mobile-bar"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                flexShrink: 0,
+                padding: "8px 12px",
+                borderBottom: `1px solid ${neutral[200]}`,
+                backgroundColor: "var(--color-surface)",
+                ...baseFont,
+              }}
+            >
+              <button
+                type="button"
+                data-testid="chat-open-conversations"
+                aria-label="打开会话列表"
+                onClick={onOpenConversationList}
+                style={{
+                  width: 32,
+                  height: 32,
+                  flexShrink: 0,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderRadius: radius.md,
+                  border: `1px solid ${neutral[200]}`,
+                  backgroundColor: "var(--color-surface)",
+                  color: neutral[600],
+                  fontSize: fontSize.lg,
+                  lineHeight: 1,
+                  cursor: "pointer",
+                }}
+              >
+                ☰
+              </button>
+              <div
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  fontSize: fontSize.md,
+                  fontWeight: 700,
+                  color: neutral[900],
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {team.name} · 会话
+              </div>
+              {hideRightPanel && onOpenSelectedMemberPanel ? (
+                <button
+                  type="button"
+                  data-testid="chat-open-info-panel"
+                  onClick={onOpenSelectedMemberPanel}
+                  style={{
+                    flexShrink: 0,
+                    padding: "5px 10px",
+                    borderRadius: radius.md,
+                    border: `1px solid ${neutral[200]}`,
+                    backgroundColor: "var(--color-surface)",
+                    color: neutral[600],
+                    fontSize: fontSize.xs,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    fontFamily: fontFamily.body,
+                  }}
+                >
+                  成员信息
+                </button>
+              ) : !hideRightPanel ? (
+                <button
+                  type="button"
+                  data-testid="chat-open-task-panel"
+                  onClick={() => taskPanel.expand()}
+                  style={{
+                    flexShrink: 0,
+                    padding: "5px 10px",
+                    borderRadius: radius.md,
+                    border: `1px solid ${neutral[200]}`,
+                    backgroundColor: "var(--color-surface)",
+                    color: neutral[600],
+                    fontSize: fontSize.xs,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    fontFamily: fontFamily.body,
+                  }}
+                >
+                  团队 / 任务
+                </button>
+              ) : null}
+            </div>
+          )}
           {embeddedHeader}
           <div
             data-testid="dm-tabs"
@@ -3983,6 +4085,7 @@ export function TeamSessionView({
           </div>
 
           <div
+            className="chat-composer"
             style={{
               position: "relative",
               padding: compactHeight
@@ -4116,7 +4219,125 @@ export function TeamSessionView({
 
         {!hideRightPanel && (
           <>
-            {taskPanel.collapsed ? (
+            {isMobile ? (
+              taskPanel.collapsed ? null : (
+                <>
+                  <div
+                    className="panel-mobile-backdrop"
+                    aria-hidden
+                    onClick={taskPanel.collapse}
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      zIndex: 60,
+                      backgroundColor: "rgba(15,23,42,0.42)",
+                    }}
+                  />
+                  <div
+                    data-testid="task-panel"
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      right: 0,
+                      bottom: 0,
+                      zIndex: 61,
+                      width: "min(94vw, 420px)",
+                      display: "flex",
+                      flexDirection: "column",
+                      overflow: "hidden",
+                      backgroundColor: "var(--color-surface)",
+                      borderLeft: `1px solid ${neutral[200]}`,
+                      boxShadow: "-10px 0 30px rgba(15,23,42,.2)",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "flex-end",
+                        flexShrink: 0,
+                        padding: "6px 8px",
+                        borderBottom: `1px solid ${neutral[100]}`,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        data-testid="task-panel-mobile-close"
+                        aria-label="关闭任务面板"
+                        onClick={taskPanel.collapse}
+                        style={{
+                          padding: "4px 10px",
+                          borderRadius: 8,
+                          border: `1px solid ${neutral[200]}`,
+                          backgroundColor: "var(--color-surface)",
+                          color: neutral[600],
+                          fontSize: 12,
+                          cursor: "pointer",
+                        }}
+                      >
+                        关闭 ✕
+                      </button>
+                    </div>
+                    <div style={{ flex: 1, minHeight: 0, overflow: "auto", display: "flex", flexDirection: "column" }}>
+                                        <TaskRightTabs
+                    team={team}
+                    task={panelTask}
+                    taskId={panelTask?.id ?? ""}
+                    selectedTaskId={effectivePanelTaskId}
+                    onSelectTask={handleSelectPanelTask}
+                    onOpenTaskDetail={(tid: string) => {
+                      setTaskDetailTaskId(tid);
+                      setTaskDetailOpen(true);
+                    }}
+                    artifactsQuery={artifactsQuery}
+                    artifactFilters={artifactFilters}
+                    onArtifactFiltersChange={(patch) =>
+                      setArtifactFilters((prev) => ({ ...prev, ...patch }))
+                    }
+                    issuesQuery={issuesQuery}
+                    issueFilters={issueFilters}
+                    onIssueFiltersChange={(patch) =>
+                      setIssueFilters((prev) => ({ ...prev, ...patch }))
+                    }
+                    agents={panelAgentMembers}
+                    onEditTaskInfo={() => setTaskEditOpen(true)}
+                    onOpenArtifacts={() =>
+                      router.push(`/docs?teamId=${teamId}`)
+                    }
+                    onOpenIssues={() =>
+                      router.push(
+                        panelTask?.id
+                          ? `/issues?teamId=${teamId}&taskId=${panelTask.id}`
+                          : `/tasks?teamId=${teamId}`,
+                      )
+                    }
+                    onToggleManagedMode={(v: boolean) => {
+                      if (!managedModeMutation.isPending)
+                        managedModeMutation.mutate(v);
+                    }}
+                    organizeMode={organizing}
+                    onOrganizeModeChange={
+                      canManageSpace ? onOrganizeModeChange : undefined
+                    }
+                    onOpenIssueDetail={(issueId: string) =>
+                      setDetailIssueId(issueId)
+                    }
+                    onOpenArtifactDoc={(a: ArtifactItem) => {
+                      const items = (artifactsQuery.data?.items ?? []) as {
+                        id: string;
+                        title: string;
+                      }[];
+                      if (panelTask)
+                        router.push(
+                          `/docs/${panelTask.id}?doc=${docIdFor(a.title, a.id, items)}`,
+                        );
+                    }}
+                  />
+                    </div>
+                  </div>
+                </>
+              )
+            ) : taskPanel.collapsed ? (
               <PanelExpandRail
                 side="right"
                 label="展开任务面板"
@@ -4150,7 +4371,7 @@ export function TeamSessionView({
                     borderLeft: `1px solid ${neutral[200]}`,
                   }}
                 >
-                  <TaskRightTabs
+                                    <TaskRightTabs
                     team={team}
                     task={panelTask}
                     taskId={panelTask?.id ?? ""}

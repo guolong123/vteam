@@ -98,6 +98,11 @@ export function useSidePanel({
   useEffect(() => {
     if (prefLoadedRef.current) return;
     prefLoadedRef.current = true;
+    // 移动端始终先收起：左右面板统一以抽屉方式打开，避免桌面端持久化的展开态把窄屏聊天区挤没。
+    if (window.innerWidth < 768) {
+      setCollapsed(true);
+      return;
+    }
     const saved = loadCollapsedPref(`${storageKey}-collapsed`);
     if (saved !== null) {
       setCollapsed(saved);
