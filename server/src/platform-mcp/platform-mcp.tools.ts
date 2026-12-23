@@ -1159,6 +1159,143 @@ const skillDeleteSchema = z.object({
 type SkillDeleteArgs = z.infer<typeof skillDeleteSchema>;
 
 /**
+ * 凭证查看（通用凭证管理）：action=list 列出元数据/摘要（不含明文）；
+ * action=get 查看定义详情（默认脱敏），reveal=true 且通过 viewPolicy 查看权限校验时
+ * 返回明文（默认团队主 Agent 可查看，写审计）。
+ */
+const credentialListSchema = z.object({
+  taskId: z.string().optional().describe(OPTIONAL_TASK_ID_DESC),
+  teamId: z.string().optional().describe(TEAM_ID_DESC),
+  selfInstanceId: z
+    .string()
+    .optional()
+    .describe('调用方成员 id（tmm_ 前缀，你的成员身份，由系统提示注入）'),
+  selfSessionId: z.string().optional().describe(SELF_SESSION_ID_DESC),
+  type: z
+    .enum(['mcp', 'generic'])
+    .optional()
+    .describe('按凭证类型过滤：mcp=MCP 凭证，generic=普通凭证'),
+  query: z.string().optional().describe('按凭证名称/描述模糊搜索'),
+  page: z.number().int().min(1).optional().describe('页码，默认 1'),
+  pageSize: z
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe('每页条数，默认 20'),
+});
+type CredentialListArgs = z.infer<typeof credentialListSchema>;
+
+const credentialGetSchema = z.object({
+  taskId: z.string().optional().describe(OPTIONAL_TASK_ID_DESC),
+  teamId: z.string().optional().describe(TEAM_ID_DESC),
+  selfInstanceId: z
+    .string()
+    .optional()
+    .describe('调用方成员 id（tmm_ 前缀，你的成员身份，由系统提示注入）'),
+  selfSessionId: z.string().optional().describe(SELF_SESSION_ID_DESC),
+  id: z.string().optional().describe('凭证 id（mc_ 前缀；与 name 二选一）'),
+  name: z.string().optional().describe('凭证名称（与 id 二选一）'),
+  scope: z
+    .enum(['personal', 'workspace', 'platform'])
+    .optional()
+    .describe('仅查看某个主体的值（缺省返回全部可见主体）'),
+  reveal: z
+    .boolean()
+    .optional()
+    .describe(
+      '是否查看明文值：默认 false（仅脱敏指纹）；true 需通过凭证查看权限（默认团队主 Agent），并写审计日志',
+    ),
+});
+type CredentialGetArgs = z.infer<typeof credentialGetSchema>;
+
+const credentialActionSchema = z.discriminatedUnion('action', [
+  credentialListSchema.extend({ action: z.literal('list') }),
+  credentialGetSchema.extend({ action: z.literal('get') }),
+]);
+type CredentialActionArgs = z.infer<typeof credentialActionSchema>;
+
+const credentialManageCreateSchema = z.object({
+  taskId: z.string().optional().describe(OPTIONAL_TASK_ID_DESC),
+  teamId: z.string().optional().describe(TEAM_ID_DESC),
+  selfInstanceId: z
+    .string()
+    .optional()
+    .describe('调用方成员 id（tmm_ 前缀，你的成员身份，由系统提示注入）'),
+  selfSessionId: z.string().optional().describe(SELF_SESSION_ID_DESC),
+  type: z
+    .enum(['mcp', 'generic'])
+    .describe(
+      '凭证类型：mcp=MCP 凭证（可绑定 MCP server 模板变量），generic=普通凭证',
+    ),
+  name: z
+    .string()
+    .min(1)
+    .max(64)
+    .describe(
+      '凭证名称（全局唯一，字母/数字开头，仅含字母、数字、连字符、下划线、点）',
+    ),
+  description: z.string().max(256).optional().describe('凭证说明（可选）'),
+  attributes: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe('扩展属性（JSON 对象，≤4KB；普通凭证常用 usage/tags 等）'),
+  viewPolicy: z
+    .enum(['main_agent', 'owner', 'admins', 'members'])
+    .optional()
+    .describe('查看权限（缺省 main_agent：团队主 Agent 可查看明文）'),
+});
+type CredentialManageCreateArgs = z.infer<typeof credentialManageCreateSchema>;
+
+const credentialManageUpdateSchema = z.object({
+  taskId: z.string().optional().describe(OPTIONAL_TASK_ID_DESC),
+  teamId: z.string().optional().describe(TEAM_ID_DESC),
+  selfInstanceId: z
+    .string()
+    .optional()
+    .describe('调用方成员 id（tmm_ 前缀，你的成员身份，由系统提示注入）'),
+  selfSessionId: z.string().optional().describe(SELF_SESSION_ID_DESC),
+  id: z.string().min(1).describe('凭证 id（mc_ 前缀）'),
+  name: z.string().min(1).max(64).optional().describe('新名称（全局唯一）'),
+  description: z
+    .string()
+    .max(256)
+    .nullable()
+    .optional()
+    .describe('新说明（null 清空）'),
+  attributes: z
+    .record(z.string(), z.unknown())
+    .nullable()
+    .optional()
+    .describe('新扩展属性（JSON 对象，≤4KB；null 清空）'),
+  viewPolicy: z
+    .enum(['main_agent', 'owner', 'admins', 'members'])
+    .optional()
+    .describe('新查看权限'),
+});
+type CredentialManageUpdateArgs = z.infer<typeof credentialManageUpdateSchema>;
+
+const credentialManageDeleteSchema = z.object({
+  taskId: z.string().optional().describe(OPTIONAL_TASK_ID_DESC),
+  teamId: z.string().optional().describe(TEAM_ID_DESC),
+  selfInstanceId: z
+    .string()
+    .optional()
+    .describe('调用方成员 id（tmm_ 前缀，你的成员身份，由系统提示注入）'),
+  selfSessionId: z.string().optional().describe(SELF_SESSION_ID_DESC),
+  id: z.string().min(1).describe('要删除的凭证 id（mc_ 前缀）'),
+});
+type CredentialManageDeleteArgs = z.infer<typeof credentialManageDeleteSchema>;
+
+const credentialManageSchema = z.discriminatedUnion('action', [
+  credentialManageCreateSchema.extend({ action: z.literal('create') }),
+  credentialManageUpdateSchema.extend({ action: z.literal('update') }),
+  credentialManageDeleteSchema.extend({ action: z.literal('delete') }),
+]);
+type CredentialManageArgs = z.infer<typeof credentialManageSchema>;
+
+/**
  * git_repos_list（T6 P6 读取补齐）：调用方被授权仓库只读清单。
  * task_create 式双上下文 + selfInstanceId（resolveExecContext 归属 + 冒充 403）；
  * 仅返回调用方模板 Agent 持有未吊销授权的行，脱敏（无凭证 key，repoUrl 敏感）。
@@ -1854,6 +1991,22 @@ function buildToolList(service: PlatformMcpService): PlatformMcpTool[] {
         '技能管理统一入口，action 决定行为：create 沉淀新技能（默认停用，需人审启用）/ list 列出 / get 查看（含正文）/ update 修改 / delete 删除。返回结构与对应原子操作一致。',
       inputSchema: skillActionSchema,
       handler: (ctx, args) => service.skill(ctx, args as SkillActionArgs),
+    },
+    {
+      name: 'credential',
+      description:
+        '凭证查看统一入口，action 决定行为：list 列出凭证定义（元数据 + 值摘要，不返回任何明文；可按 type=mcp|generic、query 过滤，分页）/ get 查看凭证详情（返回定义与各主体值的脱敏指纹；reveal=true 且通过查看权限校验时返回明文——默认查看权限为当前团队主 Agent，personal 值仅本人可见；查看明文会写审计日志）。支持 id 或 name 查询。',
+      inputSchema: credentialActionSchema,
+      handler: (ctx, args) =>
+        service.credential(ctx, args as CredentialActionArgs),
+    },
+    {
+      name: 'credential_manage',
+      description:
+        '凭证管理统一入口（只管理凭证定义，不写明文值），action 决定行为：create 创建凭证定义（type=mcp|generic，名称/说明/属性/查看权限；需主 Agent 或管理员）/ update 修改定义（名称/说明/属性/查看权限；主 Agent、创建者或管理员）/ delete 删除凭证定义（主 Agent、创建者或管理员；被 MCP server 引用会被拒绝；删除会先发起用户确认请求，返回 pending_confirmation 与 requestId，用户确认后才执行）。',
+      inputSchema: credentialManageSchema,
+      handler: (ctx, args) =>
+        service.credentialManage(ctx, args as CredentialManageArgs),
     },
     {
       name: 'git_repos_list',

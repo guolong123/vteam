@@ -329,6 +329,7 @@ export class AgentsService implements OnModuleInit {
             ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
             ...(dto.agentKey !== undefined ? { agentKey: dto.agentKey } : {}),
             ...(dto.prompt !== undefined ? { prompt: dto.prompt } : {}),
+            // 显式 null = 清除默认模型（未设置）；undefined = 不修改
             ...(dto.defaultModelId !== undefined
               ? { defaultModelId: dto.defaultModelId }
               : {}),

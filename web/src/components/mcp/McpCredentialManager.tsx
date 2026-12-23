@@ -1,19 +1,26 @@
 "use client";
 
 /**
- * MCP 凭证管理（Web）。
+ * 通用凭证管理（Web 顶层「凭证」Tab：技能 / 工具 / 凭证）。
  *
- * 定义列表常驻；新建定义、配置值（personal / workspace / platform）走弹窗，
- * 删除走 ConfirmDialog。列表只显示脱敏 fingerprint，明文只在输入框里。
+ * 在原有 MCP 凭证基础上扩展：
+ * - 类型：mcp（MCP 凭证，可绑定 MCP server 模板变量）/ generic（普通凭证）；
+ * - 定义属性：名称、类型、说明、扩展属性（JSON KV）、查看权限（默认主 Agent）；
+ * - 值按主体配置（personal / workspace / platform），列表只显示脱敏 fingerprint；
+ * - 新建/编辑定义走弹窗，删除走 ConfirmDialog。
  */
 import { useEffect, useState, type CSSProperties } from "react";
-import { isApiError } from "@/lib/errors";
 import {
-  mcpCredentialsApi,
+  credentialsApi,
+  type CredentialType,
+  type CredentialViewPolicy,
   type McpCredentialDto,
   type McpCredentialScope,
   type McpCredentialValueDto,
+  type CreateMcpCredentialPayload,
+  type UpdateMcpCredentialPayload,
 } from "@/src/api/mcp-credentials";
+import { isApiError } from "@/lib/errors";
 import { ConfirmDialog, DateTimePicker } from "@/src/components/ui";
 import {
   fontFamily,
@@ -92,6 +99,25 @@ function scopeLabel(scope: string): string {
   return scope;
 }
 
+function typeLabel(type: string): string {
+  if (type === "generic") return "普通凭证";
+  if (type === "mcp") return "MCP 凭证";
+  return type;
+}
+
+function viewPolicyLabel(policy: string): string {
+  if (policy === "main_agent") return "主 Agent";
+  if (policy === "owner") return "创建者";
+  if (policy === "admins") return "管理员";
+  if (policy === "members") return "团队成员";
+  return policy;
+}
+
+const typeTone: Record<string, { color: string; bg: string; border: string }> = {
+  mcp: { color: "var(--color-primary)", bg: "color-mix(in srgb, var(--color-primary) 10%, transparent)", border: "color-mix(in srgb, var(--color-primary) 25%, transparent)" },
+  generic: { color: "#B45309", bg: "rgba(180,83,9,0.10)", border: "rgba(180,83,9,0.25)" },
+};
+
 const scopeTone: Record<string, { color: string; bg: string; border: string }> = {
   personal: { color: "#7C3AED", bg: "rgba(124,58,237,0.10)", border: "rgba(124,58,237,0.25)" },
   workspace: { color: "var(--color-primary)", bg: "color-mix(in srgb, var(--color-primary) 10%, transparent)", border: "color-mix(in srgb, var(--color-primary) 25%, transparent)" },
@@ -102,8 +128,14 @@ function errText(err: unknown, fallback: string): string {
   return isApiError(err) ? err.message : fallback;
 }
 
-function ScopeBadge({ scope }: { scope: string }) {
-  const tone = scopeTone[scope] ?? {
+function Badge({
+  label,
+  tone,
+}: {
+  label: string;
+  tone?: { color: string; bg: string; border: string };
+}) {
+  const t = tone ?? {
     color: neutral[600],
     bg: neutral[100],
     border: neutral[200],
@@ -112,36 +144,98 @@ function ScopeBadge({ scope }: { scope: string }) {
     <span
       style={{
         fontSize: fontSize.xs,
-        color: tone.color,
-        backgroundColor: tone.bg,
-        border: `1px solid ${tone.border}`,
+        color: t.color,
+        backgroundColor: t.bg,
+        border: `1px solid ${t.border}`,
         borderRadius: radius.pill,
         padding: "0 7px",
         whiteSpace: "nowrap",
       }}
     >
-      {scopeLabel(scope)}
+      {label}
     </span>
   );
 }
 
+function ScopeBadge({ scope }: { scope: string }) {
+  return <Badge label={scopeLabel(scope)} tone={scopeTone[scope]} />;
+}
+
+function attrsToRows(
+  attributes: Record<string, unknown> | null | undefined,
+): Array<{ key: string; value: string }> {
+  if (!attributes || typeof attributes !== "object" || Array.isArray(attributes)) {
+    return [];
+  }
+  return Object.entries(attributes).map(([key, value]) => ({
+    key,
+    value: typeof value === "string" ? value : JSON.stringify(value),
+  }));
+}
+
+function rowsToAttrs(
+  rows: Array<{ key: string; value: string }>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const row of rows) {
+    const key = row.key.trim();
+    if (!key) continue;
+    out[key] = row.value;
+  }
+  return out;
+}
+
 /* ------------------------------------------------------------------ */
-/* 新建定义                                                            */
+/* 新建 / 编辑定义                                                      */
 /* ------------------------------------------------------------------ */
 
 function DefinitionFormModal({
+  editing,
   submitting,
   error,
   onClose,
   onSubmit,
 }: {
+  editing: McpCredentialDto | null;
   submitting: boolean;
   error: string | null;
   onClose: () => void;
-  onSubmit: (payload: { name: string; description?: string }) => void;
+  onSubmit: (payload: CreateMcpCredentialPayload | UpdateMcpCredentialPayload) => void;
 }) {
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
+  const [type, setType] = useState<CredentialType>(
+    (editing?.type as CredentialType) ?? "mcp",
+  );
+  const [name, setName] = useState(editing?.name ?? "");
+  const [description, setDescription] = useState(editing?.description ?? "");
+  const [viewPolicy, setViewPolicy] = useState<CredentialViewPolicy>(
+    (editing?.viewPolicy as CredentialViewPolicy) ?? "main_agent",
+  );
+  const [attrRows, setAttrRows] = useState<Array<{ key: string; value: string }>>(
+    () => attrsToRows(editing?.attributes),
+  );
+
+  const submit = () => {
+    const attrs = rowsToAttrs(attrRows);
+    const hasAttrs = Object.keys(attrs).length > 0;
+    if (editing) {
+      const payload: UpdateMcpCredentialPayload = {
+        name: name.trim(),
+        description: description.trim() ? description.trim() : null,
+        viewPolicy,
+        attributes: hasAttrs ? attrs : null,
+      };
+      onSubmit(payload);
+      return;
+    }
+    const payload: CreateMcpCredentialPayload = {
+      name: name.trim(),
+      type,
+      viewPolicy,
+      ...(description.trim() ? { description: description.trim() } : {}),
+      ...(hasAttrs ? { attributes: attrs } : {}),
+    };
+    onSubmit(payload);
+  };
 
   return (
     <div data-testid="mcp-credential-form-modal" style={modalHostStyle}>
@@ -150,13 +244,27 @@ function DefinitionFormModal({
         onClick={onClose}
         style={{ position: "absolute", inset: 0, backgroundColor: "rgba(15,23,42,.32)" }}
       />
-      <div style={{ ...cardStyle, width: 500 }}>
+      <div style={{ ...cardStyle, width: 540 }}>
         <div style={{ fontSize: fontSize.xl, fontWeight: 600, color: neutral[900] }}>
-          新建 MCP 凭证
+          {editing ? "编辑凭证" : "新建凭证"}
         </div>
         <div style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.6 }}>
-          先创建凭证定义（名称/说明），再在定义下为个人、空间或平台配置具体的值。
+          先创建凭证定义（类型 / 名称 / 说明 / 属性 / 查看权限），再在定义下为个人、空间或平台配置具体的值。
         </div>
+        {!editing && (
+          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: fontSize.xs, color: neutral[500] }}>
+            凭证类型
+            <select
+              data-testid="credential-type-select"
+              style={inputStyle}
+              value={type}
+              onChange={(e) => setType(e.target.value as CredentialType)}
+            >
+              <option value="mcp">MCP 凭证（可绑定 MCP server 模板变量）</option>
+              <option value="generic">普通凭证（通用密钥/令牌）</option>
+            </select>
+          </label>
+        )}
         <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: fontSize.xs, color: neutral[500] }}>
           名称
           <input
@@ -171,12 +279,79 @@ function DefinitionFormModal({
         <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: fontSize.xs, color: neutral[500] }}>
           说明（可选）
           <input
+            data-testid="credential-description-input"
             style={inputStyle}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="用途备注"
           />
         </label>
+        <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: fontSize.xs, color: neutral[500] }}>
+          查看权限（查看明文）
+          <select
+            data-testid="credential-view-policy-select"
+            style={inputStyle}
+            value={viewPolicy}
+            onChange={(e) => setViewPolicy(e.target.value as CredentialViewPolicy)}
+          >
+            <option value="main_agent">主 Agent（默认）</option>
+            <option value="owner">创建者</option>
+            <option value="admins">管理员</option>
+            <option value="members">团队成员</option>
+          </select>
+        </label>
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
+            扩展属性（可选，键值对，如 usage / tags）
+          </div>
+          {attrRows.map((row, idx) => (
+            <div key={idx} style={{ display: "flex", gap: space.xs }}>
+              <input
+                data-testid={`credential-attribute-key-${idx}`}
+                style={{ ...inputStyle, flex: 1 }}
+                value={row.key}
+                placeholder="属性名"
+                onChange={(e) =>
+                  setAttrRows((prev) =>
+                    prev.map((r, i) =>
+                      i === idx ? { ...r, key: e.target.value } : r,
+                    ),
+                  )
+                }
+              />
+              <input
+                data-testid={`credential-attribute-value-${idx}`}
+                style={{ ...inputStyle, flex: 2 }}
+                value={row.value}
+                placeholder="属性值"
+                onChange={(e) =>
+                  setAttrRows((prev) =>
+                    prev.map((r, i) =>
+                      i === idx ? { ...r, value: e.target.value } : r,
+                    ),
+                  )
+                }
+              />
+              <button
+                type="button"
+                style={{ ...buttonStyle, padding: "2px 8px", color: "#B91C1C" }}
+                onClick={() =>
+                  setAttrRows((prev) => prev.filter((_, i) => i !== idx))
+                }
+              >
+                删除
+              </button>
+            </div>
+          ))}
+          <button
+            type="button"
+            data-testid="credential-add-attribute"
+            style={{ ...buttonStyle, alignSelf: "flex-start" }}
+            onClick={() => setAttrRows((prev) => [...prev, { key: "", value: "" }])}
+          >
+            ＋ 添加属性
+          </button>
+        </div>
         {error && (
           <div style={{ padding: `${space.sm}px ${space.md}px`, borderRadius: radius.md, backgroundColor: "rgba(239,68,68,.08)", color: "#B91C1C", fontSize: fontSize.sm }}>
             {error}
@@ -191,14 +366,9 @@ function DefinitionFormModal({
             data-testid="mcp-credential-form-submit"
             style={primaryButtonStyle}
             disabled={submitting || !name.trim()}
-            onClick={() =>
-              onSubmit({
-                name: name.trim(),
-                ...(description.trim() ? { description: description.trim() } : {}),
-              })
-            }
+            onClick={submit}
           >
-            {submitting ? "保存中…" : "新建"}
+            {submitting ? "保存中…" : editing ? "保存" : "新建"}
           </button>
         </div>
       </div>
@@ -233,7 +403,7 @@ function ValueConfigModal({
     setLoading(true);
     setError(null);
     try {
-      const res = await mcpCredentialsApi.listValues(definition.id);
+      const res = await credentialsApi.listValues(definition.id);
       setValues(res.items);
       setHiddenPersonal(res.hiddenPersonal);
     } catch (err) {
@@ -253,7 +423,7 @@ function ValueConfigModal({
     setSubmitting(true);
     setError(null);
     try {
-      await mcpCredentialsApi.setValue(definition.id, {
+      await credentialsApi.setValue(definition.id, {
         scope,
         value,
         ...(expiresAt ? { expiresAt: new Date(expiresAt).toISOString() } : {}),
@@ -274,7 +444,7 @@ function ValueConfigModal({
     setSubmitting(true);
     setError(null);
     try {
-      await mcpCredentialsApi.removeValue(definition.id, deleteTarget.id);
+      await credentialsApi.removeValue(definition.id, deleteTarget.id);
       setDeleteTarget(null);
       await load();
       onChanged();
@@ -300,6 +470,7 @@ function ValueConfigModal({
           <code style={{ fontFamily: fontFamily.mono, fontSize: fontSize.sm, color: neutral[500] }}>
             {definition.name}
           </code>
+          <Badge label={typeLabel(definition.type)} tone={typeTone[definition.type]} />
           <span style={{ flex: 1 }} />
           <button type="button" style={buttonStyle} onClick={onClose}>
             关闭
@@ -443,30 +614,47 @@ function ValueConfigModal({
 /* 主面板                                                              */
 /* ------------------------------------------------------------------ */
 
+type TypeFilter = "all" | CredentialType;
+
+const FILTERS: Array<{ key: TypeFilter; label: string }> = [
+  { key: "all", label: "全部" },
+  { key: "mcp", label: "MCP 凭证" },
+  { key: "generic", label: "普通凭证" },
+];
+
 export function McpCredentialManager({
   open,
   onClose,
   inline = false,
+  hideHeading = false,
+  onChanged,
 }: {
   open: boolean;
   onClose: () => void;
   inline?: boolean;
+  /** 顶层 Tab 嵌入时隐藏组件内「凭证」标题与说明（页面列表头已提供） */
+  hideHeading?: boolean;
+  /** 创建/编辑/删除成功后通知外部刷新计数 */
+  onChanged?: () => void;
 }) {
   const [items, setItems] = useState<McpCredentialDto[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [createOpen, setCreateOpen] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
+  const [formOpen, setFormOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState<McpCredentialDto | null>(null);
   const [valueTarget, setValueTarget] = useState<McpCredentialDto | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<McpCredentialDto | null>(null);
 
-  const load = async () => {
+  const load = async (filter: TypeFilter = typeFilter) => {
     setLoading(true);
     setError(null);
     try {
-      setItems(await mcpCredentialsApi.list());
+      setItems(await credentialsApi.list(filter === "all" ? undefined : filter));
     } catch (err) {
-      setError(errText(err, "加载 MCP 凭证失败"));
+      setError(errText(err, "加载凭证失败"));
     } finally {
       setLoading(false);
     }
@@ -475,22 +663,41 @@ export function McpCredentialManager({
   useEffect(() => {
     if (!open && !inline) return;
     void load();
-    setCreateOpen(false);
+    setFormOpen(false);
+    setEditTarget(null);
     setValueTarget(null);
     setDeleteTarget(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, inline]);
+
+  useEffect(() => {
+    if (!open && !inline) return;
+    void load(typeFilter);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [typeFilter]);
 
   if (!open && !inline) return null;
 
-  const create = async (payload: { name: string; description?: string }) => {
+  const submitForm = async (
+    payload: CreateMcpCredentialPayload | UpdateMcpCredentialPayload,
+  ) => {
     setSubmitting(true);
-    setError(null);
+    setFormError(null);
     try {
-      await mcpCredentialsApi.create(payload);
-      setCreateOpen(false);
+      if (editTarget) {
+        await credentialsApi.update(
+          editTarget.id,
+          payload as UpdateMcpCredentialPayload,
+        );
+      } else {
+        await credentialsApi.create(payload as CreateMcpCredentialPayload);
+      }
+      setFormOpen(false);
+      setEditTarget(null);
       await load();
+      onChanged?.();
     } catch (err) {
-      setError(errText(err, "创建失败"));
+      setFormError(errText(err, "保存失败"));
     } finally {
       setSubmitting(false);
     }
@@ -501,9 +708,10 @@ export function McpCredentialManager({
     setSubmitting(true);
     setError(null);
     try {
-      await mcpCredentialsApi.remove(deleteTarget.id);
+      await credentialsApi.remove(deleteTarget.id);
       setDeleteTarget(null);
       await load();
+      onChanged?.();
     } catch (err) {
       setError(errText(err, "删除失败"));
     } finally {
@@ -516,16 +724,57 @@ export function McpCredentialManager({
       data-testid="mcp-credential-inline"
       style={{ position: "relative", display: "flex", flexDirection: "column", gap: space.lg }}
     >
-      <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
-        <div style={{ fontSize: fontSize.xl, fontWeight: 600, color: neutral[900] }}>
-          MCP 凭证
+      <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
+        {!hideHeading && (
+          <div style={{ fontSize: fontSize.xl, fontWeight: 600, color: neutral[900] }}>
+            凭证
+          </div>
+        )}
+        <div
+          data-testid="credential-type-filter"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 2,
+            padding: 2,
+            borderRadius: radius.md,
+            backgroundColor: neutral[100],
+            border: `1px solid ${neutral[200]}`,
+          }}
+        >
+          {FILTERS.map((f) => (
+            <button
+              key={f.key}
+              type="button"
+              data-testid={`credential-filter-${f.key}`}
+              onClick={() => setTypeFilter(f.key)}
+              style={{
+                ...baseFont,
+                padding: "2px 10px",
+                borderRadius: radius.sm,
+                border: "none",
+                cursor: "pointer",
+                fontSize: fontSize.xs,
+                fontWeight: typeFilter === f.key ? 600 : 500,
+                color: typeFilter === f.key ? neutral[800] : neutral[500],
+                backgroundColor:
+                  typeFilter === f.key ? "var(--color-surface)" : "transparent",
+              }}
+            >
+              {f.label}
+            </button>
+          ))}
         </div>
         <span style={{ flex: 1 }} />
         <button
           type="button"
           data-testid="mcp-credential-create-button"
           style={primaryButtonStyle}
-          onClick={() => setCreateOpen(true)}
+          onClick={() => {
+            setEditTarget(null);
+            setFormError(null);
+            setFormOpen(true);
+          }}
         >
           ＋ 新建凭证
         </button>
@@ -536,10 +785,12 @@ export function McpCredentialManager({
         )}
       </div>
 
-      <div style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.6 }}>
-        凭证分「定义」与「值」：定义只有名称/说明；个人、空间、平台各自配置自己的值。
-        列表只显示脱敏指纹。
-      </div>
+      {!hideHeading && (
+        <div style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.6 }}>
+          凭证分「定义」与「值」：定义含类型、名称、说明、属性与查看权限；个人、空间、平台各自配置自己的值。
+          列表只显示脱敏指纹；默认仅团队主 Agent 可查看明文（可配置查看权限）。
+        </div>
+      )}
 
       {error && (
         <div style={{ padding: `${space.sm}px ${space.md}px`, borderRadius: radius.md, backgroundColor: "rgba(239,68,68,.08)", color: "#B91C1C", fontSize: fontSize.sm }}>
@@ -567,16 +818,26 @@ export function McpCredentialManager({
                 borderRadius: radius.md,
                 border: `1px solid ${neutral[200]}`,
                 backgroundColor: "var(--color-neutral-50)",
+                flexWrap: "wrap",
               }}
             >
+              <Badge label={typeLabel(item.type)} tone={typeTone[item.type]} />
               <span style={{ fontFamily: fontFamily.mono, fontSize: fontSize.sm, fontWeight: 600, color: neutral[800], whiteSpace: "nowrap" }}>
                 {item.name}
               </span>
               {item.description && (
-                <span style={{ fontSize: fontSize.xs, color: neutral[500], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                <span style={{ fontSize: fontSize.xs, color: neutral[500], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 200 }}>
                   {item.description}
                 </span>
               )}
+              {item.attributes &&
+                typeof item.attributes === "object" &&
+                Object.keys(item.attributes).length > 0 && (
+                  <span style={{ fontSize: fontSize.xs, color: neutral[500], whiteSpace: "nowrap" }}>
+                    {Object.keys(item.attributes).length} 项属性
+                  </span>
+                )}
+              <Badge label={`查看：${viewPolicyLabel(item.viewPolicy)}`} />
               <span style={{ flex: 1 }} />
               <span style={{ fontSize: fontSize.xs, color: neutral[500], whiteSpace: "nowrap" }}>
                 个人 {item.valueSummary.personal}
@@ -586,6 +847,18 @@ export function McpCredentialManager({
               <button type="button" style={buttonStyle} onClick={() => setValueTarget(item)}>
                 配置值
               </button>
+              <button
+                type="button"
+                data-testid={`credential-edit-${item.name}`}
+                style={buttonStyle}
+                onClick={() => {
+                  setEditTarget(item);
+                  setFormError(null);
+                  setFormOpen(true);
+                }}
+              >
+                编辑
+              </button>
               <button type="button" style={{ ...buttonStyle, color: "#B91C1C" }} onClick={() => setDeleteTarget(item)}>
                 删除
               </button>
@@ -594,12 +867,16 @@ export function McpCredentialManager({
         </div>
       )}
 
-      {createOpen && (
+      {formOpen && (
         <DefinitionFormModal
+          editing={editTarget}
           submitting={submitting}
-          error={error}
-          onClose={() => setCreateOpen(false)}
-          onSubmit={(payload) => void create(payload)}
+          error={formError}
+          onClose={() => {
+            setFormOpen(false);
+            setEditTarget(null);
+          }}
+          onSubmit={(payload) => void submitForm(payload)}
         />
       )}
 

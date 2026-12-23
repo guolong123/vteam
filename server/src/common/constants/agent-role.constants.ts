@@ -195,6 +195,8 @@ export const BUILTIN_ROLE_CAPABILITY_MAPS: Record<
     'hook.manage': true,
     'git.repos': false,
     'secret.command': true,
+    'credential.view': true,
+    'credential.manage': true,
   },
   project_manager: {
     'task.create': true,
@@ -218,6 +220,8 @@ export const BUILTIN_ROLE_CAPABILITY_MAPS: Record<
     'hook.manage': true,
     'git.repos': true,
     'secret.command': true,
+    'credential.view': true,
+    'credential.manage': true,
     // ⚠️ 声明偏离：ROLE_BOUNDARIES 未给本岗 browser/git_*，但本岗矩阵既有不变量是
     // 「全量授权」（见 split-grouped spec）。沿用它以免改写该不变量；代价是主 Agent
     // 获得 web.browse 与 git_push —— 若要收紧请走 D6。
@@ -244,6 +248,8 @@ export const BUILTIN_ROLE_CAPABILITY_MAPS: Record<
     'hook.manage': false,
     'git.repos': false,
     'secret.command': true,
+    'credential.view': false,
+    'credential.manage': false,
   },
   developer: {
     'task.create': false,
@@ -267,6 +273,8 @@ export const BUILTIN_ROLE_CAPABILITY_MAPS: Record<
     'hook.manage': false,
     'git.repos': false,
     'secret.command': true,
+    'credential.view': false,
+    'credential.manage': false,
   },
   tester: {
     'task.create': false,
@@ -290,6 +298,8 @@ export const BUILTIN_ROLE_CAPABILITY_MAPS: Record<
     'hook.manage': false,
     'git.repos': false,
     'secret.command': true,
+    'credential.view': false,
+    'credential.manage': false,
   },
   librarian: {
     'task.create': false,
@@ -313,6 +323,8 @@ export const BUILTIN_ROLE_CAPABILITY_MAPS: Record<
     'hook.manage': false,
     'git.repos': true,
     'secret.command': true,
+    'credential.view': false,
+    'credential.manage': false,
   },
 };
 

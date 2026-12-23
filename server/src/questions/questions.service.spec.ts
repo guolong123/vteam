@@ -327,6 +327,7 @@ describe('QuestionsService（AgentQuestion 读/回复：worker 转发 + 落库 +
           status: 'pending',
           OR: [
             { taskId: { in: ['t_1', 't_2'] } },
+            { taskId: 'team:tm_1' },
             { sessionId: { in: ['s_1'] } },
           ],
         },

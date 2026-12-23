@@ -70,7 +70,7 @@ export interface QuestionModalData {
   requestId: string;
   kind: "question" | "permission" | "secret_input";
   content:
-    | { questions: QuestionModalItem[] }
+    | { questions: QuestionModalItem[]; source?: string }
     | { title?: string; pattern?: string | string[] | null; type?: string }
     | QuestionModalSecretContent;
   status: string;
@@ -169,6 +169,21 @@ export function QuestionModal({
   const secretTemplate = isSecret ? secretTemplateOf(question.content) : "";
   const secretReason = isSecret ? secretReasonOf(question.content) : null;
   const secretFields: SecretVariableField[] = isSecret ? secretVariablesOf(question.content) : [];
+  // 平台确认请求（source=platform）：单问题、单选、无自定义输入、选项无描述时，
+  // 直接以底部操作按钮承载选项（避免「选项卡片 + 底部确认/拒绝」两排按钮重复）。
+  const contentSource =
+    !isPermission && !isSecret && question.content && typeof question.content === "object" && "source" in question.content
+      ? (question.content as { source?: string }).source
+      : undefined;
+  const simpleConfirmQuestion =
+    contentSource === "platform" &&
+    questions.length === 1 &&
+    !questions[0].multiple &&
+    !questions[0].custom &&
+    questions[0].options.length > 0 &&
+    questions[0].options.every((opt) => !opt.description)
+      ? questions[0]
+      : null;
 
   const toggleOption = (index: number, multiple?: boolean) => {
     setSelected((prev) => {
@@ -225,6 +240,14 @@ export function QuestionModal({
         ...baseFont,
       }}
     >
+      <style>{`
+.question-option-btn { transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease; }
+.question-option-btn:hover { border-color: color-mix(in srgb, var(--color-primary) 45%, var(--color-neutral-300)); background-color: color-mix(in srgb, var(--color-primary) 4%, var(--color-surface)); }
+.question-option-btn:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 20%, transparent); }
+.question-custom-input:focus { border-color: var(--color-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 14%, transparent); outline: none; }
+.question-confirm-action { outline: none; }
+.question-confirm-action:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 20%, transparent); }
+`}</style>
       {/* 遮罩：点击关闭（不阻塞底层消息流，仅视觉覆盖） */}
       <div
         aria-hidden
@@ -313,74 +336,143 @@ export function QuestionModal({
           }}
         >
         {!isPermission && !isSecret && (
-          <div style={{ display: "flex", flexDirection: "column", gap: space.md }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: space.lg }}>
             {questions.length === 0 && (
               <div style={{ fontSize: fontSize.sm, color: neutral[500] }}>（无详细问题内容）</div>
             )}
-            {questions.map((q, qIdx) => (
-              <div key={qIdx} style={{ display: "flex", flexDirection: "column", gap: space.sm }}>
-                <div style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[800] }}>
-                  {q.header ? <span style={{ color: neutral[500], fontWeight: 500, marginRight: space.sm }}>{q.header}</span> : null}
-                  {q.question}
-                </div>
-                {q.options.length > 0 ? (
-                  <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
-                    {q.options.map((opt, optIdx) => {
-                      const globalIdx = qIdx * 100 + optIdx;
-                      const isSelected = selected.has(globalIdx);
-                      return (
-                        <button
-                          key={optIdx}
-                          type="button"
-                          data-testid={`question-option-${qIdx}-${optIdx}`}
-                          onClick={() => toggleOption(globalIdx, q.multiple)}
-                          style={{
-                            textAlign: "left",
-                            padding: `${space.sm + 1}px ${space.md}px`,
-                            borderRadius: radius.md,
-                            border: `1px solid ${isSelected ? "var(--color-primary)" : neutral[200]}`,
-                            backgroundColor: isSelected ? "color-mix(in srgb, var(--color-primary) 10%, transparent)" : "var(--color-surface)",
-                            color: neutral[800],
-                            fontSize: fontSize.md,
-                            cursor: "pointer",
-                            display: "flex",
-                            alignItems: "flex-start",
-                            gap: space.sm,
-                            fontFamily: fontFamily.body,
-                          }}
-                        >
-                          <span style={{ color: isSelected ? "var(--color-primary)" : neutral[500], fontWeight: 600, flexShrink: 0 }}>
-                            {q.multiple ? (isSelected ? "☑" : "☐") : isSelected ? "◉" : "○"}
-                          </span>
-                          <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                            <span>{opt.label}</span>
-                            {opt.description && (
-                              <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>{opt.description}</span>
-                            )}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : null}
-                {q.custom && (
-                  <input
-                    data-testid={`question-custom-${qIdx}`}
-                    value={customInput}
-                    onChange={(e) => setCustomInput(e.target.value)}
-                    placeholder="输入自定义答案…"
+            {questions.map((q, qIdx) => {
+              const isSimpleConfirm = simpleConfirmQuestion === q;
+              return (
+                <div key={qIdx} style={{ display: "flex", flexDirection: "column", gap: space.sm }}>
+                  {q.header ? (
+                    <span
+                      style={{
+                        alignSelf: "flex-start",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        fontSize: fontSize.xs,
+                        fontWeight: 600,
+                        color: neutral[600],
+                        backgroundColor: neutral[100],
+                        border: `1px solid ${neutral[200]}`,
+                        borderRadius: radius.pill,
+                        padding: "2px 10px",
+                        lineHeight: 1.5,
+                      }}
+                    >
+                      {q.header}
+                    </span>
+                  ) : null}
+                  <div
                     style={{
-                      padding: `${space.sm + 1}px ${space.md}px`,
-                      borderRadius: radius.md,
-                      border: `1px solid ${neutral[200]}`,
-                      fontSize: fontSize.md,
-                      fontFamily: fontFamily.body,
-
+                      fontSize: fontSize.lg,
+                      fontWeight: 600,
+                      color: neutral[900],
+                      lineHeight: 1.6,
                     }}
-                  />
-                )}
-              </div>
-            ))}
+                  >
+                    {q.question}
+                  </div>
+                  {!isSimpleConfirm && q.options.length > 0 ? (
+                    <div style={{ display: "flex", flexDirection: "column", gap: space.sm }}>
+                      {q.options.map((opt, optIdx) => {
+                        const globalIdx = qIdx * 100 + optIdx;
+                        const isSelected = selected.has(globalIdx);
+                        return (
+                          <button
+                            key={optIdx}
+                            type="button"
+                            className="question-option-btn"
+                            data-testid={`question-option-${qIdx}-${optIdx}`}
+                            onClick={() => toggleOption(globalIdx, q.multiple)}
+                            style={{
+                              textAlign: "left",
+                              padding: `${space.sm + 2}px ${space.md}px`,
+                              borderRadius: radius.md,
+                              border: `1.5px solid ${isSelected ? "var(--color-primary)" : neutral[200]}`,
+                              backgroundColor: isSelected
+                                ? "color-mix(in srgb, var(--color-primary) 8%, var(--color-surface))"
+                                : "var(--color-surface)",
+                              color: neutral[800],
+                              fontSize: fontSize.md,
+                              cursor: "pointer",
+                              display: "flex",
+                              alignItems: "flex-start",
+                              gap: space.sm,
+                              fontFamily: fontFamily.body,
+                              outline: "none",
+                              boxShadow: isSelected
+                                ? "0 0 0 3px color-mix(in srgb, var(--color-primary) 12%, transparent)"
+                                : "none",
+                            }}
+                          >
+                            <span
+                              aria-hidden
+                              style={{
+                                marginTop: 2,
+                                width: 16,
+                                height: 16,
+                                borderRadius: q.multiple ? 4 : "50%",
+                                border: `1.5px solid ${isSelected ? "var(--color-primary)" : neutral[300]}`,
+                                backgroundColor:
+                                  q.multiple && isSelected ? "var(--color-primary)" : "var(--color-surface)",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                flexShrink: 0,
+                                boxSizing: "border-box",
+                              }}
+                            >
+                              {q.multiple ? (
+                                isSelected ? (
+                                  <span style={{ color: "#FFFFFF", fontSize: 11, lineHeight: 1 }}>✓</span>
+                                ) : null
+                              ) : isSelected ? (
+                                <span
+                                  style={{
+                                    width: 8,
+                                    height: 8,
+                                    borderRadius: "50%",
+                                    backgroundColor: "var(--color-primary)",
+                                  }}
+                                />
+                              ) : null}
+                            </span>
+                            <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                              <span style={{ fontWeight: 500, lineHeight: 1.5 }}>{opt.label}</span>
+                              {opt.description && (
+                                <span style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.5 }}>
+                                  {opt.description}
+                                </span>
+                              )}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                  {q.custom && (
+                    <input
+                      data-testid={`question-custom-${qIdx}`}
+                      className="question-custom-input"
+                      value={customInput}
+                      onChange={(e) => setCustomInput(e.target.value)}
+                      placeholder="输入自定义答案…"
+                      style={{
+                        padding: `${space.sm + 1}px ${space.md}px`,
+                        borderRadius: radius.md,
+                        border: `1px solid ${neutral[200]}`,
+                        fontSize: fontSize.md,
+                        fontFamily: fontFamily.body,
+                        color: neutral[900],
+                        backgroundColor: "var(--color-surface)",
+                        outline: "none",
+                      }}
+                    />
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
 
@@ -471,8 +563,8 @@ export function QuestionModal({
             flexWrap: "wrap",
             gap: space.sm,
             flexShrink: 0,
-            paddingTop: space.sm,
-            borderTop: `1px solid ${neutral[100]}`,
+            paddingTop: space.md,
+            borderTop: `1px solid ${neutral[200]}`,
           }}
         >
           {isSecret ? (
@@ -561,6 +653,42 @@ export function QuestionModal({
                 </button>
               ))}
             </>
+          ) : simpleConfirmQuestion ? (
+            <>
+              {simpleConfirmQuestion.options
+                .map((opt, idx) => ({ opt, idx }))
+                // 约定首个选项为主操作（确认），渲染在右侧；其余为次要操作在左
+                .sort((a, b) => Number(a.idx === 0) - Number(b.idx === 0))
+                .map(({ opt, idx }) => {
+                  const isPrimary = idx === 0;
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      className="question-confirm-action"
+                      data-testid={`question-option-0-${idx}`}
+                      onClick={() => onSubmit({ answers: [[opt.label]] })}
+                      disabled={submitting}
+                      style={{
+                        padding: `${space.sm + 1}px ${space.lg}px`,
+                        borderRadius: radius.pill,
+                        border: isPrimary ? "none" : `1px solid ${neutral[200]}`,
+                        backgroundColor: isPrimary ? "var(--color-primary)" : "var(--color-surface)",
+                        color: isPrimary ? "#FFFFFF" : neutral[700],
+                        fontSize: fontSize.md,
+                        fontWeight: isPrimary ? 500 : 400,
+                        cursor: submitting ? "default" : "pointer",
+                        opacity: submitting ? 0.6 : 1,
+                        fontFamily: fontFamily.body,
+                        transition: "background-color 140ms ease, border-color 140ms ease, opacity 140ms ease",
+                        minWidth: 76,
+                      }}
+                    >
+                      {submitting && isPrimary ? "处理中…" : opt.label}
+                    </button>
+                  );
+                })}
+            </>
           ) : (
             <>
               <button
@@ -571,12 +699,13 @@ export function QuestionModal({
                 style={{
                   padding: `${space.sm + 1}px ${space.lg}px`,
                   borderRadius: radius.pill,
-                  border: `1px solid ${neutral[200]}`,
-                  backgroundColor: "var(--color-surface)",
-                  color: "var(--color-danger-text)",
+                  border: "1px solid transparent",
+                  backgroundColor: "transparent",
+                  color: neutral[500],
                   fontSize: fontSize.md,
                   cursor: submitting ? "default" : "pointer",
                   fontFamily: fontFamily.body,
+                  transition: "color 140ms ease, background-color 140ms ease",
                 }}
               >
                 拒绝

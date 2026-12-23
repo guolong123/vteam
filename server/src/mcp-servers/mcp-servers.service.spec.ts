@@ -41,6 +41,9 @@ describe('McpServersService', () => {
     worker: {
       findUnique: jest.Mock;
     };
+    mcpCredentialDefinition: {
+      findMany: jest.Mock;
+    };
     $transaction: jest.Mock;
   };
 
@@ -94,6 +97,9 @@ describe('McpServersService', () => {
       },
       worker: {
         findUnique: jest.fn(),
+      },
+      mcpCredentialDefinition: {
+        findMany: jest.fn().mockResolvedValue([]),
       },
       $transaction: jest.fn(),
     };
@@ -452,6 +458,74 @@ describe('McpServersService', () => {
         },
       });
       expect(result).toMatchObject({ id: 'ms_0000000003' });
+    });
+
+    it('templateVars 只能绑定 MCP 类型凭证：普通凭证 → 400 MCP_SERVER_INVALID_CONFIG', async () => {
+      prisma.mcpServer.findUnique.mockResolvedValue(null);
+      prisma.mcpCredentialDefinition.findMany.mockResolvedValue([
+        { id: 'mc_1', type: 'generic' },
+      ]);
+
+      const dto: CreateMcpServerDto = {
+        name: 'remote-with-cred',
+        type: 'remote',
+        url: 'https://example.com/mcp',
+        headers: { Authorization: 'Bearer {{ token }}' },
+        proxyEnabled: true,
+        templateVars: { token: 'mc_1' },
+      };
+      await expect(service.create(dto)).rejects.toMatchObject({
+        response: {
+          code: MCP_SERVER_ERRORS.MCP_SERVER_INVALID_CONFIG,
+          message: expect.stringContaining('只能绑定 MCP 类型凭证'),
+        },
+      });
+      expect(prisma.mcpServer.create).not.toHaveBeenCalled();
+    });
+
+    it('templateVars 绑定不存在的凭证定义 → 400 MCP_SERVER_INVALID_CONFIG', async () => {
+      prisma.mcpServer.findUnique.mockResolvedValue(null);
+      prisma.mcpCredentialDefinition.findMany.mockResolvedValue([]);
+
+      const dto: CreateMcpServerDto = {
+        name: 'remote-with-cred',
+        type: 'remote',
+        url: 'https://example.com/mcp',
+        proxyEnabled: true,
+        templateVars: { token: 'mc_missing' },
+      };
+      await expect(service.create(dto)).rejects.toMatchObject({
+        response: {
+          code: MCP_SERVER_ERRORS.MCP_SERVER_INVALID_CONFIG,
+          message: expect.stringContaining('绑定的凭证定义不存在'),
+        },
+      });
+    });
+
+    it('templateVars 绑定 MCP 类型凭证 → 允许创建', async () => {
+      prisma.mcpServer.findUnique.mockResolvedValue(null);
+      prisma.mcpCredentialDefinition.findMany.mockResolvedValue([
+        { id: 'mc_1', type: 'mcp' },
+      ]);
+      prisma.mcpServer.create.mockResolvedValue(remoteRow);
+
+      const dto: CreateMcpServerDto = {
+        name: 'remote-with-cred',
+        type: 'remote',
+        url: 'https://example.com/mcp',
+        headers: { Authorization: 'Bearer {{ token }}' },
+        proxyEnabled: true,
+        templateVars: { token: 'mc_1' },
+      };
+      const res = await service.create(dto);
+      expect(res).toMatchObject({ id: remoteRow.id });
+      expect(prisma.mcpServer.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            templateVars: { token: 'mc_1' },
+          }),
+        }),
+      );
     });
 
     it('F1 MAJOR：create 落库成功后广播 reload-config 到在线 worker', async () => {

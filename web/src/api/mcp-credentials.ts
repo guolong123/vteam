@@ -1,20 +1,26 @@
 /**
- * MCP 凭证 API 封装。
+ * 通用凭证 API 封装（顶层「凭证」Tab）。
  *
- * 模型：定义（名称/说明）+ 按主体存值（personal / workspace / platform）。
- * - GET/POST/PATCH/DELETE /mcp-credentials
- * - GET/PUT/DELETE /mcp-credentials/:id/values
+ * 模型：定义（名称/类型/说明/属性/查看权限）+ 按主体存值（personal / workspace / platform）。
+ * - GET/POST/PATCH/DELETE /credentials（可按 type=mcp|generic 过滤）
+ * - GET/PUT/DELETE /credentials/:id/values
  *
  * 列表/详情只返回 fingerprint，明文只在设置值的请求体里出现。
+ * `/mcp-credentials` 旧端点保留兼容（默认仅 mcp 类型），mcpCredentialsApi 作为兼容别名。
  */
 import { api } from "@/lib/api";
 
 export type McpCredentialScope = "personal" | "workspace" | "platform";
+export type CredentialType = "mcp" | "generic";
+export type CredentialViewPolicy = "main_agent" | "owner" | "admins" | "members";
 
 export interface McpCredentialDto {
   id: string;
   name: string;
+  type: CredentialType | string;
   description: string | null;
+  attributes: Record<string, unknown> | null;
+  viewPolicy: CredentialViewPolicy | string;
   createdBy: string | null;
   createdAt: string;
   updatedAt: string;
@@ -41,12 +47,17 @@ export interface McpCredentialValueDto {
 
 export interface CreateMcpCredentialPayload {
   name: string;
+  type?: CredentialType;
   description?: string;
+  attributes?: Record<string, unknown>;
+  viewPolicy?: CredentialViewPolicy;
 }
 
 export interface UpdateMcpCredentialPayload {
   name?: string;
   description?: string | null;
+  attributes?: Record<string, unknown> | null;
+  viewPolicy?: CredentialViewPolicy;
 }
 
 export interface SetMcpCredentialValuePayload {
@@ -56,21 +67,23 @@ export interface SetMcpCredentialValuePayload {
   enabled?: boolean;
 }
 
-export const mcpCredentialsApi = {
-  list(): Promise<McpCredentialDto[]> {
-    return api.get<McpCredentialDto[]>("/mcp-credentials");
+export const credentialsApi = {
+  list(type?: CredentialType): Promise<McpCredentialDto[]> {
+    return api.get<McpCredentialDto[]>(
+      type ? `/credentials?type=${encodeURIComponent(type)}` : "/credentials",
+    );
   },
   create(payload: CreateMcpCredentialPayload): Promise<McpCredentialDto> {
-    return api.post<McpCredentialDto>("/mcp-credentials", payload);
+    return api.post<McpCredentialDto>("/credentials", payload);
   },
   update(
     id: string,
     payload: UpdateMcpCredentialPayload,
   ): Promise<McpCredentialDto> {
-    return api.patch<McpCredentialDto>(`/mcp-credentials/${id}`, payload);
+    return api.patch<McpCredentialDto>(`/credentials/${id}`, payload);
   },
   remove(id: string): Promise<{ deleted: true }> {
-    return api.delete<{ deleted: true }>(`/mcp-credentials/${id}`);
+    return api.delete<{ deleted: true }>(`/credentials/${id}`);
   },
   listValues(
     id: string,
@@ -78,20 +91,23 @@ export const mcpCredentialsApi = {
     return api.get<{
       items: McpCredentialValueDto[];
       hiddenPersonal: number;
-    }>(`/mcp-credentials/${id}/values`);
+    }>(`/credentials/${id}/values`);
   },
   setValue(
     id: string,
     payload: SetMcpCredentialValuePayload,
   ): Promise<McpCredentialValueDto> {
     return api.put<McpCredentialValueDto>(
-      `/mcp-credentials/${id}/values`,
+      `/credentials/${id}/values`,
       payload,
     );
   },
   removeValue(id: string, valueId: string): Promise<{ deleted: true }> {
     return api.delete<{ deleted: true }>(
-      `/mcp-credentials/${id}/values/${valueId}`,
+      `/credentials/${id}/values/${valueId}`,
     );
   },
 };
+
+/** 兼容别名：沿用旧导出名，底层走通用 /credentials。 */
+export const mcpCredentialsApi = credentialsApi;

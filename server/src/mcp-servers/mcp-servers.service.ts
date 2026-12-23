@@ -256,7 +256,7 @@ export class McpServersService implements OnModuleInit {
     this.validateConfig(dto.type, dto.command, dto.url);
     this.validateOwner(dto.ownerType, dto.ownerId);
     this.validateProxy(dto.type, dto.proxyEnabled === true);
-    this.validateTemplateVars(dto.templateVars);
+    await this.validateTemplateVars(dto.templateVars);
 
     const server = await this.prisma.mcpServer.create({
       data: {
@@ -315,7 +315,7 @@ export class McpServersService implements OnModuleInit {
       effectiveType,
       dto.proxyEnabled !== undefined ? dto.proxyEnabled : existing.proxyEnabled,
     );
-    this.validateTemplateVars(dto.templateVars);
+    await this.validateTemplateVars(dto.templateVars);
 
     const server = await this.prisma.mcpServer.update({
       where: { id },
@@ -645,9 +645,15 @@ export class McpServersService implements OnModuleInit {
     }
   }
 
-  /** templateVars 的值必须是凭证定义 id（mc_…）。 */
-  private validateTemplateVars(vars?: Record<string, string>): void {
+  /**
+   * templateVars 的值必须是 MCP 类型的凭证定义 id（mc_…）。
+   * 普通凭证（type=generic）不可绑定 MCP server 模板变量。
+   */
+  private async validateTemplateVars(
+    vars?: Record<string, string>,
+  ): Promise<void> {
     if (!vars) return;
+    const ids: string[] = [];
     for (const [name, definitionId] of Object.entries(vars)) {
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
         throw new BadRequestException({
@@ -659,6 +665,28 @@ export class McpServersService implements OnModuleInit {
         throw new BadRequestException({
           code: MCP_SERVER_ERRORS.MCP_SERVER_INVALID_CONFIG,
           message: `模板变量 ${name} 必须绑定凭证定义 id（mc_…）`,
+        });
+      }
+      ids.push(definitionId);
+    }
+    if (ids.length === 0) return;
+    const defs = await this.prisma.mcpCredentialDefinition.findMany({
+      where: { id: { in: [...new Set(ids)] } },
+      select: { id: true, type: true },
+    });
+    const byId = new Map(defs.map((d) => [d.id, d]));
+    for (const [name, definitionId] of Object.entries(vars)) {
+      const def = byId.get(definitionId);
+      if (!def) {
+        throw new BadRequestException({
+          code: MCP_SERVER_ERRORS.MCP_SERVER_INVALID_CONFIG,
+          message: `模板变量 ${name} 绑定的凭证定义不存在：${definitionId}`,
+        });
+      }
+      if (def.type !== 'mcp') {
+        throw new BadRequestException({
+          code: MCP_SERVER_ERRORS.MCP_SERVER_INVALID_CONFIG,
+          message: `模板变量 ${name} 只能绑定 MCP 类型凭证（${definitionId} 不是 MCP 凭证）`,
         });
       }
     }

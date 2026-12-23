@@ -1,10 +1,12 @@
 import { Module } from '@nestjs/common';
 import { ArtifactsModule } from '../artifacts/artifacts.module';
+import { AuditLogsModule } from '../audit-logs/audit-logs.module';
 import { FeedbackModule } from '../feedback/feedback.module';
 import { NotificationChannelsModule } from '../notifications/notification-channels.module';
 import { ChatModule } from '../chat/chat.module';
 import { GitReposModule } from '../git-repos/git-repos.module';
 import { IssuesModule } from '../issues/issues.module';
+import { McpCredentialsModule } from '../mcp-credentials/mcp-credentials.module';
 import { QuestionsModule } from '../questions/questions.module';
 import { RealtimeModule } from '../realtime/realtime.module';
 import { TasksModule } from '../tasks/tasks.module';
@@ -68,6 +70,11 @@ import { SkillsModule } from '../skills/skills.module';
     // 平台反馈（feedback_report/feedback_list 白名单工具）：FeedbackModule 导出
     // FeedbackService；FeedbackModule 仅依赖 RealtimeModule（不反向依赖本模块），无环。
     FeedbackModule,
+    // 通用凭证管理（credential / credential_manage 工具）：McpCredentialsModule 导出
+    // McpCredentialsService；其仅依赖 RealtimeModule，无环。
+    McpCredentialsModule,
+    // 凭证审计（明文查看/定义写操作）：AuditLogsModule 导出 AuditLogsService。
+    AuditLogsModule,
   ],
   controllers: [PlatformMcpController],
   providers: [

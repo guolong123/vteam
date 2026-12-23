@@ -105,6 +105,11 @@ import { SkillsService } from '../skills/skills.service';
 import { GitReposService, GitRepoView } from '../git-repos/git-repos.service';
 import { parseSkillMarkdown } from '../skills/skill-frontmatter.util';
 import { ModuleRef } from '@nestjs/core';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import {
+  McpCredentialsService,
+  type CredentialAgentActor,
+} from '../mcp-credentials/mcp-credentials.service';
 import {
   containsTeamWideMention,
   isThrottleExemptKind,
@@ -795,6 +800,15 @@ export class PlatformMcpService implements OnModuleInit {
     @Optional()
     @Inject(ExternalQuestionLedgerService)
     private readonly externalQuestions?: ExternalQuestionLedgerService,
+    // 通用凭证管理（vteam_credential / vteam_credential_manage）：缺省可空——单测/旧装配
+    // 未提供时调用抛 503；生产装配经 PlatformMcpModule import McpCredentialsModule 提供。
+    @Optional()
+    @Inject(McpCredentialsService)
+    private readonly credentials?: McpCredentialsService,
+    // 凭证审计（明文查看 / 定义写操作）：缺省可空——缺失时跳过审计写入不阻断主链路。
+    @Optional()
+    @Inject(AuditLogsService)
+    private readonly auditLogs?: AuditLogsService,
   ) {}
 
   /**
@@ -4382,6 +4396,321 @@ export class PlatformMcpService implements OnModuleInit {
     args: { id: string },
   ): Promise<unknown> {
     return this.requireSkillsService().remove(args.id);
+  }
+
+  // ------------------------------------------------------------------
+  // 通用凭证管理（credential.view / credential.manage）
+  // ------------------------------------------------------------------
+
+  /** vteam_credential 统一入口：action=list（元数据/摘要，不含明文）/ get（详情，可按权限 reveal 明文）。 */
+  async credential(
+    ctx: PlatformMcpContext,
+    args:
+      | {
+          action: 'list';
+          taskId?: string;
+          teamId?: string;
+          selfInstanceId?: string;
+          type?: 'mcp' | 'generic';
+          query?: string;
+          page?: number;
+          pageSize?: number;
+        }
+      | {
+          action: 'get';
+          taskId?: string;
+          teamId?: string;
+          selfInstanceId?: string;
+          id?: string;
+          name?: string;
+          scope?: 'personal' | 'workspace' | 'platform';
+          reveal?: boolean;
+        },
+  ): Promise<unknown> {
+    const svc = this.requireCredentialsService();
+    const { actor, teamId, taskId } = await this.resolveCredentialActor(
+      ctx,
+      args,
+    );
+    if (args.action === 'list') {
+      return svc.listForAgent(actor, {
+        type: args.type,
+        query: args.query,
+        page: args.page,
+        pageSize: args.pageSize,
+      });
+    }
+    const result = await svc.getForAgent(actor, {
+      id: args.id,
+      name: args.name,
+      scope: args.scope,
+      reveal: args.reveal === true,
+    });
+    if (args.reveal === true && result.revealed !== undefined) {
+      await this.recordCredentialAudit('credential.value.view', actor, {
+        credentialId: result.definition.id,
+        credentialName: result.definition.name,
+        type: result.definition.type,
+        scopes: result.revealed.map((r) => r.scope),
+        teamId,
+        ...(taskId ? { taskId } : {}),
+      });
+    }
+    return result;
+  }
+
+  /** vteam_credential_manage 统一入口：create / update / delete（只管理定义，不写值；delete 走用户确认门）。 */
+  async credentialManage(
+    ctx: PlatformMcpContext,
+    args:
+      | {
+          action: 'create';
+          taskId?: string;
+          teamId?: string;
+          selfInstanceId?: string;
+          type: 'mcp' | 'generic';
+          name: string;
+          description?: string;
+          attributes?: Record<string, unknown>;
+          viewPolicy?: 'main_agent' | 'owner' | 'admins' | 'members';
+        }
+      | {
+          action: 'update';
+          taskId?: string;
+          teamId?: string;
+          selfInstanceId?: string;
+          id: string;
+          name?: string;
+          description?: string | null;
+          attributes?: Record<string, unknown> | null;
+          viewPolicy?: 'main_agent' | 'owner' | 'admins' | 'members';
+        }
+      | {
+          action: 'delete';
+          taskId?: string;
+          teamId?: string;
+          selfInstanceId?: string;
+          id: string;
+        },
+  ): Promise<unknown> {
+    const svc = this.requireCredentialsService();
+    const { actor, teamId, taskId, agentId } =
+      await this.resolveCredentialActor(ctx, args);
+    if (args.action === 'create') {
+      const created = await svc.createForAgent(actor, {
+        name: args.name,
+        type: args.type,
+        ...(args.description !== undefined
+          ? { description: args.description }
+          : {}),
+        ...(args.attributes !== undefined
+          ? { attributes: args.attributes }
+          : {}),
+        ...(args.viewPolicy !== undefined
+          ? { viewPolicy: args.viewPolicy }
+          : {}),
+      });
+      await this.recordCredentialAudit('credential.definition.create', actor, {
+        credentialId: created.id,
+        credentialName: created.name,
+        type: created.type,
+        teamId,
+        ...(taskId ? { taskId } : {}),
+      });
+      return { created: true, credential: created };
+    }
+    if (args.action === 'update') {
+      const updated = await svc.updateForAgent(actor, args.id, {
+        ...(args.name !== undefined ? { name: args.name } : {}),
+        ...(args.description !== undefined
+          ? { description: args.description }
+          : {}),
+        ...(args.attributes !== undefined
+          ? { attributes: args.attributes }
+          : {}),
+        ...(args.viewPolicy !== undefined
+          ? { viewPolicy: args.viewPolicy }
+          : {}),
+      });
+      await this.recordCredentialAudit('credential.definition.update', actor, {
+        credentialId: updated.id,
+        credentialName: updated.name,
+        changedFields: [
+          ...(args.name !== undefined ? ['name'] : []),
+          ...(args.description !== undefined ? ['description'] : []),
+          ...(args.attributes !== undefined ? ['attributes'] : []),
+          ...(args.viewPolicy !== undefined ? ['viewPolicy'] : []),
+        ],
+        teamId,
+        ...(taskId ? { taskId } : {}),
+      });
+      return { updated: true, credential: updated };
+    }
+    // delete：先校验权限/引用，再发起用户确认门（question_confirm），确认后由 onResolved 执行。
+    const preview = await svc.assertDefinitionManageableByAgent(actor, args.id);
+    const question = `确定要删除凭证「${preview.name}」吗？删除后其定义及全部主体值将一并删除，且无法恢复。`;
+    const createdQuestion = await this.questionsService.createForPlatform(
+      '',
+      {
+        question,
+        header: '删除凭证确认',
+        options: ['确认', '取消'],
+      },
+      {
+        ...(agentId ? { agentId } : {}),
+        teamId,
+        requesterInstanceId: actor.memberId,
+        onResolved: async (resolved) => {
+          try {
+            if (resolved.answers?.[0]?.[0] !== '确认') {
+              this.logger.log(`[credential] 删除凭证被用户取消：${preview.id}`);
+              return;
+            }
+            await svc.deleteForAgent(actor, preview.id);
+            await this.recordCredentialAudit(
+              'credential.definition.delete',
+              actor,
+              {
+                credentialId: preview.id,
+                credentialName: preview.name,
+                type: preview.type,
+                teamId,
+                ...(taskId ? { taskId } : {}),
+              },
+            );
+            this.logger.log(
+              `[credential] 删除凭证已确认执行：${preview.id}（actorType=${resolved.actor.type}）`,
+            );
+          } catch (err) {
+            this.logger.warn(
+              `[credential] 删除凭证确认执行失败：${preview.id} ${
+                err instanceof Error ? err.message : String(err)
+              }`,
+            );
+          }
+        },
+      },
+    );
+    this.logger.log(
+      `[credential] 发起删除凭证确认：${preview.id} requestId=${createdQuestion.requestId}`,
+    );
+    return {
+      status: 'pending_confirmation',
+      requestId: createdQuestion.requestId,
+      credential: preview,
+      message:
+        '删除凭证需用户确认，已发起确认请求；用户确认后执行删除，取消则保持不动',
+    };
+  }
+
+  /** 凭证服务统一取用（未装配 → 503）。 */
+  private requireCredentialsService(): McpCredentialsService {
+    if (!this.credentials) {
+      throw new ServiceUnavailableException('凭证服务未就绪，无法管理凭证');
+    }
+    return this.credentials;
+  }
+
+  /**
+   * 解析凭证工具的调用者身份：
+   * - 归属/防冒充复用 resolveExecContext（seat 级 tmm_）；
+   * - 团队主 Agent 身份 = Team.mainAgentMemberId === 调用者席位；
+   * - 映射用户 = 成员创建者（personal 值归属 / 创建者匹配 / 管理员判定用）。
+   */
+  private async resolveCredentialActor(
+    ctx: PlatformMcpContext,
+    args: { taskId?: string; teamId?: string; selfInstanceId?: string },
+  ): Promise<{
+    actor: CredentialAgentActor;
+    teamId: string;
+    taskId: string | null;
+    agentId: string | null;
+  }> {
+    const exec = await this.resolveExecContext(ctx, args);
+    const taskId = exec.kind === 'task' ? exec.taskId : null;
+    const teamId =
+      exec.kind === 'team' ? exec.teamId : await this.teamIdOfTask(exec.taskId);
+    if (!teamId) {
+      throw new BadRequestException('无法解析团队上下文，无法操作凭证');
+    }
+    const seat = await this.prisma.teamMember.findUnique({
+      where: { id: exec.callerId },
+      select: {
+        id: true,
+        teamId: true,
+        agentId: true,
+        memberId: true,
+        member: { select: { createdBy: true } },
+      },
+    });
+    if (!seat) {
+      throw new ForbiddenException({
+        code: PLATFORM_MCP_ERRORS.FORBIDDEN,
+        message: '调用方席位不存在，无法操作凭证',
+      });
+    }
+    if (seat.teamId !== teamId) {
+      throw new ForbiddenException({
+        code: PLATFORM_MCP_ERRORS.FORBIDDEN,
+        message: '调用方席位不属于当前团队，禁止操作凭证',
+      });
+    }
+    const team = await this.prisma.team.findUnique({
+      where: { id: teamId },
+      select: {
+        id: true,
+        workspaceId: true,
+        mainAgentMemberId: true,
+        createdBy: true,
+      },
+    });
+    if (!team) {
+      throw new NotFoundException({
+        code: PLATFORM_MCP_ERRORS.TASK_NOT_FOUND,
+        message: `团队不存在：${teamId}`,
+      });
+    }
+    // 映射用户只取席位绑定成员的创建者（fail-closed：解析不到则不暴露任何 personal 值，
+    // 不回落任务/团队创建者，避免把管理员个人凭证误当调用者本人）。
+    const userId = seat.member?.createdBy ?? null;
+    return {
+      actor: {
+        workspaceId: team.workspaceId,
+        userId,
+        memberId: seat.id,
+        isMainAgent: team.mainAgentMemberId === seat.id,
+      },
+      teamId,
+      taskId,
+      agentId: seat.agentId ?? null,
+    };
+  }
+
+  /** 凭证审计（不记录明文；写入失败仅告警不阻断主链路）。 */
+  private async recordCredentialAudit(
+    action: string,
+    actor: CredentialAgentActor,
+    metadata: Record<string, unknown>,
+  ): Promise<void> {
+    try {
+      if (!this.auditLogs) return;
+      await this.auditLogs.record({
+        workspaceId: actor.workspaceId,
+        actorType: 'agent',
+        actorId: actor.memberId,
+        action,
+        category: 'security',
+        target: `credential:${String(metadata.credentialId ?? '')}`,
+        summary: `Agent 凭证操作：${action}`,
+        metadata,
+      });
+    } catch (err) {
+      this.logger.warn(
+        `[credential] 审计写入失败（不阻断主链路）：${action} ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
   }
 
   /**

@@ -214,6 +214,21 @@ export const PLATFORM_CAPABILITIES: readonly PlatformCapability[] = [
     tools: ['vteam_secret_command'],
     defaultDeny: false,
   },
+  // 凭证查看（通用凭证管理）：list/get（默认脱敏，reveal 需凭证查看权限）。
+  // 敏感点（defaultDeny:true）⇒ 出厂仅主 Agent 默认岗位（产品经理）/项目经理放行。
+  {
+    key: 'credential.view',
+    label: '查看凭证',
+    tools: ['vteam_credential'],
+    defaultDeny: true,
+  },
+  // 凭证管理（通用凭证管理）：create/update/delete 凭证定义（不写明文值）。
+  {
+    key: 'credential.manage',
+    label: '管理凭证',
+    tools: ['vteam_credential_manage'],
+    defaultDeny: true,
+  },
 ];
 
 // ── 已退役：git / browser 三个岗位能力点（2026-09-30）────────────────────────

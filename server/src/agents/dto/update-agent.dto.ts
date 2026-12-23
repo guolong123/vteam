@@ -68,8 +68,10 @@ export class UpdateAgentDto {
   skillIds?: string[];
 
   @ApiPropertyOptional({
-    description: '默认模型 id（D7：opencode 模型 id，provider/model 格式）',
+    description:
+      '默认模型 id（D7：opencode 模型 id，provider/model 格式；传 null 清除默认模型=未设置）',
     example: 'opencode-go/deepseek-v4-flash',
+    nullable: true,
   })
   @IsOptional()
   @IsString()
@@ -77,7 +79,7 @@ export class UpdateAgentDto {
     message:
       'defaultModelId 需为 provider/model 格式（如 opencode-go/deepseek-v4-flash）',
   })
-  defaultModelId?: string;
+  defaultModelId?: string | null;
 
   @ApiPropertyOptional({
     description:

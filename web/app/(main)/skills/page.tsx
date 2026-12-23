@@ -7,7 +7,7 @@ import { Icon } from "@/src/components/ui/icon";
  * =============================================
  * 唯一来源：docs/agent-platform/prototypes/skills-tools-manage/index.tsx
  * （布局/间距/文案/data-testid 零改动；token 统一走 src/theme/tokens.ts）。
- * - 二 Tab（技能 / 工具）+ 随 Tab 切换的操作入口
+ * - 三 Tab（技能 / 工具 / 凭证）+ 随 Tab 切换的操作入口
  *   （技能→「上传技能」/「新建技能」；工具→ MCP 子 Tab「新建服务器」）。
  * - 技能 Tab（skill-item 列表）：技能名 / 版本 / 描述 / 绑定角色（AgentBadge）/
  *   来源（内置/上传）/ 状态（启用/停用）。
@@ -730,13 +730,12 @@ function SkillItemRow({
   );
 }
 
-/** 工具子 Tab 类型：内置（平台预置）/ MCP（MCP server 暴露）/ 凭证（MCP 凭证库） */
-type ToolTabKey = "builtin" | "mcp" | "credential";
+/** 工具子 Tab 类型：内置（平台预置）/ MCP（MCP server 暴露） */
+type ToolTabKey = "builtin" | "mcp";
 
 const TOOL_SUBTABS: { key: ToolTabKey; label: string; icon: string; color: string }[] = [
   { key: "builtin", label: "内置工具", icon: groupTheme.builtin.icon, color: groupTheme.builtin.color },
   { key: "mcp", label: "MCP 工具", icon: groupTheme.mcp.icon, color: groupTheme.mcp.color },
-  { key: "credential", label: "凭证", icon: "◆", color: "#7C3AED" },
 ];
 
 /** 工具子 Tab 导航（次级样式，比主 Tab 小一号）：受控互斥切换 + 各来源计数 */
@@ -1719,7 +1718,8 @@ function McpServerModal({
     mcpCredentialsApi
       .list()
       .then((rows) => {
-        if (alive) setCredentialOptions(rows);
+        // 模板变量只能绑定 MCP 类型凭证（普通凭证不出现在下拉中）
+        if (alive) setCredentialOptions(rows.filter((c) => c.type === "mcp"));
       })
       .catch(() => {
         if (alive) setCredentialOptions([]);
@@ -2574,7 +2574,7 @@ function ToolDetailModal({
 
 /* ------------------------------ 页面主组件 ------------------------------ */
 
-type TabKey = "skill" | "tool";
+type TabKey = "skill" | "tool" | "credential";
 
 /**
  * 注册弹窗共享输入框样式（浅色主题）。
@@ -2704,6 +2704,12 @@ export default function SkillToolManagePage() {
         query: { page: 1, pageSize: 100 },
       }),
     staleTime: 60_000,
+  });
+  // 凭证计数（顶部「凭证」Tab 徽章；凭证列表由 McpCredentialManager 自己加载）
+  const credentialsCountQuery = useQuery({
+    queryKey: ["credentials-count"],
+    queryFn: () => mcpCredentialsApi.list(),
+    staleTime: 30_000,
   });
   // 二级视图：选中服务器的工具列表（工具表 mcpServer 存服务器名称，按 name 过滤）
   const serverToolsQuery = useQuery({
@@ -3115,6 +3121,7 @@ export default function SkillToolManagePage() {
   const tabs: { key: TabKey; label: string; icon: string; count: number }[] = [
     { key: "skill", label: "技能", icon: "✦", count: skillsQuery.data?.total ?? 0 },
     { key: "tool", label: "工具", icon: "⚙", count: toolTotal },
+    { key: "credential", label: "凭证", icon: "◆", count: credentialsCountQuery.data?.length ?? 0 },
   ];
 
   /** 列表头语义说明（随 Tab 切换） */
@@ -3126,6 +3133,10 @@ export default function SkillToolManagePage() {
     tool: {
       title: "平台工具",
       hint: "子 Tab 分来源：内置（平台预置）/ MCP（<server>_<tool>）",
+    },
+    credential: {
+      title: "凭证",
+      hint: "定义含类型、名称、说明、属性与查看权限；个人 / 空间 / 平台各自配置值，列表只显示脱敏指纹",
     },
   };
 
@@ -3471,7 +3482,7 @@ export default function SkillToolManagePage() {
                     />
                   ))
                 )
-              ) : toolTab === "mcp" ? (
+              ) : (
                 <>
                   {!effectiveSelectedServer ? (
                     <>
@@ -3621,10 +3632,19 @@ export default function SkillToolManagePage() {
                     </>
                   )}
                 </>
-              ) : (
-                <McpCredentialManager inline open onClose={() => {}} />
               )}
             </>
+          )}
+
+          {/* 凭证列表（顶层「凭证」Tab） */}
+          {tab === "credential" && (
+            <McpCredentialManager
+              inline
+              open
+              hideHeading
+              onClose={() => {}}
+              onChanged={() => void queryClient.invalidateQueries({ queryKey: ["credentials-count"] })}
+            />
           )}
         </div>
 

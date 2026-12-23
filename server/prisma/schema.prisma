@@ -1462,14 +1462,21 @@ model McpServer {
   @@map("mcp_servers")
 }
 
-/// MCP 凭证定义（名称、说明）——本身不含值。
+/// 凭证定义（名称、类型、说明、属性、查看权限）——本身不含值。
 /// 值按主体存 mcp_credential_values（personal / workspace / platform）。
+/// type=mcp：可被 MCP server templateVars 绑定；type=generic：普通凭证。
 model McpCredentialDefinition {
   workspaceId String    @default("ws_default") @map("workspace_id")
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   id          String    @id
   name        String
+  /// 凭证类型：mcp | generic（普通凭证）
+  type        String    @default("mcp")
   description String?
+  /// 扩展属性（JSON 对象，普通凭证常用 usage/tags 等；≤ 4KB）
+  attributes  Json?
+  /// 查看权限：main_agent（默认，团队主 Agent）| owner | admins | members
+  viewPolicy  String    @default("main_agent") @map("view_policy")
   createdBy   String?   @map("created_by")
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")

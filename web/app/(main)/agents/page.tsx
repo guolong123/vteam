@@ -140,7 +140,8 @@ interface AgentsResponse {
 /** PATCH /agents/:id 请求体（仅提交可编辑字段，不传则后端保持原值）。 */
 interface UpdateAgentPayload {
   prompt?: string;
-  defaultModelId?: string;
+  /** null = 清除默认模型（未设置） */
+  defaultModelId?: string | null;
   /** 存量 Agent 性格（API 兼容保留；性格已迁到成员级，UI 不再提交该字段） */
   persona?: string | null;
 }
@@ -1571,7 +1572,8 @@ function ConfigPanel({
     // 性格已迁到成员级（成员库编辑面板），这里不再发 persona（Agent.persona 仅作后端存量回退）。
     const payload: UpdateAgentPayload = {
       prompt: promptDraft.trim(),
-      defaultModelId: modelDraft ?? undefined,
+      // 必须显式提交 null（不能是 undefined：JSON 序列化会丢字段，后端视为「不修改」）
+      defaultModelId: modelDraft ?? null,
     };
     onSave(payload);
   };

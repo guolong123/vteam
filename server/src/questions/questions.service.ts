@@ -143,6 +143,8 @@ export class QuestionsService {
         ...where,
         OR: [
           { taskId: { in: tasks.map((t) => t.id) } },
+          // 团队级平台确认（createForPlatform teamId）落 `team:<teamId>`，无任务行
+          { taskId: `team:${query.teamId}` },
           { sessionId: { in: sessions.map((s) => s.id) } },
         ],
       };
