@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { CredentialCryptoService } from '../common/credential-crypto.service';
 import { RealtimeModule } from '../realtime/realtime.module';
 import { McpCredentialsController } from './mcp-credentials.controller';
+import { CredentialsController } from './credentials.controller';
 import { McpCredentialsService } from './mcp-credentials.service';
 
 /**
@@ -13,7 +14,7 @@ import { McpCredentialsService } from './mcp-credentials.service';
  */
 @Module({
   imports: [RealtimeModule],
-  controllers: [McpCredentialsController],
+  controllers: [McpCredentialsController, CredentialsController],
   providers: [McpCredentialsService, CredentialCryptoService],
   exports: [McpCredentialsService, CredentialCryptoService],
 })

@@ -31,12 +31,12 @@ describe('platform capability catalogue coverage', () => {
     expect(PLATFORM_CAPABILITY_KEYS).toEqual(keys);
   });
 
-  it('目录只覆盖 mcp 命名空间，且每项恰属一个能力点（21 点 ↔ 21 工具）', () => {
+  it('目录只覆盖 mcp 命名空间，且每项恰属一个能力点（23 点 ↔ 23 工具）', () => {
     // git_* / browser 已于 2026-09-30 整组退役：它们是 worker 注入的本地工具、不经
     // platform-mcp，服务端能力门结构上拦不到 ⇒ 目录不再登记（详见常量文件末退役记录）。
     // 补齐它们需要打通 agent 权限投影 + 重新基线化 `/agent-policies`，属独立后续工作。
     // 在此之前这 8 个工具无门（见下方那条 spec 的显式记录）。
-    expect(PLATFORM_CAPABILITIES).toHaveLength(21);
+    expect(PLATFORM_CAPABILITIES).toHaveLength(23);
     const owner = new Map<string, string>();
     let toolSum = 0;
     for (const capability of PLATFORM_CAPABILITIES) {
@@ -47,8 +47,8 @@ describe('platform capability catalogue coverage', () => {
       }
     }
     // 工具总数 = VTEAM_MCP_TOOL_NAMES 全量（git/browser 那 8 个已退役）。
-    expect(VTEAM_MCP_TOOL_NAMES).toHaveLength(21);
-    expect(toolSum).toBe(21);
+    expect(VTEAM_MCP_TOOL_NAMES).toHaveLength(23);
+    expect(toolSum).toBe(23);
     expect([...owner.keys()].sort()).toEqual([...VTEAM_MCP_TOOL_NAMES].sort());
     for (const tool of VTEAM_MCP_TOOL_NAMES) {
       expect(capabilityKeyForTool(tool)).toBe(owner.get(tool));

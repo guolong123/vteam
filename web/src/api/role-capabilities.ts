@@ -209,6 +209,20 @@ export const ROLE_CAPABILITIES: readonly RoleCapability[] = [
     tools: ["vteam_secret_command"],
     factoryDefault: true,
   },
+  {
+    key: "credential.view",
+    label: "查看凭证",
+    group: "capability",
+    tools: ["vteam_credential"],
+    factoryDefault: false,
+  },
+  {
+    key: "credential.manage",
+    label: "管理凭证",
+    group: "capability",
+    tools: ["vteam_credential_manage"],
+    factoryDefault: false,
+  },
 ] as const;
 
 const CAPABILITY_BY_KEY: ReadonlyMap<string, RoleCapability> = new Map(

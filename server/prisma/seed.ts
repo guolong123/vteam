@@ -57,6 +57,8 @@ const VTEAM_MCP_TOOL_NAMES: readonly string[] = [
   'vteam_git_repos_list',
   'vteam_hook',
   'vteam_secret_command',
+  'vteam_credential',
+  'vteam_credential_manage',
 ] as const;
 
 function defineBoundary(base: Omit<RoleBoundary, 'mcpDenies'>): RoleBoundary {
@@ -128,6 +130,16 @@ const PLATFORM_CAPABILITIES: readonly PlatformCapabilityMirror[] = [
     key: 'secret.command',
     tools: ['vteam_secret_command'],
     defaultDeny: false,
+  },
+  {
+    key: 'credential.view',
+    tools: ['vteam_credential'],
+    defaultDeny: true,
+  },
+  {
+    key: 'credential.manage',
+    tools: ['vteam_credential_manage'],
+    defaultDeny: true,
   },
 ];
 
@@ -228,6 +240,8 @@ const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
       vteam_channel_send: 'allow',
       browser: 'allow',
       vteam_secret_command: 'allow',
+      vteam_credential: 'allow',
+      vteam_credential_manage: 'allow',
     },
   }),
 
@@ -385,6 +399,8 @@ const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
       vteam_wecom_reply: 'allow',
       vteam_channel_send: 'allow',
       vteam_secret_command: 'allow',
+      vteam_credential: 'allow',
+      vteam_credential_manage: 'allow',
     },
   }),
 
@@ -1398,6 +1414,16 @@ async function main() {
       action: 'feedback',
       name: 'vteam_feedback',
       description: '平台反馈统一入口（report/list）',
+    },
+    {
+      action: 'credential',
+      name: 'vteam_credential',
+      description: '凭证查看统一入口（list/get，默认脱敏，reveal 受权限控制）',
+    },
+    {
+      action: 'credential_manage',
+      name: 'vteam_credential_manage',
+      description: '凭证管理统一入口（create/update/delete 凭证定义）',
     },
   ];
 

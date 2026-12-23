@@ -94,7 +94,7 @@ describe('T11 三键退役迁移 20260930000000', () => {
       Object.values(EXTERNAL_AGENT_ROLE_CAPABILITIES).filter(
         (v) => v === false,
       ),
-    ).toHaveLength(13);
+    ).toHaveLength(15);
   });
 
   it('三个键全部出现在 SQL 中（漏摘一个即转红）', () => {

@@ -132,7 +132,9 @@
           "vteam_skill": "allow",
           "vteam_git_repos_list": "allow",
           "vteam_hook": "allow",
-          "vteam_secret_command": "allow"
+          "vteam_secret_command": "allow",
+          "vteam_credential": "allow",
+          "vteam_credential_manage": "allow"
         }
       },
       "vteam-architect": {
@@ -166,7 +168,9 @@
           "vteam_skill": "allow",
           "vteam_git_repos_list": "allow",
           "vteam_hook": "allow",
-          "vteam_secret_command": "allow"
+          "vteam_secret_command": "allow",
+          "vteam_credential": "allow",
+          "vteam_credential_manage": "allow"
         }
       },
       "vteam-developer": {
@@ -200,7 +204,9 @@
           "vteam_skill": "allow",
           "vteam_git_repos_list": "allow",
           "vteam_hook": "allow",
-          "vteam_secret_command": "allow"
+          "vteam_secret_command": "allow",
+          "vteam_credential": "allow",
+          "vteam_credential_manage": "allow"
         }
       },
       "vteam-tester": {
@@ -235,7 +241,9 @@
           "vteam_skill": "allow",
           "vteam_git_repos_list": "allow",
           "vteam_hook": "allow",
-          "vteam_secret_command": "allow"
+          "vteam_secret_command": "allow",
+          "vteam_credential": "allow",
+          "vteam_credential_manage": "allow"
         }
       },
       "vteam-project_manager": {
@@ -268,7 +276,9 @@
           "vteam_skill": "allow",
           "vteam_git_repos_list": "allow",
           "vteam_hook": "allow",
-          "vteam_secret_command": "allow"
+          "vteam_secret_command": "allow",
+          "vteam_credential": "allow",
+          "vteam_credential_manage": "allow"
         }
       },
       "vteam-librarian": {
@@ -301,7 +311,9 @@
           "vteam_skill": "allow",
           "vteam_git_repos_list": "allow",
           "vteam_hook": "allow",
-          "vteam_secret_command": "allow"
+          "vteam_secret_command": "allow",
+          "vteam_credential": "allow",
+          "vteam_credential_manage": "allow"
         }
       }
     }

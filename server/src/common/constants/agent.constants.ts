@@ -137,6 +137,8 @@ export const VTEAM_MCP_TOOL_NAMES: readonly string[] = [
   'vteam_git_repos_list',
   'vteam_hook',
   'vteam_secret_command',
+  'vteam_credential',
+  'vteam_credential_manage',
 ] as const;
 
 /**
@@ -300,6 +302,8 @@ export const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
       vteam_channel_send: 'allow',
       browser: 'allow',
       vteam_secret_command: 'allow',
+      vteam_credential: 'allow',
+      vteam_credential_manage: 'allow',
     },
   }),
 
@@ -455,6 +459,8 @@ export const ROLE_BOUNDARIES: Record<VteamAgentName, RoleBoundary> = {
       vteam_wecom_reply: 'allow',
       vteam_channel_send: 'allow',
       vteam_secret_command: 'allow',
+      vteam_credential: 'allow',
+      vteam_credential_manage: 'allow',
     },
   }),
 

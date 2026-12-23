@@ -200,6 +200,38 @@ describe('QuestionsController（Agent 提问/权限确认端点）', () => {
     expect(result).toEqual({ id: 'aq_1', status: 'resolved' });
   });
 
+  it('POST /questions/:id/reply 团队级平台确认（taskId=team:tm_9）→ 直接按团队成员校验后转发', async () => {
+    prisma.agentQuestion.findUnique.mockResolvedValue({
+      id: 'aq_1',
+      taskId: 'team:tm_9',
+    });
+    prisma.teamUserMember.findUnique.mockResolvedValue({ id: 'tum_1' });
+    service.reply.mockResolvedValue({ id: 'aq_1', status: 'resolved' });
+    const dto = { answers: [['确认']] } as ReplyQuestionDto;
+    const result = await controller.reply('aq_1', dto, { id: 'u_1' });
+    expect(prisma.task.findUnique).not.toHaveBeenCalled();
+    expect(prisma.teamUserMember.findUnique).toHaveBeenCalledWith({
+      where: { teamId_userId: { teamId: 'tm_9', userId: 'u_1' } },
+      select: { id: true },
+    });
+    expect(service.reply).toHaveBeenCalledWith('aq_1', dto, 'u_1');
+    expect(result).toEqual({ id: 'aq_1', status: 'resolved' });
+  });
+
+  it('POST /questions/:id/reply 团队级平台确认 + 非团队成员 → 403 PERMISSION_TEAM_NOT_MEMBER', async () => {
+    prisma.agentQuestion.findUnique.mockResolvedValue({
+      id: 'aq_1',
+      taskId: 'team:tm_9',
+    });
+    prisma.teamUserMember.findUnique.mockResolvedValue(null);
+    const dto = { answers: [['确认']] } as ReplyQuestionDto;
+    const err = (await controller
+      .reply('aq_1', dto, { id: 'u_1' })
+      .catch((e: unknown) => e)) as { response?: { code?: string } };
+    expect(err.response?.code).toBe('PERMISSION_TEAM_NOT_MEMBER');
+    expect(service.reply).not.toHaveBeenCalled();
+  });
+
   it('POST /questions/:id/reply 挂 PermissionGuard + chats.edit（member 矩阵已预置）', () => {
     expect(guardsOf('reply')).toContain(PermissionGuard);
   });

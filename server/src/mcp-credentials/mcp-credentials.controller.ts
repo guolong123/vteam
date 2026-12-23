@@ -34,9 +34,9 @@ export class McpCredentialsController {
   constructor(private readonly service: McpCredentialsService) {}
 
   @Get()
-  @ApiOperation({ summary: 'MCP 凭证定义列表（含各 scope 值数量，脱敏）' })
+  @ApiOperation({ summary: 'MCP 凭证定义列表（兼容旧端点，仅 mcp 类型）' })
   findAll() {
-    return this.service.findAll();
+    return this.service.findAll({ type: 'mcp' });
   }
 
   @Post()

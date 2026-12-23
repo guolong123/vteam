@@ -123,6 +123,12 @@ export class QuestionsController {
     taskId: string,
     userId: string,
   ): Promise<void> {
+    // 团队级平台确认（createForPlatform teamId）：taskId 列落 `team:<teamId>`，
+    // 无对应任务行 —— 直接按团队成员校验，不能按任务查表（否则永远 TASK_NOT_FOUND）。
+    if (taskId.startsWith('team:')) {
+      await this.assertTeamMember(taskId.slice('team:'.length), userId);
+      return;
+    }
     const task = await (this.prisma as any).task.findUnique({
       where: { id: taskId },
       select: { teamId: true },

@@ -168,6 +168,16 @@ describe('platform-mcp tool naming contract', () => {
         teamId: OPTIONAL,
         taskId: OPTIONAL,
       },
+      credential: {
+        selfInstanceId: OPTIONAL,
+        teamId: OPTIONAL,
+        taskId: OPTIONAL,
+      },
+      credential_manage: {
+        selfInstanceId: OPTIONAL,
+        teamId: OPTIONAL,
+        taskId: OPTIONAL,
+      },
     };
 
     const observed: Record<string, Record<string, string>> = {};
