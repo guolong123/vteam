@@ -98,7 +98,7 @@ MCP 连接。MCP 服务器在 `opencode.json`（或 dsh 的 cordis patch）里�
 | 个人创建的 MCP server | 本人可改（管理权限，不等于工具面隔离） |
 | 可见性 | personal 仅本人；workspace/platform 成员可见元数据；管理员可管理 |
 | 身份来源 | worker token + `_meta` sessionID（只作路由） |
-| 模板 | headers 里用 `{{ var }}` 占位；`templateVars` 把变量映射到凭证定义；调用时按主体解析值 |
+| 模板 | headers / environment / URL 里用 `{{ var }}` 占位；`templateVars` 把变量映射到凭证定义；调用时按主体解析值（URL 变量做 `encodeURIComponent`） |
 
 ## 7. 数据模型
 
@@ -213,7 +213,8 @@ headers 模板渲染：
 
 ```ts
 // headers 例：{ "Authorization": "Bearer {{ token }}" }
-// templateVars：{ token: "mc_..." }  → 指向凭证定义
+// URL 例：https://qyapi.weixin.qq.com/mcp/v2/bot/doc?apikey={{ wecom_key }}（替换值按 encodeURIComponent 编码）
+// templateVars：{ token: "mc_...", wecom_key: "mc_..." }  → 指向凭证定义
 for (const [header, value] of Object.entries(headers)) {
   out[header] = value.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, name) =>
     resolve(definitionOf(name), caller).plaintext,
@@ -310,8 +311,8 @@ const session = await prisma.session.findFirst({
 
 `server/src/mcp-proxy/mcp-proxy.upstream-pool.ts`：
 
-- key = `serverId:credentialId:credentialUpdatedAt`（legacy 时用 header hash）。
-- 每个条目 = `Client` + `StreamableHTTPClientTransport`，header 创建时固定。
+- key = `serverId` + 渲染后的 `{ url, headers }`（URL 中的 query 凭证 / header 凭证变化均会触发新连接）。
+- 每个条目 = `Client` + `StreamableHTTPClientTransport`，URL 与 header 创建时固定。
 - 轮换后 key 变化 → 新连接；旧条目空闲 TTL 回收。
 - 每 server 上限 100，空闲 10 分钟，LRU。
 - 上游 401/404 → 作废条目；401 返回凭证失效错误。
@@ -401,7 +402,8 @@ dsh 的 `_meta` 缺口：
   - 删除定义走 ConfirmDialog。
 - MCP server 弹窗：
   - remote 类型显示「凭证代理」开关；
-  - headers 里的 `{{ var }}` 自动渲染变量选择框，选项为凭证定义（`mc_…`）。
+  - URL / headers 里的 `{{ var }}` 自动渲染变量选择框，选项为凭证定义（`mc_…`）；
+  URL/headers 含模板变量时必须启用凭证代理，且每个变量必须绑定凭证定义。
 - 所有列表只显示 fingerprint；明文输入框 `type=password`，保存后清空。
 - personal 值只显示本人的；他人的只显示聚合数量。
 

@@ -313,6 +313,60 @@ describe('McpCredentialsService（定义 + 按主体存值）', () => {
     expect(out.secrets).toEqual(['plain-secret']);
   });
 
+  it('renderUrlTemplate：URL 中 {{ var }} 渲染并按 encodeURIComponent 编码', async () => {
+    prisma.mcpCredentialDefinition.findFirst.mockResolvedValue({
+      id: 'mc_1',
+      name: 'wecom_key',
+    });
+    prisma.mcpCredentialValue.findMany.mockResolvedValue([
+      {
+        id: 'mcv_ws',
+        scope: 'workspace',
+        ownerId: 'ws_a',
+        enabled: true,
+        expiresAt: null,
+        credentialRef: 'encrypted',
+        updatedAt: new Date(),
+      },
+    ]);
+    crypto.decrypt.mockReturnValue('a+b/c=');
+
+    const out = await service.renderUrlTemplate(
+      'https://qyapi.weixin.qq.com/mcp/v2/bot/doc?apikey={{ wecom_key }}&x=1',
+      {
+        templateVars: { wecom_key: 'mc_1' },
+        userId: 'u_a',
+        workspaceId: 'ws_a',
+      },
+    );
+    expect(out.url).toBe(
+      'https://qyapi.weixin.qq.com/mcp/v2/bot/doc?apikey=a%2Bb%2Fc%3D&x=1',
+    );
+    expect(out.secrets).toEqual(['a+b/c=']);
+  });
+
+  it('renderUrlTemplate：无模板变量原样返回且不解析凭证', async () => {
+    const out = await service.renderUrlTemplate(
+      'https://qyapi.weixin.qq.com/mcp/v2/bot/doc?apikey=static',
+      { templateVars: {}, userId: 'u_a', workspaceId: 'ws_a' },
+    );
+    expect(out).toEqual({
+      url: 'https://qyapi.weixin.qq.com/mcp/v2/bot/doc?apikey=static',
+      secrets: [],
+    });
+    expect(prisma.mcpCredentialDefinition.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('renderUrlTemplate：URL 中变量未绑定凭证定义 → 400', async () => {
+    await expect(
+      service.renderUrlTemplate('https://example.com/mcp?apikey={{ missing }}', {
+        templateVars: {},
+        userId: 'u_a',
+        workspaceId: 'ws_a',
+      }),
+    ).rejects.toThrow('未绑定凭证定义');
+  });
+
   it('remove：定义仍被 MCP server 的 templateVars 引用 → 409', async () => {
     prisma.mcpCredentialDefinition.findUnique.mockResolvedValue({
       id: 'mc_1',
