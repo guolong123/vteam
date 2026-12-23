@@ -359,11 +359,14 @@ describe('McpCredentialsService（定义 + 按主体存值）', () => {
 
   it('renderUrlTemplate：URL 中变量未绑定凭证定义 → 400', async () => {
     await expect(
-      service.renderUrlTemplate('https://example.com/mcp?apikey={{ missing }}', {
-        templateVars: {},
-        userId: 'u_a',
-        workspaceId: 'ws_a',
-      }),
+      service.renderUrlTemplate(
+        'https://example.com/mcp?apikey={{ missing }}',
+        {
+          templateVars: {},
+          userId: 'u_a',
+          workspaceId: 'ws_a',
+        },
+      ),
     ).rejects.toThrow('未绑定凭证定义');
   });
 

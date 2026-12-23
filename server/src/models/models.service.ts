@@ -18,6 +18,11 @@ import { normalizePage, normalizePageSize } from '../common/pagination';
 import { CredentialCryptoService } from '../common/credential-crypto.service';
 import { IdGeneratorService } from '../common/id-generator';
 import { resyncIdPrefix } from '../common/id-resync';
+import {
+  runWithTenant,
+  systemTenantContext,
+} from '../common/tenant/tenant-context';
+import { TENANT_WORKSPACE_ID } from '../common/tenant/tenant.constants';
 import { PrismaService } from '../prisma/prisma.service';
 import { WORKER_STATUS } from '../workers/workers.constants';
 import { WorkerClient } from '../workers/worker.client';
@@ -408,6 +413,83 @@ export class ModelsService implements OnModuleInit {
   }
 
   /**
+   * 删除模型时需清理的悬空引用值：`md_` 主键形态 + `providerID/modelID` 形态。
+   * 覆盖 Agent.defaultModelId（provider/model，存量可能 md_）、TeamMember.overrideModelId
+   * 与 Worker.defaultModelId；Team/Member 的 defaultModelId 由 FK onDelete: SetNull 清理。
+   */
+  private modelReferenceValues(
+    models: Array<{ id: string; providerID: string; modelID: string }>,
+  ): string[] {
+    const refs = new Set<string>();
+    for (const m of models) {
+      if (m.id) refs.add(m.id);
+      if (m.providerID && m.modelID) refs.add(`${m.providerID}/${m.modelID}`);
+    }
+    return [...refs];
+  }
+
+  /**
+   * 引用清理作用的 workspace 范围：
+   * - 模型在普通空间：该空间 + ws_system（模板 Agent 在系统空间，但 UI 可把普通空间模型
+   *   设为模板默认模型）；
+   * - 模型在 ws_system：所有空间可见（全量清理，不附加 workspaceId 过滤）。
+   */
+  private referenceCleanupWorkspaces(
+    rows: Array<{ workspaceId?: string }>,
+  ): string[] | null {
+    const set = new Set<string>();
+    for (const row of rows) {
+      const ws = row.workspaceId?.trim();
+      if (!ws) continue;
+      if (ws === TENANT_WORKSPACE_ID.SYSTEM) return null;
+      set.add(ws);
+    }
+    if (set.size === 0) {
+      set.add(TENANT_WORKSPACE_ID.DEFAULT);
+    }
+    set.add(TENANT_WORKSPACE_ID.SYSTEM);
+    return [...set];
+  }
+
+  /**
+   * 清理 Agent / 席位 / Worker 上指向已删除模型的悬空默认模型引用（置空回退后续模型链）。
+   * 使用 system 租户上下文 + 显式 workspace 过滤：
+   * - Agent/Worker 是租户平台/私有模型，request 模式 updateMany 会被中间件夹带当前空间条件，
+   *   清不到 ws_system 里的模板 Agent；
+   * - TeamMember 无 workspaceId 列（子表），直接按引用字符串清理。
+   * 清理失败仅 warn 不阻断删除（派发期存活性校验会兜底回退）。
+   */
+  private async cleanupDeletedModelReferences(
+    refs: string[],
+    workspaces: string[] | null,
+  ): Promise<void> {
+    if (refs.length === 0) return;
+    const scopeWhere = workspaces ? { workspaceId: { in: workspaces } } : {};
+    try {
+      await runWithTenant(systemTenantContext(), async () => {
+        await this.prisma.agent.updateMany({
+          where: { ...scopeWhere, defaultModelId: { in: refs } },
+          data: { defaultModelId: null },
+        });
+        await this.prisma.teamMember.updateMany({
+          where: { overrideModelId: { in: refs } },
+          data: { overrideModelId: null },
+        });
+        await this.prisma.worker.updateMany({
+          where: { ...scopeWhere, defaultModelId: { in: refs } },
+          data: { defaultModelId: null },
+        });
+      });
+    } catch (err) {
+      this.logger.warn(
+        `删除模型后清理默认模型引用失败（派发期校验将兜底）：${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
+  }
+
+  /**
    * C6：provider 形态变化（create/update 的 providerID/modelID/providerType/
    * baseUrl）后的下发门控——仅当该 provider 存在未吊销凭据时下发全量状态
    * （避免无凭据 provider 的无谓广播；首次配凭据的下发自然携带最新配置）。
@@ -658,12 +740,15 @@ export class ModelsService implements OnModuleInit {
     const hadBaseUrl = !!(
       (existing as { baseUrl?: string | null }).baseUrl ?? ''
     ).trim();
+    const refs = this.modelReferenceValues([existing]);
+    const workspaces = this.referenceCleanupWorkspaces([existing]);
     const result = await this.prisma.$transaction([
       this.prisma.workerModelAvailability.deleteMany({
         where: { modelId: id },
       }),
       this.prisma.model.delete({ where: { id } }),
     ]);
+    await this.cleanupDeletedModelReferences(refs, workspaces);
     // C6：删除带 baseUrl 的模型 → 门控下发（该 provider 最后一个模型删除时
     // provider 配置段随之消失）
     if (hadBaseUrl) {
@@ -698,8 +783,13 @@ export class ModelsService implements OnModuleInit {
   }> {
     const rows = (await this.prisma.model.findMany({
       where: { providerID },
-      select: { id: true, baseUrl: true },
-    })) as { id: string; baseUrl?: string | null }[];
+      select: { id: true, modelID: true, baseUrl: true, workspaceId: true },
+    })) as {
+      id: string;
+      modelID?: string | null;
+      baseUrl?: string | null;
+      workspaceId?: string;
+    }[];
     const credential = await this.prisma.modelCredential.findUnique({
       where: tenantUniqueWhere('ModelCredential', { providerID }),
       select: { id: true },
@@ -712,6 +802,14 @@ export class ModelsService implements OnModuleInit {
       }
     }
     const ids = rows.map((r) => r.id);
+    const refs = this.modelReferenceValues(
+      rows.map((r) => ({
+        id: r.id,
+        providerID,
+        modelID: r.modelID ?? '',
+      })),
+    );
+    const workspaces = this.referenceCleanupWorkspaces(rows);
     const hadBaseUrl = rows.some((r) => !!(r.baseUrl ?? '').trim());
     const result = await this.prisma.$transaction([
       this.prisma.workerModelAvailability.deleteMany({
@@ -720,6 +818,7 @@ export class ModelsService implements OnModuleInit {
       this.prisma.model.deleteMany({ where: { providerID } }),
       this.prisma.modelCredential.deleteMany({ where: { providerID } }),
     ]);
+    await this.cleanupDeletedModelReferences(refs, workspaces);
     const deletedCredential =
       ((result[2] as { count?: number } | undefined)?.count ?? 0) > 0;
     // 删除意图落盘（tombstone）：vteam 删得掉库行，删不掉外部 worker 自有

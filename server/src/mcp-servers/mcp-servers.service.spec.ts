@@ -967,7 +967,9 @@ describe('McpServersService', () => {
           'discoverTools',
         )
         .mockRejectedValue(
-          new Error('request https://example.com/mcp?apikey=a%2Bb failed (a+b)'),
+          new Error(
+            'request https://example.com/mcp?apikey=a%2Bb failed (a+b)',
+          ),
         );
 
       await expect(service.syncTools('ms_0000000009')).rejects.toMatchObject({
