@@ -915,6 +915,11 @@ export default function WorkersPage() {
   } | null>(null);
   /* 删除二次确认目标（null = 弹窗关闭） */
   const [deleteTarget, setDeleteTarget] = useState<WorkerItem | null>(null);
+  /* 重启 / 下线二次确认目标（防误触：重启会中断会话、下线会迁移任务组） */
+  const [pendingOp, setPendingOp] = useState<{
+    worker: WorkerItem;
+    action: "restart" | "shutdown";
+  } | null>(null);
   /* 操作错误提示（页级，3s 自动消失，对齐 skills 页 notice 模式） */
   const [actionError, setActionError] = useState<string | null>(null);
   useEffect(() => {
@@ -1269,8 +1274,14 @@ export default function WorkersPage() {
               canDelete={canDeleteWorker}
               busy={busyWorker}
               dispatched={dispatchedIds.includes(w.id)}
-              onRestart={(id) => restartMutation.mutate(id)}
-              onShutdown={(id) => shutdownMutation.mutate(id)}
+              onRestart={(id) => {
+                const target = items.find((x) => x.id === id);
+                if (target) setPendingOp({ worker: target, action: "restart" });
+              }}
+              onShutdown={(id) => {
+                const target = items.find((x) => x.id === id);
+                if (target) setPendingOp({ worker: target, action: "shutdown" });
+              }}
               onUpdate={(id, force) =>
                 updateMutation.mutate({ id, force: force === true })
               }
@@ -1319,6 +1330,36 @@ export default function WorkersPage() {
         loopback={loopbackOrigin}
         reason={upgradeTarget?.upgradeHint?.reason}
         onClose={() => setUpgradeTarget(null)}
+      />
+
+      {/* 重启 / 下线二次确认 */}
+      <ConfirmDialog
+        testid="worker-op-confirm"
+        open={pendingOp !== null}
+        title={pendingOp?.action === "restart" ? "重启 Worker" : "下线 Worker"}
+        description={
+          pendingOp
+            ? pendingOp.action === "restart"
+              ? `确定重启节点「${pendingOp.worker.name ?? pendingOp.worker.id}」？正在执行的会话可能被中断，重启命令将在下次心跳时下发。`
+              : `确定将节点「${pendingOp.worker.name ?? pendingOp.worker.id}」下线？节点将立即标记离线，其上的任务组会按调度策略迁移到存活节点。`
+            : undefined
+        }
+        confirmLabel={pendingOp?.action === "restart" ? "重启" : "下线"}
+        pendingLabel={pendingOp?.action === "restart" ? "重启中…" : "下线中…"}
+        danger={pendingOp?.action === "shutdown"}
+        submitting={restartMutation.isPending || shutdownMutation.isPending}
+        onClose={() => {
+          if (!restartMutation.isPending && !shutdownMutation.isPending) {
+            setPendingOp(null);
+          }
+        }}
+        onConfirm={() => {
+          const op = pendingOp;
+          if (!op) return;
+          setPendingOp(null);
+          if (op.action === "restart") restartMutation.mutate(op.worker.id);
+          else shutdownMutation.mutate(op.worker.id);
+        }}
       />
 
       {/* 删除离线 worker 二次确认（复用 ConfirmDialog，对齐 agents 页删除确认模式） */}

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useDocsRegistry, useDocContent, useDeleteArtifact, usePrototypes } from "./hooks";
+import { useConfirmDialog } from "@/src/hooks/use-confirm-dialog";
 import { DocsMarkdown } from "./docs-markdown";
 import type { DocDef } from "./types";
 import { neutral, surface, border, space, radius, fontSize, fontFamily } from "@/src/theme/tokens";
@@ -51,6 +52,7 @@ export function DocExplorer({ taskId, initialDocId }: { taskId: string; initialD
   const protos = protosQuery.data ?? [];
   const docs = registryQuery.data ?? EMPTY_DOCS;
   const deleteMutation = useDeleteArtifact(taskId);
+  const confirmAction = useConfirmDialog();
   const rootDocs = useMemo(() => docs.filter((d) => !d.parent).sort((a, b) => a.order - b.order), [docs]);
   const childrenOf = (parentId: string) => docs.filter((d) => d.parent === parentId).sort((a, b) => a.order - b.order);
   const findDoc = (id: string) => docs.find((d) => d.id === id);
@@ -100,7 +102,8 @@ export function DocExplorer({ taskId, initialDocId }: { taskId: string; initialD
   }, [mdContent, toc]);
   const scrollToHeading = (id: string) => { const el = document.getElementById(id); if (el) { el.scrollIntoView({ behavior: "smooth", block: "start" }); setActiveSection(id); } };
   return (
-    <div data-testid="docs-explorer" style={{ display: "flex", minHeight: 0, flex: 1, backgroundColor: surface }}>
+    <div data-testid="docs-explorer" style={{ display: "flex", minHeight: 0, flex: 1, backgroundColor: surface, position: "relative" }}>
+      {confirmAction.dialog}
       <aside className="hidden lg:flex" style={{ width: 256, flexShrink: 0, flexDirection: "column", borderRight: `1px solid ${border}`, backgroundColor: neutral[50], fontFamily: fontFamily.body }}>
         <div style={{ flexShrink: 0, overflowY: "auto", borderBottom: `1px solid ${border}` }}>
           <p style={{ padding: `${space.lg}px ${space.lg}px ${space.sm}px`, fontSize: fontSize.xs, fontWeight: 600, color: neutral[500] }}>文档</p>
@@ -126,7 +129,16 @@ export function DocExplorer({ taskId, initialDocId }: { taskId: string; initialD
                       {root.artifactId ? (
                         <button
                           type="button"
-                          onClick={(e) => { e.stopPropagation(); if (confirm(`确定删除文档「${root.name}」？`)) deleteMutation.mutate(root.artifactId!); }}
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            const ok = await confirmAction.confirm({
+                              testid: "confirm-delete-doc",
+                              title: "删除文档",
+                              description: `确定删除文档「${root.name}」？删除后不可恢复。`,
+                              confirmLabel: "删除",
+                            });
+                            if (ok) deleteMutation.mutate(root.artifactId!);
+                          }}
                           style={{
                             flexShrink: 0, width: 22, height: 22, display: "flex", alignItems: "center", justifyContent: "center",
                             borderRadius: radius.sm, border: "none", cursor: "pointer",

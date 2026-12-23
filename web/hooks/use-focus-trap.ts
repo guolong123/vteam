@@ -29,6 +29,10 @@ export function useFocusTrap<T extends HTMLElement>(
 ): RefObject<T | null> {
   const ref = useRef<T | null>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
+  // onClose 存 ref：调用方常传内联箭头函数，若放进依赖数组会导致内部每次渲染重跑
+  // （重跑会把焦点重新移到首个可聚焦元素，输入时丢焦点）。
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
@@ -47,7 +51,7 @@ export function useFocusTrap<T extends HTMLElement>(
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (e.key !== "Tab") return;
@@ -76,7 +80,7 @@ export function useFocusTrap<T extends HTMLElement>(
       // 关闭后焦点回到触发器
       triggerRef.current?.focus();
     };
-  }, [open, onClose, initialFocus]);
+  }, [open, initialFocus]);
 
   return ref;
 }

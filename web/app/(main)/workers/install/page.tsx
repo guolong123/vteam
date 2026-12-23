@@ -181,14 +181,16 @@ function StepBadge({ index }: { index: number }) {
 /** 命令展示区：浅色 mono 底 + 复制按钮（install-command / copy-command-button） */
 function CommandBlock({ command }: { command: string }) {
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
 
   const handleCopy = async () => {
+    setCopyFailed(false);
     try {
       await navigator.clipboard.writeText(command);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      /* 剪贴板不可用（非安全上下文等）→ 静默降级为原型静态语义 */
+      setCopyFailed(true);
     }
   };
 
@@ -198,6 +200,7 @@ function CommandBlock({ command }: { command: string }) {
       style={{
         display: "flex",
         alignItems: "center",
+        flexWrap: "wrap",
         gap: space.md,
         padding: `${space.md}px ${space.lg}px`,
         borderRadius: radius.md,
@@ -247,6 +250,20 @@ function CommandBlock({ command }: { command: string }) {
         <span aria-hidden>⧉</span>
         {copied ? "已复制" : "复制"}
       </button>
+      {copyFailed && (
+        <span
+          data-testid="copy-command-error"
+          role="alert"
+          style={{
+            flexBasis: "100%",
+            fontSize: fontSize.xs,
+            color: "var(--color-danger-text)",
+            lineHeight: 1.6,
+          }}
+        >
+          复制失败（浏览器未授权剪贴板），请手动选中上方命令复制。
+        </span>
+      )}
     </div>
   );
 }
@@ -475,6 +492,16 @@ export default function WorkerInstallPage() {
     dockerExecPortNum <= 65535;
   const dockerExecPort = dockerExecPortValid ? dockerExecPortNum : 4198;
   const workerIdTrimmed = workerId.trim();
+  const serverUrlValid = (() => {
+    try {
+      const u = new URL(serverUrl.trim());
+      return u.protocol === "http:" || u.protocol === "https:";
+    } catch {
+      return false;
+    }
+  })();
+  const workerIdValid =
+    workerIdTrimmed === "" || /^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(workerIdTrimmed);
   /* 容器名：填了 Worker 标识用标识；留空时用端口后缀，避免多个空标识容器同名（端口本身也必须不同）。 */
   const dockerContainerSuffix =
     workerIdTrimmed !== "" ? workerIdTrimmed : `p${dockerExecPort}`;
@@ -724,8 +751,20 @@ export default function WorkerInstallPage() {
                   value={serverUrl}
                   onChange={(e) => setServerUrl(e.target.value)}
                   spellCheck={false}
-                  style={inputStyle}
+                  style={
+                    serverUrlValid
+                      ? inputStyle
+                      : { ...inputStyle, borderColor: "rgba(217,119,6,0.55)" }
+                  }
                 />
+                {!serverUrlValid && (
+                  <span
+                    data-testid="server-url-hint"
+                    style={{ fontSize: fontSize.xs, color: "var(--color-warn-text)", lineHeight: 1.6 }}
+                  >
+                    控制面地址需为 http(s):// 开头的完整地址（如 http://192.168.1.10:13000）。
+                  </span>
+                )}
               </FieldRow>
 
               <FieldRow
@@ -747,9 +786,21 @@ export default function WorkerInstallPage() {
                         : `留空 = 使用主机名（如 w_${"<hostname>"}）`
                     }
                     spellCheck={false}
-                    style={{ ...inputStyle, flex: 1 }}
+                    style={
+                      workerIdValid
+                        ? { ...inputStyle, flex: 1 }
+                        : { ...inputStyle, flex: 1, borderColor: "rgba(217,119,6,0.55)" }
+                    }
                   />
                 </div>
+                {!workerIdValid && (
+                  <span
+                    data-testid="worker-id-hint"
+                    style={{ fontSize: fontSize.xs, color: "var(--color-warn-text)", lineHeight: 1.6 }}
+                  >
+                    Worker 标识仅支持字母、数字、下划线、中划线和点，且需以字母或数字开头。
+                  </span>
+                )}
               </FieldRow>
 
               {/* 能力声明：并发上限 + opencode 版本 */}

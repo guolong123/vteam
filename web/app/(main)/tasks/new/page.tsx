@@ -72,6 +72,7 @@ function TaskForm({
   onUploadFile: (file: File) => void; onDismissUploadError: () => void;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [dragOver, setDragOver] = useState(false);
   const fieldLabel: CSSProperties = { fontSize: fontSize.sm, fontWeight: 500, color: neutral[600], marginBottom: space.xs };
   const inputBase: CSSProperties = {
     width: "100%", boxSizing: "border-box", padding: `${space.md}px ${space.lg}px`, borderRadius: radius.md,
@@ -92,12 +93,31 @@ function TaskForm({
         <label htmlFor="task-desc-input" style={fieldLabel}>任务描述</label>
         <textarea id="task-desc-input" data-testid="task-description" rows={6} placeholder="描述任务背景、目标与验收预期，团队将基于此展开协作…" aria-label="任务描述" value={description} onChange={(e) => onDescriptionChange(e.target.value)} style={{ ...inputBase, resize: "none", lineHeight: 1.6 }} />
       </div>
-      <div data-testid="doc-upload" style={{ display: "flex", flexDirection: "column", gap: space.sm }}>
+      <div
+        data-testid="doc-upload"
+        onDragOver={(e) => {
+          e.preventDefault();
+          if (!uploading) setDragOver(true);
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            setDragOver(false);
+          }
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragOver(false);
+          if (uploading) return;
+          const file = e.dataTransfer.files?.[0];
+          if (file) onUploadFile(file);
+        }}
+        style={{ display: "flex", flexDirection: "column", gap: space.sm }}
+      >
         <label style={fieldLabel}>背景文档</label>
-        <button type="button" data-testid="doc-upload-btn" aria-label="上传背景文档" disabled={uploading} onClick={() => fileInputRef.current?.click()} style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: space.xs, padding: `${space.xl}px ${space.lg}px`, borderRadius: radius.md, border: `1.5px dashed ${neutral[300]}`, backgroundColor: neutral[50], color: neutral[500], cursor: uploading ? "default" : "pointer", opacity: uploading ? 0.7 : 1, fontFamily: fontFamily.body }}>
+        <button type="button" data-testid="doc-upload-btn" aria-label="上传背景文档" disabled={uploading} onClick={() => fileInputRef.current?.click()} style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: space.xs, padding: `${space.xl}px ${space.lg}px`, borderRadius: radius.md, border: `1.5px dashed ${dragOver ? "var(--color-primary)" : neutral[300]}`, backgroundColor: dragOver ? "color-mix(in srgb, var(--color-primary) 7%, transparent)" : neutral[50], color: neutral[500], cursor: uploading ? "default" : "pointer", opacity: uploading ? 0.7 : 1, fontFamily: fontFamily.body }}>
           <span aria-hidden style={{ fontSize: fontSize.xl, lineHeight: 1, color: "var(--color-accent-text)" }}>↑</span>
-          <span style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[600] }}>{uploading ? "上传中…" : "点击或拖拽上传背景文档"}</span>
-          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>支持 PDF / Word / CSV，文件将沉淀到任务文档库供团队查看</span>
+          <span style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[600] }}>{uploading ? "上传中…" : dragOver ? "松开即可上传" : "点击或拖拽上传背景文档"}</span>
+          <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>支持 PDF / Word / Excel / CSV / 图片 / Markdown / TXT，文件将沉淀到任务文档库供团队查看</span>
         </button>
         <input ref={fileInputRef} type="file" data-testid="doc-file-input" accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.png,.jpg,.jpeg,.gif,.md,.txt" onChange={(e) => { const file = e.target.files?.[0]; if (file) onUploadFile(file); e.target.value = ""; }} style={{ display: "none" }} />
         {uploadError && <div data-testid="doc-upload-error" role="alert" style={{ display: "flex", alignItems: "center", gap: space.sm, padding: `${space.md}px ${space.lg}px`, borderRadius: radius.md, backgroundColor: "rgba(239,68,68,0.10)", border: "1px solid rgba(239,68,68,0.22)", fontSize: fontSize.sm, color: "var(--color-danger-text)", lineHeight: 1.6 }}><span aria-hidden style={{ flexShrink: 0 }}>!</span><span style={{ flex: 1, minWidth: 0 }}>{uploadError}</span><button type="button" data-testid="doc-upload-error-dismiss" aria-label="关闭上传错误提示" onClick={onDismissUploadError} style={{ border: "none", background: "none", fontSize: fontSize.sm, color: neutral[500], cursor: "pointer", padding: space.xs, flexShrink: 0, fontFamily: fontFamily.body }}>✕</button></div>}
@@ -107,7 +127,7 @@ function TaskForm({
               <span aria-hidden style={{ width: 34, height: 34, borderRadius: radius.sm, backgroundColor: doc.color, color: "#FFFFFF", fontSize: fontSize.xs, fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{doc.ext}</span>
               <span style={{ flex: 1, minWidth: 0, fontSize: fontSize.md, color: neutral[700], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{doc.name}</span>
               <span style={{ fontSize: fontSize.xs, color: neutral[500], flexShrink: 0 }}>{doc.size}</span>
-              <span role="button" data-testid="doc-file-remove" aria-label={`移除 ${doc.name}`} onClick={() => onRemoveDoc(doc.url)} style={{ fontSize: fontSize.sm, color: neutral[500], cursor: "pointer", padding: space.xs, flexShrink: 0 }}>✕</span>
+              <button type="button" data-testid="doc-file-remove" aria-label={`移除 ${doc.name}`} onClick={() => onRemoveDoc(doc.url)} style={{ border: "none", background: "none", fontSize: fontSize.sm, color: neutral[500], cursor: "pointer", padding: space.xs, flexShrink: 0, fontFamily: fontFamily.body }}>✕</button>
             </div>
           ))}
         </div>
@@ -132,13 +152,14 @@ function TeamSelectPanel({
   selectedTeamId, onSelectTeam, selectedTeam,
   resetAfterComplete, onResetChange,
   longRunning, onLongRunningChange,
-  teamError, submitting, created, createError, onCreate,
+  teamError, submitting, created, createError, onCreate, onEnterSession,
 }: {
   teams: TeamDto[]; teamsLoading: boolean; teamsError: boolean; onRetry: () => void;
   selectedTeamId: string | null; onSelectTeam: (id: string) => void; selectedTeam: TeamDto | null;
   resetAfterComplete: boolean; onResetChange: (v: boolean) => void;
   longRunning: boolean; onLongRunningChange: (v: boolean) => void;
   teamError: string | null; submitting: boolean; created: boolean; createError: string | null; onCreate: () => void;
+  onEnterSession: () => void;
 }) {
   const toRole = (r: string | null): RoleKey => (r && (ROLE_KEYS as readonly string[]).includes(r) ? r as RoleKey : "developer");
   return (
@@ -227,10 +248,15 @@ function TeamSelectPanel({
         </label>
       </div>
 
-      <button type="button" data-testid="create-task-button" disabled={submitting} onClick={onCreate} style={{ width: "100%", padding: `${space.md + 2}px ${space.lg}px`, borderRadius: radius.md, border: "none", backgroundColor: "var(--color-brand-fill)", color: "#FFFFFF", fontSize: fontSize.lg, fontWeight: 600, cursor: submitting ? "default" : "pointer", opacity: submitting ? 0.7 : 1, boxShadow: "0 6px 16px color-mix(in srgb, var(--color-primary) 30%, transparent)", fontFamily: fontFamily.body }}>
-        {submitting ? "创建中…" : "创建任务"}
+      <button type="button" data-testid="create-task-button" disabled={submitting || created} onClick={onCreate} style={{ width: "100%", padding: `${space.md + 2}px ${space.lg}px`, borderRadius: radius.md, border: "none", backgroundColor: "var(--color-brand-fill)", color: "#FFFFFF", fontSize: fontSize.lg, fontWeight: 600, cursor: submitting || created ? "default" : "pointer", opacity: submitting || created ? 0.7 : 1, boxShadow: "0 6px 16px color-mix(in srgb, var(--color-primary) 30%, transparent)", fontFamily: fontFamily.body }}>
+        {submitting ? "创建中…" : created ? "已创建" : "创建任务"}
       </button>
       {created && <div data-testid="create-success" role="status" style={{ padding: `${space.md}px ${space.lg}px`, borderRadius: radius.md, backgroundColor: "rgba(16,185,129,0.10)", border: "1px solid rgba(16,185,129,0.28)", fontSize: fontSize.sm, color: "#065F46", fontWeight: 600 }}>✓ 任务已创建</div>}
+      {created && (
+        <button type="button" data-testid="enter-team-session-after-create" onClick={onEnterSession} style={{ width: "100%", padding: `${space.sm + 2}px ${space.lg}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", color: "var(--color-accent-text)", fontSize: fontSize.sm, fontWeight: 600, cursor: "pointer", fontFamily: fontFamily.body }}>
+          进入团队会话 →
+        </button>
+      )}
       {createError && <div data-testid="create-error" role="alert" style={{ display: "flex", alignItems: "flex-start", gap: space.xs, padding: `${space.md}px ${space.lg}px`, borderRadius: radius.md, backgroundColor: "rgba(239,68,68,0.10)", border: "1px solid rgba(239,68,68,0.22)", fontSize: fontSize.sm, color: "var(--color-danger-text)", lineHeight: 1.6 }}><span aria-hidden style={{ fontWeight: 700 }}>!</span>{createError}</div>}
       <div data-testid="create-hint" role="note" style={{ display: "flex", alignItems: "flex-start", gap: space.sm, padding: `${space.md}px ${space.lg}px`, borderRadius: radius.md, backgroundColor: pendingBg, border: `1px solid ${pendingBorder}`, fontSize: fontSize.sm, color: neutral[600], lineHeight: 1.6 }}>
         <span aria-hidden style={{ color: pendingColor, fontWeight: 700, lineHeight: 1.6 }}>⏱</span>
@@ -297,11 +323,35 @@ export default function TaskCreatePage() {
       });
       setCreated(true);
       const taskId = res.id;
-      if (selectedMessageChannelIds.length > 0) { try { await api.post(`/tasks/${taskId}/message-channels`, { messageChannelIds: selectedMessageChannelIds }); } catch {} }
-      router.push(`/teams/${selectedTeamId}/session`);
+      let channelError: string | null = null;
+      if (selectedMessageChannelIds.length > 0) {
+        try {
+          await api.post(`/tasks/${taskId}/message-channels`, { messageChannelIds: selectedMessageChannelIds });
+        } catch (err) {
+          channelError = isApiError(err) ? err.message : "绑定消息渠道失败";
+        }
+      }
+      if (channelError) {
+        // 任务已经创建成功：保留在页面展示成功 + 绑定失败详情，并提供进入团队会话按钮
+        setCreateError(`任务已创建，但绑定消息渠道失败：${channelError}`);
+        return;
+      }
+      // 展示「✓ 任务已创建」片刻再进入团队会话，避免成功提示永远一闪而过
+      const teamSessionPath = `/teams/${selectedTeamId}/session`;
+      window.setTimeout(() => router.push(teamSessionPath), 700);
     } catch (err) {
       setCreateError(isApiError(err) ? err.message : "创建任务失败，请稍后重试");
     } finally { setSubmitting(false); }
+  };
+
+  const channelTypeLabel = (type: string): string => {
+    const map: Record<string, string> = {
+      generic_webhook: "通用 Webhook",
+      gitee_webhook: "Gitee",
+      github_webhook: "GitHub",
+      wecom: "企业微信",
+    };
+    return map[type] ?? type;
   };
 
   return (
@@ -326,10 +376,17 @@ export default function TaskCreatePage() {
             <div style={{ fontSize: fontSize.sm, color: neutral[500] }}>创建后自动绑定到任务，可在任务详情右侧栏调整</div>
             <div style={{ display: "flex", flexDirection: "column", gap: space.sm }}>
               <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[700] }}>消息渠道 (入站)</span>
-              {(messageChannelsQuery.data as any[] ?? []).length === 0 ? <span style={{ fontSize: fontSize.sm, color: neutral[500] }}>{messageChannelsQuery.isPending ? "加载中…" : "暂无消息渠道"}</span> : (messageChannelsQuery.data as any[]).map((ch: any) => (
+              {messageChannelsQuery.isError ? (
+                <span style={{ fontSize: fontSize.sm, color: "var(--color-danger-text)", lineHeight: 1.6 }}>
+                  消息渠道加载失败，
+                  <Link href="/integrations" style={{ color: "var(--color-accent-text)", textDecoration: "none", fontWeight: 600 }}>
+                    前往集成渠道查看或重试 →
+                  </Link>
+                </span>
+              ) : (messageChannelsQuery.data as any[] ?? []).length === 0 ? <span style={{ fontSize: fontSize.sm, color: neutral[500] }}>{messageChannelsQuery.isPending ? "加载中…" : "暂无消息渠道"}</span> : (messageChannelsQuery.data as any[]).map((ch: any) => (
                 <label key={ch.id} style={{ display: "flex", alignItems: "center", gap: space.sm, cursor: "pointer" }}>
                   <input type="checkbox" data-testid="message-channel-checkbox" data-channel-id={ch.id} checked={selectedMessageChannelIds.includes(ch.id)} onChange={(e) => setSelectedMessageChannelIds((prev) => e.target.checked ? [...prev, ch.id] : prev.filter((id) => id !== ch.id))} />
-                  <span style={{ fontSize: fontSize.sm, color: neutral[700] }}>{ch.name}</span><span style={{ fontSize: fontSize.xs, color: neutral[500] }}>{ch.type}</span>
+                  <span style={{ fontSize: fontSize.sm, color: neutral[700] }}>{ch.name}</span><span style={{ fontSize: fontSize.xs, color: neutral[500] }}>{channelTypeLabel(ch.type)}</span>
                 </label>
               ))}
             </div>
@@ -355,6 +412,9 @@ export default function TaskCreatePage() {
           created={created}
           createError={createError}
           onCreate={handleCreate}
+          onEnterSession={() => {
+            if (selectedTeamId) router.push(`/teams/${selectedTeamId}/session`);
+          }}
         />
       </div>
     </div>

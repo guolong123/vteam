@@ -18,6 +18,7 @@ import { hasPermission } from "@/lib/permissions";
 import { useAuthStore } from "@/lib/stores/authStore";
 import { AgentAvatar, ConfirmDialog, EmptyState, InlineNotice, MetricCard, PageWindow, PrimaryButton, QueryErrorState, RowAction, RowActions, SearchableSelect, Skeleton } from "@/src/components/ui";
 import { useConfirmDialog } from "@/src/hooks/use-confirm-dialog";
+import { useFocusTrap } from "@/hooks/use-focus-trap";
 import { NAV_TOPBAR_HEIGHT } from "@/src/components/layout";
 import { agentRolesApi, type AgentRoleDto } from "@/src/api/agent-roles";
 import { fetchAllAvailableModels } from "@/src/api/models";
@@ -321,6 +322,7 @@ export default function MembersPage() {
     setFormError(null);
     setChannelIds([]);
   };
+  const memberFormRef = useFocusTrap<HTMLFormElement>(!!editing, closeForm);
 
   const createMutation = useMutation({
     mutationFn: (payload: CreateMemberPayload) => membersApi.create(payload),
@@ -757,6 +759,7 @@ export default function MembersPage() {
           }}
         >
           <form
+            ref={memberFormRef}
             data-testid="member-edit-drawer"
             role="dialog"
             aria-modal="true"

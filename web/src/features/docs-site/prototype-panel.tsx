@@ -2,6 +2,7 @@
 import { useState, useMemo } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { usePrototypes, useTeamPrototypes, useDeleteArtifact } from "./hooks";
+import { useConfirmDialog } from "@/src/hooks/use-confirm-dialog";
 import type { TeamPrototypeListItem } from "./hooks";
 import { PrototypeSandbox } from "./prototype-sandbox";
 import { DeviceFrame } from "./device-frame";
@@ -47,6 +48,7 @@ export function PrototypePanel({ taskId, teamId, tasks, initialProtoId }: Protot
   const selectedTaskId = (selected as TeamPrototypeListItem | null)?.taskId ?? taskId ?? "";
   const queryClient = useQueryClient();
   const deleteMutation = useDeleteArtifact(selectedTaskId);
+  const confirmAction = useConfirmDialog();
   const itemTaskId = (p: { id: string }) =>
     (p as Partial<TeamPrototypeListItem>).taskId ?? taskId ?? "";
   const itemTaskName = (p: { id: string }) =>
@@ -66,7 +68,8 @@ export function PrototypePanel({ taskId, teamId, tasks, initialProtoId }: Protot
     );
   }
   return (
-    <div data-testid="docs-prototype-panel" className="flex-col md:flex-row" style={{ display: "flex", minHeight: 0, flex: 1, backgroundColor: surface, fontFamily: fontFamily.body }}>
+    <div data-testid="docs-prototype-panel" className="flex-col md:flex-row" style={{ display: "flex", minHeight: 0, flex: 1, backgroundColor: surface, fontFamily: fontFamily.body, position: "relative" }}>
+      {confirmAction.dialog}
       <div className="flex md:hidden" style={{ flexShrink: 0, gap: space.sm, overflowX: "auto", borderBottom: `1px solid ${border}`, backgroundColor: surface, padding: `${space.sm}px ${space.md}px` }}>
         {prototypes.map((p) => (
           <button key={p.id} type="button" onClick={() => setSelectedId(p.id)} style={{ flexShrink: 0, borderRadius: radius.pill, padding: "6px 12px", fontSize: fontSize.md, cursor: "pointer", border: "none", fontFamily: fontFamily.body, ...(p.id === effectiveId ? { backgroundColor: "var(--color-primary)", color: "#FFFFFF" } : { border: `1px solid ${border}`, backgroundColor: surface, color: neutral[600] }) }}>{p.name}</button>
@@ -99,7 +102,22 @@ export function PrototypePanel({ taskId, teamId, tasks, initialProtoId }: Protot
                       {proto.artifactId ? (
                         <button
                           type="button"
-                          onClick={(e) => { e.stopPropagation(); if (confirm(`确定删除原型「${proto.name}」？`)) deleteMutation.mutate(proto.artifactId!, { onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["team-prototypes"] }); } }); }}
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            const ok = await confirmAction.confirm({
+                              testid: "confirm-delete-prototype",
+                              title: "删除原型",
+                              description: `确定删除原型「${proto.name}」？删除后不可恢复。`,
+                              confirmLabel: "删除",
+                            });
+                            if (ok) {
+                              deleteMutation.mutate(proto.artifactId!, {
+                                onSuccess: () => {
+                                  queryClient.invalidateQueries({ queryKey: ["team-prototypes"] });
+                                },
+                              });
+                            }
+                          }}
                           style={{
                             flexShrink: 0, width: 24, height: 24, display: "flex", alignItems: "center", justifyContent: "center",
                             borderRadius: radius.sm, border: "none", cursor: "pointer",
