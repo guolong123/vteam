@@ -119,6 +119,12 @@ import {
 import { MessageReceiptsService } from '../chat/message-receipts.service';
 import { ExternalQuestionLedgerService } from '../chat/external-question-ledger.service';
 import {
+  getTenantContext,
+  type TenantContext,
+} from '../common/tenant/tenant-context';
+import { TENANT_WORKSPACE_ID } from '../common/tenant/tenant.constants';
+import { SearchService } from '../search/search.service';
+import {
   buildMessageReceiptDedupKey,
   MESSAGE_RECEIPT_KINDS,
   MESSAGE_RECEIPT_STATUSES,
@@ -809,6 +815,12 @@ export class PlatformMcpService implements OnModuleInit {
     @Optional()
     @Inject(AuditLogsService)
     private readonly auditLogs?: AuditLogsService,
+    // 统一检索（search 域 P0，vteam_search）：缺省可空——单测/旧装配未提供时调用抛 503；
+    // 生产装配经 PlatformMcpModule import SearchModule 提供，SearchModule 仅依赖全局
+    // PrismaService（无反向依赖，无模块环）。
+    @Optional()
+    @Inject(SearchService)
+    private readonly searchService?: SearchService,
   ) {}
 
   /**
@@ -6010,6 +6022,77 @@ export class PlatformMcpService implements OnModuleInit {
       );
     }
     return id;
+  }
+
+  /**
+   * search：统一检索平台已有知识（search 域 P0，只读工具）。
+   *
+   * 恒放行白名单工具（controller 跳过岗位门/归属解析），**权限过滤在本 handler 内完成**：
+   * 1) 调用方身份复用既有解析链（taskId/teamId/selfInstanceId/selfSessionId）：
+   *    - 双空时按 selfSessionId → 成员，再走 resolveToolCallerWithContext（fail-closed）；
+   *    - taskId/teamId 提供时走 resolveExecContext（防冒充/跨任务，同其他工具口径）；
+   * 2) 以调用方席位/成员推导可见团队 + 岗位，作为检索 scope（越权 teamId → 403）；
+   * 3) 调用 SearchService.search（服务端确定性检索，不调 LLM）。
+   */
+  async search(
+    ctx: PlatformMcpContext,
+    args: {
+      query: string;
+      types?: string[];
+      teamId?: string;
+      taskId?: string;
+      tags?: string[];
+      limit?: number;
+      selfInstanceId?: string;
+      selfSessionId?: string;
+    },
+  ) {
+    if (!this.searchService) {
+      throw new ServiceUnavailableException({
+        code: 'SEARCH_UNAVAILABLE',
+        message: '检索服务未装配',
+      });
+    }
+    let selfInstanceId = args.selfInstanceId;
+    if (!selfInstanceId && args.selfSessionId) {
+      const bySession = await this.resolveMemberBySession(args.selfSessionId);
+      if (!bySession?.memberId) {
+        throw new ForbiddenException({
+          code: PLATFORM_MCP_ERRORS.FORBIDDEN,
+          message:
+            `无法识别会话 ${args.selfSessionId}（或会话尚未绑定平台成员），拒绝检索；` +
+            '可显式传 taskId/teamId 或 selfInstanceId 后重试。',
+        });
+      }
+      selfInstanceId = bySession.memberId;
+    }
+    const resolved = await this.resolveToolCallerWithContext(ctx, {
+      taskId: args.taskId,
+      teamId: args.teamId,
+      selfInstanceId,
+    });
+    const workspaceId =
+      getTenantContext()?.workspaceId ?? TENANT_WORKSPACE_ID.DEFAULT;
+    let teamId = args.teamId;
+    if (!teamId && args.taskId) {
+      const task = await this.prisma.task.findUnique({
+        where: { id: args.taskId },
+        select: { teamId: true },
+      });
+      teamId = task?.teamId ?? undefined;
+    }
+    const scope = await this.searchService.resolveAgentScope(
+      resolved.callerId,
+      workspaceId,
+    );
+    return this.searchService.search(scope, {
+      query: args.query,
+      types: args.types,
+      teamId,
+      taskId: args.taskId,
+      tags: args.tags,
+      limit: args.limit,
+    });
   }
 
   async teamView(

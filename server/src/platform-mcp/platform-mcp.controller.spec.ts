@@ -383,7 +383,7 @@ describe('PlatformMcpController (HTTP)', () => {
   });
 
   describe('tools/list', () => {
-    it('→ 返回 26 个工具（含 notify_agent/submit_artifact + issue + task_transition + question_confirm + memory/memory_maintain + team_view/my_profile + team_add_member + channel_send + wecom_reply + task_create + skill + credential/credential_manage + git_repos_list + hook + secret_command + feedback + tool_schema）且 inputSchema 为 JSON Schema', async () => {
+    it('→ 返回 27 个工具（含 notify_agent/submit_artifact + issue + task_transition + question_confirm + memory/memory_maintain + team_view/search/my_profile + team_add_member + channel_send + wecom_reply + task_create + skill + credential/credential_manage + git_repos_list + hook + secret_command + feedback + tool_schema）且 inputSchema 为 JSON Schema', async () => {
       const res = await mcpPost()
         .set('x-worker-id', 'w_0001')
         .send({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })
@@ -413,6 +413,7 @@ describe('PlatformMcpController (HTTP)', () => {
         'memory',
         'memory_maintain',
         'team_view',
+        'search',
         'my_profile',
         'team_add_member',
         'channel_send',
@@ -2289,7 +2290,7 @@ describe('PlatformMcpController (HTTP)', () => {
         count: number;
         tools: string[];
       };
-      expect(body.count).toBe(26);
+      expect(body.count).toBe(27);
       expect(body.tools.some((line) => line.startsWith('issue '))).toBe(true);
       // 归属解析必然回退到「worker 最近会话」（可能无成员）⇒ 只读工具不得走该链路。
       expect(service.resolveToolCallerWithContext).not.toHaveBeenCalled();

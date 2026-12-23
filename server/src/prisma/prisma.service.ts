@@ -5,6 +5,15 @@ import {
   applyTenantScope,
   guardUniqueReadResult,
 } from '../common/tenant/tenant-prisma';
+import { emitSearchWrite } from '../search/search-write-bus';
+
+/** 写入成功后广播检索投影事件的 Prisma 操作（单行结果才带 id）。 */
+const SEARCH_WRITE_EMIT_OPS: ReadonlySet<string> = new Set([
+  'create',
+  'update',
+  'upsert',
+  'delete',
+]);
 
 /**
  * Prisma 数据访问服务——全局唯一 PrismaClient 实例。
@@ -40,6 +49,16 @@ export class PrismaService
               getTenantContext(),
             ).args;
             const result = await query(scopedArgs as never);
+            // 检索投影写事件（search 域）：白名单模型 + 单行写操作结果才广播；
+            // 无订阅者时 emit 为 no-op（不改变业务写入语义/返回值）。
+            if (
+              model &&
+              SEARCH_WRITE_EMIT_OPS.has(operation) &&
+              result !== null &&
+              result !== undefined
+            ) {
+              emitSearchWrite({ model, operation, result });
+            }
             // 唯一键读（findUnique/findUniqueOrThrow）无法在 where 注入空间条件，
             // 返回后按行 workspaceId 兜底：越权行按「不存在」处理。
             return guardUniqueReadResult(

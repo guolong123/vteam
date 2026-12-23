@@ -143,6 +143,7 @@ model Workspace {
   modelUsages                ModelUsage[]
   workerMetricSamples        WorkerMetricSample[]
   auditLogs                  AuditLog[]
+  searchDocs                 SearchDoc[]
 
   @@index([ownerUserId], map: "idx_workspaces_owner")
   @@index([isSystem], map: "idx_workspaces_is_system")
@@ -2018,6 +2019,55 @@ model Feedback {
   @@index([dedupeKey, status], map: "idx_feedback_dedupe")
   @@index([taskId], map: "idx_feedback_task")
   @@map("feedbacks")
+}
+
+/// 统一检索投影（search 域，P0）：把 memory / message / artifact / issue / task 的
+/// 可检索文本与权限元数据投影到一张表，由 MySQL FULLTEXT(ngram) 或 LIKE 兜底检索。
+///
+/// - **不是摘要**：title/body 是原文或原文切片（长文档按 chunkNo 分块），原文表仍是
+///   唯一事实来源；投影可随时由 backfill 脚本重建。
+/// - 写入同步：SearchSyncService 订阅 Prisma 写事件（search-write-bus）按需重建单条投影；
+///   脚本 `prisma/backfill-search-docs.ts` 做全量回填。
+/// - 权限：visibility=team（默认，按 teamId 过滤）/ workspace（全局资源，空间内可见）/
+///   role（按 teamId + roleId 过滤）；私聊消息不入公共投影。
+/// - 租户隔离：登记在 TENANT_PRIVATE_MODELS，按 workspaceId 隔离读写。
+model SearchDoc {
+  workspaceId String    @default("ws_default") @map("workspace_id")
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// `sd_` + 32 位 hex（workspaceId|docType|docId|versionKey|chunkNo 的 sha256 前 32 位），
+  /// 确定性 id 使重复索引幂等；不像业务表那样走 IdGenerator 序号。
+  id           String    @id
+  /// memory | message | artifact | issue | task
+  docType      String    @map("doc_type") @db.VarChar(32)
+  docId        String    @map("doc_id") @db.VarChar(191)
+  /// 版本/分块键：artifact 为 `v<version>`，其余默认空串；chunkNo 用于长文分块。
+  versionKey   String    @default("") @map("version_key") @db.VarChar(64)
+  chunkNo      Int       @default(0) @map("chunk_no")
+  title        String    @db.VarChar(512)
+  /// 可检索正文（原文/切片，不是摘要）。
+  body         String    @db.MediumText
+  tags         Json?
+  metadata     Json?
+  teamId       String?   @map("team_id") @db.VarChar(191)
+  taskId       String?   @map("task_id") @db.VarChar(191)
+  channelId    String?   @map("channel_id") @db.VarChar(191)
+  /// team | workspace | role
+  visibility   String    @default("team") @db.VarChar(16)
+  /// 仅 visibility=role 时非空（对应 memories.roleId），按岗位过滤可见性。
+  roleId       String?   @map("role_id") @db.VarChar(191)
+  status       String?   @db.VarChar(32)
+  sourceHash   String    @map("source_hash") @db.VarChar(64)
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+  deletedAt    DateTime? @map("deleted_at")
+
+  @@unique([workspaceId, docType, docId, versionKey, chunkNo], map: "uk_search_docs_doc")
+  @@index([docType, teamId], map: "idx_search_docs_type_team")
+  @@index([docType, docId], map: "idx_search_docs_type_doc")
+  @@index([taskId], map: "idx_search_docs_task")
+  @@index([channelId], map: "idx_search_docs_channel")
+  @@index([workspaceId, deletedAt, updatedAt], map: "idx_search_docs_workspace_state")
+  @@map("search_docs")
 }
 
 /// 平台审计日志（通用留痕；错误审计与后续用户操作共用）。

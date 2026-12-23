@@ -654,6 +654,48 @@ export const teamViewSchema = z.object({
 type TeamViewArgs = z.infer<typeof teamViewSchema>;
 
 /**
+ * `search`：统一检索平台已有知识（search 域 P0）。
+ * 只读工具（PLATFORM_MCP_READONLY_TOOLS 恒放行），但 handler 内严格按调用方身份解析
+ * 可见团队/岗位并在查询层过滤（fail-closed），不信任调用方传入范围。
+ */
+const searchSchema = z.object({
+  query: z
+    .string()
+    .min(1)
+    .max(4000)
+    .describe('检索内容：问题、关键词、报错原文或群聊消息片段（必填）'),
+  types: z
+    .array(z.enum(['memory', 'message', 'artifact', 'issue', 'task']))
+    .optional()
+    .describe('限定检索类型；缺省检索全部可见类型'),
+  teamId: z
+    .string()
+    .optional()
+    .describe('限定团队（可选；须为调用方可见团队，越权 403）'),
+  taskId: z
+    .string()
+    .optional()
+    .describe(
+      '任务上下文（可选；提供时按任务归属解析调用方团队，同任务结果加权；不是硬过滤）',
+    ),
+  tags: z
+    .array(z.string())
+    .optional()
+    .describe('标签过滤（全部命中；大小写不敏感）'),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(20)
+    .optional()
+    .describe('返回条数上限（默认 8，最多 20；按文档聚合去重后截断）'),
+  selfInstanceId: z.string().optional().describe(SELF_INSTANCE_ID_DESC),
+  selfSessionId: z.string().optional().describe(SELF_SESSION_ID_DESC),
+});
+
+type SearchArgs = z.infer<typeof searchSchema>;
+
+/**
  * my_groups：列出**我**（当前 Agent）所属的全部团队群聊。
  *
  * 用户实测缺口（2026-11-16）：agent 被问「你能看到几个群」时只能靠系统注入了几个，
@@ -1948,6 +1990,13 @@ function buildToolList(service: PlatformMcpService): PlatformMcpTool[] {
         '查询团队实时视图（只读，无需 selfInstanceId）：成员列表（实例 id/agent id/别名/角色/序号/主标注 + 会话实时状态 sessionStatus/sessionId）+ 外部渠道用户档案 externalUsers（id/name/displayName/position/company/contact/source/externalId/messageCount/lastMessageAt；只含在该团队群聊发过消息的用户，最近发言倒序，上限 50）。传参：任务内传 taskId（团队由任务归属推导），团队直聊传 teamId，至少传一个（同传时 taskId 优先）；externalUserName 可按姓名/展示名模糊过滤 externalUsers。需要了解外部渠道用户（企微等）的姓名/岗位/所属公司/联系方式时调用本工具查看 externalUsers，不要凭展示名猜测。返回 {taskId, teamId, pendingReceipts, members, externalUsers}。',
       inputSchema: teamViewSchema,
       handler: (ctx, args) => service.teamView(ctx, args as TeamViewArgs),
+    },
+    {
+      name: 'search',
+      description:
+        '统一检索平台已有知识（只读）：跨 记忆/群聊消息/文档产出物/Issue/任务 按内容检索，返回带引用与摘要片段的候选。用于回答前查历史结论、查找相关文档/记忆/讨论，不必先知道对象 id。返回 {query, querySignals, lowConfidence, results: [{ref:{type,id,version?}, title, snippet, score, matched, meta, link}]}；结果已按调用方团队/岗位权限过滤（私聊消息不入索引），按 docType:docId 聚合去重。命中候选后可用 ref 经 vteam_doclib / vteam_issue / vteam_memory 读取完整内容；lowConfidence=true 时说明没有命中，不要臆造答案。',
+      inputSchema: searchSchema,
+      handler: (ctx, args) => service.search(ctx, args as SearchArgs),
     },
     {
       name: 'my_profile',

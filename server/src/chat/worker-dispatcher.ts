@@ -532,6 +532,7 @@ const GLOBAL_BASE_LINES = [
   '【Issue协作】任务内 issue 协作经 vteam MCP 的 vteam_issue 工具（创建/查询/更新/流转），详见 task_context。',
   '【持久化目录】唯一持久化位置以【运行时工作目录】注入的实际路径为准，仅该目录重启后保留，工作产物与产出物文件请写入该目录。',
   '【派发返回】vteam_notify_agent 返回 triggered:false 不是投递失败：按 reason 与 hint 处理，不要重发。',
+  '【知识检索】回答历史做法/排查问题前，先用 vteam_search 跨团队记忆、文档、Issue、群聊检索相关记录（只读、按你的团队权限过滤）；命中候选后按 ref 再取详情，lowConfidence=true 时不要臆造答案。',
   '【工具自省】不确定 vteam MCP 工具的参数（必填/枚举/状态机）时，先调 vteam MCP 的 vteam_tool_schema 工具查 schema（省略 name 则列出全部工具），不要靠报错回显反推。',
 ];
 
