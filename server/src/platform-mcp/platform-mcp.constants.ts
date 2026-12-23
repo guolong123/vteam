@@ -334,6 +334,9 @@ export const PLATFORM_MCP_TOOLS = [
 export const PLATFORM_MCP_READONLY_TOOLS = [
   'tool_schema',
   'my_profile',
+  // search（search 域 P0）：跨记忆/消息/文档/Issue/任务只读检索。虽无副作用、恒放行，
+  // 但 handler 内严格解析调用方身份并按可见团队/岗位过滤（权限不因白名单放松）。
+  'search',
 ] as const;
 
 /**

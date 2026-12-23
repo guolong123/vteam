@@ -109,6 +109,11 @@ describe('platform-mcp tool naming contract', () => {
         teamId: OPTIONAL,
         taskId: OPTIONAL,
       },
+      search: {
+        selfInstanceId: OPTIONAL,
+        teamId: OPTIONAL,
+        taskId: OPTIONAL,
+      },
       my_profile: {
         selfInstanceId: OPTIONAL,
         teamId: ABSENT,

@@ -22,7 +22,8 @@
     "prisma:seed": "ts-node prisma/seed.ts",
     "seed": "ts-node prisma/seed.ts",
     "backfill:members": "ts-node prisma/backfill-members.ts",
-    "backfill:member-sessions": "ts-node prisma/backfill-member-sessions.ts"
+    "backfill:member-sessions": "ts-node prisma/backfill-member-sessions.ts",
+    "backfill:search": "ts-node prisma/backfill-search-docs.ts"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"

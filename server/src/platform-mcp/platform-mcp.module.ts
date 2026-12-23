@@ -18,6 +18,7 @@ import { PlatformMcpController } from './platform-mcp.controller';
 import { PlatformMcpService } from './platform-mcp.service';
 import { PlatformToolPermissionService } from './platform-tool-permission.service';
 import { SkillsModule } from '../skills/skills.module';
+import { SearchModule } from '../search/search.module';
 
 /**
  * 平台 MCP 模块（阶段 1：server 平台 MCP 端点，SDK + StreamableHTTP）。
@@ -75,6 +76,9 @@ import { SkillsModule } from '../skills/skills.module';
     McpCredentialsModule,
     // 凭证审计（明文查看/定义写操作）：AuditLogsModule 导出 AuditLogsService。
     AuditLogsModule,
+    // 统一检索（search 工具）：SearchModule 导出 SearchService；仅依赖全局
+    // PrismaService（无反向依赖，无环）。
+    SearchModule,
   ],
   controllers: [PlatformMcpController],
   providers: [

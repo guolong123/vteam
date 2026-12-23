@@ -5,6 +5,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SwaggerDocsProvider } from './swagger-docs.provider';
 import { generateSwaggerTools, SwaggerMcpTool } from './swagger-tools';
 import { tenantUniqueWhere } from '../common/tenant/tenant-unique';
+import { getTenantContext } from '../common/tenant/tenant-context';
+import { TENANT_WORKSPACE_ID } from '../common/tenant/tenant.constants';
 
 /**
  * tools 表同步服务（Swagger-MCP / vteam-api，阶段 2 任务 15）。
@@ -94,11 +96,17 @@ export class SwaggerToolSyncService {
       enabled: true,
     } as const;
 
+    // 与 tenantUniqueWhere 的回落口径保持一致：Tool 属平台模型，无租户上下文时落系统空间。
+    // 否则 create 省略 workspaceId 会被表默认值写成 ws_default，而 upsert 的 where 查
+    // ws_system ⇒ 每次启动都会再 create 一次并撞 (workspace_id, action) 唯一键。
+    const workspaceId =
+      getTenantContext()?.workspaceId ?? TENANT_WORKSPACE_ID.SYSTEM;
     await this.prisma.tool.upsert({
       where: tenantUniqueWhere('Tool', { action: tool.name }),
       update: base,
       create: {
         id: await this.idGen.nextId(this.TOOL_ID_PREFIX),
+        workspaceId,
         action: tool.name,
         ...base,
       },

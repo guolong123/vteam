@@ -52,6 +52,7 @@ export const TENANT_PRIVATE_MODELS = [
   'Plugin',
   'ProviderTombstone',
   'RealtimeEvent',
+  'SearchDoc',
   'Session',
   'Task',
   'TaskGroupInstance',

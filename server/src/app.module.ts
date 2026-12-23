@@ -42,6 +42,7 @@ import { UsageModule } from './usage/usage.module';
 import { StatsModule } from './stats/stats.module';
 import { PlatformConfigModule } from './platform-config/platform-config.module';
 import { WorkspacesModule } from './workspaces/workspaces.module';
+import { SearchModule } from './search/search.module';
 
 @Module({
   imports: [
@@ -99,6 +100,7 @@ import { WorkspacesModule } from './workspaces/workspaces.module';
     StatsModule,
     PlatformConfigModule,
     WorkspacesModule,
+    SearchModule,
   ],
   controllers: [],
   providers: [],

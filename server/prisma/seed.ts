@@ -1425,6 +1425,22 @@ async function main() {
       name: 'vteam_credential_manage',
       description: '凭证管理统一入口（create/update/delete 凭证定义）',
     },
+    {
+      action: 'search',
+      name: 'vteam_search',
+      description:
+        '统一检索平台知识（记忆/群聊消息/文档/Issue/任务；只读，按团队权限过滤）',
+    },
+    {
+      action: 'my_profile',
+      name: 'vteam_my_profile',
+      description: '查询自身 Agent 配置与所属群聊（只读）',
+    },
+    {
+      action: 'tool_schema',
+      name: 'vteam_tool_schema',
+      description: '查看平台 MCP 工具的参数结构（只读）',
+    },
   ];
 
   for (const t of vteamTools) {
