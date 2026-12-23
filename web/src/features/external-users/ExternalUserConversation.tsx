@@ -82,7 +82,17 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : "加载失败";
 }
 
-export function ExternalUserConversation({ userId }: { userId: string }) {
+export function ExternalUserConversation({
+  userId,
+  onOpenConversations,
+  onOpenProfile,
+}: {
+  userId: string;
+  /** 移动端顶栏：打开外层会话列表抽屉。 */
+  onOpenConversations?: () => void;
+  /** 移动端顶栏：打开右侧用户资料抽屉。 */
+  onOpenProfile?: () => void;
+}) {
   const listRef = useRef<HTMLDivElement | null>(null);
 
   const detailQuery = useQuery({
@@ -143,6 +153,7 @@ export function ExternalUserConversation({ userId }: { userId: string }) {
       }}
     >
       <header
+        className="chat-pane-header"
         style={{
           padding: `${space.md}px ${space.lg}px`,
           borderBottom: `1px solid ${neutral[200]}`,
@@ -152,6 +163,32 @@ export function ExternalUserConversation({ userId }: { userId: string }) {
           gap: space.sm,
         }}
       >
+        {onOpenConversations && (
+          <button
+            type="button"
+            data-testid="chat-open-conversations"
+            aria-label="打开会话列表"
+            className="chat-mobile-only"
+            onClick={onOpenConversations}
+            style={{
+              width: 32,
+              height: 32,
+              flexShrink: 0,
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: radius.md,
+              border: `1px solid ${neutral[200]}`,
+              backgroundColor: "var(--color-surface)",
+              color: neutral[600],
+              fontSize: fontSize.lg,
+              lineHeight: 1,
+              cursor: "pointer",
+              fontFamily: fontFamily.body,
+            }}
+          >
+            ☰
+          </button>
+        )}
         <span style={externalUserAvatarStyle(displayName, 36)}>
           {externalUserInitial(displayName)}
         </span>
@@ -196,10 +233,36 @@ export function ExternalUserConversation({ userId }: { userId: string }) {
           </div>
         </div>
         <span style={{ flex: 1 }} />
-        <span style={{ fontSize: fontSize.xs, color: neutral[500], whiteSpace: "nowrap" }}>
+        <span className="chat-mobile-hide" style={{ fontSize: fontSize.xs, color: neutral[500], whiteSpace: "nowrap" }}>
           {detail?.messageCount ?? 0} 条消息
           {detail && detail.groupCount > 0 ? ` · ${detail.groupCount} 个群聊` : ""}
         </span>
+        {onOpenProfile && (
+          <button
+            type="button"
+            data-testid="chat-open-info-panel"
+            aria-label="打开用户资料"
+            className="chat-mobile-only"
+            onClick={onOpenProfile}
+            style={{
+              flexShrink: 0,
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "5px 10px",
+              borderRadius: radius.md,
+              border: `1px solid ${neutral[200]}`,
+              backgroundColor: "var(--color-surface)",
+              color: neutral[600],
+              fontSize: fontSize.xs,
+              fontWeight: 600,
+              cursor: "pointer",
+              fontFamily: fontFamily.body,
+              whiteSpace: "nowrap",
+            }}
+          >
+            资料
+          </button>
+        )}
       </header>
 
       {detailQuery.isError && (

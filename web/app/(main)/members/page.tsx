@@ -524,7 +524,7 @@ export default function MembersPage() {
           <button type="button" data-testid="unified-tab-members" style={{ padding: "5px 16px", border: "none", borderRadius: radius.sm, backgroundColor: "var(--color-surface)", color: "var(--color-accent-text)", fontSize: fontSize.sm, fontWeight: 700, cursor: "pointer", fontFamily: fontFamily.body, boxShadow: shadow.sm }}>成员</button>
         </div>
       </div>
-      <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: space.md }}>
+      <div className="members-header" style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: space.md }}>
         <div>
           <div style={{ fontSize: fontSize.xl, fontWeight: 700, color: neutral[900] }}>成员库</div>
           <div style={{ fontSize: fontSize.sm, color: neutral[500], marginTop: 4 }}>
@@ -540,7 +540,7 @@ export default function MembersPage() {
         </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0,1fr))", gap: space.md }}>
+      <div className="members-stats" style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0,1fr))", gap: space.md }}>
         <StatCard label="成员总数" value={total} hint="平台成员库" />
         <StatCard label="本页启用" value={activeCount} hint={`本页共 ${items.length} 条`} />
         <StatCard label="本页已入群" value={groupLinked} hint="当前页统计" />
@@ -553,8 +553,9 @@ export default function MembersPage() {
         </InlineNotice>
       )}
 
-      <div style={{ display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap" }}>
+      <div className="members-filters" style={{ display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap" }}>
         <input
+          className="members-filter-input"
           data-testid="members-search"
           value={keyword}
           onChange={(event) => { setKeyword(event.target.value); setPage(1); }}
@@ -562,6 +563,7 @@ export default function MembersPage() {
           style={{ ...inputStyle, width: 260 }}
         />
         <select
+          className="members-filter-input"
           value={roleFilter}
           onChange={(event) => { setRoleFilter(event.target.value); setPage(1); }}
           style={{ ...inputStyle, width: 160 }}
@@ -572,6 +574,7 @@ export default function MembersPage() {
           ))}
         </select>
         <select
+          className="members-filter-input"
           value={statusFilter}
           onChange={(event) => { setStatusFilter(event.target.value as "" | "active" | "disabled"); setPage(1); }}
           style={{ ...inputStyle, width: 140 }}
@@ -584,7 +587,7 @@ export default function MembersPage() {
       </div>
 
       <div style={{ border: `1px solid ${neutral[200]}`, borderRadius: radius.lg, overflow: "hidden", backgroundColor: "var(--color-surface)" }}>
-        <div className="table-head" style={{ display: "grid", gridTemplateColumns: GRID_COLUMNS, gap: space.sm, padding: `${space.sm}px ${space.md}px`, backgroundColor: neutral[50], borderBottom: `1px solid ${neutral[200]}`, fontSize: fontSize.xs, color: neutral[500], fontWeight: 600 }}>
+        <div className="table-head members-table-head" style={{ display: "grid", gridTemplateColumns: GRID_COLUMNS, gap: space.sm, padding: `${space.sm}px ${space.md}px`, backgroundColor: neutral[50], borderBottom: `1px solid ${neutral[200]}`, fontSize: fontSize.xs, color: neutral[500], fontWeight: 600 }}>
           <span>成员</span>
           <span>岗位</span>
           <span>绑定 Agent</span>
@@ -648,7 +651,7 @@ export default function MembersPage() {
                 key={member.id}
                 data-testid="member-row"
                 data-member-id={member.id}
-                className="table-row"
+                className="table-row member-row"
                 style={{ display: "grid", gridTemplateColumns: GRID_COLUMNS, gap: space.sm, padding: `${space.sm + 2}px ${space.md}px`, alignItems: "center", borderBottom: `1px solid ${neutral[100]}`, minHeight: 56 }}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: space.sm, minWidth: 0 }}>

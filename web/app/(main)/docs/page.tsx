@@ -1083,7 +1083,7 @@ export default function DocsUnifiedPage() {
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: space.md, minWidth: 0 }}>
-          <div style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[800], whiteSpace: "nowrap" }}>
+          <div style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[800], whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, flex: "0 1 auto" }}>
             {teamId ? (teamName ? `${teamName} · 文档站` : "文档站") : "文档站"}
           </div>
           {teamId && (
@@ -1543,6 +1543,7 @@ export default function DocsUnifiedPage() {
 
           {/* 主体：文档树（左）+ 内容查看（右）；双栏视口填充 + 各自内部滚动 */}
           <div
+            className="docs-main-row"
             style={{
               display: "flex",
               gap: treeCollapsed ? space.md : 0,
@@ -1553,7 +1554,7 @@ export default function DocsUnifiedPage() {
           >
             {/* 文档树收起后的「展开」竖条：始终可见，保证能从收起态恢复 */}
             {treeCollapsed && (
-              <div style={{ display: "flex", flexDirection: "column", gap: space.xs, flexShrink: 0, width: 36 }}>
+              <div className="docs-tree-rail" style={{ display: "flex", flexDirection: "column", gap: space.xs, flexShrink: 0, width: 36 }}>
                 <button
                   type="button"
                   data-testid="docs-tree-toggle"

@@ -542,3 +542,106 @@ a {
   .task-center-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
   .panel-expand-rail-hint { display: none !important; }
 }
+
+/* ============================================================
+ * 移动端增强（<768px）：全局安全区、面板抽屉与各页降级
+ * ============================================================ */
+.chat-mobile-only { display: none !important; }
+
+@media (max-width: 767px) {
+  .app-shell-root { height: 100dvh !important; }
+  [data-testid="page-window"] { padding: 12px 12px 16px !important; }
+  [data-testid="skills-tools-manage-root"] { padding: 12px 12px 16px !important; }
+  [data-testid="git-repos-root"] main { padding: 12px 12px 16px !important; }
+
+  /* 收起态竖条在移动端隐藏，由页面头部按钮/抽屉承担入口 */
+  .panel-expand-rail { display: none !important; }
+  .panel-mobile-sheet aside { width: 100% !important; max-width: 100% !important; border-left: none !important; }
+
+  .chat-mobile-only { display: inline-flex !important; }
+  .chat-mobile-hide { display: none !important; }
+  .chat-mobile-backdrop { position: absolute; inset: 0; z-index: 70; background: rgba(15,23,42,.42); }
+  .chat-pane-header { padding: 8px 12px !important; gap: 8px !important; }
+  [data-testid="chat-message-list"] { padding: 12px !important; gap: 12px !important; }
+  .chat-composer { padding: 8px 12px !important; }
+
+  /* 文档站：展开文档树时改为左侧浮层，避免挤窄正文 */
+  .docs-main-row { position: relative; }
+  [data-testid="docs-tree"] {
+    position: absolute !important;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 30;
+    width: min(86vw, 320px) !important;
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 12px !important;
+    border-radius: 12px;
+    border: 1px solid var(--color-border);
+    background: var(--color-bg);
+    box-shadow: 10px 0 30px rgba(15, 23, 42, .18);
+  }
+  .docs-main-row > [data-testid="panel-resize-handle"] { display: none !important; }
+  [data-testid="docs-title"] { flex-wrap: wrap; gap: 8px !important; }
+  .docs-tree-rail { width: 34px !important; }
+  .docs-tree-rail [data-testid="docs-tree-toggle"] {
+    width: 34px;
+    height: 42px;
+    padding: 0 !important;
+    flex-direction: row !important;
+    justify-content: center !important;
+  }
+  .docs-tree-rail [data-testid="docs-tree-toggle"] span:last-child { display: none !important; }
+
+  /* 统计看板 / 团队统计：网格改单列，表格保持横向滚动 */
+  .stats-main-grid { grid-template-columns: minmax(0, 1fr) !important; }
+  .stats-main-grid > * { grid-column: auto !important; grid-row: auto !important; }
+  .stats-scroll-body { padding: 12px !important; }
+  .team-stats-scroll { padding: 12px !important; }
+  .team-stats-grid { display: flex !important; flex-direction: column !important; gap: 12px !important; }
+  .team-stats-grid > * { width: 100% !important; }
+
+  /* 成员库：表格行改卡片 + 指标 2×2 */
+  .members-stats { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .members-header { flex-wrap: wrap; align-items: flex-start !important; }
+  .members-filters { gap: 8px !important; }
+  .members-filters .members-filter-input { width: auto !important; flex: 1 1 140px; min-width: 0; }
+  .members-filters > span:last-child { margin-left: 0 !important; width: 100%; }
+  .members-table-head { display: none !important; }
+  .member-row { display: flex !important; flex-direction: column !important; align-items: stretch !important; gap: 6px !important; padding: 12px !important; }
+  .member-row > span:nth-child(2) { align-self: flex-start; }
+  .member-row > div:nth-child(3)::before { content: "Agent："; color: var(--color-text-muted); }
+  .member-row > div:nth-child(4)::before { content: "运行配置："; color: var(--color-text-muted); }
+  .member-row > span:nth-child(5) { text-align: left !important; }
+  .member-row > span:nth-child(5)::before { content: "群聊数："; color: var(--color-text-muted); font-weight: 400; }
+  .member-row > div:nth-child(6) { flex-direction: row !important; align-items: center !important; justify-content: flex-start !important; gap: 10px; text-align: left !important; }
+  .member-row > div:nth-child(6)::before { content: "状态："; color: var(--color-text-muted); font-size: 12px; }
+  .member-row > div:nth-child(7) { justify-content: flex-start !important; flex-wrap: wrap; padding-top: 6px; border-top: 1px dashed var(--color-border); }
+
+  /* 技能与工具 / 集成渠道 / 仓库 */
+  .skill-row { flex-wrap: wrap !important; align-items: flex-start !important; gap: 8px !important; padding: 12px !important; }
+  .skill-row-main { flex: 1 1 calc(100% - 52px) !important; max-width: calc(100% - 52px); }
+  .skill-row-title { flex-wrap: wrap !important; row-gap: 4px !important; }
+  .skill-row-roles { flex-wrap: wrap !important; }
+  .skill-row-actions { width: 100%; justify-content: flex-start !important; flex-wrap: wrap; padding-top: 8px; margin-top: 2px; border-top: 1px dashed var(--color-border); }
+  [data-testid="manage-toolbar"] > div:last-child { margin-left: 0 !important; width: 100%; flex-wrap: wrap; }
+
+  .integration-tab-header { flex-direction: column !important; align-items: stretch !important; gap: 8px !important; }
+  .integration-tab-header > * { margin-right: 0 !important; }
+  .integration-channel-card { flex-wrap: wrap !important; align-items: flex-start !important; padding: 12px !important; gap: 8px 10px !important; }
+  .integration-channel-main { flex: 1 1 calc(100% - 56px) !important; min-width: 0 !important; }
+  .integration-channel-actions { width: 100%; flex-wrap: wrap; justify-content: flex-start !important; }
+
+  .git-repos-tabs-row { flex-wrap: wrap !important; gap: 8px !important; }
+  [data-testid="git-repos-tabs-actions"] { margin-left: 0 !important; width: 100%; flex-wrap: wrap; }
+  [data-testid="git-repos-toolbar"] { gap: 8px !important; }
+  [data-testid="git-repos-toolbar"] > span:last-child { margin-left: 0 !important; }
+  .gr-list-head { display: none !important; }
+  .gr-repo-row { min-width: 0 !important; width: 100%; flex-wrap: wrap !important; align-items: flex-start !important; gap: 8px !important; padding: 12px !important; }
+  .gr-repo-row > span { flex: 1 1 calc(50% - 8px) !important; width: auto !important; min-width: 0 !important; max-width: 100%; }
+  .gr-repo-row > span:first-child { flex-basis: 100% !important; }
+  .gr-repo-row > div { flex: 1 1 100% !important; width: auto !important; min-width: 0 !important; }
+  .gr-repo-row > div:last-child { justify-content: flex-start !important; }
+  [data-testid="git-repos-list"], [data-testid="git-credentials-list"] { overflow-x: visible !important; }
+}

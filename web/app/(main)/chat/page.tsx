@@ -17,6 +17,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
 } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -56,6 +57,7 @@ import {
   PanelShell,
 } from "@/src/components/layout";
 import { useSidePanel } from "@/src/hooks/use-side-panel";
+import { useIsMobile } from "@/src/components/auth/BrandPanel";
 import { useConfirmDialog } from "@/src/hooks/use-confirm-dialog";
 import { useChatCompact } from "@/src/hooks/use-chat-compact";
 import {
@@ -96,6 +98,37 @@ function toRoleKey(key: string | null | undefined): RoleKey {
 function ChatPageContent() {
   const user = useAuthStore((s) => s.user);
   const router = useRouter();
+  const isMobile = useIsMobile();
+  const [mobileConvOpen, setMobileConvOpen] = useState(false);
+  const mobileHeaderBtnStyle: CSSProperties = {
+    width: 32,
+    height: 32,
+    flexShrink: 0,
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radius.md,
+    border: `1px solid ${neutral[200]}`,
+    backgroundColor: "var(--color-surface)",
+    color: neutral[600],
+    fontSize: fontSize.lg,
+    lineHeight: 1,
+    cursor: "pointer",
+    fontFamily: fontFamily.body,
+  };
+  const mobileInfoBtnStyle: CSSProperties = {
+    flexShrink: 0,
+    padding: "5px 10px",
+    borderRadius: radius.md,
+    border: `1px solid ${neutral[200]}`,
+    backgroundColor: "var(--color-surface)",
+    color: neutral[600],
+    fontSize: fontSize.xs,
+    fontWeight: 600,
+    cursor: "pointer",
+    fontFamily: fontFamily.body,
+    whiteSpace: "nowrap",
+  };
   const searchParams = useSearchParams();
   const selected = searchParams.get("c") ?? "";
   const queryClient = useQueryClient();
@@ -210,7 +243,8 @@ function ChatPageContent() {
     if (selected.startsWith("dm:")) setConvFilter("dm");
     else if (selected.startsWith("group:")) setConvFilter("group");
     else if (selected.startsWith("external:")) setConvFilter("external");
-  }, [selected]);
+    if (isMobile) setMobileConvOpen(false);
+  }, [selected, isMobile]);
 
   /** 外部用户选中态：?c=external:<id>（"external:" 共 9 个字符）。 */
   const externalUserId = selected.startsWith("external:")
@@ -722,21 +756,30 @@ function ChatPageContent() {
       }}
     >
       {resetConfirm.dialog}
-      {/* 左侧会话列表：可拖拽调宽（PanelGutter 的分隔条）+ 可收起（‹ 按钮 / 窄屏默认收起） */}
-      {convPanel.collapsed ? (
-        <PanelExpandRail
-          side="left"
-          label="展开会话列表"
-          hint="会话列表"
-          testId="conversation-list-rail"
-          onExpand={convPanel.expand}
+      {/* 左侧会话列表：桌面可拖拽调宽/可收起；移动端改为左侧抽屉（页面头部按钮打开） */}
+      {isMobile && mobileConvOpen && (
+        <div
+          className="chat-mobile-backdrop"
+          aria-hidden
+          onClick={() => setMobileConvOpen(false)}
         />
-      ) : (
-        <>
+      )}
+      {(isMobile ? mobileConvOpen : !convPanel.collapsed) && (
           <aside
             data-testid="conversation-list-panel"
+            className={isMobile ? "chat-mobile-conv-panel" : undefined}
             style={{
-              width: convPanel.width,
+              width: isMobile ? "min(88vw, 340px)" : convPanel.width,
+              ...(isMobile
+                ? {
+                    position: "absolute" as const,
+                    top: 0,
+                    bottom: 0,
+                    left: 0,
+                    zIndex: 71,
+                    boxShadow: "12px 0 32px rgba(15,23,42,.18)",
+                  }
+                : {}),
               flexShrink: 0,
               borderRight: `1px solid ${neutral[200]}`,
               backgroundColor: "var(--color-surface)",
@@ -745,6 +788,45 @@ function ChatPageContent() {
               minHeight: 0,
             }}
           >
+            {isMobile && (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  flexShrink: 0,
+                  padding: "10px 12px",
+                  borderBottom: `1px solid ${neutral[200]}`,
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: fontSize.md,
+                    fontWeight: 700,
+                    color: neutral[900],
+                  }}
+                >
+                  会话列表
+                </span>
+                <button
+                  type="button"
+                  data-testid="chat-close-conversations"
+                  onClick={() => setMobileConvOpen(false)}
+                  style={{
+                    padding: "4px 10px",
+                    borderRadius: radius.md,
+                    border: `1px solid ${neutral[200]}`,
+                    backgroundColor: "var(--color-surface)",
+                    color: neutral[600],
+                    fontSize: fontSize.xs,
+                    cursor: "pointer",
+                    fontFamily: fontFamily.body,
+                  }}
+                >
+                  关闭 ✕
+                </button>
+              </div>
+            )}
             <div
               style={{
                 padding: `${space.lg}px ${space.lg}px ${space.sm}px`,
@@ -932,6 +1014,7 @@ function ChatPageContent() {
                       router.replace(
                         `/chat?c=${encodeURIComponent(`external:${id}`)}`,
                       );
+                      if (isMobile) setMobileConvOpen(false);
                     }}
                   />
                 )
@@ -1072,6 +1155,7 @@ function ChatPageContent() {
                             router.replace(
                               `/chat?c=${encodeURIComponent(item.id)}`,
                             );
+                            if (isMobile) setMobileConvOpen(false);
                           }}
                         />
                       ))}
@@ -1104,6 +1188,7 @@ function ChatPageContent() {
                         router.replace(
                           `/chat?c=${encodeURIComponent(item.id)}`,
                         );
+                        if (isMobile) setMobileConvOpen(false);
                       }}
                     />
                   ))}
@@ -1111,17 +1196,26 @@ function ChatPageContent() {
               )}
             </div>
           </aside>
-          <PanelGutter
-            side="left"
-            testId="conversation-list-gutter"
-            label="调整会话列表宽度"
-            width={convPanel.width}
-            onResizeStart={convPanel.onResizeStart}
-            onNudge={convPanel.nudge}
-            onCollapse={convPanel.collapse}
-          />
-        </>
       )}
+      {!isMobile && (convPanel.collapsed ? (
+        <PanelExpandRail
+          side="left"
+          label="展开会话列表"
+          hint="会话列表"
+          testId="conversation-list-rail"
+          onExpand={convPanel.expand}
+        />
+      ) : (
+        <PanelGutter
+          side="left"
+          testId="conversation-list-gutter"
+          label="调整会话列表宽度"
+          width={convPanel.width}
+          onResizeStart={convPanel.onResizeStart}
+          onNudge={convPanel.nudge}
+          onCollapse={convPanel.collapse}
+        />
+      ))}
 
       {isGroup && teamId ? (
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex" }}>
@@ -1136,9 +1230,12 @@ function ChatPageContent() {
             onOrganizeModeChange={setOrganizing}
             sharedRunningSeats={sharedRunningSeats}
             sharedBackgroundSeats={sharedBackgroundSeats}
+            onOpenConversationList={() => setMobileConvOpen(true)}
+            onOpenSelectedMemberPanel={() => rightSidePanel.expand()}
             embeddedHeader={
               <>
                 <header
+                  className="chat-pane-header"
                   style={{
                     padding: compactHeight
                       ? `${space.sm}px ${space.md}px`
@@ -1155,7 +1252,13 @@ function ChatPageContent() {
                     presenceBySeatId={seatPresenceById}
                     roleKeyById={roleKeyById}
                     filterMemberId={filterMemberId}
-                    onFilterChange={setFilterMemberId}
+                    onFilterChange={(id) => {
+                      setFilterMemberId(id);
+                      if (isMobile) {
+                        if (id) rightSidePanel.expand();
+                        else rightSidePanel.collapse();
+                      }
+                    }}
                     compactHeight={compactHeight}
                   />
                   {compactHeight && busySeats.length > 0 && (
@@ -1306,7 +1409,10 @@ function ChatPageContent() {
                   presence={selectedSeatPresence}
                   isMainAgent={team?.mainAgentMemberId === selectedSeat.id}
                   roleKey={selectedSeatRoleKey}
-                  onClose={() => setFilterMemberId(null)}
+                  onClose={() => {
+                    setFilterMemberId(null);
+                    if (isMobile) rightSidePanel.collapse();
+                  }}
                   onResetSession={() => {
                     if (resetSeatSessionMutation.isPending) return;
                     const seat = selectedSeat;
@@ -1380,6 +1486,7 @@ function ChatPageContent() {
             }}
           >
             <header
+              className="chat-pane-header"
               style={{
                 padding: `${space.md}px ${space.lg}px`,
                 borderBottom: `1px solid ${neutral[200]}`,
@@ -1389,6 +1496,17 @@ function ChatPageContent() {
                 gap: space.sm,
               }}
             >
+              {isMobile && (
+                <button
+                  type="button"
+                  data-testid="chat-open-conversations"
+                  aria-label="打开会话列表"
+                  onClick={() => setMobileConvOpen(true)}
+                  style={mobileHeaderBtnStyle}
+                >
+                  ☰
+                </button>
+              )}
               <AgentAvatar role={memberRole} size="sm" />
               <div style={{ minWidth: 0 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -1419,7 +1537,7 @@ function ChatPageContent() {
                     {member?.status === "active" ? "启用中" : "已停用"}
                   </span>
                 </div>
-                <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
+                <div className="chat-mobile-hide" style={{ fontSize: fontSize.xs, color: neutral[500] }}>
                   私聊 · 全局会话：
                   {member?.session
                     ? member.session.busyState === "running"
@@ -1432,6 +1550,7 @@ function ChatPageContent() {
               <span style={{ flex: 1 }} />
               {dmNotice && (
                 <span
+                  className="chat-mobile-hide"
                   style={{
                     fontSize: 12,
                     color: "var(--color-accent-text)",
@@ -1475,6 +1594,7 @@ function ChatPageContent() {
               )}
               <button
                 type="button"
+                className="chat-mobile-hide"
                 disabled={resetSessionMutation.isPending}
                 onClick={async () => {
                   if (
@@ -1501,6 +1621,20 @@ function ChatPageContent() {
               >
                 {resetSessionMutation.isPending ? "重置中…" : "重置会话"}
               </button>
+              {isMobile && (
+                <button
+                  type="button"
+                  data-testid="chat-open-info-panel"
+                  onClick={() =>
+                    rightSidePanel.collapsed
+                      ? rightSidePanel.expand()
+                      : rightSidePanel.collapse()
+                  }
+                  style={mobileInfoBtnStyle}
+                >
+                  资料
+                </button>
+              )}
             </header>
             <div style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
               <TeamSessionView
@@ -1546,7 +1680,15 @@ function ChatPageContent() {
       ) : externalUserId ? (
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex" }}>
           {/* 外部用户：中间只读消息回看，右侧资料维护（布局同私聊分支） */}
-          <ExternalUserConversation userId={externalUserId} />
+          <ExternalUserConversation
+            userId={externalUserId}
+            onOpenConversations={() => setMobileConvOpen(true)}
+            onOpenProfile={() =>
+              rightSidePanel.collapsed
+                ? rightSidePanel.expand()
+                : rightSidePanel.collapse()
+            }
+          />
           <PanelShell
             side="right"
             controller={rightSidePanel}
@@ -1572,6 +1714,7 @@ function ChatPageContent() {
             }}
           >
             <header
+              className="chat-pane-header"
               style={{
                 padding: `${space.md}px ${space.lg}px`,
                 borderBottom: `1px solid ${neutral[200]}`,
@@ -1581,6 +1724,17 @@ function ChatPageContent() {
               <div
                 style={{ display: "flex", alignItems: "center", gap: space.sm }}
               >
+                {isMobile && (
+                  <button
+                    type="button"
+                    data-testid="chat-open-conversations"
+                    aria-label="打开会话列表"
+                    onClick={() => setMobileConvOpen(true)}
+                    style={mobileHeaderBtnStyle}
+                  >
+                    ☰
+                  </button>
+                )}
                 <AgentAvatar
                   role={isGroup ? "product" : memberRole}
                   size="sm"
@@ -1602,10 +1756,10 @@ function ChatPageContent() {
                     {subtitle}
                   </div>
                 </div>
+                <span style={{ flex: 1 }} />
                 {active?.pinned && (
                   <span
                     style={{
-                      marginLeft: "auto",
                       fontSize: 12,
                       color: "var(--color-warn-text)",
                       backgroundColor: "var(--color-warn-bg)",
@@ -1615,6 +1769,20 @@ function ChatPageContent() {
                   >
                     置顶
                   </span>
+                )}
+                {isMobile && (
+                  <button
+                    type="button"
+                    data-testid="chat-open-info-panel"
+                    onClick={() =>
+                      rightSidePanel.collapsed
+                        ? rightSidePanel.expand()
+                        : rightSidePanel.collapse()
+                    }
+                    style={mobileInfoBtnStyle}
+                  >
+                    信息
+                  </button>
                 )}
               </div>
             </header>

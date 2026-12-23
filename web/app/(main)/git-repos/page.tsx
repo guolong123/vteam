@@ -44,6 +44,15 @@ const statusTheme = {
 const rowCss = `
 .gr-repo-row { transition: border-color .15s ease, background-color .15s ease; }
 .gr-repo-row:hover { background-color: var(--color-neutral-50); }
+@media (max-width: 767px) {
+  .gr-list-head { display: none !important; }
+  .gr-list-title { flex-wrap: wrap !important; gap: 4px 8px !important; align-items: flex-start !important; }
+  .gr-repo-row { min-width: 0 !important; width: 100%; flex-wrap: wrap !important; align-items: flex-start !important; gap: 8px !important; padding: 12px !important; }
+  .gr-repo-row > span { flex: 1 1 calc(50% - 8px) !important; width: auto !important; min-width: 0 !important; max-width: 100%; }
+  .gr-repo-row > span:first-child { flex-basis: 100% !important; }
+  .gr-repo-row > div { flex: 1 1 100% !important; width: auto !important; min-width: 0 !important; }
+  .gr-repo-row > div:last-child { justify-content: flex-start !important; }
+}
 `;
 
 /** 行内操作统一走 RowAction（视觉优化清单 AES-01）；页面级主 CTA 由调用方用 PrimaryButton。 */
@@ -531,7 +540,7 @@ export default function GitReposPage() {
             </div>
           )}
 
-          <div style={{ display: "flex", gap: space.sm, alignItems: "center" }}>
+          <div className="git-repos-tabs-row" style={{ display: "flex", gap: space.sm, alignItems: "center" }}>
             <SegmentedTabs
               items={[
                 { key: "repos", label: "仓库", icon: <Icon name="git-repos" size={13} /> },
@@ -540,7 +549,7 @@ export default function GitReposPage() {
               active={tab}
               onChange={(k) => setTab(k as "repos" | "credentials")}
             />
-            <div style={{ marginLeft: "auto", display: "flex", gap: space.sm, paddingBottom: 0, alignItems: "center" }}>
+            <div data-testid="git-repos-tabs-actions" style={{ marginLeft: "auto", display: "flex", gap: space.sm, paddingBottom: 0, alignItems: "center" }}>
               <CreateSpaceHint />
               {isAdmin && tab === "repos" && <PrimaryButton testid="git-repos-add" onClick={() => { setModalError(null); setRepoModal({ mode: "create" }); }}>新增仓库</PrimaryButton>}
               {isAdmin && tab === "credentials" && <PrimaryButton testid="git-credentials-add" onClick={() => { setModalError(null); setCredModal({ mode: "create" }); }}>新增凭证</PrimaryButton>}
@@ -550,8 +559,8 @@ export default function GitReposPage() {
           {tab === "repos" ? (
             reposQuery.isPending ? <div data-testid="git-repos-loading" style={{ fontSize: fontSize.md, color: neutral[500], padding: `${space.xxl}px 0`, textAlign: "center" }}>加载中…</div> : reposQuery.isError ? <div data-testid="git-repos-error" role="alert" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: space.md, padding: space.xl }}><div style={{ color: "var(--color-danger-text)" }}>{isApiError(reposQuery.error) ? reposQuery.error.message : "加载失败"}</div><button data-testid="git-repos-retry" onClick={() => reposQuery.refetch()} style={{ padding: `${space.sm}px ${space.lg}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)" }}>重试</button></div> : (
               <div data-testid="git-repos-list" style={{ display: "flex", flexDirection: "column", gap: space.md, padding: space.md, borderRadius: radius.lg, backgroundColor: "var(--color-surface)", border: `1px solid ${neutral[200]}`, boxShadow: shadow.md, overflowX: "auto" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: space.md, padding: `${space.sm}px ${space.md}px` }}><span style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[900] }}>已配置仓库</span><span style={{ fontSize: fontSize.xs, color: neutral[500] }}>凭证按仓库粒度复用 · 授权 Agent 可 clone/pull/push</span></div>
-                <div aria-hidden style={{ display: "flex", alignItems: "center", gap: space.md, minWidth: REPO_ROW_MIN_WIDTH, padding: `${space.sm}px ${space.lg}px`, fontSize: fontSize.xs, fontWeight: 600, color: neutral[500] }}><span style={REPO_COLS.url}>仓库</span><span style={REPO_COLS.auth}>认证</span><span style={REPO_COLS.cred}>凭证</span><span style={REPO_COLS.fingerprint}>指纹</span><span style={{ flex: 1, minWidth: GRANTS_MIN_WIDTH }}>授权 Agent</span><span style={REPO_COLS.status}>状态</span><span style={{ ...REPO_COLS.actions, textAlign: "right" }}>操作</span></div>
+                <div className="gr-list-title" style={{ display: "flex", alignItems: "center", gap: space.md, padding: `${space.sm}px ${space.md}px` }}><span style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[900] }}>已配置仓库</span><span style={{ fontSize: fontSize.xs, color: neutral[500] }}>凭证按仓库粒度复用 · 授权 Agent 可 clone/pull/push</span></div>
+                <div className="gr-list-head" aria-hidden style={{ display: "flex", alignItems: "center", gap: space.md, minWidth: REPO_ROW_MIN_WIDTH, padding: `${space.sm}px ${space.lg}px`, fontSize: fontSize.xs, fontWeight: 600, color: neutral[500] }}><span style={REPO_COLS.url}>仓库</span><span style={REPO_COLS.auth}>认证</span><span style={REPO_COLS.cred}>凭证</span><span style={REPO_COLS.fingerprint}>指纹</span><span style={{ flex: 1, minWidth: GRANTS_MIN_WIDTH }}>授权 Agent</span><span style={REPO_COLS.status}>状态</span><span style={{ ...REPO_COLS.actions, textAlign: "right" }}>操作</span></div>
                 {filteredRepos.map((repo) => (<GitRepoRow key={repo.id} repo={repo} grants={grantsFor(repo)} isAdmin={isAdmin} onConfigure={(r) => { setModalError(null); setRepoModal({ mode: "edit", repo: r }); }} onDelete={(r) => { setModalError(null); setDeleteTarget(r); }} />))}
                 {repos.length === 0 && (
                   <EmptyState
@@ -573,8 +582,8 @@ export default function GitReposPage() {
           ) : (
             credsQuery.isPending ? <div data-testid="git-credentials-loading" style={{ fontSize: fontSize.md, color: neutral[500], padding: `${space.xxl}px 0`, textAlign: "center" }}>加载中…</div> : credsQuery.isError ? <div data-testid="git-credentials-error" role="alert" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: space.md, padding: space.xl }}><div style={{ color: "var(--color-danger-text)" }}>{isApiError(credsQuery.error) ? credsQuery.error.message : "加载失败"}</div><button data-testid="git-credentials-retry" onClick={() => credsQuery.refetch()} style={{ padding: `${space.sm}px ${space.lg}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}` }}>重试</button></div> : (
               <div data-testid="git-credentials-list" style={{ display: "flex", flexDirection: "column", gap: space.sm, padding: space.md, borderRadius: radius.lg, backgroundColor: "var(--color-surface)", border: `1px solid ${neutral[200]}`, boxShadow: shadow.md, overflowX: "auto" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: space.md, padding: `${space.sm}px ${space.md}px` }}><span style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[900] }}>凭证池</span><span style={{ fontSize: fontSize.xs, color: neutral[500] }}>一个凭证可关联多仓库 · 名称全局唯一</span></div>
-                <div aria-hidden style={{ display: "flex", alignItems: "center", gap: space.lg, minWidth: 1000, padding: `${space.sm}px ${space.xl}px`, fontSize: fontSize.xs, fontWeight: 600, color: neutral[500] }}><span style={{ width: 200, flexShrink: 0 }}>凭证名称</span><span style={{ width: 84, flexShrink: 0 }}>认证</span><span style={{ width: 160, flexShrink: 0 }}>指纹</span><span style={{ flex: 1, minWidth: 120 }}>描述</span><span style={{ width: 88, flexShrink: 0 }}>状态</span><span style={{ width: 160, flexShrink: 0, textAlign: "right" }}>操作</span></div>
+                <div className="gr-list-title" style={{ display: "flex", alignItems: "center", gap: space.md, padding: `${space.sm}px ${space.md}px` }}><span style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[900] }}>凭证池</span><span style={{ fontSize: fontSize.xs, color: neutral[500] }}>一个凭证可关联多仓库 · 名称全局唯一</span></div>
+                <div className="gr-list-head" aria-hidden style={{ display: "flex", alignItems: "center", gap: space.lg, minWidth: 1000, padding: `${space.sm}px ${space.xl}px`, fontSize: fontSize.xs, fontWeight: 600, color: neutral[500] }}><span style={{ width: 200, flexShrink: 0 }}>凭证名称</span><span style={{ width: 84, flexShrink: 0 }}>认证</span><span style={{ width: 160, flexShrink: 0 }}>指纹</span><span style={{ flex: 1, minWidth: 120 }}>描述</span><span style={{ width: 88, flexShrink: 0 }}>状态</span><span style={{ width: 160, flexShrink: 0, textAlign: "right" }}>操作</span></div>
                 {credentials.map((c) => (<CredentialRow key={c.id} cred={c} isAdmin={isAdmin} onEdit={(cred) => { setModalError(null); setCredModal({ mode: "edit", cred }); }} onDelete={(cred) => { setModalError(null); setDeleteCredTarget(cred); }} />))}
                 {credentials.length === 0 && (
                   <EmptyState

@@ -58,6 +58,7 @@ export function PanelExpandRail({
     <div
       data-testid={testId}
       data-collapsed="true"
+      className="panel-expand-rail"
       style={{
         width: RAIL_W,
         flexShrink: 0,
