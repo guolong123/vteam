@@ -709,6 +709,35 @@ describe('AgentsService', () => {
       expect(result).toBeDefined();
     });
 
+    it('is_0000000030：defaultModelId=null 可清除默认模型（改为未设置）', async () => {
+      prisma.agent.findUnique
+        .mockResolvedValueOnce({
+          ...templateRows[0],
+          defaultModelId: 'opencode/mimo-v2.6-flash-free',
+        })
+        .mockResolvedValueOnce({ ...templateRows[0], defaultModelId: null });
+      prisma.$transaction.mockImplementation(async (cb) => cb(prisma));
+      prisma.agent.update.mockResolvedValue({
+        ...templateRows[0],
+        defaultModelId: null,
+      });
+      prisma.agent.findUnique.mockResolvedValue({
+        ...templateRows[0],
+        defaultModelId: null,
+      });
+
+      const result = await service.update('a_product', {
+        defaultModelId: null,
+      });
+
+      expect(prisma.agent.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ defaultModelId: null }),
+        }),
+      );
+      expect(result).toBeDefined();
+    });
+
     it('is_0000000030：type=template 可修改多字段（prompt+defaultModelId）', async () => {
       prisma.agent.findUnique
         .mockResolvedValueOnce(templateRows[0])
