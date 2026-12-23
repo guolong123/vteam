@@ -1642,21 +1642,16 @@ function parseLocalCommand(
   };
 }
 
-/** 从 headers JSON 中提取 {{ var }} 变量名（去重、保持出现顺序；非法 JSON 返回空）。 */
-function extractTemplateVarNames(headersJson: string): string[] {
-  try {
-    const parsed = JSON.parse(headersJson || "{}") as Record<string, unknown>;
-    const names: string[] = [];
-    for (const value of Object.values(parsed)) {
-      if (typeof value !== "string") continue;
-      for (const match of value.matchAll(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g)) {
-        if (!names.includes(match[1])) names.push(match[1]);
-      }
+/** 从多个文本源（URL / headers JSON）中提取 {{ var }} 变量名（去重、保持出现顺序）。 */
+function extractTemplateVarNames(...sources: string[]): string[] {
+  const names: string[] = [];
+  for (const source of sources) {
+    if (!source) continue;
+    for (const match of source.matchAll(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g)) {
+      if (!names.includes(match[1])) names.push(match[1]);
     }
-    return names;
-  } catch {
-    return [];
   }
+  return names;
 }
 
 /**
@@ -1706,10 +1701,10 @@ function McpServerModal({
   const [enabled, setEnabled] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
 
-  /* headers 里的 {{ var }}：变化时自动渲染变量来源选择 */
+  /* URL / headers 里的 {{ var }}：变化时自动渲染变量来源选择 */
   const templateVarNames = useMemo(
-    () => extractTemplateVarNames(headersJson),
-    [headersJson],
+    () => extractTemplateVarNames(url, headersJson),
+    [url, headersJson],
   );
 
   /* 变量来源下拉的候选凭证：进入弹窗时拉一次（只出 fingerprint，不出明文） */
@@ -1731,8 +1726,8 @@ function McpServerModal({
 
   /* 变量来源展示：凭证 id → 名称（旧 scope 值原样显示） */
   const templateVarLabel = (name: string): string => {
-    const value = templateVars[name] ?? "auto";
-    if (value === "auto") return "auto";
+    const value = templateVars[name] ?? "";
+    if (!value || value === "auto") return "未绑定";
     if (value === "personal" || value === "workspace" || value === "platform") {
       return value;
     }
@@ -1839,6 +1834,26 @@ function McpServerModal({
         }
       }
     }
+    if (type === "remote" && templateVarNames.length > 0) {
+      if (!proxyEnabled) {
+        setFormError("URL / headers 含模板变量，请勾选「启用凭证代理」");
+        return;
+      }
+      const unbound = templateVarNames.find((name) => {
+        const binding = templateVars[name];
+        return !binding || binding === "auto";
+      });
+      if (unbound) {
+        setFormError(`模板变量 {{ ${unbound} }} 尚未绑定凭证定义`);
+        return;
+      }
+    }
+    const effectiveTemplateVars =
+      type === "remote" && proxyEnabled
+        ? Object.fromEntries(
+            templateVarNames.map((name) => [name, templateVars[name]]),
+          )
+        : {};
     onSave({
       name: n,
       type,
@@ -1848,7 +1863,7 @@ function McpServerModal({
       ...(type === "remote"
         ? {
             proxyEnabled,
-            templateVars,
+            templateVars: effectiveTemplateVars,
           }
         : { proxyEnabled: false }),
       enabled,
@@ -2191,9 +2206,17 @@ function McpServerModal({
                     }}
                   >
                     worker 只拿到代理地址和自己的 worker token，不接触上游凭证。
-                    headers 里用 <code>{"{{ token }}"}</code> 占位，下面按变量名选择
+                    URL 或 headers 里用 <code>{"{{ token }}"}</code> 占位，下面按变量名选择
                     凭证来源（个人 / 空间共享 / 平台），调用时自动替换。
                   </div>
+                  {templateVarNames.length > 0 && !proxyEnabled && (
+                    <div
+                      data-testid="mcp-template-proxy-hint"
+                      style={{ fontSize: fontSize.xs, color: "var(--color-warn-text)", lineHeight: 1.5 }}
+                    >
+                      检测到 URL / headers 含模板变量，请勾选「启用凭证代理」后生效。
+                    </div>
+                  )}
                   {proxyEnabled && (
                     <div
                       style={{
@@ -2204,7 +2227,7 @@ function McpServerModal({
                     >
                       {templateVarNames.length === 0 ? (
                         <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
-                          还没有模板变量。在 headers 中写
+                          还没有模板变量。在 URL 或 headers 中写
                           {' "Authorization": "Bearer {{ token }}" '}
                           即可自动出现变量配置。
                         </div>
@@ -2230,7 +2253,11 @@ function McpServerModal({
                             <select
                               data-testid={`mcp-template-var-${name}`}
                               style={modalInputStyle}
-                              value={templateVars[name] ?? "auto"}
+                              value={
+                                templateVars[name] && templateVars[name] !== "auto"
+                                  ? templateVars[name]
+                                  : ""
+                              }
                               onChange={(e) =>
                                 setTemplateVars((prev) => ({
                                   ...prev,
@@ -2238,8 +2265,8 @@ function McpServerModal({
                                 }))
                               }
                             >
-                              <option value="auto">
-                                自动（按调用者：个人 → 空间 → 平台）
+                              <option value="" disabled>
+                                请选择凭证定义
                               </option>
                               {templateVars[name] &&
                                 templateVars[name] !== "auto" &&

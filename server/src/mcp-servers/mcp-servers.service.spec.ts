@@ -20,6 +20,7 @@ describe('McpServersService', () => {
   let workersService: { broadcastCommand: jest.Mock };
   let credentials: {
     renderTemplates: jest.Mock;
+    renderUrlTemplate: jest.Mock;
   };
   let prisma: {
     mcpServer: {
@@ -110,6 +111,10 @@ describe('McpServersService', () => {
           json && typeof json === 'object' && !Array.isArray(json)
             ? (json as Record<string, string>)
             : {},
+        secrets: [],
+      })),
+      renderUrlTemplate: jest.fn().mockImplementation(async (url: string) => ({
+        url,
         secrets: [],
       })),
     };
@@ -528,6 +533,65 @@ describe('McpServersService', () => {
       );
     });
 
+    it('URL 含模板变量但 proxyEnabled=false → 400 MCP_SERVER_INVALID_CONFIG', async () => {
+      prisma.mcpServer.findUnique.mockResolvedValue(null);
+      const dto: CreateMcpServerDto = {
+        name: 'wecom-mcp',
+        type: 'remote',
+        url: 'https://qyapi.weixin.qq.com/mcp/v2/bot/doc?apikey={{ wecom_key }}',
+      };
+      await expect(service.create(dto)).rejects.toMatchObject({
+        response: {
+          code: MCP_SERVER_ERRORS.MCP_SERVER_INVALID_CONFIG,
+          message: expect.stringContaining('必须启用凭证代理'),
+        },
+      });
+      expect(prisma.mcpServer.create).not.toHaveBeenCalled();
+    });
+
+    it('URL 含模板变量但未绑定凭证定义 → 400 MCP_SERVER_INVALID_CONFIG', async () => {
+      prisma.mcpServer.findUnique.mockResolvedValue(null);
+      const dto: CreateMcpServerDto = {
+        name: 'wecom-mcp',
+        type: 'remote',
+        url: 'https://qyapi.weixin.qq.com/mcp/v2/bot/doc?apikey={{ wecom_key }}',
+        proxyEnabled: true,
+        templateVars: {},
+      };
+      await expect(service.create(dto)).rejects.toMatchObject({
+        response: {
+          code: MCP_SERVER_ERRORS.MCP_SERVER_INVALID_CONFIG,
+          message: expect.stringContaining('未绑定凭证定义'),
+        },
+      });
+    });
+
+    it('URL 含模板变量 + proxyEnabled + 有效绑定 → 允许创建', async () => {
+      prisma.mcpServer.findUnique.mockResolvedValue(null);
+      prisma.mcpCredentialDefinition.findMany.mockResolvedValue([
+        { id: 'mc_1', type: 'mcp' },
+      ]);
+      prisma.mcpServer.create.mockResolvedValue(remoteRow);
+      const dto: CreateMcpServerDto = {
+        name: 'wecom-mcp',
+        type: 'remote',
+        url: 'https://qyapi.weixin.qq.com/mcp/v2/bot/doc?apikey={{ wecom_key }}',
+        proxyEnabled: true,
+        templateVars: { wecom_key: 'mc_1' },
+      };
+      const res = await service.create(dto);
+      expect(res).toMatchObject({ id: remoteRow.id });
+      expect(prisma.mcpServer.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            url: 'https://qyapi.weixin.qq.com/mcp/v2/bot/doc?apikey={{ wecom_key }}',
+            proxyEnabled: true,
+            templateVars: { wecom_key: 'mc_1' },
+          }),
+        }),
+      );
+    });
+
     it('F1 MAJOR：create 落库成功后广播 reload-config 到在线 worker', async () => {
       prisma.mcpServer.findUnique.mockResolvedValue(null);
       prisma.mcpServer.create.mockResolvedValue(localRow);
@@ -843,6 +907,80 @@ describe('McpServersService', () => {
           headers: { Authorization: 'Bearer real-token' },
         }),
       );
+    });
+
+    it('同步前解析 URL 模板（query 中 {{ var }} → 编码后的真实凭证值）', async () => {
+      prisma.mcpServer.findUnique.mockResolvedValue({
+        ...ketacliRow,
+        url: 'https://qyapi.weixin.qq.com/mcp/v2/bot/doc?apikey={{ wecom_key }}',
+        headers: {},
+        templateVars: { wecom_key: 'mc_0000000001' },
+      });
+      credentials.renderTemplates.mockResolvedValue({
+        values: {},
+        secrets: [],
+      });
+      credentials.renderUrlTemplate.mockResolvedValue({
+        url: 'https://qyapi.weixin.qq.com/mcp/v2/bot/doc?apikey=real%2Bkey',
+        secrets: ['real+key'],
+      });
+      const spy = jest
+        .spyOn(
+          service as unknown as {
+            discoverTools: (r: unknown) => Promise<unknown[]>;
+          },
+          'discoverTools',
+        )
+        .mockResolvedValue([]);
+
+      await service.syncTools('ms_0000000009');
+
+      expect(credentials.renderUrlTemplate).toHaveBeenCalledWith(
+        'https://qyapi.weixin.qq.com/mcp/v2/bot/doc?apikey={{ wecom_key }}',
+        expect.objectContaining({
+          templateVars: { wecom_key: 'mc_0000000001' },
+        }),
+      );
+      expect(spy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: 'https://qyapi.weixin.qq.com/mcp/v2/bot/doc?apikey=real%2Bkey',
+          headers: {},
+        }),
+      );
+    });
+
+    it('同步失败错误文案脱敏 URL 中的凭证值（原文与 URL 编码形态）', async () => {
+      prisma.mcpServer.findUnique.mockResolvedValue({
+        ...ketacliRow,
+        url: 'https://example.com/mcp?apikey={{ wecom_key }}',
+        templateVars: { wecom_key: 'mc_0000000001' },
+      });
+      credentials.renderUrlTemplate.mockResolvedValue({
+        url: 'https://example.com/mcp?apikey=a%2Bb',
+        secrets: ['a+b'],
+      });
+      jest
+        .spyOn(
+          service as unknown as {
+            discoverTools: () => Promise<unknown[]>;
+          },
+          'discoverTools',
+        )
+        .mockRejectedValue(
+          new Error('request https://example.com/mcp?apikey=a%2Bb failed (a+b)'),
+        );
+
+      await expect(service.syncTools('ms_0000000009')).rejects.toMatchObject({
+        response: {
+          code: MCP_SERVER_ERRORS.MCP_SERVER_SYNC_FAILED,
+          message: expect.stringContaining('apikey=****'),
+        },
+      });
+      await expect(service.syncTools('ms_0000000009')).rejects.toMatchObject({
+        response: {
+          message: expect.not.stringContaining('a+b'),
+        },
+      });
     });
 
     it('连接/发现失败 → 400 MCP_SERVER_SYNC_FAILED（携带可读原因）', async () => {

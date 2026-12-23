@@ -19,10 +19,15 @@ import { renderPrometheusText } from '../metrics/prometheus-text';
 function startUpstream(): Promise<{
   url: string;
   authSeen: string[];
+  urlSeen: string[];
   close: () => Promise<void>;
 }> {
   const authSeen: string[] = [];
+  const urlSeen: string[] = [];
   const server = http.createServer((req, res) => {
+    if (req.method === 'POST' && req.url) {
+      urlSeen.push(req.url);
+    }
     if (req.method !== 'POST') {
       res.writeHead(405).end();
       return;
@@ -85,6 +90,7 @@ function startUpstream(): Promise<{
       resolve({
         url: `http://127.0.0.1:${port}/mcp`,
         authSeen,
+        urlSeen,
         close: () =>
           new Promise<void>((done) => {
             server.close(() => done());
@@ -129,6 +135,7 @@ describe('McpProxyService（真实上游 MCP）', () => {
   const credentials = {
     resolveForCallerScope: jest.fn(),
     renderTemplates: jest.fn(),
+    renderUrlTemplate: jest.fn(),
   };
   const userResolver = {
     resolve: jest.fn(),
@@ -153,6 +160,7 @@ describe('McpProxyService（真实上游 MCP）', () => {
 
   beforeEach(() => {
     upstream.authSeen.length = 0;
+    upstream.urlSeen.length = 0;
     credentials.resolveForCallerScope.mockReset();
     credentials.renderTemplates.mockReset();
     credentials.renderTemplates.mockImplementation(
@@ -161,6 +169,11 @@ describe('McpProxyService（真实上游 MCP）', () => {
         secrets: [],
       }),
     );
+    credentials.renderUrlTemplate.mockReset();
+    credentials.renderUrlTemplate.mockImplementation(async (url: string) => ({
+      url,
+      secrets: [],
+    }));
     prisma.mcpServer.findUnique.mockResolvedValue(serverRow);
     prisma.tool.findMany.mockResolvedValue([toolRow]);
     userResolver.resolve.mockResolvedValue({ sessionId: 's_1', userId: 'u_a' });
@@ -254,6 +267,57 @@ describe('McpProxyService（真实上游 MCP）', () => {
       }),
     );
     serverRow.workspaceId = originalWorkspace;
+  });
+
+  it('tools/call：URL 模板按调用者渲染（查询串 apikey）并进入上游连接池 key', async () => {
+    const originalUrl = serverRow.url;
+    serverRow.url = `${upstream.url}?apikey={{ key }}`;
+    credentials.renderTemplates.mockResolvedValue({
+      values: { Authorization: 'Bearer same-header' },
+      secrets: ['same-header'],
+    });
+    credentials.renderUrlTemplate
+      .mockResolvedValueOnce({
+        url: `${upstream.url}?apikey=token%2Balice`,
+        secrets: ['token+alice'],
+      })
+      .mockResolvedValueOnce({
+        url: `${upstream.url}?apikey=token%2Bbob`,
+        secrets: ['token+bob'],
+      });
+    const call = (id: number) =>
+      service.handle(
+        {
+          jsonrpc: '2.0',
+          id,
+          method: 'tools/call',
+          params: {
+            name: 'echo',
+            arguments: {},
+            _meta: { 'ai.opencode/sessionID': 'ses_a' },
+          },
+        },
+        { serverId: 'ms_1', workerId: 'w_1', workerSpaceId: 'ws_a' },
+      );
+
+    const first = await call(41);
+    const second = await call(42);
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(credentials.renderUrlTemplate).toHaveBeenCalledWith(
+      `${upstream.url}?apikey={{ key }}`,
+      expect.objectContaining({
+        templateVars: { token: 'mc_0000000001' },
+        userId: 'u_a',
+        workspaceId: 'ws_a',
+      }),
+    );
+    // 渲染后 URL 不同 → 池 key 不同 → 不会复用第一条上游连接
+    expect([...new Set(upstream.urlSeen)].sort()).toEqual([
+      '/mcp?apikey=token%2Balice',
+      '/mcp?apikey=token%2Bbob',
+    ]);
+    serverRow.url = originalUrl;
   });
 
   it('tools/call：缺 sessionID → 明确错误，不建立上游连接', async () => {

@@ -63,14 +63,26 @@ function stringEntries(value: unknown): Record<string, string> {
   return out;
 }
 
+/** 模板变量 {{ var }} 正则（每次新建实例，避免 g 标志 lastIndex 状态共享）。 */
+function templateVarRegex(): RegExp {
+  return /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
+}
+
+/** 文本中出现的 {{ var }} 变量名（去重、保持出现顺序）。 */
+function templateNamesInText(text: string): string[] {
+  const names: string[] = [];
+  for (const match of text.matchAll(templateVarRegex())) {
+    if (!names.includes(match[1])) names.push(match[1]);
+  }
+  return names;
+}
+
 /** 字符串表里出现的 {{ var }} 变量名（去重、保持出现顺序）。 */
 function templateNames(source: Record<string, string>): string[] {
   const names: string[] = [];
   for (const value of Object.values(source)) {
-    for (const match of value.matchAll(
-      /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g,
-    )) {
-      if (!names.includes(match[1])) names.push(match[1]);
+    for (const name of templateNamesInText(value)) {
+      if (!names.includes(name)) names.push(name);
     }
   }
   return names;
@@ -558,6 +570,55 @@ export class McpCredentialsService implements OnModuleInit {
       return { values: source, secrets: [] };
     }
 
+    const { resolved, secrets } = await this.resolveTemplateNames(names, input);
+    const values: Record<string, string> = {};
+    for (const [key, value] of Object.entries(source)) {
+      values[key] = value.replace(
+        templateVarRegex(),
+        (match, name: string) => resolved.get(name) ?? match,
+      );
+    }
+    return { values, secrets };
+  }
+
+  /**
+   * 渲染 URL 中的 {{ var }}（凭证代理 / 工具同步用）。
+   *
+   * - 每个变量按 templateVars[var] 解析凭证定义，与 headers/environment 共用同一套
+   *   personal → workspace → platform / fail-closed 规则；
+   * - URL 上下文对凭证值做 encodeURIComponent（query/path 安全：`+`、`/`、`=` 等
+   *   特殊字符不会被 query 解码破坏）；
+   * - 单次替换不递归展开；凭证值含 CRLF 直接拒绝。
+   */
+  async renderUrlTemplate(
+    url: string,
+    input: {
+      templateVars: unknown;
+      userId: string | null;
+      workspaceId: string;
+    },
+  ): Promise<{ url: string; secrets: string[] }> {
+    const names = templateNamesInText(url);
+    if (names.length === 0) {
+      return { url, secrets: [] };
+    }
+    const { resolved, secrets } = await this.resolveTemplateNames(names, input);
+    const rendered = url.replace(templateVarRegex(), (match, name: string) => {
+      const value = resolved.get(name);
+      return value === undefined ? match : encodeURIComponent(value);
+    });
+    return { url: rendered, secrets };
+  }
+
+  /** 按变量名解析各凭证定义的明文值（headers / environment / URL 共用）。 */
+  private async resolveTemplateNames(
+    names: string[],
+    input: {
+      templateVars: unknown;
+      userId: string | null;
+      workspaceId: string;
+    },
+  ): Promise<{ resolved: Map<string, string>; secrets: string[] }> {
     const config = asRecord(input.templateVars);
     const resolved = new Map<string, string>();
     const secrets: string[] = [];
@@ -583,15 +644,7 @@ export class McpCredentialsService implements OnModuleInit {
       resolved.set(name, value.plaintext);
       secrets.push(value.plaintext);
     }
-
-    const values: Record<string, string> = {};
-    for (const [key, value] of Object.entries(source)) {
-      values[key] = value.replace(
-        /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g,
-        (match, name: string) => resolved.get(name) ?? match,
-      );
-    }
-    return { values, secrets };
+    return { resolved, secrets };
   }
 
   // ------------------------------------------------------------------

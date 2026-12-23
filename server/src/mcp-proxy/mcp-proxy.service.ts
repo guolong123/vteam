@@ -411,19 +411,39 @@ export class McpProxyService {
       );
     }
 
-    const { headers, secrets } = await this.renderHeaders(
+    const renderedHeaders = await this.renderHeaders(
       server,
       caller.userId,
       workspaceId,
     );
-    const key = `${server.id}:${JSON.stringify(headers)}`;
-
-    const client = await this.pool.acquire({
-      key,
-      serverId: server.id,
-      url: server.url,
-      headers,
+    const renderedUrl = await this.credentials.renderUrlTemplate(server.url, {
+      templateVars: server.templateVars,
+      userId: caller.userId,
+      workspaceId,
     });
+    const headers = renderedHeaders.headers;
+    const secrets = [...renderedHeaders.secrets, ...renderedUrl.secrets];
+    // 池 key 必须包含渲染后的 URL：不同调用者 / 凭证轮换后的 query 凭证对应不同上游地址
+    const key = `${server.id}:${JSON.stringify({ url: renderedUrl.url, headers })}`;
+
+    let client: Awaited<ReturnType<McpProxyUpstreamPool['acquire']>>;
+    try {
+      client = await this.pool.acquire({
+        key,
+        serverId: server.id,
+        url: renderedUrl.url,
+        headers,
+      });
+    } catch (e) {
+      const message = this.sanitize(
+        e instanceof Error ? e.message : String(e),
+        secrets,
+      );
+      throw new McpProxyError(
+        MCP_PROXY_ERRORS.UPSTREAM_UNAVAILABLE,
+        `上游 MCP 服务连接失败：${message}`,
+      );
+    }
 
     const timeout = Number(
       process.env.MCP_PROXY_TIMEOUT_MS ?? MCP_PROXY_DEFAULT_TIMEOUT_MS,
@@ -469,8 +489,8 @@ export class McpProxyService {
   /**
    * 渲染 headers 里的 {{ var }}。
    *
-   * 每个变量按 templateVars[var] 选择凭证来源（auto/personal/workspace/platform，
-   * 缺省 auto），再用该次调用选出的凭证明文做**单次**替换（不递归展开）。
+   * 每个变量按 templateVars[var] 选择凭证定义，再用该次调用选出的凭证明文做
+   * **单次**替换（不递归展开）。空 headers 允许（凭证可能只在 URL 模板中）。
    */
   private async renderHeaders(
     server: {
@@ -489,12 +509,6 @@ export class McpProxyService {
         workspaceId,
       },
     );
-    if (Object.keys(values).length === 0) {
-      throw new McpProxyError(
-        MCP_PROXY_ERRORS.CREDENTIAL_MISSING,
-        '该 MCP server 没有配置任何凭证或请求头',
-      );
-    }
     return { headers: values, secrets };
   }
 
@@ -570,11 +584,16 @@ export class McpProxyService {
       : tool.action;
   }
 
-  /** 错误文本脱敏：已知凭证明文绝不回显。 */
+  /** 错误文本脱敏：已知凭证明文（含 URL 编码形态）绝不回显。 */
   private sanitize(message: string, secrets: string[]): string {
     let out = message;
     for (const secret of secrets) {
-      if (secret) out = out.split(secret).join('****');
+      if (!secret) continue;
+      out = out.split(secret).join('****');
+      const encoded = encodeURIComponent(secret);
+      if (encoded !== secret) {
+        out = out.split(encoded).join('****');
+      }
     }
     return out;
   }

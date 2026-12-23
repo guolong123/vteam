@@ -41,6 +41,43 @@ const TOOL_ID_PREFIX = 'tl';
 /** Tool action 合法形态（对齐 create-mcp-server.dto name 规则：小写开头）。 */
 const TOOL_ACTION_RE = /^[a-z0-9][a-z0-9-_.]*$/;
 
+/** 远端 URL / headers 中的模板变量 {{ var }} 扫描（去重、保持出现顺序）。 */
+function collectRemoteTemplateNames(
+  url: string | null | undefined,
+  headers: unknown,
+): string[] {
+  const names: string[] = [];
+  const scan = (text: unknown): void => {
+    if (typeof text !== 'string') return;
+    for (const match of text.matchAll(
+      /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g,
+    )) {
+      if (!names.includes(match[1])) names.push(match[1]);
+    }
+  };
+  scan(url);
+  if (headers && typeof headers === 'object' && !Array.isArray(headers)) {
+    for (const value of Object.values(headers as Record<string, unknown>)) {
+      scan(value);
+    }
+  }
+  return names;
+}
+
+/** 从错误文案中移除已知明文/URL 编码后的凭证明文（防日志与响应泄漏）。 */
+function redactSecrets(message: string, secrets: string[]): string {
+  let out = message;
+  for (const secret of secrets) {
+    if (!secret) continue;
+    out = out.split(secret).join('****');
+    const encoded = encodeURIComponent(secret);
+    if (encoded !== secret) {
+      out = out.split(encoded).join('****');
+    }
+  }
+  return out;
+}
+
 /** Json 列 → 普通对象（非对象返回空，避免 spread null 抛错）。 */
 function asJsonObject(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -255,8 +292,16 @@ export class McpServersService implements OnModuleInit {
     await this.assertNameAvailable(dto.name.trim());
     this.validateConfig(dto.type, dto.command, dto.url);
     this.validateOwner(dto.ownerType, dto.ownerId);
-    this.validateProxy(dto.type, dto.proxyEnabled === true);
+    const proxyEnabled = dto.proxyEnabled === true;
+    this.validateProxy(dto.type, proxyEnabled);
     await this.validateTemplateVars(dto.templateVars);
+    this.validateRemoteTemplateBindings({
+      type: dto.type,
+      url: dto.url,
+      headers: dto.headers,
+      templateVars: dto.templateVars,
+      proxyEnabled,
+    });
 
     const server = await this.prisma.mcpServer.create({
       data: {
@@ -276,7 +321,7 @@ export class McpServersService implements OnModuleInit {
               (dto.ownerType === 'user'
                 ? undefined
                 : getTenantContext()?.workspaceId)),
-        proxyEnabled: dto.proxyEnabled ?? false,
+        proxyEnabled,
         templateVars: dto.templateVars as Prisma.InputJsonValue | undefined,
       },
     });
@@ -311,11 +356,22 @@ export class McpServersService implements OnModuleInit {
         (existing.ownerType as 'user' | 'workspace' | 'platform'),
       dto.ownerId !== undefined ? dto.ownerId : existing.ownerId,
     );
-    this.validateProxy(
-      effectiveType,
-      dto.proxyEnabled !== undefined ? dto.proxyEnabled : existing.proxyEnabled,
-    );
+    const effectiveProxyEnabled =
+      dto.proxyEnabled !== undefined
+        ? dto.proxyEnabled
+        : existing.proxyEnabled;
+    this.validateProxy(effectiveType, effectiveProxyEnabled);
     await this.validateTemplateVars(dto.templateVars);
+    this.validateRemoteTemplateBindings({
+      type: effectiveType,
+      url: effectiveUrl,
+      headers: dto.headers !== undefined ? dto.headers : existing.headers,
+      templateVars:
+        dto.templateVars !== undefined
+          ? dto.templateVars
+          : (existing.templateVars as Record<string, string> | null),
+      proxyEnabled: effectiveProxyEnabled,
+    });
 
     const server = await this.prisma.mcpServer.update({
       where: { id },
@@ -386,21 +442,32 @@ export class McpServersService implements OnModuleInit {
     }
 
     let discovered: DiscoveredMcpTool[];
+    let secrets: string[] = [];
     try {
       // 模板变量（{{ var }}）必须在直连上游前解析：同步与凭证代理共用同一套规则。
       // 否则会把字面量 {{ ketadb_token }} 当成 token 发出去 → 上游 invalid_token。
+      // remote 同时渲染 headers 与 url（如企业微信 ?apikey={{ wecom_key }}）。
       const ctx = getTenantContext();
       let record = server;
       if (server.type === 'remote') {
+        const templateInput = {
+          templateVars: server.templateVars,
+          userId: ctx?.userId ?? null,
+          workspaceId: server.workspaceId,
+        };
         const rendered = await this.credentials.renderTemplates(
           server.headers,
-          {
-            templateVars: server.templateVars,
-            userId: ctx?.userId ?? null,
-            workspaceId: server.workspaceId,
-          },
+          templateInput,
         );
-        record = { ...server, headers: rendered.values };
+        const renderedUrl = server.url
+          ? await this.credentials.renderUrlTemplate(server.url, templateInput)
+          : { url: server.url, secrets: [] as string[] };
+        secrets = [...rendered.secrets, ...renderedUrl.secrets];
+        record = {
+          ...server,
+          url: renderedUrl.url,
+          headers: rendered.values,
+        };
       } else if (server.type === 'local') {
         const command = asJsonObject(server.command);
         const rendered = await this.credentials.renderTemplates(
@@ -411,6 +478,7 @@ export class McpServersService implements OnModuleInit {
             workspaceId: server.workspaceId,
           },
         );
+        secrets = rendered.secrets;
         record = {
           ...server,
           command: { ...command, environment: rendered.values },
@@ -418,9 +486,13 @@ export class McpServersService implements OnModuleInit {
       }
       discovered = await this.discoverTools(record);
     } catch (e) {
+      const message = redactSecrets(
+        e instanceof Error ? e.message : String(e),
+        secrets,
+      );
       throw new BadRequestException({
         code: MCP_SERVER_ERRORS.MCP_SERVER_SYNC_FAILED,
-        message: `MCP 服务器 ${server.name} 同步失败：${e instanceof Error ? e.message : String(e)}`,
+        message: `MCP 服务器 ${server.name} 同步失败：${message}`,
       });
     }
 
@@ -687,6 +759,39 @@ export class McpServersService implements OnModuleInit {
         throw new BadRequestException({
           code: MCP_SERVER_ERRORS.MCP_SERVER_INVALID_CONFIG,
           message: `模板变量 ${name} 只能绑定 MCP 类型凭证（${definitionId} 不是 MCP 凭证）`,
+        });
+      }
+    }
+  }
+
+  /**
+   * 远端 URL/headers 模板校验：
+   * - 含 {{ var }} 时必须启用凭证代理（否则 worker 会直接拿到未替换的 URL/headers）；
+   * - 每个模板变量必须在 templateVars 中绑定 MCP 类型凭证定义 id（mc_…）。
+   */
+  private validateRemoteTemplateBindings(input: {
+    type: string;
+    url: string | null | undefined;
+    headers: unknown;
+    templateVars: Record<string, string> | null | undefined;
+    proxyEnabled: boolean;
+  }): void {
+    if (input.type !== 'remote') return;
+    const names = collectRemoteTemplateNames(input.url, input.headers);
+    if (names.length === 0) return;
+    if (!input.proxyEnabled) {
+      throw new BadRequestException({
+        code: MCP_SERVER_ERRORS.MCP_SERVER_INVALID_CONFIG,
+        message: `URL / headers 含模板变量（如 {{ ${names[0]} }}），必须启用凭证代理（proxyEnabled=true）`,
+      });
+    }
+    const bindings = asJsonObject(input.templateVars);
+    for (const name of names) {
+      const definitionId = bindings[name];
+      if (typeof definitionId !== 'string' || !definitionId.startsWith('mc_')) {
+        throw new BadRequestException({
+          code: MCP_SERVER_ERRORS.MCP_SERVER_INVALID_CONFIG,
+          message: `模板变量 {{ ${name} }} 未绑定凭证定义（templateVars.${name} 需为 mc_…）`,
         });
       }
     }
