@@ -170,7 +170,7 @@ export default function TeamJoinPage() {
                 data-testid="team-join-enter-session"
                 style={primaryLink}
               >
-                进入团队会话
+                进入会话
               </Link>
               <Link href={`/teams/${encodeURIComponent(result.teamId)}`} style={ghostLink}>
                 查看团队详情

@@ -425,7 +425,7 @@ export function TaskCenterIssuesTab() {
                 }
                 style={primaryLinkStyle}
               >
-                进入团队会话
+                进入会话
               </Link>
             )
           }

@@ -402,7 +402,7 @@ export function TaskDetailDrawer({ taskId, onClose }: TaskDetailDrawerProps) {
                   fontFamily: fontFamily.body,
                 }}
               >
-                进入团队会话 →
+                进入会话 →
               </button>
             ) : (
               <div style={{ fontSize: fontSize.sm, color: neutral[500] }}>该任务尚未指派团队</div>

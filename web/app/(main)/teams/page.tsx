@@ -571,7 +571,7 @@ export default function TeamsPage() {
                         tone="accent"
                         onClick={(e) => { e.stopPropagation(); router.push(`/chat?c=${encodeURIComponent(`group:${team.id}`)}`); }}
                       >
-                        会话
+                        进入会话
                       </RowAction>
                       <RowAction
                         tone="accent"

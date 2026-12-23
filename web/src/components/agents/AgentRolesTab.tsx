@@ -313,9 +313,10 @@ export function AgentRolesTab({
   return (
     <div
       data-testid="agent-role-root"
+      className="agent-role-layout"
       style={{ display: "flex", gap: space.xl, alignItems: "flex-start", ...baseFont }}
     >
-      <div style={{ width: 340, flexShrink: 0, display: "flex", flexDirection: "column", gap: space.sm }}>
+      <div className="agent-role-list" style={{ width: 340, flexShrink: 0, display: "flex", flexDirection: "column", gap: space.sm }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: `0 ${space.xs}px` }}>
           <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[600] }}>
             岗位列表

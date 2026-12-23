@@ -569,6 +569,19 @@ export default function WorkspacesPage() {
               title="还没有工作空间"
               description="创建第一个工作空间后，即可在其中组织团队、成员与模型。"
               icon={<Icon name="workspaces" size={24} strokeWidth={1.5} />}
+              action={
+                <Button
+                  variant="subtle"
+                  size="sm"
+                  onClick={() => {
+                    const el = document.querySelector<HTMLInputElement>('[data-testid="workspace-create-name"]');
+                    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+                    el?.focus();
+                  }}
+                >
+                  填写空间名称
+                </Button>
+              }
             />
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 2, marginLeft: -6, marginRight: -6 }}>
@@ -766,6 +779,19 @@ export default function WorkspacesPage() {
                       title="还没有成员"
                       description="邀请同事加入该空间后，即可协作处理团队与任务。"
                       icon={<Icon name="workspaces" size={24} strokeWidth={1.5} />}
+                      action={
+                        <Button
+                          variant="subtle"
+                          size="sm"
+                          onClick={() => {
+                            const el = document.querySelector<HTMLSelectElement>('[data-testid="workspace-invite-userid"]');
+                            el?.scrollIntoView({ block: "center", behavior: "smooth" });
+                            el?.focus();
+                          }}
+                        >
+                          选择用户并邀请
+                        </Button>
+                      }
                     />
                   ) : (
                     <div style={{ display: "flex", flexDirection: "column", borderTop: `1px solid ${neutral[200]}` }}>

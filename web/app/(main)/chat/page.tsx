@@ -809,7 +809,7 @@ function ChatPageContent() {
                 </div>
               </div>
               <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
-                {groupCount} 个群聊 · {dmCount} 位成员
+                {groupCount} 个群聊 · {dmCount} 个私聊
               </div>
               <input
                 data-testid="conversation-search"

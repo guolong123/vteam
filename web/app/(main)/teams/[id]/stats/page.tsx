@@ -1029,8 +1029,8 @@ function ClickableBar({
     <div
       role="button"
       tabIndex={0}
-      aria-label="查看该团队任务看板"
-      title="点击查看该团队任务看板"
+      aria-label="查看该团队详情"
+      title="点击查看该团队详情"
       onClick={onActivate}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {

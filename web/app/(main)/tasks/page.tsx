@@ -305,7 +305,7 @@ function TaskRow({
                 whiteSpace: "nowrap",
               }}
             >
-              查看会话
+              进入会话
               <Icon name="chevron-right" size={12} />
             </Link>
           )}
