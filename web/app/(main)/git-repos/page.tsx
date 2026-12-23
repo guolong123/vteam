@@ -10,6 +10,7 @@ import { isApiError } from "@/lib/errors";
 import { useAuthStore } from "@/lib/stores/authStore";
 import { canManageCurrentSpace } from "@/lib/permissions";
 import { ConfirmDialog, EmptyState, PrimaryButton, RowAction, SegmentedTabs } from "@/src/components/ui";
+import { useFocusTrap } from "@/hooks/use-focus-trap";
 import { neutral, space, radius, fontSize, fontFamily, shadow, layout } from "@/src/theme/tokens";
 import type {
   ApiAgent,
@@ -301,6 +302,7 @@ function GitRepoModal({ state, submitting, error, agents, credentials, onClose, 
     }
   }, [open, editing, credentials]);
 
+  const modalRef = useFocusTrap<HTMLDivElement>(open, onClose);
   if (!open) return null;
   const inputBase: CSSProperties = { width: "100%", boxSizing: "border-box", padding: `${space.md}px ${space.lg}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", fontSize: fontSize.md, color: neutral[800],fontFamily: fontFamily.body };
   const toggleAgent = (id: string) => {
@@ -318,7 +320,7 @@ function GitRepoModal({ state, submitting, error, agents, credentials, onClose, 
   return (
     <div data-testid="git-repo-modal" style={{ position: "absolute", inset: 0, zIndex: 40, display: "flex", alignItems: "flex-start", justifyContent: "center", paddingTop: "8%" }}>
       <div aria-hidden onClick={onClose} style={{ position: "absolute", inset: 0, backgroundColor: "rgba(15,23,42,.32)" }} />
-      <div style={{ position: "relative", width: 520, maxWidth: "calc(100% - 48px)", maxHeight: "calc(100% - 64px)", overflowY: "auto", display: "flex", flexDirection: "column", gap: space.lg, padding: space.xl, borderRadius: radius.lg, backgroundColor: "var(--color-surface)", border: `1px solid ${neutral[200]}`, boxShadow: shadow.lg, fontFamily: fontFamily.body }}>
+      <div ref={modalRef} role="dialog" aria-modal="true" aria-label={editing ? "配置仓库授权" : "新增仓库"} style={{ position: "relative", width: 520, maxWidth: "calc(100% - 48px)", maxHeight: "calc(100% - 64px)", overflowY: "auto", display: "flex", flexDirection: "column", gap: space.lg, padding: space.xl, borderRadius: radius.lg, backgroundColor: "var(--color-surface)", border: `1px solid ${neutral[200]}`, boxShadow: shadow.lg, fontFamily: fontFamily.body }}>
         <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: space.sm }}>
           <div>
             <div style={{ fontSize: fontSize.xl, fontWeight: 600, color: neutral[900] }}>{editing ? "配置仓库授权" : "新增仓库"}</div>
@@ -391,6 +393,7 @@ function CredentialModal({ state, submitting, error, onClose, onSubmit }: Creden
     if (editing) { setName(editing.name); setAuthType(editing.authType); setKey(""); setDescription(editing.description ?? ""); }
     else { setName(""); setAuthType("ssh_key"); setKey(""); setDescription(""); }
   }, [open, editing]);
+  const modalRef = useFocusTrap<HTMLDivElement>(open, onClose);
   if (!open) return null;
   const inputBase: CSSProperties = { width: "100%", boxSizing: "border-box", padding: `${space.md}px ${space.lg}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", fontSize: fontSize.md, color: neutral[800],fontFamily: fontFamily.body };
   const handleSave = () => {
@@ -401,7 +404,7 @@ function CredentialModal({ state, submitting, error, onClose, onSubmit }: Creden
   return (
     <div data-testid="git-credential-modal" style={{ position: "absolute", inset: 0, zIndex: 40, display: "flex", alignItems: "flex-start", justifyContent: "center", paddingTop: "8%" }}>
       <div aria-hidden onClick={onClose} style={{ position: "absolute", inset: 0, backgroundColor: "rgba(15,23,42,.32)" }} />
-      <div style={{ position: "relative", width: 520, maxWidth: "calc(100% - 48px)", maxHeight: "calc(100% - 64px)", overflowY: "auto", display: "flex", flexDirection: "column", gap: space.lg, padding: space.xl, borderRadius: radius.lg, backgroundColor: "var(--color-surface)", border: `1px solid ${neutral[200]}`, boxShadow: shadow.lg, fontFamily: fontFamily.body }}>
+      <div ref={modalRef} role="dialog" aria-modal="true" aria-label={editing ? "编辑凭证" : "新增凭证"} style={{ position: "relative", width: 520, maxWidth: "calc(100% - 48px)", maxHeight: "calc(100% - 64px)", overflowY: "auto", display: "flex", flexDirection: "column", gap: space.lg, padding: space.xl, borderRadius: radius.lg, backgroundColor: "var(--color-surface)", border: `1px solid ${neutral[200]}`, boxShadow: shadow.lg, fontFamily: fontFamily.body }}>
         <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: space.sm }}>
           <div><div style={{ fontSize: fontSize.xl, fontWeight: 600, color: neutral[900] }}>{editing ? "编辑凭证" : "新增凭证"}</div><div style={{ fontSize: fontSize.sm, color: neutral[500], marginTop: space.xs }}>{editing ? "key 留空=保留原凭证" : "凭证创建后可被多仓库复用"}</div></div>
           <button type="button" onClick={onClose} style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 26, height: 26, borderRadius: "50%", border: "none", backgroundColor: "transparent", color: neutral[500], fontSize: fontSize.lg }}>✕</button>

@@ -63,4 +63,10 @@ UPDATE teams
    SET description = '示例团队：产品 / 项目 / 架构 / 开发 / 测试协作'
  WHERE description = '全局示例团队（e2e）';
 
+-- 6) 孤儿测试外部用户：无名称/带 13 位时间戳测试名，且未被任何消息/待应答记录引用。
+DELETE eu FROM external_users eu
+ WHERE (eu.name IS NULL OR eu.name REGEXP '179[0-9]{10}')
+   AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.external_user_id = eu.id)
+   AND NOT EXISTS (SELECT 1 FROM external_questions q WHERE q.external_user_id = eu.id);
+
 COMMIT;

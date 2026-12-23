@@ -1247,18 +1247,24 @@ function TeamSubTabs({
   const subTab = controlledSubTab ?? innerSubTab;
   const setSubTab = onSubTabChange ?? setInnerSubTab;
   const queryClient = useQueryClient();
-  const [settingError, setSettingError] = useState<string | null>(null);
+  const [settingNotice, setSettingNotice] = useState<{
+    kind: "success" | "error";
+    text: string;
+  } | null>(null);
 
   const reuseMutation = useMutation({
     mutationFn: (next: boolean) =>
       teamsApi.update(team.id, { reuseSession: next }),
     onSuccess: () => {
-      setSettingError(null);
+      setSettingNotice(null);
       queryClient.invalidateQueries({ queryKey: ["team", team.id] });
       queryClient.invalidateQueries({ queryKey: ["teams"] });
     },
     onError: (err) =>
-      setSettingError(isApiError(err) ? err.message : "更新失败"),
+      setSettingNotice({
+        kind: "error",
+        text: isApiError(err) ? err.message : "更新失败",
+      }),
   });
 
   const members: any[] = team?.members ?? [];
@@ -1290,7 +1296,7 @@ function TeamSubTabs({
             key={tab.key}
             type="button"
             onClick={() => {
-              setSettingError(null);
+              setSettingNotice(null);
               setSubTab(tab.key);
             }}
             style={{ ...panelTabStyle(subTab === tab.key), flex: 1 }}
@@ -1313,14 +1319,14 @@ function TeamSubTabs({
         }}
       >
         {/*
-          跨子页提示条：成员子页的「已移出团队」等操作结果必须在这里也能看到。
-          原先只在概览子页内渲染 settingError，成员子页踢人成功后是一点反馈都没有
-          （操作确实生效，但用户以为没反应）。放在滚动区顶部，各子页共享。
+          跨子页提示条：成功（绿，role=status）/ 失败（红，role=alert）统一语义。
+          此前 onToast 成功消息被写进 settingError，且各子页对同一状态颜色相反。
         */}
-        {settingError && subTab !== "overview" && (
+        {settingNotice && (
           <div
-            role="status"
+            role={settingNotice.kind === "error" ? "alert" : "status"}
             data-testid="team-subtab-notice"
+            data-kind={settingNotice.kind}
             style={{
               display: "flex",
               alignItems: "center",
@@ -1328,16 +1334,26 @@ function TeamSubTabs({
               padding: `6px ${space.sm}px`,
               borderRadius: radius.md,
               backgroundColor:
-                "color-mix(in srgb, var(--color-primary) 8%, transparent)",
+                settingNotice.kind === "error"
+                  ? "var(--color-danger-soft)"
+                  : "rgba(16,185,129,0.10)",
               border:
-                "1px solid color-mix(in srgb, var(--color-primary) 22%, transparent)",
-              color: "var(--color-accent-text)",
+                settingNotice.kind === "error"
+                  ? "1px solid rgba(239,68,68,0.22)"
+                  : "1px solid rgba(16,185,129,0.28)",
+              color:
+                settingNotice.kind === "error"
+                  ? "var(--color-danger-text)"
+                  : "#065F46",
               fontSize: fontSize.xs,
               lineHeight: 1.5,
             }}
           >
-            <PanelIcon name="info" size={13} />
-            {settingError}
+            <PanelIcon
+              name={settingNotice.kind === "error" ? "alert" : "info"}
+              size={13}
+            />
+            {settingNotice.text}
           </div>
         )}
         {subTab === "overview" && (
@@ -1716,21 +1732,6 @@ function TeamSubTabs({
                   taskResetAfterComplete={task?.resetAfterComplete ?? null}
                 />
               </PanelGroup>
-              {settingError && (
-                <div
-                  role="alert"
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 5,
-                    fontSize: fontSize.xs,
-                    color: "var(--color-danger-text)",
-                  }}
-                >
-                  <PanelIcon name="alert" size={12} />
-                  {settingError}
-                </div>
-              )}
             </PanelCard>
 
             {/* 操作区 */}
@@ -1806,7 +1807,7 @@ function TeamSubTabs({
         {subTab === "members" && (
           <TeamMembersTab
             team={team}
-            onToast={(text) => setSettingError(text)}
+            onToast={(text) => setSettingNotice({ kind: "success", text })}
           />
         )}
         {subTab === "channels" && (

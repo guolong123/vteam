@@ -23,6 +23,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRealtimeEvents } from "@/hooks/use-realtime";
+import { useFocusTrap } from "@/hooks/use-focus-trap";
 import { api } from "@/lib/api";
 import { isApiError, readableErrorMessage } from "@/lib/errors";
 import { useAuthStore } from "@/lib/stores/authStore";
@@ -122,6 +123,8 @@ function ChatPageContent() {
   const [rightPanelMode] = useState<"full" | "compact">("full");
   const [showNewGroup, setShowNewGroup] = useState(false);
   const [groupName, setGroupName] = useState("");
+  const newGroupModalRef = useFocusTrap<HTMLDivElement>(showNewGroup, () => setShowNewGroup(false));
+  const dmPickerModalRef = useFocusTrap<HTMLDivElement>(showDmPicker, () => setShowDmPicker(false));
   const [groupMemberIds, setGroupMemberIds] = useState<string[]>([]);
   const [groupMainMemberId, setGroupMainMemberId] = useState<string | null>(null);
   const [groupError, setGroupError] = useState<string | null>(null);
@@ -1886,6 +1889,7 @@ function ChatPageContent() {
           }}
         >
           <div
+            ref={newGroupModalRef}
             role="dialog"
             aria-modal="true"
             aria-label="新建群聊"
@@ -2208,6 +2212,7 @@ function ChatPageContent() {
           }}
         >
           <div
+            ref={dmPickerModalRef}
             role="dialog"
             aria-modal="true"
             aria-label="发起私聊"
