@@ -542,9 +542,9 @@ export default function MembersPage() {
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0,1fr))", gap: space.md }}>
         <StatCard label="成员总数" value={total} hint="平台成员库" />
-        <StatCard label="当前页启用" value={activeCount} hint={`共 ${items.length} 条`} />
-        <StatCard label="已加入群聊" value={groupLinked} hint="当前页统计" />
-        <StatCard label="处理中" value={runningCount} hint={`当前页 · ${activeCount} 位启用`} />
+        <StatCard label="本页启用" value={activeCount} hint={`本页共 ${items.length} 条`} />
+        <StatCard label="本页已入群" value={groupLinked} hint="当前页统计" />
+        <StatCard label="本页处理中" value={runningCount} hint={`当前页 · ${activeCount} 位启用`} />
       </div>
 
       {notice && (

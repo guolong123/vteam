@@ -50,7 +50,7 @@ import { docIdFor } from "@/src/lib/artifact-slug";
 import { useDeleteArtifact } from "@/src/features/docs-site/hooks";
 import { FilePreview, extractExtFromUrl } from "@/src/features/docs-site/file-preview";
 import { DocExportButtons } from "@/src/features/docs-site/doc-export-buttons";
-import { ConfirmDialog, EmptyState, PageWindow, QueryErrorState } from "@/src/components/ui";
+import { ConfirmDialog, EmptyState, PageWindow, QueryErrorState, Skeleton } from "@/src/components/ui";
 import { Icon } from "@/src/components/ui/icon";
 import { ResizeHandle } from "@/src/components/teams/ResizeHandle";
 import { useResizableWidth } from "@/src/hooks/use-resizable";
@@ -74,6 +74,7 @@ const PICKER_CSS = `
 .docs-team-card { transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease; }
 .docs-team-card:hover { border-color: color-mix(in srgb, var(--color-primary) 38%, var(--color-border)); box-shadow: ${shadow.md}; transform: translateY(-1px); }
 .docs-team-card:hover .docs-team-chevron { color: var(--color-accent-text); transform: translateX(2px); }
+.docs-team-card:hover .docs-team-option-cta { text-decoration: underline; }
 .docs-team-chevron { color: var(--color-neutral-500); transition: color .15s ease, transform .15s ease; }
 .docs-back-btn:hover { background: var(--color-neutral-50); color: var(--color-neutral-900); }
 `;
@@ -1207,10 +1208,51 @@ export default function DocsUnifiedPage() {
             <div style={{ marginTop: space.sm, fontSize: fontSize.md, color: neutral[500], lineHeight: 1.6 }}>
               选择一个团队，查看其产出物文档与原型预览
             </div>
+            {teams.length > 0 && (
+              <div
+                data-testid="docs-team-count"
+                style={{ marginTop: space.sm, fontSize: fontSize.xs, color: neutral[500], padding: `2px 10px`, borderRadius: radius.pill, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)" }}
+              >
+                共 {teams.length} 个团队
+              </div>
+            )}
           </div>
 
           {teamsQuery.isPending ? (
-            <div style={{ fontSize: fontSize.md, color: neutral[500], textAlign: "center" }}>加载团队中…</div>
+            <div
+              data-testid="docs-team-picker-loading"
+              aria-busy="true"
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
+                gap: space.md,
+              }}
+            >
+              {[0, 1, 2].map((i) => (
+                <div
+                  key={i}
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: space.sm,
+                    padding: space.lg,
+                    borderRadius: radius.lg,
+                    border: `1px solid ${neutral[200]}`,
+                    backgroundColor: "var(--color-surface)",
+                    boxShadow: shadow.sm,
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: space.md }}>
+                    <Skeleton width={40} height={40} radius={10} />
+                    <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
+                      <Skeleton width="52%" height={14} />
+                      <Skeleton width="78%" height={11} />
+                    </div>
+                  </div>
+                  <Skeleton width="100%" height={10} />
+                </div>
+              ))}
+            </div>
           ) : teamsQuery.isError ? (
             <QueryErrorState
               testid="docs-error"
@@ -1249,7 +1291,7 @@ export default function DocsUnifiedPage() {
               data-testid="docs-team-picker"
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))",
+                gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 280px), 1fr))",
                 gap: space.md,
               }}
             >
@@ -1263,9 +1305,8 @@ export default function DocsUnifiedPage() {
                   className="docs-team-card"
                   style={{
                     display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: space.md,
+                    flexDirection: "column",
+                    gap: space.sm,
                     padding: `${space.lg}px`,
                     borderRadius: radius.lg,
                     border: `1px solid ${neutral[200]}`,
@@ -1274,9 +1315,10 @@ export default function DocsUnifiedPage() {
                     cursor: "pointer",
                     fontFamily: fontFamily.body,
                     textAlign: "left",
+                    minWidth: 0,
                   }}
                 >
-                  <span style={{ display: "flex", alignItems: "center", gap: space.md, minWidth: 0 }}>
+                  <span style={{ display: "flex", alignItems: "flex-start", gap: space.md, width: "100%", minWidth: 0 }}>
                     <span
                       aria-hidden
                       style={{
@@ -1295,17 +1337,49 @@ export default function DocsUnifiedPage() {
                     >
                       {t.name.slice(0, 1)}
                     </span>
-                    <span style={{ minWidth: 0 }}>
+                    <span style={{ flex: 1, minWidth: 0 }}>
                       <span style={{ display: "block", fontSize: fontSize.lg, fontWeight: 600, color: neutral[800], overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {t.name}
                       </span>
-                      <span style={{ display: "block", marginTop: 2, fontSize: fontSize.sm, color: neutral[500] }}>
-                        查看文档与原型预览
+                      <span
+                        style={{
+                          display: "-webkit-box",
+                          marginTop: 2,
+                          fontSize: fontSize.xs,
+                          color: neutral[500],
+                          lineHeight: 1.6,
+                          WebkitLineClamp: 2,
+                          WebkitBoxOrient: "vertical",
+                          overflow: "hidden",
+                        }}
+                      >
+                        {t.description || "暂无团队描述"}
                       </span>
                     </span>
+                    <span className="docs-team-chevron" style={{ display: "inline-flex", flexShrink: 0, marginTop: 2 }}>
+                      <Icon name="chevron-right" size={18} />
+                    </span>
                   </span>
-                  <span className="docs-team-chevron" style={{ display: "inline-flex", flexShrink: 0 }}>
-                    <Icon name="chevron-right" size={18} />
+                  <span
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: space.sm,
+                      width: "100%",
+                      paddingTop: space.sm,
+                      borderTop: `1px solid ${neutral[100]}`,
+                      fontSize: fontSize.xs,
+                      color: neutral[500],
+                    }}
+                  >
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                      <Icon name="teams" size={12} />
+                      {t.members?.length ?? 0} 位成员
+                    </span>
+                    <span style={{ flex: 1 }} />
+                    <span className="docs-team-option-cta" style={{ color: "var(--color-accent-text)", fontWeight: 600 }}>
+                      查看文档与原型 →
+                    </span>
                   </span>
                 </button>
               ))}

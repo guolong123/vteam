@@ -298,7 +298,7 @@ function MemberRow({
               whiteSpace: "nowrap",
             }}
           >
-            {dirty ? "保存修改" : "已保存"}
+            保存修改
           </button>
           <button
             type="button"
@@ -752,7 +752,7 @@ export default function TeamDetailPage() {
                     flexShrink: 0,
                   }}
                 >
-                  {patchMutation.isPending ? "保存中…" : nameDirty ? "保存修改" : "已保存"}
+                  {patchMutation.isPending ? "保存中…" : "保存修改"}
                 </button>
               </div>
               <textarea
@@ -1195,7 +1195,7 @@ export default function TeamDetailPage() {
                     whiteSpace: "nowrap",
                   }}
                 >
-                  进入团队会话
+                  进入会话
                   <Icon name="chevron-right" size={13} />
                 </button>
               )}

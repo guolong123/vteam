@@ -62,6 +62,7 @@ import {
   ConfirmDialog,
   PageWindow,
   SegmentedTabs,
+  Skeleton,
 } from "@/src/components/ui";
 import { AgentRolesTab } from "@/src/components/agents/AgentRolesTab";
 import { agentRolesApi } from "@/src/api/agent-roles";
@@ -1586,6 +1587,7 @@ function ConfigPanel({
   return (
     <section
       data-testid="agent-config-panel"
+      className="agent-config-panel"
       style={{
         flex: 1,
         minWidth: 0,
@@ -3117,6 +3119,12 @@ export default function AgentConfigPage() {
         ...baseFont,
       }}
     >
+      <style>{`@media (max-width: 767px) {
+        .agents-layout { flex-direction: column !important; align-items: stretch !important; }
+        .agents-list-col { width: 100% !important; }
+        .agent-role-layout { flex-direction: column !important; align-items: stretch !important; }
+        .agent-role-list { width: 100% !important; }
+      }`}</style>
       <SegmentedTabs
         items={[
           { key: "agent", label: "Agent" },
@@ -3137,12 +3145,14 @@ export default function AgentConfigPage() {
         />
       ) : (
         <>
-          {/* 窗口内保持左右双栏（列表 320px + 配置面板），原根容器行布局下移一层 */}
+          {/* 窗口内保持左右双栏（列表 320px + 配置面板），窄屏自动上下堆叠 */}
           <div
+            className="agents-layout"
             style={{ display: "flex", gap: space.lg, alignItems: "flex-start" }}
           >
             {/* 左：Agent 列表（320px） */}
             <div
+              className="agents-list-col"
               style={{
                 width: 320,
                 flexShrink: 0,
@@ -3176,13 +3186,30 @@ export default function AgentConfigPage() {
               {isPending ? (
                 <div
                   data-testid="agents-loading"
-                  style={{
-                    fontSize: fontSize.md,
-                    color: neutral[500],
-                    padding: `${space.xl}px 0`,
-                  }}
+                  aria-busy="true"
+                  aria-label="Agent 列表加载中"
+                  style={{ display: "flex", flexDirection: "column", gap: space.sm }}
                 >
-                  加载中…
+                  {[0, 1, 2, 3].map((i) => (
+                    <div
+                      key={i}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: space.sm,
+                        padding: space.md,
+                        borderRadius: radius.md,
+                        backgroundColor: "var(--color-surface)",
+                        border: `1px solid ${neutral[200]}`,
+                      }}
+                    >
+                      <Skeleton width={36} height={36} radius="50%" />
+                      <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 5 }}>
+                        <Skeleton width="46%" height={13} />
+                        <Skeleton width="78%" height={10} />
+                      </div>
+                    </div>
+                  ))}
                 </div>
               ) : isError ? (
                 <div

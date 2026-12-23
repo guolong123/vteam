@@ -41,6 +41,7 @@ import {
   MetricCard,
   PageWindow,
   SectionTitle,
+  Skeleton,
   UpgradeCommandDialog,
 } from "@/src/components/ui";
 import {
@@ -1185,13 +1186,43 @@ export default function WorkersPage() {
       {isPending ? (
         <div
           data-testid="workers-loading"
+          aria-busy="true"
+          aria-label="Worker 列表加载中"
           style={{
-            fontSize: fontSize.md,
-            color: neutral[500],
-            padding: `${space.xl}px 0`,
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
+            gap: space.lg,
           }}
         >
-          加载中…
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: space.sm,
+                padding: space.lg,
+                borderRadius: radius.lg,
+                backgroundColor: "var(--color-surface)",
+                border: `1px solid ${neutral[200]}`,
+                boxShadow: shadow.sm,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
+                <Skeleton width={36} height={36} radius={10} />
+                <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 5 }}>
+                  <Skeleton width="48%" height={13} />
+                  <Skeleton width="34%" height={10} />
+                </div>
+              </div>
+              <Skeleton width="88%" height={11} />
+              <Skeleton width="70%" height={11} />
+              <div style={{ display: "flex", gap: space.sm, paddingTop: space.xs }}>
+                <Skeleton width={80} height={30} radius={8} />
+                <Skeleton width={80} height={30} radius={8} />
+              </div>
+            </div>
+          ))}
         </div>
       ) : isError ? (
         <div

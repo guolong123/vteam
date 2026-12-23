@@ -3743,7 +3743,12 @@ export default function ProvidersTab() {
         overflow: "auto",
       }}
     >
-      <style>{rowCss}</style>
+      <style>{rowCss + `
+@media (max-width: 767px) {
+  .pv-provider-list { overflow-x: auto !important; -webkit-overflow-scrolling: touch; }
+  .pv-provider-header, .pv-provider-row { min-width: 760px; }
+}
+`}</style>
 
       <main
         style={{
@@ -3959,6 +3964,7 @@ export default function ProvidersTab() {
             /* ② Provider 列表（白卡容器 + 表头行 + 数据行） */
             <div
               data-testid="provider-list"
+              className="pv-provider-list"
               style={{
                 display: "flex",
                 flexDirection: "column",
@@ -3968,6 +3974,7 @@ export default function ProvidersTab() {
                 backgroundColor: "var(--color-surface)",
                 border: `1px solid ${neutral[200]}`,
                 boxShadow: shadow.md,
+                overflowX: "auto",
               }}
             >
               {/* 列表头 */}
@@ -3980,8 +3987,9 @@ export default function ProvidersTab() {
                 }}
               >
                 <SectionTitle
-                  hint="凭据按 provider 粒度存储（C4）· 配置后即时下发到节点（C5）"
-                  action={<span style={{ fontSize: fontSize.xs, color: neutral[500] }}>点击 ▸ 展开查看该 Provider 下的模型</span>}
+                  style={{ flexWrap: "wrap", rowGap: 4 }}
+                  hint="凭据按 Provider 粒度存储 · 配置后即时下发到 Worker"
+                  action={<span style={{ fontSize: fontSize.xs, color: neutral[500] }}>点击 ▸ 展开查看模型</span>}
                 >
                   全部 Provider
                 </SectionTitle>
@@ -4034,11 +4042,13 @@ export default function ProvidersTab() {
               {/* 表头行（列宽与数据行一致） */}
               <div
                 aria-hidden
+                className="pv-provider-header"
                 style={{
                   display: "flex",
                   alignItems: "center",
                   gap: space.lg,
                   padding: `${space.sm}px ${space.xl}px`,
+                  minWidth: 760,
                   fontSize: fontSize.xs,
                   fontWeight: 600,
                   color: neutral[500],
