@@ -357,9 +357,7 @@ export class McpServersService implements OnModuleInit {
       dto.ownerId !== undefined ? dto.ownerId : existing.ownerId,
     );
     const effectiveProxyEnabled =
-      dto.proxyEnabled !== undefined
-        ? dto.proxyEnabled
-        : existing.proxyEnabled;
+      dto.proxyEnabled !== undefined ? dto.proxyEnabled : existing.proxyEnabled;
     this.validateProxy(effectiveType, effectiveProxyEnabled);
     await this.validateTemplateVars(dto.templateVars);
     this.validateRemoteTemplateBindings({

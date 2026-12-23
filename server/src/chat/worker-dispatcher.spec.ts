@@ -115,6 +115,7 @@ describe('WorkerDispatcher', () => {
       findMany: jest.Mock;
     };
     modelUsage: { create: jest.Mock };
+    model: { findFirst: jest.Mock; findUnique: jest.Mock };
   };
   let idGen: { nextId: jest.Mock };
   let realtime: { broadcast: jest.Mock };
@@ -263,6 +264,16 @@ describe('WorkerDispatcher', () => {
       task: { findUnique: jest.fn() },
       // usage-sink：完成回流的用量记账行（默认成功；幂等用例换主键唯一约束模拟）
       modelUsage: { create: jest.fn().mockResolvedValue({ id: 'us_x' }) },
+      // 模型引用存活性校验（C7）：默认目录存在，单测各自覆写 null 模拟已删除/停用
+      model: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'md_0000000001' }),
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'md_0000000001',
+          providerID: 'opencode',
+          modelID: 'glm-5.1',
+          enabled: true,
+        }),
+      },
       // 单团队入口（Todo 1）：分派统一走团队会话/名册；默认空名册 + 无主成员，
       // 需要团队数据的用例单独覆盖。
       ...({
@@ -4125,6 +4136,165 @@ describe('WorkerDispatcher', () => {
         ),
       ).toBe(true);
       warnSpy.mockRestore();
+    });
+
+    it('模型已删除：Agent 默认模型失效 → 跳过该层，沿 baseAgent 链回退有效模型', async () => {
+      const agentRows: Record<string, unknown> = {
+        a_clone: {
+          id: 'a_clone',
+          defaultModelId: 'delprov/gone',
+          baseAgentId: 'a_product',
+          type: 'clone',
+        },
+        a_product: {
+          id: 'a_product',
+          defaultModelId: 'opencode/glm-5.1',
+          baseAgentId: null,
+          type: 'template',
+        },
+      };
+      prisma.agent.findUnique.mockImplementation(
+        async (args: { where?: { id?: string } }) =>
+          agentRows[args?.where?.id ?? ''] ?? null,
+      );
+      prisma.model.findFirst.mockImplementation(
+        async (args: { where?: { providerID?: string; modelID?: string } }) =>
+          args?.where?.providerID === 'opencode' &&
+          args?.where?.modelID === 'glm-5.1'
+            ? { id: 'md_glm' }
+            : null,
+      );
+      const d = createDispatcher();
+
+      await d.dispatch(request);
+
+      expect(workersService.assignWorker).toHaveBeenCalledWith({
+        modelId: 'opencode/glm-5.1',
+      });
+      expect(workerClient.createSession).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'w_0000000001' }),
+        { providerID: 'opencode', modelID: 'glm-5.1' },
+        expect.anything(),
+        expect.anything(),
+      );
+    });
+
+    it('模型已删除：Agent 默认模型失效且无父链 → 回退有效的 worker 默认模型', async () => {
+      prisma.agent.findUnique.mockResolvedValue({
+        id: 'a_product',
+        defaultModelId: 'delprov/gone',
+        baseAgentId: null,
+        type: 'template',
+      });
+      prisma.worker.findUnique.mockResolvedValue({
+        id: 'w_0000000001',
+        capabilities: { maxInstances: 1 },
+        defaultModelId: 'opencode/deepseek-v4-pro',
+      });
+      prisma.model.findFirst.mockImplementation(
+        async (args: { where?: { providerID?: string; modelID?: string } }) =>
+          args?.where?.providerID === 'opencode' &&
+          args?.where?.modelID === 'deepseek-v4-pro'
+            ? { id: 'md_deepseek' }
+            : null,
+      );
+      const d = createDispatcher();
+
+      await d.dispatch(request);
+
+      // 失效 Agent 模型不进 assignWorker 需求，worker 默认模型兜底生效
+      expect(workersService.assignWorker).toHaveBeenCalledWith({});
+      expect(workerClient.createSession).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'w_0000000001' }),
+        { providerID: 'opencode', modelID: 'deepseek-v4-pro' },
+        expect.anything(),
+        expect.anything(),
+      );
+    });
+
+    it('模型已删除：Agent 与 worker 默认模型均失效 → 最终不指定模型（null）', async () => {
+      prisma.agent.findUnique.mockResolvedValue({
+        id: 'a_product',
+        defaultModelId: 'delprov/gone',
+        baseAgentId: null,
+        type: 'template',
+      });
+      prisma.worker.findUnique.mockResolvedValue({
+        id: 'w_0000000001',
+        capabilities: { maxInstances: 1 },
+        defaultModelId: 'delprov/worker-gone',
+      });
+      prisma.model.findFirst.mockResolvedValue(null);
+      const d = createDispatcher();
+
+      await d.dispatch(request);
+
+      expect(workersService.assignWorker).toHaveBeenCalledWith({});
+      expect(workerClient.createSession).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'w_0000000001' }),
+        null,
+        expect.anything(),
+        expect.anything(),
+      );
+    });
+
+    it('模型已删除：taskContext.overrideModelId 失效 → 回退 Agent 默认模型（有效）', async () => {
+      prisma.agent.findUnique.mockResolvedValue({
+        id: 'a_product',
+        defaultModelId: 'opencode/glm-5.1',
+        baseAgentId: null,
+        type: 'template',
+      });
+      prisma.model.findFirst.mockImplementation(
+        async (args: { where?: { providerID?: string; modelID?: string } }) =>
+          args?.where?.providerID === 'opencode' &&
+          args?.where?.modelID === 'glm-5.1'
+            ? { id: 'md_glm' }
+            : null,
+      );
+      const d = createDispatcher();
+      await d.dispatch({
+        ...request,
+        taskContext: {
+          taskId: request.taskId,
+          overrideModelId: 'gone/override',
+        },
+      } as any);
+
+      expect(workerClient.createSession).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'w_0000000001' }),
+        { providerID: 'opencode', modelID: 'glm-5.1' },
+        expect.anything(),
+        expect.anything(),
+      );
+    });
+
+    it('模型已删除：团队默认模型 md_ 行失效 → 回退 Agent 默认模型（有效）', async () => {
+      prisma.team.findUnique.mockResolvedValue({
+        mainAgentMemberId: null,
+        defaultModelId: 'md_deleted',
+      });
+      prisma.model.findUnique.mockResolvedValue(null);
+      prisma.agent.findUnique.mockResolvedValue({
+        id: 'a_product',
+        defaultModelId: 'opencode/glm-5.1',
+        baseAgentId: null,
+        type: 'template',
+      });
+      prisma.model.findFirst.mockImplementation(
+        async (args: { where?: { providerID?: string; modelID?: string } }) =>
+          args?.where?.providerID === 'opencode' &&
+          args?.where?.modelID === 'glm-5.1'
+            ? { id: 'md_glm' }
+            : null,
+      );
+      const d = createDispatcher();
+
+      await d.dispatch(request);
+
+      expect(workersService.assignWorker).toHaveBeenCalledWith({
+        modelId: 'opencode/glm-5.1',
+      });
     });
 
     it('B2 可观测：agentModelId 为 null 且置顶生效 → logger.warn 记录 resolved workerId 与 defaultModelId', async () => {

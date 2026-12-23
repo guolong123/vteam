@@ -2854,10 +2854,14 @@ export class WorkerDispatcher
       : null;
     // 群聊默认模型：成员未设置时兜底（still 高于任务/Agent 默认）。
     const teamDefaultModel = await this.resolveTeamDefaultModelId(teamId);
+    // 任务级模型覆盖同样校验存在/启用；失效则继续沿 Agent 默认链解析
+    const taskOverrideModel = await this.toProviderModelRef(
+      request.taskContext?.overrideModelId,
+    );
     const agentModelId =
       memberOverride ??
       teamDefaultModel ??
-      request.taskContext?.overrideModelId ??
+      taskOverrideModel ??
       (await this.resolveAgentModelId(target.agentId));
 
     // ── 首选 worker 两级解析（team-worker-node Todo 5）────────────────────────
@@ -3115,8 +3119,13 @@ export class WorkerDispatcher
       );
     }
 
+    // Worker 默认模型兜底同样校验存在/启用：模型删除后不再把失效引用下发给 worker
+    const workerFallbackModel =
+      agentModelId === null
+        ? await this.toProviderModelRef(workerRow.defaultModelId)
+        : null;
     const model = this.toModelSelection(
-      agentModelId ?? workerRow.defaultModelId ?? null,
+      agentModelId ?? workerFallbackModel ?? null,
     );
 
     // 3. 提示词：单触发器——任务段 + team 段按 taskContext 有无拼接；
@@ -5612,8 +5621,10 @@ export class WorkerDispatcher
         member?: { defaultModelId: string | null } | null;
       } | null;
       // 优先级：席位级覆盖 > 平台成员默认模型（成员库/会话右栏设置）> Agent 默认。
-      const raw = row?.overrideModelId ?? row?.member?.defaultModelId ?? null;
-      return await this.toProviderModelRef(raw);
+      // 任一层引用已删除/停用模型时跳过该层、继续尝试下一层（不把失效引用带进链路）。
+      const override = await this.toProviderModelRef(row?.overrideModelId);
+      if (override) return override;
+      return await this.toProviderModelRef(row?.member?.defaultModelId);
     } catch (err) {
       void err; // 故意忽略：降级路径，错误原因不改变语义
       // 覆盖查询失败不阻断分派：回退 agent 默认模型（增强特性容错）
@@ -5770,7 +5781,12 @@ export class WorkerDispatcher
         return null;
       }
       if (row.defaultModelId) {
-        return row.defaultModelId;
+        // 校验模型仍存在且 enabled；失效（已删除/停用）则跳过本层继续沿 baseAgent 链回退
+        const usable = await this.toProviderModelRef(row.defaultModelId);
+        if (usable) return usable;
+        this.logger.warn(
+          `Agent ${row.id} 默认模型不可用（已删除/停用）：${row.defaultModelId}，回退 baseAgent 链`,
+        );
       }
       if (!row.baseAgentId || row.type === 'template') {
         return null;
@@ -5782,34 +5798,64 @@ export class WorkerDispatcher
 
   /** Agent.defaultModelId（`provider/model`）→ opencode serve 模型选择；缺省/非法 → null。 */
   /**
-   * 模型引用归一：成员/席位覆盖值可能存的是目录行 id（md_），而执行链路需要
-   * `providerID/modelID`（Agent.defaultModelId 就是这种格式）。这里统一转成后者。
+   * 模型引用归一 + 存活性校验：
+   * - `md_…`：查目录行（必须存在且 enabled）→ `${providerID}/${modelID}`；
+   * - `provider/model`：查目录行（providerID+modelID，必须存在且 enabled）→ 原引用；
+   * - 其它形态（空/无斜杠/非法）：返回 null。
+   *
+   * 任何失效引用（模型已删除 / 已停用 / 查询异常）都返回 null 并 warn（fail-open）——
+   * 调用方沿既有优先级链回退后续模型，绝不把已删除模型的引用下发给 worker
+   * （否则 worker 侧会报 Model unavailable / 上游 Invalid token）。
    */
   private async toProviderModelRef(
     raw: string | null | undefined,
   ): Promise<string | null> {
-    if (!raw) return null;
-    if (raw.includes('/')) return raw;
-    if (!raw.startsWith('md_')) return raw;
-    try {
-      const row = await this.prisma.model.findUnique({
-        where: { id: raw },
-        select: { providerID: true, modelID: true },
-      });
-      if (!row) {
-        // 成员配的模型行不存在/已删：以前静默返回 null，上层只看到「未解析出模型」，
-        // 排查时无法区分「没配」和「配了但模型行丢了」（2026-11-16 用户实测踩到）。
+    const value = (raw ?? '').trim();
+    if (!value) return null;
+    if (value.startsWith('md_')) {
+      try {
+        const row = await this.prisma.model.findUnique({
+          where: { id: value },
+          select: { providerID: true, modelID: true, enabled: true },
+        });
+        if (!row || row.enabled === false) {
+          this.logger.warn(
+            `模型引用不可用（目录行不存在或已停用）id=${value}（配置指向了已删除/停用的模型？）`,
+          );
+          return null;
+        }
+        return `${row.providerID}/${row.modelID}`;
+      } catch (err) {
         this.logger.warn(
-          `模型引用解析为空：model 行不存在 id=${raw}（成员/席位配置指向了已删除的模型？）`,
+          `模型引用解析异常 id=${value}：${this.describeError(err)}（回退后续模型链）`,
         );
         return null;
       }
-      return `${row.providerID}/${row.modelID}`;
-    } catch (err) {
-      // 以前是静默 catch。保持 fail-open（返回 null 不阻断分派），但必须留痕：
-      // 否则「成员明明配了模型却用了免费默认模型」这类问题无从下手。
+    }
+    const slash = value.indexOf('/');
+    if (slash <= 0 || slash === value.length - 1) {
       this.logger.warn(
-        `模型引用解析异常 id=${raw}：${this.describeError(err)}（回退后续模型链）`,
+        `模型引用格式非法（需 provider/model 或 md_）：${value}`,
+      );
+      return null;
+    }
+    const providerID = value.slice(0, slash);
+    const modelID = value.slice(slash + 1);
+    try {
+      const row = await this.prisma.model.findFirst({
+        where: { providerID, modelID, enabled: true },
+        select: { id: true },
+      });
+      if (!row) {
+        this.logger.warn(
+          `模型引用不可用（模型不存在或已停用）：${value}（模型可能已在模型管理删除/停用？）`,
+        );
+        return null;
+      }
+      return value;
+    } catch (err) {
+      this.logger.warn(
+        `模型引用解析异常 ${value}：${this.describeError(err)}（回退后续模型链）`,
       );
       return null;
     }

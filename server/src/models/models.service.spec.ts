@@ -46,6 +46,13 @@ describe('ModelsService（模型凭据：加密存储/脱敏查询/软吊销）'
     worker: {
       findMany: jest.Mock;
       update: jest.Mock;
+      updateMany: jest.Mock;
+    };
+    agent: {
+      updateMany: jest.Mock;
+    };
+    teamMember: {
+      updateMany: jest.Mock;
     };
     providerTombstone: {
       findMany: jest.Mock;
@@ -135,7 +142,10 @@ describe('ModelsService（模型凭据：加密存储/脱敏查询/软吊销）'
       worker: {
         findMany: jest.fn().mockResolvedValue([]),
         update: jest.fn(),
+        updateMany: jest.fn(),
       },
+      agent: { updateMany: jest.fn() },
+      teamMember: { updateMany: jest.fn() },
       providerTombstone: {
         findMany: jest.fn().mockResolvedValue([]),
         upsert: jest.fn(),
@@ -1377,12 +1387,14 @@ describe('ModelsService（模型凭据：加密存储/脱敏查询/软吊销）'
   });
 
   describe('remove（物理删除 + availability 级联清理）', () => {
-    it('先删 worker_model_availabilities 再删 model（事务）', async () => {
+    it('先删 availability 再删 model，并清理普通空间+系统空间 Agent/席位/Worker 悬空引用', async () => {
       prisma.model.findUnique.mockResolvedValue(modelRowFull);
       prisma.$transaction.mockResolvedValue([{ count: 2 }, {}]);
 
       await service.remove('md_0000000001');
 
+      const refs = ['md_0000000001', 'opencode-go/deepseek-v4-flash'];
+      const scope = { workspaceId: { in: ['ws_default', 'ws_system'] } };
       expect(prisma.$transaction).toHaveBeenCalledWith([
         expect.objectContaining({}),
         expect.objectContaining({}),
@@ -1392,6 +1404,19 @@ describe('ModelsService（模型凭据：加密存储/脱敏查询/软吊销）'
       });
       expect(prisma.model.delete).toHaveBeenCalledWith({
         where: { id: 'md_0000000001' },
+      });
+      // 清理覆盖 ws_default 当前空间 + ws_system 模板 Agent（system 租户上下文 + 显式范围）
+      expect(prisma.agent.updateMany).toHaveBeenCalledWith({
+        where: { ...scope, defaultModelId: { in: refs } },
+        data: { defaultModelId: null },
+      });
+      expect(prisma.teamMember.updateMany).toHaveBeenCalledWith({
+        where: { overrideModelId: { in: refs } },
+        data: { overrideModelId: null },
+      });
+      expect(prisma.worker.updateMany).toHaveBeenCalledWith({
+        where: { ...scope, defaultModelId: { in: refs } },
+        data: { defaultModelId: null },
       });
     });
 
@@ -1408,8 +1433,8 @@ describe('ModelsService（模型凭据：加密存储/脱敏查询/软吊销）'
   describe('removeProvider（Provider 粒度物理删除：全部模型行 + 凭据 + availability）', () => {
     it('删除全部模型行 + availability + 凭据，有 baseUrl → 触发 C6 门控下发', async () => {
       prisma.model.findMany.mockResolvedValue([
-        { id: 'md_0000000001', baseUrl: 'http://vllm:8000/v1' },
-        { id: 'md_0000000002', baseUrl: null },
+        { id: 'md_0000000001', modelID: 'm1', baseUrl: 'http://vllm:8000/v1' },
+        { id: 'md_0000000002', modelID: 'm2', baseUrl: null },
       ]);
       prisma.$transaction.mockResolvedValue([
         { count: 3 },
@@ -1425,7 +1450,21 @@ describe('ModelsService（模型凭据：加密存储/脱敏查询/软吊销）'
 
       expect(prisma.model.findMany).toHaveBeenCalledWith({
         where: { providerID: 'vllm' },
-        select: { id: true, baseUrl: true },
+        select: { id: true, modelID: true, baseUrl: true, workspaceId: true },
+      });
+      const refs = ['md_0000000001', 'vllm/m1', 'md_0000000002', 'vllm/m2'];
+      const scope = { workspaceId: { in: ['ws_default', 'ws_system'] } };
+      expect(prisma.agent.updateMany).toHaveBeenCalledWith({
+        where: { ...scope, defaultModelId: { in: refs } },
+        data: { defaultModelId: null },
+      });
+      expect(prisma.teamMember.updateMany).toHaveBeenCalledWith({
+        where: { overrideModelId: { in: refs } },
+        data: { overrideModelId: null },
+      });
+      expect(prisma.worker.updateMany).toHaveBeenCalledWith({
+        where: { ...scope, defaultModelId: { in: refs } },
+        data: { defaultModelId: null },
       });
       expect(prisma.workerModelAvailability.deleteMany).toHaveBeenCalledWith({
         where: { modelId: { in: ['md_0000000001', 'md_0000000002'] } },
