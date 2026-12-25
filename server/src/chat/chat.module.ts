@@ -7,6 +7,7 @@ import { RealtimeModule } from '../realtime/realtime.module';
 import { TimersModule } from '../timers/timers.module';
 import { WorkersModule } from '../workers/workers.module';
 import { AuditLogsModule } from '../audit-logs/audit-logs.module';
+import { GlobalNotifyModule } from '../global-notify/global-notify.module';
 import { ChatController } from './chat.controller';
 import { HooksController } from './hooks.controller';
 import { ChatService } from './chat.service';
@@ -48,6 +49,7 @@ import { WorkerDispatcher } from './worker-dispatcher';
     ExecutionPoliciesModule,
     PlatformConfigModule,
     AuditLogsModule,
+    GlobalNotifyModule,
   ],
   controllers: [ChatController, HooksController],
   providers: [
@@ -68,6 +70,7 @@ import { WorkerDispatcher } from './worker-dispatcher';
     ExternalQuestionLedgerService,
     WorkerDispatcher,
     HookService,
+    GlobalNotifyModule,
   ],
 })
 export class ChatModule {}

@@ -43,6 +43,7 @@ export const NAV_ITEMS: NavItem[] = [
   { key: "teams", label: "团队与成员", icon: "teams", group: "协作" },
   { key: "tasks", label: "任务中心", icon: "tasks", group: "协作" },
   { key: "chat", label: "会话", icon: "chat", group: "协作" },
+  { key: "notifications", label: "通知中心", icon: "inbox", group: "协作" },
   { key: "agents", label: "Agent 管理", icon: "agents", group: "资源" },
   { key: "models", label: "模型管理", icon: "models", group: "资源" },
   { key: "git-repos", label: "仓库管理", icon: "git-repos", group: "资源" },

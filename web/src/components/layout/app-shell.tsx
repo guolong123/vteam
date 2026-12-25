@@ -18,6 +18,7 @@ import { useAuthStore, type User } from "@/lib/stores/authStore";
 import { neutral, radius, fontSize, fontFamily } from "@/src/theme/tokens";
 import { NavDock, NavTopBar, CmdKPanel, NAV_ITEMS, DEFAULT_CMDK_ITEMS } from "./index";
 import type { BreadcrumbItem, CmdKItem } from "./index";
+import { NotificationBell } from "./notification-bell";
 import { canManageCurrentSpace, hasPermission, isPlatformAdmin } from "@/lib/permissions";
 import { ThemeToggle } from "@/src/theme/theme-toggle";
 import { WorkspaceSwitcher } from "./workspace-switcher";
@@ -35,6 +36,7 @@ const KEY_TO_PATH: Record<string, string> = {
   teams: "/teams",
   tasks: "/tasks",
   chat: "/chat",
+  notifications: "/notifications",
   agents: "/agents",
   workers: "/workers",
   monitor: "/monitor",
@@ -84,6 +86,7 @@ const CMDK_NAV_PATH: Record<string, string> = {
   团队与成员: "/teams",
   任务中心: "/tasks",
   会话: "/chat",
+  通知中心: "/notifications",
   "Agent 管理": "/agents",
   "Worker 节点": "/workers",
   模型管理: "/models",
@@ -150,6 +153,7 @@ const PAGE_TITLE: Record<string, { title: string; subtitle: string }> = {
   teams: { title: "团队与成员", subtitle: "团队列表与平台成员库 · 一个入口" },
   tasks: { title: "任务中心", subtitle: "任务 · Issue · 文档，跨团队协作总览" },
   chat: { title: "会话", subtitle: "群聊与成员私聊 · 微信式会话列表" },
+  notifications: { title: "通知中心", subtitle: "全局通知 · 提醒设置与外部渠道推送" },
   docs: { title: "文档站", subtitle: "团队产出物 · 预览与版本" },
   members: { title: "团队与成员", subtitle: "团队列表与平台成员库 · 一个入口" },
   issues: { title: "Issue 管理", subtitle: "任务内 issue 协作与状态流转" },
@@ -427,6 +431,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         <span className="navtopbar-mobile-hide" style={{ display: "inline-flex" }}>
           <ThemeToggle />
         </span>
+        {/* 全局通知铃铛（global-notify）：常驻（窄屏也保留——通知是移动端关键入口） */}
+        <NotificationBell />
         {/* 登出按钮（头像右侧插槽）：清空认证态并回到登录页 */}
         <button
           type="button"

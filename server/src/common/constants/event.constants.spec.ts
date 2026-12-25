@@ -35,7 +35,9 @@ describe('event.constants（Phase 2 事件与消息契约，09 篇 §4.2 / 10 �
     expect(EVENT_TYPES.TRIGGER_FIRED).toBe('trigger.fired');
     expect(EVENT_TYPES.TRIGGER_EXPIRED).toBe('trigger.expired');
     expect(EVENT_TYPES.TRIGGER_SKIPPED).toBe('trigger.skipped');
-    expect(Object.values(EVENT_TYPES)).toHaveLength(25);
+    // global-notify：notification.created（全局通知 SSE）
+    expect(EVENT_TYPES.NOTIFICATION_CREATED).toBe('notification.created');
+    expect(Object.values(EVENT_TYPES)).toHaveLength(26);
     for (const name of Object.values(EVENT_TYPES)) {
       expect(name.includes('_')).toBe(false);
       // 点号命名：除 global 外一律含点号分隔（无驼峰/下划线变体）
