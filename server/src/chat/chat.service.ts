@@ -43,6 +43,7 @@ import {
   isInjectedPromptPart,
   stripInjectedPromptParts,
 } from './message-parts';
+import { GlobalNotifyService } from '../global-notify/global-notify.service';
 
 /** 消息主键前缀（15 篇 §2.2：m_<零填充序号>，数值序 == 字典序，兼作历史游标）。 */
 const MESSAGE_ID_PREFIX = 'm';
@@ -188,6 +189,9 @@ export class ChatService {
     /** P3：SESSION_SCOPE=member 时触发解析走成员全局会话；缺省（旧/单测）走席位会话。 */
     @Optional()
     private readonly sessionLifecycle?: SessionLifecycleService,
+    /** global-notify 触发器 1：@提及站内通知（fire-and-forget；单测未接线时跳过）。 */
+    @Optional()
+    private readonly globalNotify?: GlobalNotifyService,
   ) {
     // 接通分派回调（计划 §5.1：onLoading/onFinal/onError）——仅日志，行为不变：
     // loading 广播 / 回复落库 + 广播均由分派器内部完成，此处不重复广播（否则改变
@@ -1735,6 +1739,21 @@ export class ChatService {
         { message: this.toMessageDto(message as any) },
         { type: 'team', id: channel.teamId } as any,
       );
+    }
+
+    // global-notify 触发器 1：@提及 → 站内通知（fire-and-forget，失败只记日志，
+    // 绝不阻断消息主链路；服务内按接收人设置过滤 + dedupKey 幂等）。
+    if (mentionsStored.length > 0 && this.globalNotify) {
+      void this.globalNotify.onMessageCreated({
+        messageId: message.id as string,
+        channelId,
+        teamId: channel.teamId ?? null,
+        senderType,
+        senderId,
+        senderUserId: senderType === SENDER_TYPE.user ? senderId : null,
+        mentions: mentionsStored,
+        bodyText: typeof dto.text === 'string' ? dto.text : '',
+      });
     }
 
     // 群触发 DM 镜像（dm-mirror）：team_group（同一 createMessage 主路径）

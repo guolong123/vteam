@@ -7,6 +7,8 @@
 
 export const EVENT_TYPES = {
   CHAT_MESSAGE_NEW: 'chat.message.new',
+  /** 全局通知创建（global-notify；payload.notification 含 recipientUserId 供前端过滤） */
+  NOTIFICATION_CREATED: 'notification.created',
   AGENT_LOADING: 'agent.loading',
   AGENT_ERROR: 'agent.error',
   TASK_STATUS_CHANGED: 'task.status.changed',

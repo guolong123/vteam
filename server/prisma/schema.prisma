@@ -210,6 +210,13 @@ model Team {
   /// 软引用 users.id：不建 FK，用户删除后解析侧按“不存在”跳过。
   mcpIdentityUserId  String?   @map("mcp_identity_user_id")
   version            Int       @default(0) @map("version")
+  /// 全局通知 · 团队空闲 episode 状态机（唯一写者 = GlobalNotifySchedulerService 周期扫描）：
+  /// runningSince = 当前「有运行中会话」episode 的开始时刻（running 期间每轮扫描刷新；全停置 null）；
+  /// idleSince = 当前「全部停止」episode 的开始时刻（running→全停 跃迁时置位；恢复 running 置 null）；
+  /// idleNotifiedSince = 本 idle episode 已发「群内 Agent 全部停止」通知的时刻（null = 未发；恢复 running 清空）。
+  runningSince       DateTime? @map("running_since")
+  idleSince          DateTime? @map("idle_since")
+  idleNotifiedSince  DateTime? @map("idle_notified_since")
   createdBy          String    @map("created_by")
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
@@ -2102,4 +2109,82 @@ model AuditLog {
   @@index([actorType, actorId, createdAt], map: "idx_audit_logs_actor_time")
   @@index([target], map: "idx_audit_logs_target")
   @@map("audit_logs")
+}
+
+// ==================================================================
+// 全局通知域（global-notify）：站内通知行 + 用户级渠道绑定 + 用户级设置。
+// 触发器：① 群消息 mentions 命中 type='user'（@我）或 type='all'（@所有人）；
+//        ② 团队群内全部 agent 会话停止（GlobalNotifySchedulerService episode 扫描）。
+// 每接收人一行；readAt 行上；dedupKey 幂等（同事件同用户只一行）。
+// 外部渠道推送复用 notifications 域（notification_channels / adapters / delivery log）。
+// ==================================================================
+
+model Notification {
+  workspaceId String    @default("ws_default") @map("workspace_id")
+  id          String    @id // ntf_ 前缀，IdGeneratorService 生成
+  /// 接收人（软引用 users.id；用户删除后通知行随之不可见，查询按 userId 过滤）
+  userId      String    @map("user_id")
+  /// mention | group_all_stopped（字符串枚举 + 应用层常量，双库兼容）
+  type        String    @db.VarChar(32)
+  /// 列表主文案（如「李四 提到了你」「群内 Agent 已全部停止」）
+  title       String    @db.VarChar(191)
+  /// 摘要（消息正文节选 / 停止详情）
+  body        String?   @db.Text
+  /// 来源团队（跳转群聊 / SSE 团队域路由依据；DM 等无团队场景为 null）
+  teamId      String?   @map("team_id")
+  /// 来源频道（跳转定位）
+  channelId   String?   @map("channel_id")
+  /// 来源消息（mention 触发时跳消息锚点）
+  messageId   String?   @map("message_id")
+  /// 幂等键（全局唯一，每接收人一行）：mention = `<messageId>::<userId>`；
+  /// group_all_stopped = `group_all_stopped::<teamId>::<episode>::<userId>`
+  dedupKey    String    @unique @map("dedup_key") @db.VarChar(191)
+  /// 已读时刻（null = 未读）
+  readAt      DateTime? @map("read_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([userId, readAt, createdAt], map: "idx_notifications_user_unread")
+  @@index([workspaceId], map: "idx_notifications_workspace")
+  @@map("notifications")
+}
+
+/// 用户 ↔ 通知渠道绑定（设置页「通知渠道」）：该用户的全局通知额外推送到哪些外部渠道、
+/// 按事件类型独立订阅。渠道实体由「集成」页统一管理（notification_channels，独占资源），
+/// 本表只建关系；推送失败只记 delivery log，不影响站内通知。
+model UserNotificationChannel {
+  workspaceId           String   @default("ws_default") @map("workspace_id")
+  userId                String   @map("user_id")
+  notificationChannelId String   @map("notification_channel_id")
+  /// 订阅 @提及 类通知
+  mentionEnabled        Boolean  @default(true) @map("mention_enabled")
+  /// 订阅「群内 Agent 全部停止」类通知
+  groupStoppedEnabled   Boolean  @default(true) @map("group_stopped_enabled")
+  createdAt             DateTime @default(now()) @map("created_at")
+
+  @@unique([userId, notificationChannelId], map: "uk_user_notification_channel")
+  @@index([workspaceId], map: "idx_user_notification_channels_workspace")
+  @@map("user_notification_channels")
+}
+
+/// 用户全局通知设置（一人一行，首次读写时 upsert 默认值）。
+model UserNotificationSetting {
+  workspaceId  String  @default("ws_default") @map("workspace_id")
+  userId       String  @unique @map("user_id")
+  /// 有人 @我 时生成通知
+  mentionMe    Boolean @default(true) @map("mention_me")
+  /// @所有人 广播也通知我（团队内全部人类成员）
+  mentionAll   Boolean @default(true) @map("mention_all")
+  /// 群内 Agent 全部停止时生成通知
+  groupStopped Boolean @default(true) @map("group_stopped")
+  /// 免打扰时段开关
+  quietEnabled Boolean @default(false) @map("quiet_enabled")
+  /// 免打扰起（HH:mm，本地语义仅展示用）
+  quietFrom    String  @default("22:00") @map("quiet_from") @db.VarChar(8)
+  /// 免打扰止（HH:mm）
+  quietTo      String  @default("08:00") @map("quiet_to") @db.VarChar(8)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@index([workspaceId], map: "idx_user_notification_settings_workspace")
+  @@map("user_notification_settings")
 }

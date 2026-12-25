@@ -55,6 +55,7 @@ import {
 } from '../common/constants/task.constants';
 import { TasksService } from '../tasks/tasks.service';
 import { TeamsService } from '../teams/teams.service';
+import { GlobalNotifyService } from '../global-notify/global-notify.service';
 import { FeedbackService } from '../feedback/feedback.service';
 import { QuestionsService } from '../questions/questions.service';
 import {
@@ -795,6 +796,10 @@ export class PlatformMcpService implements OnModuleInit {
     @Optional()
     @Inject(TeamsService)
     private readonly teamsService?: TeamsService,
+    // global-notify 触发器 1：@提及站内通知（fire-and-forget）；缺省可空——
+    // 生产装配经 ChatModule（已 import 且 re-export GlobalNotifyModule）提供。
+    // ⚠️ 位置参数：本参数保持在构造函数**末尾**——单测按位置传参，插在中间会
+    // 把后续 feedbackService 等实参整体错位。
     // 平台反馈（feedback_report/feedback_list 平台自助工具）：缺省可空——单测/旧装配
     // 未提供时调用抛 503 而非启动期崩溃；生产装配经 FeedbackModule（已 import，
     // 导出 FeedbackService）提供，无新增模块环。
@@ -821,6 +826,12 @@ export class PlatformMcpService implements OnModuleInit {
     @Optional()
     @Inject(SearchService)
     private readonly searchService?: SearchService,
+    // global-notify 触发器 1：@提及站内通知（fire-and-forget）；缺省可空——
+    // 生产装配经 ChatModule（已 import 且 re-export GlobalNotifyModule）提供。
+    // ⚠️ 保持在构造函数末尾（位置参数，单测按位传参）。
+    @Optional()
+    @Inject(GlobalNotifyService)
+    private readonly globalNotify?: GlobalNotifyService,
   ) {}
 
   /**
@@ -1816,6 +1827,21 @@ export class PlatformMcpService implements OnModuleInit {
       { message: this.toMessageDto(message) },
       { type: 'channel', id: channel.id },
     );
+
+    // global-notify 触发器 1：群消息 mentions 命中 user/all → 站内通知
+    // （fire-and-forget，失败只记日志；@all 由服务展开为团队全部人类成员）。
+    if (Array.isArray(mentions) && mentions.length > 0 && this.globalNotify) {
+      void this.globalNotify.onMessageCreated({
+        messageId: message.id as string,
+        channelId: channel.id,
+        teamId: (isTeam ? exec.teamId : teamId) ?? null,
+        senderType: SENDER_TYPE.agent,
+        senderId: (message as any).senderId ?? null,
+        senderUserId: null,
+        mentions,
+        bodyText: typeof args.content === 'string' ? args.content : '',
+      });
+    }
 
     // 批次 A4：群帖是两条销账路径的触发面（**只减不增**，me_0000000030）：
     //   ① 正文精确引用了派发 messageId ⇒ 该派发的 pending 回执行结账

@@ -33,6 +33,7 @@ import { AuditLogsModule } from './audit-logs/audit-logs.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { MessageChannelsModule } from './message-channels/message-channels.module';
 import { NotificationChannelsModule } from './notifications/notification-channels.module';
+import { GlobalNotifyModule } from './global-notify/global-notify.module';
 import { ConversationsModule } from './conversations/conversations.module';
 import { MembersModule } from './members/members.module';
 import { ExternalUsersModule } from './external-users/external-users.module';
@@ -94,6 +95,7 @@ import { SearchModule } from './search/search.module';
     AuditLogsModule,
     MessageChannelsModule,
     NotificationChannelsModule,
+    GlobalNotifyModule,
     TeamsModule,
     TimersModule,
     UsageModule,
