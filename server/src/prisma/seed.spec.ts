@@ -43,6 +43,8 @@ const mockPrisma = {
   providerTombstone: { findMany: jest.fn().mockResolvedValue([]) },
   tool: {
     upsert: jest.fn().mockResolvedValue({}),
+    findMany: jest.fn().mockResolvedValue([]),
+    deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
     updateMany: jest.fn().mockResolvedValue({ count: 0 }),
   },
   mcpServer: {

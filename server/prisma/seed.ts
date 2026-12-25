@@ -2282,6 +2282,37 @@ allowed-tools:
   const platformMcpRefs = [
     ...new Set(platformMcpRows.flatMap((s) => [s.id, s.name])),
   ];
+  // 撞键去重（seed 幂等修复）：同一平台 MCP 的工具若在其他空间已有同 (workspace_id,
+  // action) 的 ws_system 副本（旧版空间归属残留），先删陈旧副本，否则下面
+  // updateMany 搬运会撞 uk_tools_workspace_action 让 seed 整体失败。
+  const movingToolRows = await prisma.tool.findMany({
+    where: {
+      OR: [
+        { source: 'builtin' },
+        ...(platformMcpRefs.length > 0
+          ? [{ mcpServer: { in: platformMcpRefs } }]
+          : []),
+      ],
+      NOT: { workspaceId: SEED_WORKSPACE.SYSTEM },
+    },
+    select: { id: true, action: true },
+  });
+  if (movingToolRows.length > 0) {
+    const existingInSystem = await prisma.tool.findMany({
+      where: {
+        workspaceId: SEED_WORKSPACE.SYSTEM,
+        action: { in: [...new Set(movingToolRows.map((t) => t.action))] },
+      },
+      select: { action: true },
+    });
+    const systemActions = new Set(existingInSystem.map((t) => t.action));
+    const staleIds = movingToolRows
+      .filter((t) => systemActions.has(t.action))
+      .map((t) => t.id);
+    if (staleIds.length > 0) {
+      await prisma.tool.deleteMany({ where: { id: { in: staleIds } } });
+    }
+  }
   await prisma.tool.updateMany({
     where: {
       OR: [
