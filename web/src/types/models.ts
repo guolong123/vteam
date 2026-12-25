@@ -87,4 +87,10 @@ export interface ProviderSummary {
   revokedAt: string | null;
   providerType?: string | null;
   baseUrl?: string | null;
+  /** Provider 归属：platform=平台所有（所有人可见），user=成员个人所有（仅本人可见） */
+  ownerType?: "platform" | "user";
+  /** 个人 Provider 的所有者 user id */
+  ownerUserId?: string | null;
+  /** 创建者展示名：平台=「平台」，个人=创建者昵称 */
+  creatorName?: string;
 }

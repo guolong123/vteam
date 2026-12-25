@@ -6,6 +6,7 @@ import {
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   forwardRef,
   Inject,
   Injectable,
@@ -21,8 +22,11 @@ import { resyncIdPrefix } from '../common/id-resync';
 import {
   runWithTenant,
   systemTenantContext,
+  getTenantContext,
 } from '../common/tenant/tenant-context';
 import { TENANT_WORKSPACE_ID } from '../common/tenant/tenant.constants';
+import { hasAdminPermission } from '../users/admin-permission';
+import { WORKSPACE_ROLE } from '../workspaces/workspaces.constants';
 import { PrismaService } from '../prisma/prisma.service';
 import { WORKER_STATUS } from '../workers/workers.constants';
 import { WorkerClient } from '../workers/worker.client';
@@ -30,6 +34,7 @@ import { WorkersService } from '../workers/workers.service';
 import {
   MODEL_ERRORS,
   MODEL_MODALITIES,
+  PROVIDER_OWNER_TYPE,
   MODEL_PROVIDER_TYPES,
   ModelCapabilities,
   ModelModality,
@@ -78,6 +83,12 @@ export interface ProviderSummary {
   baseUrl?: string | null;
   /** 所属工作空间（平台共享=ws_system） */
   workspaceId?: string;
+  /** Provider 归属（provider-owner）：platform=平台所有，user=成员个人所有 */
+  ownerType: 'platform' | 'user';
+  /** 个人 Provider 的所有者 user id（ownerType=user 时有值） */
+  ownerUserId: string | null;
+  /** 创建者展示名：平台=「平台」，个人=所有者显示名 */
+  creatorName: string;
 }
 
 /**
@@ -155,6 +166,155 @@ export class ModelsService implements OnModuleInit {
    * modelID/name 保留 contains 搜索语义。返回 {items, total, page, pageSize}
    * （对齐 mcp-servers/tools findAll 模式）。
    */
+  /* ==================== 所有者可见性（model-owner-visibility） ==================== */
+
+  /** 当前 HTTP 调用者（租户上下文）；内部流程（无上下文/worker 通道）返回 null。 */
+  private currentCaller(): { userId: string; workspaceId: string } | null {
+    const ctx = getTenantContext();
+    if (!ctx?.userId) return null;
+    return { userId: ctx.userId, workspaceId: ctx.workspaceId };
+  }
+
+  /**
+   * 平台管理员 或 当前空间 owner/admin（与 WorkspaceAdminGuard 同口径）。
+   * 系统空间只认平台管理员。
+   */
+  private async isPrivilegedCaller(): Promise<boolean> {
+    const caller = this.currentCaller();
+    // 内部流程 / worker 通道（无调用者）与 providerVisibilityFilter 一致：保留既有完全权限
+    if (!caller) return true;
+    const user = await this.prisma.user.findUnique({
+      where: { id: caller.userId },
+      include: { role: true },
+    });
+    if (!user || !user.enabled) return false;
+    if (hasAdminPermission(user.role?.permissions)) return true;
+    const workspaceId = caller.workspaceId;
+    if (!workspaceId || workspaceId === TENANT_WORKSPACE_ID.SYSTEM) {
+      return false;
+    }
+    const member = await this.prisma.workspaceMember.findUnique({
+      where: {
+        workspaceId_userId: { workspaceId, userId: caller.userId },
+      },
+      select: { role: true },
+    });
+    return (
+      member?.role === WORKSPACE_ROLE.OWNER ||
+      member?.role === WORKSPACE_ROLE.ADMIN
+    );
+  }
+
+  /**
+   * Provider 可见性过滤（provider-owner：归属只在 Provider 层）：
+   * - 管理员 / 无调用者（内部流程、worker 通道）→ undefined（不过滤）；
+   * - 普通成员 → ownerType=platform + ownerType=user & ownerUserId=本人；
+   * - 无 model_providers 行的 provider（worker/caps 上报的幽灵行）缺省视为平台所有。
+   */
+  private async providerVisibilityFilter(): Promise<
+    Prisma.ModelProviderWhereInput | undefined
+  > {
+    const caller = this.currentCaller();
+    if (!caller || (await this.isPrivilegedCaller())) return undefined;
+    return {
+      OR: [
+        { ownerType: PROVIDER_OWNER_TYPE.PLATFORM },
+        {
+          ownerType: PROVIDER_OWNER_TYPE.USER,
+          ownerUserId: caller.userId,
+        },
+      ],
+    };
+  }
+
+  /**
+   * 模型目录可见性：模型绑定到 Provider，继承 Provider 归属。
+   * 返回 `providerID: { in: [...] }` 片段（undefined = 不过滤）。
+   */
+  private async modelVisibilityFilter(): Promise<
+    Prisma.ModelWhereInput | undefined
+  > {
+    const vis = await this.providerVisibilityFilter();
+    if (!vis) return undefined;
+    const rows = await this.prisma.modelProvider.findMany({
+      where: vis,
+      select: { providerID: true },
+    });
+    // 只有「确实没有归属行」的 provider 才缺省视为平台所有；
+    // 被可见性过滤掉的他人个人 provider 绝不能因这条兜底被放行。
+    const [allOwnerRows, allProviders] = await Promise.all([
+      this.prisma.modelProvider.findMany({ select: { providerID: true } }),
+      this.prisma.model.findMany({
+        select: { providerID: true },
+        distinct: ['providerID'],
+      }),
+    ]);
+    const existingOwnerIds = new Set(allOwnerRows.map((r) => r.providerID));
+    const visibleIds = [
+      ...rows.map((r) => r.providerID),
+      ...allProviders
+        .map((r) => r.providerID)
+        .filter((pid) => !existingOwnerIds.has(pid)),
+    ];
+    return { providerID: { in: visibleIds } };
+  }
+
+  private throwOwnerForbidden(): never {
+    throw new ForbiddenException({
+      code: MODEL_ERRORS.MODEL_OWNER_FORBIDDEN,
+      message:
+        '无权操作该 Provider（平台 Provider 由管理员管理，个人 Provider 仅所有者可操作）',
+    });
+  }
+
+  /** 读取 Provider 归属行（不存在返回 null = 缺省平台所有）。 */
+  private async providerOwner(providerID: string) {
+    return this.prisma.modelProvider.findFirst({
+      where: { providerID },
+      select: { providerID: true, ownerType: true, ownerUserId: true },
+    });
+  }
+
+  /**
+   * 创建模型 / 新建 Provider 的授权（POST /models）：
+   * - 管理员：全部放行；
+   * - 普通成员：平台 Provider 下可添加模型（继承平台可见性）；
+   *   无归属行的新 Provider 自动归本人；他人个人 Provider → 403。
+   */
+  private async assertCanAddModel(providerID: string): Promise<void> {
+    if (await this.isPrivilegedCaller()) return;
+    const owner = await this.providerOwner(providerID);
+    if (!owner) return; // 新 Provider → 归属创建者
+    if (owner.ownerType === PROVIDER_OWNER_TYPE.PLATFORM) return;
+    const caller = this.currentCaller();
+    if (caller && owner.ownerUserId === caller.userId) return;
+    this.throwOwnerForbidden();
+  }
+
+  /**
+   * 修改/删除单模型的授权（PATCH/DELETE /models/:id）：
+   * 模型无独立归属，写权限继承 Provider：
+   * - 管理员：全部；
+   * - 个人 Provider 的所有者：可改删其下模型；
+   * - 平台 Provider / 他人 Provider → 403。
+   */
+  private async assertCanWriteModel(id: string): Promise<void> {
+    const row = await this.prisma.model.findFirst({
+      where: { id },
+      select: { providerID: true },
+    });
+    if (!row) this.throwNotFound(id);
+    if (await this.isPrivilegedCaller()) return;
+    const owner = await this.providerOwner(row.providerID);
+    if (!owner || owner.ownerType === PROVIDER_OWNER_TYPE.PLATFORM) {
+      this.throwOwnerForbidden();
+    }
+    const caller = this.currentCaller();
+    if (!caller || owner.ownerUserId !== caller.userId) {
+      this.throwOwnerForbidden();
+    }
+  }
+
   async findAll(query: QueryModelsDto = {}) {
     const page = normalizePage(query.page);
     const pageSize = normalizePageSize(query.pageSize);
@@ -199,7 +359,26 @@ export class ModelsService implements OnModuleInit {
           'opencode',
         ]),
       ];
-      where.AND = [{ providerID: { in: allowed } }];
+      where.AND = [
+        ...(Array.isArray(where.AND)
+          ? where.AND
+          : where.AND
+            ? [where.AND]
+            : []),
+        { providerID: { in: allowed } },
+      ];
+    }
+    // 所有者可见性：普通成员仅见平台 + 自己所有；管理员/内部流程不过滤
+    const visibility = await this.modelVisibilityFilter();
+    if (visibility) {
+      where.AND = [
+        ...(Array.isArray(where.AND)
+          ? where.AND
+          : where.AND
+            ? [where.AND]
+            : []),
+        visibility,
+      ];
     }
 
     const [total, rows] = await this.prisma.$transaction([
@@ -241,11 +420,20 @@ export class ModelsService implements OnModuleInit {
     };
   }
 
-  /** GET /models/:id：详情；不存在 → 404 MODEL_NOT_FOUND。 */
+  /** GET /models/:id：详情；不存在或不可见（他人个人模型）→ 404 MODEL_NOT_FOUND。 */
   async findOne(id: string) {
     const row = await this.prisma.model.findUnique({ where: { id } });
     if (!row) {
       this.throwNotFound(id);
+    }
+    // 所有者可见性：他人个人模型按「不存在」处理（不泄露存在性）
+    const vis = await this.modelVisibilityFilter();
+    if (vis) {
+      const visible = await this.prisma.model.findFirst({
+        where: { id, AND: [vis] },
+        select: { id: true },
+      });
+      if (!visible) this.throwNotFound(id);
     }
     return row;
   }
@@ -264,18 +452,51 @@ export class ModelsService implements OnModuleInit {
    * - 排序：providerID 字典序（简单稳定）。
    */
   async listProviders(): Promise<ProviderSummary[]> {
-    const groups = await this.prisma.model.groupBy({
-      by: ['providerID'],
-      where: { enabled: true },
-      _count: { _all: true },
-    });
+    // Provider 归属可见性：普通成员只见平台 Provider + 自己创建的 Provider
+    const providerVis = await this.providerVisibilityFilter();
+    const modelVis = await this.modelVisibilityFilter();
+    const [groups, ownerRows, allOwnerRows] = await Promise.all([
+      this.prisma.model.groupBy({
+        by: ['providerID'],
+        where: modelVis
+          ? { enabled: true, AND: [modelVis] }
+          : { enabled: true },
+        _count: { _all: true },
+      }),
+      this.prisma.modelProvider.findMany({
+        where: providerVis ?? undefined,
+        select: {
+          providerID: true,
+          ownerType: true,
+          ownerUserId: true,
+        },
+      }),
+      this.prisma.modelProvider.findMany({ select: { providerID: true } }),
+    ]);
+    const ownerByProvider = new Map(ownerRows.map((r) => [r.providerID, r]));
+    const existingOwnerIds = new Set(allOwnerRows.map((r) => r.providerID));
+    // 归属行缺失的 provider 缺省视为平台所有（worker/caps 上报的幽灵行）
+    const personalOwnerIds = [
+      ...new Set(
+        ownerRows
+          .filter((r) => r.ownerUserId)
+          .map((r) => r.ownerUserId as string),
+      ),
+    ];
+    const ownerNames = new Map<string, string>();
+    if (personalOwnerIds.length > 0) {
+      const users = await this.prisma.user.findMany({
+        where: { id: { in: personalOwnerIds } },
+        select: { id: true, displayName: true, username: true },
+      });
+      for (const u of users) {
+        ownerNames.set(u.id, u.displayName || u.username || u.id);
+      }
+    }
     const credentials = await this.prisma.modelCredential.findMany();
     const credByProvider = new Map(credentials.map((c) => [c.providerID, c]));
 
-    // D5 数据源 2：在线 worker（status != offline）capabilities.models 拆 providerID。
-    // modelCount 语义：目录 count 为主，worker 上报的该 provider 模型数累加（重复 id 不去重——
-    // 与「可用模型数」展示一致，worker 侧就是各自可用模型集合）。仅当目录无该 provider 时
-    // worker 计数也能让 provider 出现在结果中。
+    // D5 数据源 2：在线 worker 的 capabilities.models 拆 providerID。
     const onlineWorkers = await this.prisma.worker.findMany({
       where: { status: { not: WORKER_STATUS.OFFLINE } },
       select: { capabilities: true },
@@ -283,13 +504,9 @@ export class ModelsService implements OnModuleInit {
     const workerCountByProvider = new Map<string, number>();
     for (const w of onlineWorkers) {
       const models = (w.capabilities as { models?: string[] } | null)?.models;
-      if (!Array.isArray(models)) {
-        continue;
-      }
+      if (!Array.isArray(models)) continue;
       for (const raw of models) {
-        if (!raw || typeof raw !== 'string') {
-          continue;
-        }
+        if (!raw || typeof raw !== 'string') continue;
         const { providerID } = this.splitModelId(raw);
         workerCountByProvider.set(
           providerID,
@@ -299,8 +516,7 @@ export class ModelsService implements OnModuleInit {
     }
 
     // 元数据查询刻意不过滤 enabled：即使该 provider 全部目录行被停用，Provider 页仍需
-    // 回显 providerType/baseUrl（Edit 弹窗不能空 URL）——modelCount 的 enabled 语义只由
-    // 上面的 groupBy 承担，两者互不影响。
+    // 回显 providerType/baseUrl；modelCount 的 enabled 语义只由上面的 groupBy 承担。
     const providerMetaRowsRaw = (await this.prisma.model.findMany({
       select: {
         providerID: true,
@@ -331,39 +547,67 @@ export class ModelsService implements OnModuleInit {
       }
     }
     const tombstoned = await this.deletedProviderSet();
+    // 仅「确实无归属行」的 provider 补进默认平台集合；被可见性过滤掉的
+    // 他人个人 Provider 不在此列，杜绝越权泄露。
+    const catalogProviderIds = new Set(
+      providerMetaRows.map((r) => r.providerID),
+    );
+    const visibleProviderIds = providerVis
+      ? new Set([
+          ...ownerByProvider.keys(),
+          ...[...catalogProviderIds].filter(
+            (pid) => !existingOwnerIds.has(pid),
+          ),
+        ])
+      : null;
     const providerIds = new Set<string>([
       ...groups.map((g) => g.providerID),
       ...workerCountByProvider.keys(),
-      // 仅保存了凭据、尚未建目录模型的 provider（如新增 Provider 时只走了
-      // 「远端选择/凭据」路径）也必须出现在列表里，否则用户无法继续为其添加模型。
       ...credentials.map((c) => c.providerID),
     ]);
-    return (
-      [...providerIds]
-        // 删除意图过滤：tombstoned provider 不出现在列表——caps 并集是幽灵复活的
-        // 另一条路（目录行已物理删除，groups 不会再含，双保险走同一次过滤）。
-        .filter((providerID) => !tombstoned.has(providerID))
-        .map((providerID) => {
-          const cred = credByProvider.get(providerID);
-          const configured = !!cred && cred.revokedAt === null;
-          const catalogCount =
-            groups.find((g) => g.providerID === providerID)?._count._all ?? 0;
-          const workerCount = workerCountByProvider.get(providerID) ?? 0;
-          const meta = metaByProvider.get(providerID);
-          return {
-            providerID,
-            modelCount: Math.max(catalogCount, workerCount),
-            configured,
-            fingerprint: configured ? (cred?.fingerprint ?? null) : null,
-            revokedAt: cred?.revokedAt ?? null,
-            providerType: meta?.providerType ?? 'cloud',
-            baseUrl: meta?.baseUrl ?? null,
-            workspaceId:
-              meta?.workspaceId ?? (cred as any)?.workspaceId ?? undefined,
-          };
-        })
-        .sort((a, b) => a.providerID.localeCompare(b.providerID))
-    );
+    return [...providerIds]
+      .filter((providerID) => !tombstoned.has(providerID))
+      .filter(
+        (providerID) =>
+          !visibleProviderIds || visibleProviderIds.has(providerID),
+      )
+      .map((providerID) => {
+        const cred = credByProvider.get(providerID);
+        const configured = !!cred && cred.revokedAt === null;
+        const catalogCount =
+          groups.find((g) => g.providerID === providerID)?._count._all ?? 0;
+        const workerCount = workerCountByProvider.get(providerID) ?? 0;
+        const meta = metaByProvider.get(providerID);
+        const owner = ownerByProvider.get(providerID);
+        const ownerType =
+          owner?.ownerType === PROVIDER_OWNER_TYPE.USER
+            ? PROVIDER_OWNER_TYPE.USER
+            : PROVIDER_OWNER_TYPE.PLATFORM;
+        const ownerUserId =
+          ownerType === PROVIDER_OWNER_TYPE.USER
+            ? (owner?.ownerUserId ?? null)
+            : null;
+        return {
+          providerID,
+          modelCount: Math.max(catalogCount, workerCount),
+          configured,
+          fingerprint: configured ? (cred?.fingerprint ?? null) : null,
+          revokedAt: cred?.revokedAt ?? null,
+          providerType: meta?.providerType ?? 'cloud',
+          baseUrl: meta?.baseUrl ?? null,
+          workspaceId:
+            meta?.workspaceId ?? (cred as any)?.workspaceId ?? undefined,
+          // Provider 归属 + 创建者展示名（平台=「平台」，个人=创建者显示名）
+          ownerType,
+          ownerUserId,
+          creatorName:
+            ownerType === PROVIDER_OWNER_TYPE.PLATFORM
+              ? '平台'
+              : ((ownerUserId ? ownerNames.get(ownerUserId) : undefined) ??
+                '成员所有'),
+        };
+      })
+      .sort((a, b) => a.providerID.localeCompare(b.providerID));
   }
 
   /**
@@ -375,6 +619,24 @@ export class ModelsService implements OnModuleInit {
       dto.providerID.trim(),
       dto.modelID.trim(),
     );
+    // Provider 归属（provider-owner）：模型绑定 Provider，归属在 Provider 层
+    // - 管理员：新 Provider 归平台（所有人可见）；
+    // - 普通成员：在平台 Provider 下可加模型；新建 Provider 归本人（仅自己可见/可选）。
+    const providerID = dto.providerID.trim();
+    await this.assertCanAddModel(providerID);
+    const privileged = await this.isPrivilegedCaller();
+    const caller = this.currentCaller();
+    await this.prisma.modelProvider.upsert({
+      where: tenantUniqueWhere('ModelProvider', { providerID }),
+      create: {
+        providerID,
+        ownerType: privileged
+          ? PROVIDER_OWNER_TYPE.PLATFORM
+          : PROVIDER_OWNER_TYPE.USER,
+        ownerUserId: privileged ? null : (caller?.userId ?? null),
+      },
+      update: {}, // 已有归属不覆盖
+    });
     const providerType = dto.providerType
       ? this.normalizeProviderType(dto.providerType)
       : undefined;
@@ -511,6 +773,8 @@ export class ModelsService implements OnModuleInit {
    * 不存在 → 404；改 providerID/modelID 撞唯一 → 409（排除自身）。
    */
   async update(id: string, dto: UpdateModelDto) {
+    // 写授权：平台模型仅管理员；个人模型仅所有者本人或管理员
+    await this.assertCanWriteModel(id);
     const existing = await this.prisma.model.findUnique({ where: { id } });
     if (!existing) {
       this.throwNotFound(id);
@@ -663,6 +927,88 @@ export class ModelsService implements OnModuleInit {
    * C6：该 provider 有活跃（未吊销）凭据才全量下发——worker 据此重写 opencode.json
    * provider 段（baseUrl 配错在此收敛）；内容不变时 worker 侧幂等跳过（不重启）。
    */
+  /**
+   * PATCH /models/providers/:providerID/owner：修改 Provider 所有者（管理员）。
+   * - platform：所有人可见；
+   * - user：仅指定用户可见/可选（ownerUserId 必填且用户存在）。
+   */
+  async updateProviderOwner(
+    providerID: string,
+    dto: { ownerType: 'platform' | 'user'; ownerUserId?: string | null },
+  ): Promise<ProviderSummary> {
+    const ownerType = dto.ownerType;
+    if (
+      ownerType !== PROVIDER_OWNER_TYPE.PLATFORM &&
+      ownerType !== PROVIDER_OWNER_TYPE.USER
+    ) {
+      throw new BadRequestException({
+        code: 'MODEL_PROVIDER_OWNER_INVALID',
+        message: 'ownerType 仅支持 platform 或 user',
+      });
+    }
+    let ownerUserId: string | null = null;
+    if (ownerType === PROVIDER_OWNER_TYPE.USER) {
+      ownerUserId = (dto.ownerUserId ?? '').trim() || null;
+      if (!ownerUserId) {
+        throw new BadRequestException({
+          code: 'MODEL_PROVIDER_OWNER_USER_REQUIRED',
+          message: 'ownerType=user 时 ownerUserId 必填',
+        });
+      }
+      const user = await this.prisma.user.findUnique({
+        where: { id: ownerUserId },
+        select: { id: true },
+      });
+      if (!user) {
+        throw new NotFoundException({
+          code: 'USER_NOT_FOUND',
+          message: `用户 ${ownerUserId} 不存在`,
+        });
+      }
+    }
+
+    // Provider 必须已存在于目录（有模型行）或已有归属行；避免凭空创建幽灵归属
+    const [modelRow, ownerRow] = await Promise.all([
+      this.prisma.model.findFirst({
+        where: { providerID },
+        select: { id: true },
+      }),
+      this.prisma.modelProvider.findFirst({
+        where: { providerID },
+        select: { providerID: true },
+      }),
+    ]);
+    if (!modelRow && !ownerRow) {
+      throw new NotFoundException({
+        code: MODEL_ERRORS.MODEL_NOT_FOUND,
+        message: `provider ${providerID} 不存在`,
+      });
+    }
+
+    await this.prisma.modelProvider.upsert({
+      where: tenantUniqueWhere('ModelProvider', { providerID }),
+      create: { providerID, ownerType, ownerUserId },
+      update: { ownerType, ownerUserId },
+    });
+
+    const summary = await this.listProviders();
+    return (
+      summary.find((p) => p.providerID === providerID) ?? {
+        providerID,
+        modelCount: 0,
+        configured: false,
+        fingerprint: null,
+        revokedAt: null,
+        providerType: 'cloud',
+        baseUrl: null,
+        ownerType,
+        ownerUserId,
+        creatorName:
+          ownerType === PROVIDER_OWNER_TYPE.PLATFORM ? '平台' : '成员所有',
+      }
+    );
+  }
+
   async updateProvider(
     providerID: string,
     dto: UpdateProviderDto,
@@ -704,6 +1050,7 @@ export class ModelsService implements OnModuleInit {
         : dto.headers === null || Object.keys(dto.headers).length === 0
           ? null
           : (dto.headers as Prisma.InputJsonValue);
+    // provider 级配置重写该 Provider 下全部模型行（归属在 Provider 层，无行级归属）
     await this.prisma.model.updateMany({
       where: { providerID },
       data: {
@@ -723,6 +1070,9 @@ export class ModelsService implements OnModuleInit {
         revokedAt: null,
         providerType: effectiveType,
         baseUrl: effectiveBaseUrl,
+        ownerType: PROVIDER_OWNER_TYPE.PLATFORM,
+        ownerUserId: null,
+        creatorName: '平台',
       }
     );
   }
@@ -733,6 +1083,8 @@ export class ModelsService implements OnModuleInit {
    * 先清理该模型的 availability 行，再物理删 model。
    */
   async remove(id: string) {
+    // 写授权：平台模型仅管理员；个人模型仅所有者本人或管理员
+    await this.assertCanWriteModel(id);
     const existing = await this.prisma.model.findUnique({ where: { id } });
     if (!existing) {
       this.throwNotFound(id);
@@ -980,9 +1332,14 @@ export class ModelsService implements OnModuleInit {
    * 未配置密钥的付费模型不返回，前端 agent 配置下拉仅展示可用模型。
    */
   async listCatalogModels(): Promise<{ id: string; name: string }[]> {
+    // 所有者可见性：下拉（群聊/成员配置/agent 配置）只列平台 + 调用者自己的模型；
+    // 管理员全部可见；无调用者（内部流程）不过滤。
+    const vis = await this.modelVisibilityFilter();
     const rowsRaw = (await this.prisma.model.findMany({
       // 人工选中才进下拉（与系统维护的 enabled 可用性解耦）
-      where: { enabled: true, selected: true },
+      where: vis
+        ? { enabled: true, selected: true, AND: [vis] }
+        : { enabled: true, selected: true },
       orderBy: { createdAt: 'asc' },
       select: {
         id: true,

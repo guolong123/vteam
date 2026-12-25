@@ -68,7 +68,10 @@
  *   GET /models?providerID=xxx 取该 provider 首个模型 id（凭据按 provider 粒度，
  *   C4：同 provider 下任一模型 id 均可操作）；删除凭据改按 provider 直删
  *   （不再解析模型 id——修复每次删除取到不同模型 id 的 bug）。
- * - 权限：isAdmin（roleName==='admin'）控制配置/删除，成员只读（后端 AdminGuard 403 兜底）。
+ * - 权限（model-owner-visibility）：管理员可新增/配置/删除平台模型及全量选中；
+ *   普通成员也可「添加模型」，创建后归本人所有（仅自己可见/可选，后端强制
+ *   ownerType=user）；成员本人可编辑/删除自己的私有模型（后端校验所有者）。
+ *   新增 Provider 与 Provider 级凭据仍为管理员专属。
  * - 铁律（T15）：无 fixed / 100vh / 100vw；root flex:1 铺满（AppShell 提供导航）。
  */
 import { CreateSpaceHint, SpaceBadge } from "@/src/components/ui/space-badge";
@@ -174,6 +177,11 @@ interface ProviderRow {
   status: CredentialStatus;
   /** 已脱敏指纹（集成行无 fingerprint 接口 → 恒 null，列显示 —） */
   fingerprint: string | null;
+  /** Provider 归属：platform=平台所有；user=成员个人所有 */
+  ownerType?: "platform" | "user";
+  ownerUserId?: string | null;
+  /** 创建者展示名（平台=「平台」，个人=创建者昵称） */
+  creatorName?: string;
 }
 
 /** 集成 credential 三态 → 页面内徽章三态（configured/revoked/none → configured/revoked/missing）。 */
@@ -201,6 +209,9 @@ function mergeProviderRows(
     modelCount: p.modelCount,
     status: toStatus(p),
     fingerprint: p.fingerprint,
+    ownerType: p.ownerType,
+    ownerUserId: p.ownerUserId ?? null,
+    creatorName: p.creatorName,
   }));
   const seen = new Set(rows.map((r) => r.providerID));
   for (const it of items) {
@@ -217,6 +228,9 @@ function mergeProviderRows(
       modelCount: null,
       status: integrationStatus(it.credential),
       fingerprint: null,
+      ownerType: "platform",
+      ownerUserId: null,
+      creatorName: "平台",
     });
   }
   return rows;
@@ -293,10 +307,11 @@ export function ActionButton({
   );
 }
 
-/* ================================ 为已有 Provider 添加模型弹窗（admin 专属） ================================
+/* ================================ 为已有 Provider 添加模型弹窗（全体成员） ================================
  * 解决「一个 Provider 只能有一个模型、换模型必须新建 Provider」的交互问题：
  * 从展开的 Provider 模型面板直接进入，providerID / providerType / baseUrl 固定沿用该 Provider，
  * 仅填模型 ID / 名称 → POST /models；凭据继续复用 Provider 级配置，不要求重复填 key。
+ * 后端按调用者身份决定所有者：管理员 → 平台所有（所有人可见）；普通成员 → 个人所有（仅自己可见/可选）。
  * 后端仍按 providerID+modelID 唯一键校验，冲突时回显 409 错误。 */
 
 export interface AddModelPayload {
@@ -625,6 +640,8 @@ function ProviderModels({
   providerID,
   providerType,
   baseUrl,
+  ownerType,
+  ownerUserId,
   onEditModel,
 }: {
   providerID: string;
@@ -632,7 +649,10 @@ function ProviderModels({
   providerType?: string | null;
   /** Provider 的 Base URL（探测 {baseUrl}/models 预填 context；null=无探测能力） */
   baseUrl?: string | null;
-  /** admin 专属：打开模型能力配置弹窗（baseUrl 经本回调回传给弹窗探测用） */
+  /** Provider 归属（归属在 Provider 层，模型继承） */
+  ownerType?: "platform" | "user";
+  ownerUserId?: string | null;
+  /** 打开模型能力配置弹窗（baseUrl 经本回调回传给弹窗探测用） */
   onEditModel?: (model: ApiModel, baseUrl?: string | null) => void;
 }) {
   const user = useAuthStore((s) => s.user);
@@ -745,31 +765,45 @@ function ProviderModels({
               该 Provider 下暂无模型，可直接添加模型（凭据沿用 Provider 级配置）
             </span>
           )}
-          <button
-            type="button"
-            data-testid="provider-model-add-button"
-            onClick={() => {
-              setAddError(null);
-              setAddOpen(true);
-            }}
-            style={{
-              marginLeft: "auto",
-              padding: `${space.xs + 1}px ${space.md}px`,
-              borderRadius: radius.md,
-              border: `1px solid color-mix(in srgb, var(--color-primary) 28%, transparent)`,
-              backgroundColor: "var(--color-accent-soft)",
-              color: activeBlue,
-              fontSize: fontSize.xs,
-              fontWeight: 600,
-              cursor: "pointer",
-              fontFamily: fontFamily.body,
-              whiteSpace: "nowrap",
-            }}
-          >
-            ＋ 添加模型
-          </button>
         </div>
       )}
+      {/* 添加模型：全体成员可用；管理员创建的归平台（所有人可见），
+          普通成员创建的归本人（仅自己可见/可选，后端强制 ownerType=user） */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "flex-end",
+          gap: space.sm,
+          padding: `${space.xs}px 0`,
+        }}
+      >
+        <span style={{ fontSize: fontSize.xs, color: neutral[400] }}>
+          {isAdmin ? "管理员添加 → 平台所有，所有人可见" : "你添加的模型仅自己可见"}
+        </span>
+        <button
+          type="button"
+          data-testid="provider-model-add-button"
+          onClick={() => {
+            setAddError(null);
+            setAddOpen(true);
+          }}
+          style={{
+            padding: `${space.xs + 1}px ${space.md}px`,
+            borderRadius: radius.md,
+            border: `1px solid color-mix(in srgb, var(--color-primary) 28%, transparent)`,
+            backgroundColor: "var(--color-accent-soft)",
+            color: activeBlue,
+            fontSize: fontSize.xs,
+            fontWeight: 600,
+            cursor: "pointer",
+            fontFamily: fontFamily.body,
+            whiteSpace: "nowrap",
+          }}
+        >
+          ＋ 添加模型
+        </button>
+      </div>
 
       {deleteError && (
         <div
@@ -856,6 +890,12 @@ function ProviderModels({
         <>
           {models.map((m) => {
         const modelRef = `${m.providerID}/${m.modelID}`;
+        // 模型无独立归属，写权限继承 Provider：个人 Provider 所有者或管理员可改删
+        const providerPersonal = ownerType === "user";
+        const canWriteModel =
+          isAdmin ||
+          (providerPersonal && !!user?.id && ownerUserId === user.id);
+        const canDeleteThisModel = canDeleteModels || providerPersonal;
         return (
           <div
             key={m.id}
@@ -949,25 +989,25 @@ function ProviderModels({
             >
               {m.enabled ? "已启用" : "已停用"}
             </span>
-            {isAdmin && onEditModel && (
+            {canWriteModel && onEditModel && (
               <ActionButton
                 testid="provider-model-edit-button"
                 label="配置"
                 onClick={() => onEditModel(m, baseUrl)}
               />
             )}
-            {isAdmin && (
+            {canWriteModel && (
               <ActionButton
                 testid="provider-model-delete-button"
                 label="删除"
-                disabled={!canDeleteModels || deleteModelMutation.isPending}
+                disabled={!canDeleteThisModel || deleteModelMutation.isPending}
                 title={
-                  !canDeleteModels
+                  !canDeleteThisModel
                     ? "云端 / 在线 Provider 的模型由上游同步，删除后会被重新同步回来；可改用取消选中或停用"
                     : undefined
                 }
                 onClick={() => {
-                  if (!canDeleteModels) return;
+                  if (!canDeleteThisModel) return;
                   setDeleteError(null);
                   setDeleteTarget(m);
                 }}
@@ -1541,6 +1581,8 @@ interface AddProviderModalProps {
   onSubmit: (payload: AddProviderPayload) => void;
   /** 远端 provider 保存：POST /models/providers/:providerID/credentials {token}（不建目录模型行） */
   onSubmitRemote: (payload: { providerID: string; token: string }) => void;
+  /** false = 成员个人 Provider：隐藏凭据/节点同步，仅建锚点模型行（归属本人） */
+  allowCredentials?: boolean;
 }
 
 /** 新增弹窗下拉「自定义 Provider」的值（= 现有手填表单，也是默认选中项） */
@@ -1559,6 +1601,82 @@ const PROVIDER_TYPE_OPTIONS = [
   { value: "custom", label: "自定义" },
 ] as const;
 
+
+function OwnerEditModal({
+  open,
+  providerID,
+  current,
+  users,
+  submitting,
+  error,
+  onClose,
+  onSubmit,
+}: {
+  open: boolean;
+  providerID: string;
+  current: ProviderSummary | null;
+  users: Array<{ id: string; username: string; displayName?: string | null }>;
+  submitting: boolean;
+  error: string | null;
+  onClose: () => void;
+  onSubmit: (payload: { ownerType: 'platform' | 'user'; ownerUserId?: string | null }) => void;
+}) {
+  const [ownerType, setOwnerType] = useState<'platform' | 'user'>(current?.ownerType === 'user' ? 'user' : 'platform');
+  const [ownerUserId, setOwnerUserId] = useState<string>(current?.ownerUserId ?? '');
+  useEffect(() => {
+    if (!open) return;
+    setOwnerType(current?.ownerType === 'user' ? 'user' : 'platform');
+    setOwnerUserId(current?.ownerUserId ?? '');
+  }, [open, current?.ownerType, current?.ownerUserId]);
+
+  if (!open) return null;
+  const canSave = ownerType === 'platform' || !!ownerUserId;
+  return (
+    <div data-testid="provider-owner-modal" style={{ position: "absolute", inset: 0, zIndex: 40, display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <div aria-hidden onClick={onClose} style={{ position: "absolute", inset: 0, backgroundColor: "rgba(15,23,42,.32)" }} />
+      <div style={{ position: "relative", width: 420, maxWidth: "calc(100% - 48px)", display: "flex", flexDirection: "column", gap: space.md, padding: space.xl, borderRadius: radius.lg, backgroundColor: "var(--color-surface)", border: `1px solid ${neutral[200]}`, boxShadow: shadow.lg, fontFamily: fontFamily.body }}>
+        <div style={{ fontSize: fontSize.lg, fontWeight: 600, color: neutral[900] }}>修改 Provider 所有者</div>
+        <div style={{ fontSize: fontSize.sm, color: neutral[500] }}>Provider：<span style={{ fontFamily: fontFamily.mono }}>{providerID}</span></div>
+        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: fontSize.sm, color: neutral[800] }}>
+          <input type="radio" name="ownerType" checked={ownerType === 'platform'} onChange={() => setOwnerType('platform')} />
+          平台（所有人可见）
+        </label>
+        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: fontSize.sm, color: neutral[800] }}>
+          <input type="radio" name="ownerType" checked={ownerType === 'user'} onChange={() => setOwnerType('user')} />
+          指定成员（仅该成员可见）
+        </label>
+        {ownerType === 'user' && (
+          <select
+            data-testid="provider-owner-user-select"
+            value={ownerUserId}
+            onChange={(e) => setOwnerUserId(e.target.value)}
+            style={{ padding: "8px 10px", borderRadius: radius.md, border: `1px solid ${neutral[300]}`, fontSize: fontSize.sm, fontFamily: fontFamily.body }}
+          >
+            <option value="">选择成员…</option>
+            {users.map((u) => (
+              <option key={u.id} value={u.id}>
+                {(u.displayName || u.username)}（{u.username}）
+              </option>
+            ))}
+          </select>
+        )}
+        {error && <div style={{ fontSize: fontSize.sm, color: "var(--color-danger-text)" }}>{error}</div>}
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: space.sm }}>
+          <button type="button" onClick={onClose} disabled={submitting} style={{ padding: "8px 14px", borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", color: neutral[700], cursor: "pointer" }}>取消</button>
+          <button
+            type="button"
+            data-testid="provider-owner-save"
+            disabled={!canSave || submitting}
+            onClick={() => onSubmit({ ownerType, ownerUserId: ownerType === 'user' ? ownerUserId : null })}
+            style={{ padding: "8px 14px", borderRadius: radius.md, border: "none", backgroundColor: activeBlue, color: "#fff", cursor: !canSave || submitting ? "default" : "pointer", opacity: !canSave || submitting ? 0.6 : 1 }}
+          >
+            {submitting ? "保存中…" : "保存"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 export function AddProviderModal({
   open,
   submitting,
@@ -1569,7 +1687,9 @@ export function AddProviderModal({
   onClose,
   onSubmit,
   onSubmitRemote,
+  allowCredentials = true,
 }: AddProviderModalProps) {
+  const allowCreds = allowCredentials !== false;
   const [providerID, setProviderID] = useState("");
   const [providerType, setProviderType] = useState("cloud");
   const [baseUrl, setBaseUrl] = useState("");
@@ -1677,7 +1797,7 @@ export function AddProviderModal({
       BASE_URL_PATTERN.test(trimmedUrl)
     : trimmedUrl.length === 0 ||
       (trimmedUrl.length <= 512 && BASE_URL_PATTERN.test(trimmedUrl));
-  const keyValid = isLocal || token.trim().length > 0;
+  const keyValid = !allowCreds || isLocal || token.trim().length > 0;
 
   /* ---------------- 远端 provider 模式（下拉选注册表项，「选择 + API Key」） ---------------- */
   const isRemote = selectedProvider !== CUSTOM_PROVIDER_VALUE;
@@ -1844,6 +1964,12 @@ export function AddProviderModal({
         {/* 以下表单区仅「自定义 Provider」模式可见；远端模式收起，只留 下拉 + API Key */}
         {!isRemote && (
           <>
+        {!allowCreds && (
+          <div data-testid="provider-add-owner-hint" style={{ ...hintStyle, color: activeBlue }}>
+            你新增的 Provider 归本人所有（仅自己可见/可选）；API Key 与节点同步由管理员后续配置。
+          </div>
+        )}
+
         {/* Provider ID */}
         <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
           <span style={labelStyle}>
@@ -1973,6 +2099,8 @@ export function AddProviderModal({
           </>
         )}
 
+        {allowCreds && (
+          <>
         {/* API Key（远端/cloud 必填；local/custom 可空=占位 key） */}
         <div style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
           <span style={labelStyle}>
@@ -2092,6 +2220,8 @@ export function AddProviderModal({
             </span>
           </div>
         </div>
+          </>
+        )}
           </>
         )}
 
@@ -3338,6 +3468,47 @@ export default function ProvidersTab() {
 
   /* 配置弹窗（open=providerID，false=关闭） */
   const [configureOpen, setConfigureOpen] = useState<string | false>(false);
+  /* 操作列「⋯」下拉菜单（收纳次要操作，避免行内按钮过多） */
+  const [actionMenuOpen, setActionMenuOpen] = useState<string | null>(null);
+  useEffect(() => {
+    if (!actionMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      const el = document.querySelector(`[data-action-menu-for="${actionMenuOpen}"]`);
+      if (el && !el.contains(e.target as Node)) setActionMenuOpen(null);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [actionMenuOpen]);
+
+  /* 修改 Provider 所有者（admin 专属） */
+  const [ownerEditError, setOwnerEditError] = useState<string | null>(null);
+  const [ownerEditOpen, setOwnerEditOpen] = useState<string | null>(null);
+  const ownerEditMutation = useMutation({
+    mutationFn: (payload: { providerID: string; ownerType: 'platform' | 'user'; ownerUserId?: string | null }) =>
+      api.patch<ProviderSummary>(`/models/providers/${encodeURIComponent(payload.providerID)}/owner`, {
+        ownerType: payload.ownerType,
+        ...(payload.ownerType === 'user' ? { ownerUserId: payload.ownerUserId ?? null } : {}),
+      }),
+    onSuccess: () => {
+      setOwnerEditOpen(null);
+      setOwnerEditError(null);
+      queryClient.invalidateQueries({ queryKey: ["model-providers"] });
+      queryClient.invalidateQueries({ queryKey: ["models"] });
+    },
+    onError: (err) => {
+      setOwnerEditError(isApiError(err) ? err.message : "修改所有者失败，请稍后重试");
+    },
+  });
+
+  const ownerEditUsersQuery = useQuery({
+    queryKey: ["users", "provider-owner-edit"],
+    queryFn: () =>
+      api.get<{ items: Array<{ id: string; username: string; displayName?: string | null }> }>(
+        "/users",
+        { query: { page: 1, pageSize: 100 } }
+      ),
+    enabled: !!ownerEditOpen && isAdmin,
+  });
   const [configureError, setConfigureError] = useState<string | null>(null);
   /* 新增 Provider 弹窗（admin 专属；true=打开）与弹窗内错误回显 */
   const [addOpen, setAddOpen] = useState(false);
@@ -3605,6 +3776,7 @@ export default function ProvidersTab() {
         providerType: p.providerType,
         ...(p.baseUrl ? { baseUrl: p.baseUrl } : {}),
       });
+      if (!isAdmin) return null; // 成员个人 Provider 仅建模型行，凭据管理仍限管理员
       return api.post<CredentialView>(`/models/${model.id}/credentials`, {
         token: p.token,
         ...(p.targetWorkerIds && p.targetWorkerIds.length > 0
@@ -3746,7 +3918,7 @@ export default function ProvidersTab() {
       <style>{rowCss + `
 @media (max-width: 767px) {
   .pv-provider-list { overflow-x: auto !important; -webkit-overflow-scrolling: touch; }
-  .pv-provider-header, .pv-provider-row { min-width: 760px; }
+  .pv-provider-header, .pv-provider-row { min-width: 920px; }
 }
 `}</style>
 
@@ -3815,30 +3987,30 @@ export default function ProvidersTab() {
                   {syncMutation.isPending ? "同步中…" : "↻ 同步"}
                 </button>
                 <CreateSpaceHint style={{ alignSelf: "center" }} />
-                <button
-                  type="button"
-                  data-testid="provider-add-button"
-                  onClick={() => {
-                    setAddError(null);
-                    setAddOpen(true);
-                  }}
-                  style={{
-                    padding: `${space.sm}px ${space.lg}px`,
-                    borderRadius: radius.md,
-                    border: "none",
-                    backgroundColor: activeBlue,
-                    color: "#FFFFFF",
-                    fontSize: fontSize.md,
-                    fontWeight: 500,
-                    cursor: "pointer",
-                    boxShadow: "0 4px 12px color-mix(in srgb, var(--color-primary) 25%, transparent)",
-                    fontFamily: fontFamily.body,
-                  }}
-                >
-                  ＋ 新增 Provider
-                </button>
               </>
             )}
+            <button
+              type="button"
+              data-testid="provider-add-button"
+              onClick={() => {
+                setAddError(null);
+                setAddOpen(true);
+              }}
+              style={{
+                padding: `${space.sm}px ${space.lg}px`,
+                borderRadius: radius.md,
+                border: "none",
+                backgroundColor: activeBlue,
+                color: "#FFFFFF",
+                fontSize: fontSize.md,
+                fontWeight: 500,
+                cursor: "pointer",
+                boxShadow: "0 4px 12px color-mix(in srgb, var(--color-primary) 25%, transparent)",
+                fontFamily: fontFamily.body,
+              }}
+            >
+              ＋ 新增 Provider
+            </button>
           </div>
           {syncHint && (
             <div
@@ -4048,22 +4220,25 @@ export default function ProvidersTab() {
                   alignItems: "center",
                   gap: space.lg,
                   padding: `${space.sm}px ${space.xl}px`,
-                  minWidth: 760,
+                  minWidth: 920,
                   fontSize: fontSize.xs,
                   fontWeight: 600,
                   color: neutral[500],
                   letterSpacing: "0.03em",
                 }}
               >
+                <span style={{ width: 22, flexShrink: 0 }} aria-hidden />
                 <span style={{ width: 220, flexShrink: 0 }}>PROVIDER</span>
+                <span style={{ width: 72, flexShrink: 0 }}>空间</span>
                 <span style={{ width: 100, flexShrink: 0 }}>模型数</span>
+                <span style={{ width: 110, flexShrink: 0 }}>所有者</span>
                 {/*
                   凭据态与指纹原本是两列：指纹独占 220px 却只有一个脱敏串（信息量极低），
                   而「已配置」药丸被挤成 flex 弹性列后紧贴指纹，观感糊在一起。
                   改为同列上下排布（药丸在上、指纹小字在下），把 220px 还给操作列。
                 */}
-                <span style={{ flex: 1, minWidth: 0 }}>凭据 / 指纹</span>
-                <span style={{ width: 320, flexShrink: 0, textAlign: "right" }}>操作</span>
+                <span style={{ flex: 1, minWidth: 110, whiteSpace: "nowrap" }}>凭据 / 指纹</span>
+                <span style={{ width: 160, flexShrink: 0, textAlign: "right" }}>操作</span>
               </div>
 
               {/* Provider 行（Level 1）+ 模型下钻面板（Level 2，行内展开） */}
@@ -4180,7 +4355,9 @@ export default function ProvidersTab() {
                         </span>
                       )}
                     </span>
-                    <SpaceBadge workspaceId={p.workspaceId} />
+                    <span style={{ width: 72, flexShrink: 0, display: "inline-flex" }}>
+                      <SpaceBadge workspaceId={p.workspaceId} />
+                    </span>
 
                     {/* 模型数（集成行未入目录 → 「未入目录」，不出数字） */}
                     <span
@@ -4212,8 +4389,32 @@ export default function ProvidersTab() {
                       )}
                     </span>
 
+                    {/* 创建者（Provider 归属：平台 / 成员昵称） */}
+                    <span
+                      data-testid="provider-creator"
+                      data-owner-type={p.ownerType ?? "platform"}
+                      title={
+                        p.ownerType === "user"
+                          ? `个人 Provider · 创建者 ${p.creatorName ?? "成员"}`
+                          : "平台所有 · 所有人可见"
+                      }
+                      style={{
+                        width: 110,
+                        flexShrink: 0,
+                        fontSize: fontSize.sm,
+                        color: p.ownerType === "user" ? neutral[800] : neutral[500],
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {p.ownerType === "user" && p.ownerUserId === user?.id
+                        ? `我（${p.creatorName ?? "成员"}）`
+                        : (p.creatorName ?? "平台")}
+                    </span>
+
                     {/* 凭据状态 + 脱敏指纹（同列上下排布：药丸在上、指纹小字在下） */}
-                    <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start" }}>
+                    <div style={{ flex: 1, minWidth: 110, display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start" }}>
                       <CredentialBadge status={status} />
                       <span
                         data-testid="provider-fingerprint"
@@ -4234,63 +4435,141 @@ export default function ProvidersTab() {
                       </span>
                     </div>
 
-                    {/* 操作：编辑配置 / 配置凭据 / 删除凭据 / 删除 Provider（admin 专属；成员只读无操作）
-                        集成行只放「配置/更新凭据」——无模型行可编辑/删除，凭据走 provider 粒度端点 */}
+                    {/* 操作列：主操作「配置/更新凭据」常驻 + 「⋯」收纳次要操作，避免行内拥挤 */}
                     <div
+                      data-action-menu-for={p.providerID}
                       style={{
-                        width: 320,
+                        width: 160,
                         flexShrink: 0,
+                        position: "relative",
                         display: "flex",
                         justifyContent: "flex-end",
+                        alignItems: "center",
                         gap: space.sm,
                       }}
                     >
-                      {isAdmin &&
-                        (isIntegration ? (
-                          <ActionButton
-                            testid="provider-configure-button"
-                            label={status === "configured" ? "更新凭据" : "配置"}
-                            primary
-                            onClick={() => setConfigureOpen(p.providerID)}
-                          />
-                        ) : (
+                      {isAdmin && (
                         <>
                           <ActionButton
-                            testid="provider-edit-button"
-                            label="编辑"
-                            onClick={() => {
-                              setEditError(null);
-                              setEditTarget(p.providerID);
-                            }}
-                          />
-                          <ActionButton
                             testid="provider-configure-button"
                             label={status === "configured" ? "更新凭据" : "配置"}
                             primary
                             onClick={() => setConfigureOpen(p.providerID)}
                           />
-                          {status === "configured" && (
-                            <ActionButton
-                              testid="provider-delete-button"
-                              label="删除"
-                              onClick={() => {
-                                setProviderError(null);
-                                setRevokeTarget(p.providerID);
-                              }}
-                              disabled={revokeMutation.isPending}
-                            />
+                          {!isIntegration && (
+                            <>
+                              <button
+                                type="button"
+                                data-testid="provider-more-button"
+                                data-provider={p.providerID}
+                                aria-label="更多操作"
+                                aria-expanded={actionMenuOpen === p.providerID}
+                                onClick={() =>
+                                  setActionMenuOpen((cur) =>
+                                    cur === p.providerID ? null : p.providerID
+                                  )
+                                }
+                                style={{
+                                  width: 30,
+                                  height: 30,
+                                  borderRadius: radius.md,
+                                  border: `1px solid ${neutral[200]}`,
+                                  backgroundColor: "var(--color-surface)",
+                                  color: neutral[600],
+                                  fontSize: fontSize.lg,
+                                  lineHeight: 1,
+                                  cursor: "pointer",
+                                  fontFamily: fontFamily.body,
+                                }}
+                              >
+                                ⋯
+                              </button>
+                              {actionMenuOpen === p.providerID && (
+                                <div
+                                  data-testid="provider-action-menu"
+                                  style={{
+                                    position: "absolute",
+                                    top: "calc(100% + 6px)",
+                                    right: 0,
+                                    zIndex: 50,
+                                    minWidth: 132,
+                                    display: "flex",
+                                    flexDirection: "column",
+                                    padding: space.xs,
+                                    backgroundColor: "var(--color-surface)",
+                                    border: `1px solid ${neutral[200]}`,
+                                    borderRadius: radius.md,
+                                    boxShadow: shadow.lg,
+                                  }}
+                                >
+                                  {[
+                                    {
+                                      testid: "provider-owner-button",
+                                      label: "所有者",
+                                      onClick: () => {
+                                        setOwnerEditError(null);
+                                        setOwnerEditOpen(p.providerID);
+                                      },
+                                    },
+                                    {
+                                      testid: "provider-edit-button",
+                                      label: "编辑",
+                                      onClick: () => {
+                                        setEditError(null);
+                                        setEditTarget(p.providerID);
+                                      },
+                                    },
+                                    ...(status === "configured"
+                                      ? [
+                                          {
+                                            testid: "provider-delete-button",
+                                            label: "删除凭据",
+                                            onClick: () => {
+                                              setProviderError(null);
+                                              setRevokeTarget(p.providerID);
+                                            },
+                                          },
+                                        ]
+                                      : []),
+                                    {
+                                      testid: "provider-delete-provider-button",
+                                      label: "删除 Provider",
+                                      onClick: () => {
+                                        setProviderError(null);
+                                        setDeleteProviderTarget(p.providerID);
+                                      },
+                                    },
+                                  ].map((item) => (
+                                    <button
+                                      key={item.testid}
+                                      type="button"
+                                      data-testid={item.testid}
+                                      onClick={() => {
+                                        setActionMenuOpen(null);
+                                        item.onClick();
+                                      }}
+                                      style={{
+                                        textAlign: "left",
+                                        border: "none",
+                                        backgroundColor: "transparent",
+                                        color: neutral[700],
+                                        fontSize: fontSize.sm,
+                                        fontFamily: fontFamily.body,
+                                        padding: `${space.sm}px ${space.md}px`,
+                                        borderRadius: radius.sm,
+                                        cursor: "pointer",
+                                        whiteSpace: "nowrap",
+                                      }}
+                                    >
+                                      {item.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </>
                           )}
-                          <ActionButton
-                            testid="provider-delete-provider-button"
-                            label="删除Provider"
-                            onClick={() => {
-                              setProviderError(null);
-                              setDeleteProviderTarget(p.providerID);
-                            }}
-                            disabled={deleteProviderMutation.isPending}
-                          />
                         </>
-                        ))}
+                      )}
                     </div>
                   </div>
                     {/* Level 2：该 Provider 下的模型（展开时懒加载 GET /models?providerID） */}
@@ -4337,6 +4616,8 @@ export default function ProvidersTab() {
                           providerID={p.providerID}
                           providerType={p.providerType ?? null}
                           baseUrl={p.baseUrl ?? null}
+                          ownerType={p.ownerType}
+                          ownerUserId={p.ownerUserId}
                           onEditModel={(m, b) => {
                             setModelEditError(null);
                             /* b 来自 Provider 行透传（经 ProviderModels prop 回传）；
@@ -4433,13 +4714,36 @@ export default function ProvidersTab() {
 
       {/* 新增 Provider 弹窗（admin 专属：默认「自定义」= 锚点模型行 + 凭据两步保存；
           选远端注册表 provider 时收起表单，只留 下拉 + API Key → provider 级凭据） */}
+      {ownerEditOpen && (
+        <OwnerEditModal
+          open={!!ownerEditOpen}
+          providerID={ownerEditOpen}
+          current={providers.find((p) => p.providerID === ownerEditOpen) ?? null}
+          users={ownerEditUsersQuery.data?.items ?? []}
+          submitting={ownerEditMutation.isPending}
+          error={ownerEditError}
+          onClose={() => {
+            setOwnerEditOpen(null);
+            setOwnerEditError(null);
+          }}
+          onSubmit={(payload) =>
+            ownerEditMutation.mutate({
+              providerID: ownerEditOpen,
+              ownerType: payload.ownerType,
+              ownerUserId: payload.ownerUserId,
+            })
+          }
+        />
+      )}
+
       <AddProviderModal
         open={addOpen}
         submitting={addProviderMutation.isPending || addRemoteCredentialMutation.isPending}
         error={addError}
         workers={workers}
         existing={providers}
-        remoteOptions={addRemoteOptions}
+        remoteOptions={isAdmin ? addRemoteOptions : []}
+        allowCredentials={isAdmin}
         onClose={() => {
           setAddOpen(false);
           setAddError(null);
