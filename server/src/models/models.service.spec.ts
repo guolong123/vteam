@@ -1,4 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { CredentialCryptoService } from '../common/credential-crypto.service';
 import { IdGeneratorService } from '../common/id-generator';
@@ -8,6 +12,7 @@ import { WorkersService } from '../workers/workers.service';
 import { MODEL_ERRORS } from './models.constants';
 import { ModelsService } from './models.service';
 import { tenantUniqueWhere } from '../common/tenant/tenant-unique';
+import { runWithTenant } from '../common/tenant/tenant-context';
 
 describe('ModelsService（模型凭据：加密存储/脱敏查询/软吊销）', () => {
   let service: ModelsService;
@@ -17,6 +22,7 @@ describe('ModelsService（模型凭据：加密存储/脱敏查询/软吊销）'
       count: jest.Mock;
       findMany: jest.Mock;
       findUnique: jest.Mock;
+      findFirst: jest.Mock;
       create: jest.Mock;
       update: jest.Mock;
       updateMany: jest.Mock;
@@ -58,6 +64,13 @@ describe('ModelsService（模型凭据：加密存储/脱敏查询/软吊销）'
       findMany: jest.Mock;
       upsert: jest.Mock;
       deleteMany: jest.Mock;
+    };
+    user: { findUnique: jest.Mock; findMany: jest.Mock };
+    workspaceMember: { findUnique: jest.Mock };
+    modelProvider: {
+      findMany: jest.Mock;
+      findFirst: jest.Mock;
+      upsert: jest.Mock;
     };
     $transaction: jest.Mock;
   };
@@ -113,6 +126,7 @@ describe('ModelsService（模型凭据：加密存储/脱敏查询/软吊销）'
         count: jest.fn(),
         findMany: jest.fn(),
         findUnique: jest.fn(),
+        findFirst: jest.fn().mockResolvedValue({ providerID: 'opencode-go' }),
         create: jest.fn(),
         update: jest.fn(),
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
@@ -150,6 +164,18 @@ describe('ModelsService（模型凭据：加密存储/脱敏查询/软吊销）'
         findMany: jest.fn().mockResolvedValue([]),
         upsert: jest.fn(),
         deleteMany: jest.fn(),
+      },
+      user: {
+        findUnique: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      workspaceMember: {
+        findUnique: jest.fn(),
+      },
+      modelProvider: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue(null),
+        upsert: jest.fn().mockResolvedValue({}),
       },
       $transaction: jest.fn(),
     };
@@ -374,6 +400,9 @@ describe('ModelsService（模型凭据：加密存储/脱敏查询/软吊销）'
           revokedAt: new Date('2026-08-01T00:00:00Z'),
           providerType: 'cloud',
           baseUrl: null,
+          ownerType: 'platform',
+          ownerUserId: null,
+          creatorName: '平台',
         },
         {
           providerID: 'opencode-go',
@@ -383,6 +412,9 @@ describe('ModelsService（模型凭据：加密存储/脱敏查询/软吊销）'
           revokedAt: null,
           providerType: 'cloud',
           baseUrl: null,
+          ownerType: 'platform',
+          ownerUserId: null,
+          creatorName: '平台',
         },
         {
           providerID: 'zhipu',
@@ -392,6 +424,9 @@ describe('ModelsService（模型凭据：加密存储/脱敏查询/软吊销）'
           revokedAt: null,
           providerType: 'cloud',
           baseUrl: null,
+          ownerType: 'platform',
+          ownerUserId: null,
+          creatorName: '平台',
         },
       ]);
     });
@@ -420,6 +455,9 @@ describe('ModelsService（模型凭据：加密存储/脱敏查询/软吊销）'
           revokedAt: new Date('2026-08-02T00:00:00Z'),
           providerType: 'cloud',
           baseUrl: null,
+          ownerType: 'platform',
+          ownerUserId: null,
+          creatorName: '平台',
         },
       ]);
     });
@@ -515,6 +553,9 @@ describe('ModelsService（模型凭据：加密存储/脱敏查询/软吊销）'
           revokedAt: null,
           providerType: 'local',
           baseUrl: 'http://vllm:8000/v1',
+          ownerType: 'platform',
+          ownerUserId: null,
+          creatorName: '平台',
         },
       ]);
     });
@@ -3017,6 +3058,238 @@ describe('ModelsService（模型凭据：加密存储/脱敏查询/软吊销）'
           where: expect.objectContaining({ selected: true }),
         }),
       );
+    });
+  });
+
+  /* ==================== Provider 归属与可见性（provider-owner） ==================== */
+  describe('Provider 归属与可见性', () => {
+    const memberDto = {
+      providerID: 'personal-provider',
+      modelID: 'member-model',
+      name: '个人 Provider 模型',
+    };
+
+    const runAs = (userId: string, fn: () => Promise<unknown>) =>
+      runWithTenant({ workspaceId: 'ws_default', userId, mode: 'request' }, fn);
+
+    const setupCaller = (role: 'member' | 'admin') => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'u_1',
+        enabled: true,
+        role:
+          role === 'admin'
+            ? { permissions: { all: true } }
+            : { permissions: {} },
+      });
+      prisma.workspaceMember.findUnique.mockResolvedValue(
+        role === 'admin' ? { role: 'admin' } : { role: 'member' },
+      );
+    };
+
+    it('成员新建 Provider → model_providers 落 ownerType=user + ownerUserId=本人', async () => {
+      setupCaller('member');
+      prisma.model.findUnique.mockResolvedValue(null);
+      prisma.modelProvider.findFirst.mockResolvedValue(null);
+      prisma.model.create.mockResolvedValue(modelRowFull);
+      await runAs('u_1', () => service.create(memberDto));
+      expect(prisma.modelProvider.upsert).toHaveBeenCalledWith({
+        where: tenantUniqueWhere('ModelProvider', {
+          providerID: 'personal-provider',
+        }),
+        create: {
+          providerID: 'personal-provider',
+          ownerType: 'user',
+          ownerUserId: 'u_1',
+        },
+        update: {},
+      });
+      // 模型本身不带归属字段
+      expect(
+        prisma.model.create.mock.calls[0][0].data.ownerType,
+      ).toBeUndefined();
+    });
+
+    it('管理员新建 Provider → model_providers 落 ownerType=platform', async () => {
+      setupCaller('admin');
+      prisma.model.findUnique.mockResolvedValue(null);
+      prisma.modelProvider.findFirst.mockResolvedValue(null);
+      prisma.model.create.mockResolvedValue(modelRowFull);
+      await runAs('u_admin', () => service.create(memberDto));
+      expect(prisma.modelProvider.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          create: expect.objectContaining({
+            ownerType: 'platform',
+            ownerUserId: null,
+          }),
+        }),
+      );
+    });
+
+    it('成员向平台 Provider 添加模型 → 允许（继承平台可见性），不覆盖归属', async () => {
+      setupCaller('member');
+      prisma.model.findUnique.mockResolvedValue(null);
+      prisma.modelProvider.findFirst.mockResolvedValue({
+        providerID: 'opencode',
+        ownerType: 'platform',
+        ownerUserId: null,
+      });
+      prisma.model.create.mockResolvedValue(modelRowFull);
+      await runAs('u_1', () =>
+        service.create({ ...memberDto, providerID: 'opencode' }),
+      );
+      expect(prisma.model.create).toHaveBeenCalled();
+      expect(prisma.modelProvider.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({ update: {} }),
+      );
+    });
+
+    it('成员向他人个人 Provider 添加模型 → 403 MODEL_OWNER_FORBIDDEN', async () => {
+      setupCaller('member');
+      prisma.model.findUnique.mockResolvedValue(null);
+      prisma.modelProvider.findFirst.mockResolvedValue({
+        providerID: 'personal-provider',
+        ownerType: 'user',
+        ownerUserId: 'u_other',
+      });
+      await expect(
+        runAs('u_1', () => service.create(memberDto)),
+      ).rejects.toMatchObject({
+        status: 403,
+        response: { code: MODEL_ERRORS.MODEL_OWNER_FORBIDDEN },
+      });
+      expect(prisma.model.create).not.toHaveBeenCalled();
+    });
+
+    it('普通成员 listCatalogModels 只列平台 Provider + 自己 Provider 的模型', async () => {
+      setupCaller('member');
+      prisma.modelProvider.findMany.mockResolvedValue([
+        { providerID: 'opencode' },
+        { providerID: 'personal-provider' },
+      ]);
+      prisma.model.findMany.mockResolvedValue([
+        { providerID: 'opencode' },
+        { providerID: 'personal-provider' },
+        { providerID: 'other-private' },
+      ]);
+      prisma.modelCredential.findMany.mockResolvedValue([]);
+      prisma.workerModelAvailability.findMany.mockResolvedValue([]);
+      await runAs('u_1', () => service.listCatalogModels());
+      expect(prisma.model.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            AND: [
+              {
+                providerID: {
+                  in: ['opencode', 'personal-provider', 'other-private'],
+                },
+              },
+            ],
+          }),
+        }),
+      );
+    });
+
+    it('listProviders 对成员只返回可见 Provider，并带 creatorName', async () => {
+      setupCaller('member');
+      const allOwners = [
+        {
+          providerID: 'personal-provider',
+          ownerType: 'user',
+          ownerUserId: 'u_1',
+        },
+        { providerID: 'opencode', ownerType: 'platform', ownerUserId: null },
+        {
+          providerID: 'other-private',
+          ownerType: 'user',
+          ownerUserId: 'u_other',
+        },
+      ];
+      prisma.modelProvider.findMany.mockImplementation(
+        (args: { where?: unknown }) =>
+          Promise.resolve(args?.where ? allOwners.slice(0, 2) : allOwners),
+      );
+      prisma.user.findMany.mockResolvedValue([
+        { id: 'u_1', displayName: 'Seed 成员', username: 'seed-member' },
+      ]);
+      prisma.model.groupBy.mockResolvedValue([
+        { providerID: 'opencode', _count: { _all: 18 } },
+        { providerID: 'personal-provider', _count: { _all: 1 } },
+        { providerID: 'other-private', _count: { _all: 1 } },
+      ]);
+      prisma.modelCredential.findMany.mockResolvedValue([]);
+      prisma.model.findMany.mockResolvedValue([
+        { providerID: 'personal-provider' },
+        { providerID: 'opencode' },
+        { providerID: 'other-private' },
+      ]);
+      const result = await runAs('u_1', () => service.listProviders());
+      const rows = result as Array<{
+        providerID: string;
+        ownerType: string;
+        creatorName: string;
+      }>;
+      expect(rows.map((r) => r.providerID)).toEqual([
+        'opencode',
+        'personal-provider',
+      ]);
+      expect(
+        rows.find((r) => r.providerID === 'personal-provider')?.creatorName,
+      ).toBe('Seed 成员');
+      expect(rows.find((r) => r.providerID === 'opencode')?.creatorName).toBe(
+        '平台',
+      );
+    });
+
+    it('成员可改删自己 Provider 下的模型，但不能改删平台/他人 Provider 下的模型', async () => {
+      setupCaller('member');
+      prisma.model.findFirst.mockResolvedValue({
+        providerID: 'personal-provider',
+      });
+      prisma.modelProvider.findFirst.mockResolvedValue({
+        providerID: 'personal-provider',
+        ownerType: 'user',
+        ownerUserId: 'u_1',
+      });
+      prisma.model.findUnique.mockResolvedValue(modelRowFull);
+      prisma.model.update.mockResolvedValue(modelRowFull);
+      prisma.model.delete.mockResolvedValue(modelRowFull);
+      await expect(
+        runAs('u_1', () => service.update('md_0000000001', { name: '新名' })),
+      ).resolves.toEqual(modelRowFull);
+      await expect(
+        runAs('u_1', () => service.remove('md_0000000001')),
+      ).resolves.not.toThrow();
+
+      prisma.modelProvider.findFirst.mockResolvedValue({
+        providerID: 'opencode',
+        ownerType: 'platform',
+        ownerUserId: null,
+      });
+      await expect(
+        runAs('u_1', () => service.remove('md_0000000001')),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+
+      prisma.modelProvider.findFirst.mockResolvedValue({
+        providerID: 'other-private',
+        ownerType: 'user',
+        ownerUserId: 'u_other',
+      });
+      await expect(
+        runAs('u_1', () => service.update('md_0000000001', { name: 'X' })),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('成员 findOne 读他人个人 Provider 下的模型 → 404', async () => {
+      setupCaller('member');
+      prisma.model.findUnique.mockResolvedValue(modelRowFull);
+      prisma.modelProvider.findMany.mockResolvedValue([
+        { providerID: 'opencode' },
+      ]);
+      prisma.model.findMany.mockResolvedValue([]);
+      prisma.model.findFirst.mockResolvedValue(null);
+      await expect(
+        runAs('u_1', () => service.findOne('md_0000000001')),
+      ).rejects.toMatchObject({ status: 404 });
     });
   });
 });

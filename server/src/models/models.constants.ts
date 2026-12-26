@@ -17,7 +17,21 @@ export const MODEL_ERRORS = {
   MODEL_BASEURL_CONFLICT: 'MODEL_BASEURL_CONFLICT',
   MODEL_BASEURL_REQUIRED: 'MODEL_BASEURL_REQUIRED',
   PROVIDER_NOT_FOUND: 'PROVIDER_NOT_FOUND',
+  /** 越权操作他人个人 Provider / 平台 Provider 的模型 */
+  MODEL_OWNER_FORBIDDEN: 'MODEL_OWNER_FORBIDDEN',
 } as const;
+
+/**
+ * Provider 所有者类型（provider-owner）：
+ * - platform：平台所有，所有人可见/可选（默认；仅平台/空间管理员可管理归属）；
+ * - user：成员个人所有，仅所有者本人可见/可选（其下全部模型继承该可见性）。
+ */
+export const PROVIDER_OWNER_TYPE = {
+  PLATFORM: 'platform',
+  USER: 'user',
+} as const;
+export type ProviderOwnerType =
+  (typeof PROVIDER_OWNER_TYPE)[keyof typeof PROVIDER_OWNER_TYPE];
 
 export const MODEL_PROVIDER_TYPES = ['cloud', 'local', 'custom'] as const;
 export type ModelProviderType = (typeof MODEL_PROVIDER_TYPES)[number];

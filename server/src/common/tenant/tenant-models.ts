@@ -24,6 +24,7 @@ export const TENANT_PLATFORM_MODELS = [
   'Tool',
   'ExecutionPolicy',
   'Model',
+  'ModelProvider',
   'McpServer',
   'McpCredentialDefinition',
   'McpCredentialValue',

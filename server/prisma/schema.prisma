@@ -124,6 +124,7 @@ model Workspace {
   plugins                    Plugin[]
   executionPolicies          ExecutionPolicy[]
   models                     Model[]
+  modelProviders             ModelProvider[]
   modelCredentials           ModelCredential[]
   providerTombstones         ProviderTombstone[]
   gitCredentials             GitCredential[]
@@ -1318,6 +1319,29 @@ model Model {
   @@unique([workspaceId, providerID, modelID], map: "uk_models_workspace_provider_model")
   @@index([workspaceId], map: "idx_models_workspace")
   @@map("models")
+}
+
+// ==================================================================
+// Provider 归属（provider-owner）：模型绑定到 Provider，归属只在 Provider 层表达。
+// - 默认 platform（平台所有，所有人可见/可选）；存量 Provider 迁移时全部回填为 platform；
+// - 成员新建 Provider → ownerType=user + ownerUserId=本人，仅本人可列出/选择；
+// - Provider 可见性继承到其下全部模型（目录/下拉/Provider 聚合统一按此过滤）。
+// ==================================================================
+model ModelProvider {
+  workspaceId  String    @default("ws_default") @map("workspace_id")
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  providerID   String    @map("provider_id")
+  /// platform | user（字符串枚举 + 应用层常量，双库兼容）
+  ownerType    String    @default("platform") @map("owner_type") @db.VarChar(16)
+  /// 所有者 user id（ownerType='user' 时有值；软引用 users.id，无 FK）
+  ownerUserId  String?   @map("owner_user_id")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  @@unique([workspaceId, providerID], map: "uk_model_providers_workspace_provider")
+  @@index([ownerType, ownerUserId], map: "idx_model_providers_owner")
+  @@index([workspaceId], map: "idx_model_providers_workspace")
+  @@map("model_providers")
 }
 
 model WorkerModelAvailability {

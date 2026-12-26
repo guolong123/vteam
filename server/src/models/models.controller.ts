@@ -21,6 +21,7 @@ import { ProbeEndpointDto } from './dto/probe-endpoint.dto';
 import { UpdateModelDto } from './dto/update-model.dto';
 import { SetModelSelectedDto } from './dto/set-model-selected.dto';
 import { UpdateProviderDto } from './dto/update-provider.dto';
+import { UpdateProviderOwnerDto } from './dto/update-provider-owner.dto';
 import { SetModelCredentialDto } from './dto/set-model-credential.dto';
 import { ModelsService } from './models.service';
 
@@ -197,6 +198,18 @@ export class ModelsController {
    *   有活跃凭据时触发 C6 全量下发（worker 重写 opencode.json）。
    *   静态段 providers 声明在 :id 之前（Nest 路由按声明顺序匹配）。
    */
+  @Patch('providers/:providerID/owner')
+  @UseGuards(WorkspaceAdminGuard)
+  @ApiOperation({
+    summary: '修改 Provider 所有者（platform=全员可见；user=仅指定成员可见）',
+  })
+  updateProviderOwner(
+    @Param('providerID') providerID: string,
+    @Body() dto: UpdateProviderOwnerDto,
+  ) {
+    return this.modelsService.updateProviderOwner(providerID, dto);
+  }
+
   @Patch('providers/:providerID')
   @UseGuards(WorkspaceAdminGuard)
   @ApiOperation({
@@ -250,13 +263,18 @@ export class ModelsController {
   }
 
   /**
-   * 创建目录条目（AdminGuard）。
+   * 创建目录条目（**全体登录成员可创建**，provider-owner）：
+   * 归属在 Provider 层（model_providers）：管理员新建 Provider → platform（全员可见）；
+   * 普通成员在平台 Provider 下可添加模型，新建 Provider → user（仅本人可见/可选）；
+   * 向他人个人 Provider 添加模型 → 403 MODEL_OWNER_FORBIDDEN。
    * POST /api/v1/models {providerID, modelID, name, capabilities?, enabled?} → 201 + Model
    *   providerID+modelID 撞唯一 → 409 MODEL_EXISTS
    */
   @Post()
-  @UseGuards(WorkspaceAdminGuard)
-  @ApiOperation({ summary: '创建模型目录条目（AdminGuard）' })
+  @ApiOperation({
+    summary:
+      '创建模型目录条目（成员可建个人 Provider / 向平台 Provider 加模型）',
+  })
   create(@Body() dto: CreateModelDto) {
     return this.modelsService.create(dto);
   }
@@ -274,14 +292,15 @@ export class ModelsController {
   }
 
   /**
-   * 编辑/启停目录条目（部分更新，AdminGuard）。
+   * 编辑/启停目录条目（部分更新；写授权在 service：平台模型仅管理员，
+   * 个人模型仅所有者本人或管理员）。
    * PATCH /api/v1/models/:id {enabled: false, name?, ...} → 200 + Model
-   *   不存在 → 404；改 providerID/modelID 撞唯一 → 409
+   *   不存在 → 404；越权 → 403 MODEL_OWNER_FORBIDDEN；改 providerID/modelID 撞唯一 → 409
    */
   @Patch(':id')
-  @UseGuards(WorkspaceAdminGuard)
   @ApiOperation({
-    summary: '更新模型目录条目（编辑/启停，部分更新，AdminGuard）',
+    summary:
+      '更新模型目录条目（编辑/启停；平台模型限管理员，个人模型限所有者）',
   })
   update(@Param('id') id: string, @Body() dto: UpdateModelDto) {
     return this.modelsService.update(id, dto);
@@ -293,9 +312,8 @@ export class ModelsController {
    *   先清理该模型的 WorkerModelAvailability（FK onDelete Restrict）再删 model。
    */
   @Delete(':id')
-  @UseGuards(WorkspaceAdminGuard)
   @ApiOperation({
-    summary: '删除模型目录条目（物理删除，清理 availability，AdminGuard）',
+    summary: '删除模型目录条目（平台模型限管理员，个人模型限所有者）',
   })
   remove(@Param('id') id: string) {
     return this.modelsService.remove(id);
