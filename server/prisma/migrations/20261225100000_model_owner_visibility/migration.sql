@@ -1,0 +1,28 @@
+-- DropIndex
+DROP INDEX `idx_models_owner` ON `models`;
+
+-- AlterTable
+ALTER TABLE `models` DROP COLUMN `owner_type`,
+    DROP COLUMN `owner_user_id`;
+
+-- CreateTable
+CREATE TABLE `model_providers` (
+    `workspace_id` VARCHAR(191) NOT NULL DEFAULT 'ws_default',
+    `provider_id` VARCHAR(191) NOT NULL,
+    `owner_type` VARCHAR(16) NOT NULL DEFAULT 'platform',
+    `owner_user_id` VARCHAR(191) NULL,
+    `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `updated_at` DATETIME(3) NOT NULL,
+
+    INDEX `idx_model_providers_owner`(`owner_type`, `owner_user_id`),
+    INDEX `idx_model_providers_workspace`(`workspace_id`),
+    UNIQUE INDEX `uk_model_providers_workspace_provider`(`workspace_id`, `provider_id`)
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+-- AddForeignKey
+ALTER TABLE `model_providers` ADD CONSTRAINT `model_providers_workspace_id_fkey` FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON DELETE RESTRICT ON UPDATE RESTRICT;
+
+
+-- 存量 Provider 回填为平台所有（按 workspace_id + provider_id 去重）
+INSERT INTO `model_providers` (`workspace_id`, `provider_id`, `owner_type`, `created_at`, `updated_at`)
+SELECT DISTINCT `workspace_id`, `provider_id`, 'platform', NOW(3), NOW(3) FROM `models`;

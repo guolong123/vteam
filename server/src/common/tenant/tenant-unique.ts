@@ -23,7 +23,11 @@ import { getTenantContext } from './tenant-context';
 import { tenantScopeOf } from './tenant-models';
 
 /** 这些平台模型的写入默认落默认空间（worker 上报 / 用户自建场景），其余平台模型落系统空间。 */
-const PLATFORM_DEFAULT_WRITE_FALLBACK = new Set(['Model', 'McpServer']);
+const PLATFORM_DEFAULT_WRITE_FALLBACK = new Set([
+  'Model',
+  'ModelProvider',
+  'McpServer',
+]);
 
 /**
  * 构造带 workspaceId 的复合唯一键 where。

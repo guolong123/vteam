@@ -44,7 +44,9 @@ export class PrismaService
               {
                 model,
                 operation,
-                args: (args ?? {}) as Record<string, unknown>,
+                // Prisma 模型增多后 $allOperations 的 args 联合类型可能超 TS 复杂度上限：
+                // 先收窄为 unknown 再转 Record，避免 TS2590（不改变运行时行为）。
+                args: ((args as unknown) ?? {}) as Record<string, unknown>,
               },
               getTenantContext(),
             ).args;
