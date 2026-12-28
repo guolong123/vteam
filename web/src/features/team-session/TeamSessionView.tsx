@@ -301,6 +301,9 @@ interface TeamTaskListResponse {
   pageSize: number;
 }
 
+/** sessionId → agentId/instanceId 映射上限，防止长时间运行会话不断重建时单调增长。 */
+const MAX_SESSION_MAPPINGS = 200;
+
 export function TeamSessionView({
   teamId: teamIdProp,
   /** embedded=true：作为 /chat 群聊态内容区，隐藏页头与左侧成员面板（由 /chat 提供外壳）。 */
@@ -395,6 +398,36 @@ export function TeamSessionView({
   >({});
   const agentIdBySessionRef = useRef<Record<string, string>>({});
   const instanceIdBySessionRef = useRef<Record<string, string | null>>({});
+  /**
+   * 长时间挂机且会话不断重建（重置/压缩/新任务）时，sessionId 映射此前只增不删，
+   * 会随会话数单调增长。新写入前按 FIFO 淘汰最旧映射，终态时主动遗忘。
+   */
+  const rememberSession = useCallback(
+    (
+      sessionId: string,
+      agentId: string,
+      instanceId?: string | null,
+    ): void => {
+      const bySession = agentIdBySessionRef.current;
+      const byInstance = instanceIdBySessionRef.current;
+      if (
+        !(sessionId in bySession) &&
+        Object.keys(bySession).length >= MAX_SESSION_MAPPINGS
+      ) {
+        // 非数字字符串键保持插入顺序，取首个即最旧
+        const oldest = Object.keys(bySession)[0];
+        delete bySession[oldest];
+        delete byInstance[oldest];
+      }
+      bySession[sessionId] = agentId;
+      byInstance[sessionId] = instanceId ?? null;
+    },
+    [],
+  );
+  const forgetSession = useCallback((sessionId: string): void => {
+    delete agentIdBySessionRef.current[sessionId];
+    delete instanceIdBySessionRef.current[sessionId];
+  }, []);
   const [loadingMore, setLoadingMore] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
   // pending question 单队列：head 即当前弹窗，后到的 pending 只入队不覆盖（终态后自动显示下一条）。
@@ -1371,11 +1404,10 @@ export function TeamSessionView({
     });
     for (const inst of panelTask.instances) {
       if (inst.sessionId) {
-        agentIdBySessionRef.current[inst.sessionId] = inst.agentId;
-        instanceIdBySessionRef.current[inst.sessionId] = inst.id;
+        rememberSession(inst.sessionId, inst.agentId, inst.id);
       }
     }
-  }, [panelTask]);
+  }, [panelTask, rememberSession]);
 
   /* ---------- 实时（team + channel + task + global） ---------- */
   // 初次加载/切换 Tab 时滚到底；加载更多（头部插入历史）不打断阅读位置
@@ -1685,6 +1717,17 @@ export function TeamSessionView({
           }
           return next ?? prev;
         });
+        // errorTypeByAgent 与 errorByAgent 同步清理，避免终态后只增不删
+        setErrorTypeByAgent((prev) => {
+          let next: Record<string, string> | null = null;
+          for (const k of arrivedKeys) {
+            if (k in prev) {
+              if (!next) next = { ...prev };
+              delete next[k];
+            }
+          }
+          return next ?? prev;
+        });
         setSessionByAgent((prev) => {
           let next: Record<string, string> | null = null;
           for (const k of arrivedKeys) {
@@ -1715,8 +1758,7 @@ export function TeamSessionView({
       if (!belongsToThisTeam(payload)) return;
       const sessionId = (payload as { sessionId?: string | null }).sessionId;
       if (sessionId) {
-        agentIdBySessionRef.current[sessionId] = payload.agentId;
-        instanceIdBySessionRef.current[sessionId] = payload.instanceId ?? null;
+        rememberSession(sessionId, payload.agentId, payload.instanceId);
       }
       const key = payload.instanceId ?? payload.agentId;
       loadingSeenRef.current[key] = Date.now();
@@ -1732,9 +1774,7 @@ export function TeamSessionView({
         errorType?: unknown;
       };
       if (p.sessionId) {
-        agentIdBySessionRef.current[p.sessionId] = payload.agentId;
-        instanceIdBySessionRef.current[p.sessionId] =
-          payload.instanceId ?? null;
+        rememberSession(p.sessionId, payload.agentId, payload.instanceId);
       }
       const detail =
         [p.error, p.message]
@@ -1765,9 +1805,7 @@ export function TeamSessionView({
       const agentId = payload.agentId;
       if (!agentId) return;
       if (payload.sessionId) {
-        agentIdBySessionRef.current[payload.sessionId] = agentId;
-        instanceIdBySessionRef.current[payload.sessionId] =
-          payload.instanceId ?? null;
+        rememberSession(payload.sessionId, agentId, payload.instanceId);
       }
       const key = payload.instanceId ?? agentId;
       if (payload.status === "running") {
@@ -1807,6 +1845,12 @@ export function TeamSessionView({
             agentId,
           }),
         );
+        if (
+          payload.status === "frozen" ||
+          payload.status === "archived"
+        ) {
+          forgetSession(payload.sessionId);
+        }
       }
     },
     onTeamChanged: (payload: any) => {

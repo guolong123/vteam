@@ -180,55 +180,65 @@ function connect(conn: SharedConnection): void {
      * SSE 的鉴权 token 是**建连时刻**拼进 URL 的（EventSource 无法改 header），
      * 所以 accessToken 一续期，旧连接就永远 401、且重连只会拿旧 token 继续失败。
      * 这里每次重连前先比对「连接 key 里的 token」与 store 当前 token：
-     * 不一致 → 主动续期（若无 refreshToken 则续期返回 null）后，用新 token 重建连接，
-     * 并把旧连接从池中摘除、把订阅者迁到新 key 的连接上。
+     * 不一致 → 用新 token 原地迁移该连接（保留 listeners / refCount / lastId）。
      */
     conn.retryTimer = setTimeout(() => {
-      void reconnectWithFreshToken(conn);
+      reconnectWithFreshToken(conn);
     }, RECONNECT_DELAY_MS);
   };
 }
 
 /**
- * SSE 断线重连：token 未变 → 原连接重建；token 已变（续期过）→ 迁移到新连接。
+ * SSE 断线重连：token 未变 → 原连接重建；token 已变（续期/切换空间）→ 迁移到新 key。
  *
- * 迁移细节：旧连接（key=`old|all`）里的订阅者 listener 集合原样搬到新连接，
- * 引用计数同步转移，旧连接关闭并从池里删除——否则页面会一直订阅在废弃连接上。
+ * 关键约束：key 格式必须与 useSSE 一致（`${token}|${workspaceId ?? '-'}|all`），
+ * 且迁移必须**原地改 conn.key、保持 conn 对象身份**——useSSE 的 useEffect cleanup
+ * 闭包持有的是原 conn 引用，若新建对象搬走 listeners/refCount，cleanup 既减不到新
+ * 对象的 refCount，也找不到新 key（closeTimer 用旧 key 查池），会留下永不释放的
+ * 孤儿 EventSource 持续接收全工作空间事件，长时间挂机后内存单调增长。
  */
-async function reconnectWithFreshToken(conn: SharedConnection): Promise<void> {
+function reconnectWithFreshToken(conn: SharedConnection): void {
   if (conn.refCount <= 0) return;
-  const current = useAuthStore.getState().token;
+  const auth = useAuthStore.getState();
+  const current = auth.token;
   const connToken = conn.key.split("|")[0];
   if (!current || current === connToken) {
     connect(conn);
     return;
   }
-  // token 变了：把订阅者迁到新 key 的连接（新连接首次挂载时会自行建立）
-  const nextKey = `${current}|all`;
-  let next = pool.get(nextKey);
-  if (!next) {
-    next = {
-      key: nextKey,
-      es: null,
-      listeners: conn.listeners,
-      refCount: conn.refCount,
-      lastId: conn.lastId,
-      skipHistory: conn.skipHistory,
-      retryTimer: null,
-      closeTimer: null,
-    };
-    pool.set(nextKey, next);
-    connect(next);
-  } else {
-    // 已存在同 token 连接：把订阅者并入，引用计数相加
-    for (const listener of conn.listeners) next.listeners.add(listener);
-    next.refCount += conn.refCount;
+  const nextKey = `${current}|${auth.user?.currentWorkspaceId ?? '-'}|all`;
+  const existing = pool.get(nextKey);
+  if (existing && existing !== conn) {
+    // 新 key 连接已由 useSSE effect 建立：并入订阅者后关闭旧连接
+    for (const listener of conn.listeners) existing.listeners.add(listener);
+    existing.refCount += conn.refCount;
+    if (existing.closeTimer) {
+      clearTimeout(existing.closeTimer);
+      existing.closeTimer = null;
+    }
+    conn.listeners = new Set();
+    conn.refCount = 0;
+    conn.es?.close();
+    conn.es = null;
+    if (conn.closeTimer) clearTimeout(conn.closeTimer);
+    if (pool.get(conn.key) === conn) pool.delete(conn.key);
+    return;
   }
-  conn.listeners = new Set();
-  conn.refCount = 0;
+  // 原地迁移：保留 listeners / refCount / lastId（断线补拉游标），复用同一对象身份
+  if (pool.get(conn.key) === conn) pool.delete(conn.key);
+  conn.key = nextKey;
+  pool.set(nextKey, conn);
   conn.es?.close();
   conn.es = null;
-  pool.delete(conn.key);
+  if (conn.retryTimer) {
+    clearTimeout(conn.retryTimer);
+    conn.retryTimer = null;
+  }
+  if (conn.closeTimer) {
+    clearTimeout(conn.closeTimer);
+    conn.closeTimer = null;
+  }
+  connect(conn);
 }
 
 export interface UseSSEOptions<T = unknown> {
@@ -318,18 +328,19 @@ export function useSSE<T = unknown>(options: UseSSEOptions<T>): void {
     }
 
     return () => {
-      conn!.listeners.delete(listener);
-      conn!.refCount--;
-      if (conn!.refCount <= 0) {
+      const c = conn!;
+      c.listeners.delete(listener);
+      c.refCount--;
+      if (c.refCount <= 0) {
         // 延迟关闭：StrictMode 双调用期间 refCount 短暂归零，立即关闭会抖动共享连接；
         // 窗口内新订阅（clearTimeout）则取消关闭。窗口后仍归零 → 释放连接。
-        conn!.closeTimer = setTimeout(() => {
-          const c = pool.get(key);
-          if (c && c.refCount <= 0) {
+        // 按对象身份释放（而非闭包里的旧 key）：token 续期原地迁移后 conn.key 会变化。
+        c.closeTimer = setTimeout(() => {
+          if (c.refCount <= 0) {
             c.es?.close();
             c.es = null;
             if (c.retryTimer) clearTimeout(c.retryTimer);
-            pool.delete(key);
+            if (pool.get(c.key) === c) pool.delete(c.key);
           }
         }, CLOSE_DELAY_MS);
       }
