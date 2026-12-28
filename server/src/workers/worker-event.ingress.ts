@@ -273,8 +273,8 @@ const ASSEMBLING_CACHE_MAX = 256;
  * 为什么取 1000ms：
  * - 对观察到的 7-35 delta/s：最松散 35 个增量合并成 1 次写（写次数 ÷35）、
  *   最密 7 个增量合并成 1 次写（写次数 ÷7），两个量级都显著下降；
- * - SSE 广播**不受影响**——每个 delta 仍广播一帧（payload 由内存组装态合成，
- *   与逐 delta 落库时的帧同形），前端流式体验逐字不变；
+ * - SSE 广播**不受影响**——每个 delta 仍广播一帧（仅增量 payload，见
+ *   handleMessagePartDelta 的 deltaOnly 契约），前端流式体验逐字不变；
  * - REST 历史最多滞后 1s：只有流式中刷新页面才可能观察到，肉眼不可感知；
  * - 进程崩溃的最坏暴露 = 最近 1s 的增量；且残留行仍为 status=processing，
  *   会被 D2 清扫标 failed（不会把截断内容当成完整消息呈现）。
@@ -308,7 +308,7 @@ type MessageRow = {
  *
  * `parts` 是**真理源**（每个 delta 合并后的最新态）；DB 行可能滞后 `parts`
  * （节流跳过的增量）。`dirty` 标记滞后的存在，`lastFlushAt` 是节流闸门，
- * `row` 是上次成功落库返回的行（节流跳过的 delta 靠它合成广播帧的 DB 侧字段）。
+ * `row` 是上次成功落库返回的行（节流跳过的 delta 靠它提供广播帧的 DB 侧标识字段）。
  */
 type AssemblingEntry = {
   messageId: string;
@@ -317,7 +317,7 @@ type AssemblingEntry = {
   dirty: boolean;
   /** 上次成功落库的 Date.now()（DELTA_PERSIST_INTERVAL_MS 闸门基准）。 */
   lastFlushAt: number;
-  /** 上次成功落库返回的行（广播 DTO 的 DB 侧字段来源）。 */
+  /** 上次成功落库返回的行（广播 message 标识字段的来源，不含 content）。 */
   row: MessageRow;
   /**
    * 节流窗口到期后的延迟落库定时器：长工具调用期间后续 delta 可能长时间不来，
@@ -342,7 +342,8 @@ type AssemblingEntry = {
  * - session.updated → 更新 Session.status + emit `session.updated`（RealtimeService 先落库后广播）
  * - message.part.delta → 流式中间态**有界频率**累积落库（processing 消息，private /
  *   team_group 来源均写目标私聊频道的全量 parts；同一流式键 DELTA_PERSIST_INTERVAL_MS
- *   内至多写一次，尾段由终态/淘汰强制 flush）+ emit `message.part.delta`（scope=channel）
+ *   内至多写一次，尾段由终态/淘汰强制 flush）+ emit `message.part.delta`
+ *   （scope=channel，deltaOnly 增量帧：不含全量 message 快照，省 SSE 带宽）
  * - agent.status → emit `agent.loading` / `agent.error`（映射 phase/status/error）+ onAgentStatus 回调
  * - task.completed → 最高优先级：解析 payload → onTaskCompleted 回调（T10 注册做
  *   落库+广播+emitFinal）；Ingress 自身不 emit task.completed
@@ -1160,9 +1161,13 @@ export class WorkerEventIngress {
    *   messages，只更新内存组装态；DB 与内存的差由 `AssemblingEntry.dirty` 记账，终态
    *   （task.completed / agent.status{error} / invalidateDeltaStream）与淘汰
    *   （ASSEMBLING_CACHE_MAX）强制补写，故 DB 不会永久滞后。
-   * - 广播 payload：`{message: toMessageDto(最新消息), delta: <本次新增 parts>}`，scope=channel。
-   *   **每个 delta 都广播**（节流只省 DB 写，不省帧）；窗口内跳过的 delta 用上次落库
-   *   返回的行 + 内存组装态合成 message 字段，与逐 delta 落库时的帧同形。
+   * - 广播 payload（deltaOnly 增量契约）：`{message: {id, channelId, senderType,
+   *   senderId, senderInstanceId, status, createdAt}, delta: kept, deltaOnly: true}`，
+   *   scope=channel。message 只带行标识/归属/状态，**不含 content / mentions / 累积
+   *   parts**；delta 仅为本次增量 parts（normalizeParts + stripInjectedPromptParts 后的
+   *   kept），不再序列化全量累积消息，避免 SSE 带宽随长流式输出线性放大
+   *   （曾致 48min ~800MB 流量）。**每个 delta 都广播**（节流只省 DB 写，不省帧）；
+   *   窗口内跳过的 delta 取上次落库返回行的 DB 侧标识字段 + 本次 kept 合成帧。
    */
   private async handleMessagePartDelta(dto: WorkerEventDto): Promise<boolean> {
     const raw = dto.payload as MessagePartDeltaPayload;
@@ -1305,12 +1310,9 @@ export class WorkerEventIngress {
           this.logger.debug(
             `[ingress] message.part.delta(cached) 节流跳过落库 message=${cached.messageId} parts=${kept.length}（${DELTA_PERSIST_INTERVAL_MS}ms 窗口内，未落库尾段待 flush，workerId=${dto.workerId}）`,
           );
-          // 广播一帧都不能少：DB 侧字段取上次落库返回的真实行，content 取内存组装态
-          // （= 下一次落库会写的内容）→ 与逐 delta 落库时的帧同形，前端逐字不变。
-          return {
-            ...cached.row,
-            content: content as Prisma.JsonValue,
-          };
+          // 广播一帧都不能少：message 标识字段取上次落库返回的真实行（不含 content），
+          // delta 仅本次增量 kept → 与逐 delta 落库时的增量帧同形，前端逐字不变。
+          return cached.row;
         }
         if (cached.flushTimer) {
           clearTimeout(cached.flushTimer);
@@ -1357,7 +1359,7 @@ export class WorkerEventIngress {
           ? { id: existingId.id, content: existingContent.content }
           : null;
       // MISS 分支**不节流、必落库**：它每进程每条流只走一次（重建缓存项 + 广播需要
-      // 一行完整 DB 行），且它是「缓存丢失后以 DB 为权威重新定位」的唯一入口——
+      // 一行真实 DB 行的标识字段），且它是「缓存丢失后以 DB 为权威重新定位」的唯一入口——
       // 这里必须写，才能保证刚回读的累积内容与本次增量一起成为新的权威。
       // 只含 step-start/step-finish 等前端不渲染片段的增量：
       // - 无 processing 行 → 不建行（否则消息开始时就落一条 UI 上的空消息）；
@@ -1439,9 +1441,24 @@ export class WorkerEventIngress {
     if (!row) {
       return true;
     }
+    // SSE 增量契约（deltaOnly）：message 仅携带行标识/归属/状态，不含 content /
+    // mentions / 累积 parts，避免每帧把全量累积消息塞进 SSE 导致带宽随输出线性放大
+    // （实测 48min ~800MB 流量）。前端按 message.id 定位行，用 delta 增量追加渲染。
     await this.realtime.emit(
       EVENT_TYPES.MESSAGE_PART_DELTA,
-      { message: this.toMessageDto(row), delta: kept },
+      {
+        message: {
+          id: row.id,
+          channelId: row.channelId,
+          senderType: row.senderType,
+          senderId: row.senderId,
+          senderInstanceId: row.senderInstanceId,
+          status: row.status, // 'processing'
+          createdAt: row.createdAt.toISOString(),
+        },
+        delta: kept, // 仅本次增量 parts（normalizeParts + stripInjectedPromptParts 后的 kept）
+        deltaOnly: true, // 显式判别字段
+      },
       { type: 'channel', id: channelId },
     );
     // 判死 watchdog：delta 落库+广播成功 = 活跃输出 → 刷新 idle 计时（有活动不误杀）

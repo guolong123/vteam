@@ -20,6 +20,7 @@
  */
 import { useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { useSSE, matchesScope, type SSEEvent } from "@/hooks/use-sse";
+import { concatText, mergePartsById } from "@/lib/message-parts-merge";
 
 const EVENT = {
   CHAT_MESSAGE_NEW: "chat.message.new",
@@ -169,11 +170,40 @@ export interface SessionUpdatedEvent {
   teamId?: string | null;
 }
 
-/** message.part.delta 事件 payload（对齐 worker-event.ingress handleMessagePartDelta 广播）：
- *  message = 累积后的最新消息（toMessageDto，status=processing），delta = 本次新增 parts。 */
-export interface MessagePartDeltaEvent {
+/** delta-only 帧的 message 骨架：仅含定位消息所需字段，不含 content / mentions / attachments。 */
+export interface MessagePartDeltaSkeleton {
+  id: string;
+  channelId: string;
+  senderType: RealtimeSenderType;
+  senderId: string | null;
+  senderInstanceId?: string | null;
+  status: "processing";
+  createdAt: string;
+}
+
+/** 新格式 delta-only 帧（deltaOnly === true）：delta 仅含本次增量 parts（已归一）。 */
+export interface MessagePartDeltaOnlyEvent {
+  message: MessagePartDeltaSkeleton;
+  delta: Array<Record<string, unknown>>;
+  deltaOnly: true;
+}
+
+/** 旧格式全量快照帧（无 deltaOnly，滚动发布兼容）：message = 累积后的完整消息。 */
+export interface MessagePartDeltaLegacyEvent {
   message: RealtimeChatMessage;
   delta: unknown[];
+  deltaOnly?: false;
+}
+
+export type MessagePartDeltaEvent =
+  | MessagePartDeltaOnlyEvent
+  | MessagePartDeltaLegacyEvent;
+
+/** onMessagePartDelta 回调载荷：无论收到哪种帧，message 恒为合并后的完整消息。 */
+export interface MessagePartDeltaCallbackPayload {
+  message: RealtimeChatMessage;
+  delta: unknown[];
+  deltaOnly?: boolean;
 }
 
 /**
@@ -283,6 +313,27 @@ export interface ChannelMessagesCache {
   nextCursor: string | null;
 }
 
+/**
+ * delta-only 缓存未命中的 REST 收敛失效去重表（有界 FIFO，最多 200 个 messageId）：
+ * 避免断线补拉重放大量 delta 时对同一频道反复 invalidateQueries 造成请求风暴。
+ */
+const MAX_DELTA_MISS_INVALIDATIONS = 200;
+const deltaMissInvalidatedIds = new Set<string>();
+
+function invalidateDeltaMissOnce(
+  queryClient: QueryClient,
+  channelId: string,
+  messageId: string,
+): void {
+  if (deltaMissInvalidatedIds.has(messageId)) return;
+  if (deltaMissInvalidatedIds.size >= MAX_DELTA_MISS_INVALIDATIONS) {
+    const oldest = deltaMissInvalidatedIds.values().next().value;
+    if (oldest !== undefined) deltaMissInvalidatedIds.delete(oldest);
+  }
+  deltaMissInvalidatedIds.add(messageId);
+  void queryClient.invalidateQueries({ queryKey: ["channel", channelId, "messages"] });
+}
+
 /* ------------------------------ hook 选项 ------------------------------ */
 
 export interface UseRealtimeEventsOptions {
@@ -298,7 +349,7 @@ export interface UseRealtimeEventsOptions {
   onIssueChanged?: (payload: IssueChangedEvent, event: SSEEvent<IssueChangedEvent>) => void;
   onSessionUpdated?: (payload: SessionUpdatedEvent, event: SSEEvent<SessionUpdatedEvent>) => void;
   onAgentStatus?: (payload: AgentStatusEvent, event: SSEEvent<AgentStatusEvent>) => void;
-  onMessagePartDelta?: (payload: MessagePartDeltaEvent, event: SSEEvent<MessagePartDeltaEvent>) => void;
+  onMessagePartDelta?: (payload: MessagePartDeltaCallbackPayload, event: SSEEvent<MessagePartDeltaEvent>) => void;
   onAgentQuestion?: (payload: RealtimeQuestionEvent, event: SSEEvent<RealtimeQuestionEvent>) => void;
   onReceiptAcked?: (payload: ReceiptEvent, event: SSEEvent<ReceiptEvent>) => void;
   onReceiptExpired?: (payload: ReceiptEvent, event: SSEEvent<ReceiptEvent>) => void;
@@ -376,8 +427,43 @@ export function useRealtimeEvents(options: UseRealtimeEventsOptions): void {
           break;
         case EVENT.MESSAGE_PART_DELTA: {
           const payload = ev.payload as MessagePartDeltaEvent;
-          upsertMessage(queryClient, payload.message);
-          onMessagePartDelta?.(payload, ev as SSEEvent<MessagePartDeltaEvent>);
+          const sseEvent = ev as SSEEvent<MessagePartDeltaEvent>;
+          if (payload.deltaOnly !== true) {
+            // 旧全量快照帧：保持原行为不变（滚动发布期间新旧 server/worker 混跑）。
+            upsertMessage(queryClient, payload.message);
+            onMessagePartDelta?.(payload, sseEvent);
+            break;
+          }
+          // delta-only 帧：仅携带增量 parts + 消息定位骨架，从缓存取完整消息后按 part.id 合并。
+          const key = ["channel", payload.message.channelId, "messages"] as const;
+          const cached = queryClient.getQueryData<ChannelMessagesCache>(key);
+          const old = cached?.items.find((m) => m.id === payload.message.id);
+          if (!old || old.status !== "processing") {
+            // 缓存未命中（重连间隙 / 缓存被 capMessages 裁掉）：不凭空造无 content 的消息，
+            // 也不触发回调；最多按 messageId 失效一次该频道缓存，交给 REST 收敛。
+            if (!old) {
+              invalidateDeltaMissOnce(queryClient, payload.message.channelId, payload.message.id);
+            }
+            break;
+          }
+          const mergedParts = mergePartsById(old.content?.parts ?? [], payload.delta, {
+            monotonicText: true,
+          });
+          const mergedMessage: RealtimeChatMessage = {
+            ...old,
+            status: "processing",
+            content: {
+              ...old.content,
+              parts: mergedParts,
+              text: concatText(mergedParts),
+            },
+          };
+          // 复用 upsertMessage 的 capMessages 与终态守卫；回调仍收到完整合并后的 message。
+          upsertMessage(queryClient, mergedMessage);
+          onMessagePartDelta?.(
+            { message: mergedMessage, delta: payload.delta, deltaOnly: true },
+            sseEvent,
+          );
           break;
         }
         case EVENT.AGENT_QUESTION:

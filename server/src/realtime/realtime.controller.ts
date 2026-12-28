@@ -30,11 +30,15 @@ export const HEARTBEAT_INTERVAL_MS = 15000;
 /**
  * 续拉期实时帧缓冲 liveBuffer 的**条数**硬顶（incident-livebuffer-bound，Path F）。
  *
- * 事故背景：events() 在「读历史 → 订阅实时」之间把实时帧推进 liveBuffer；
- * 一旦 getEventsSince 悬挂（hung query / 连接池耗尽 / DB stall），await 永不
- * settle——既不解注 replaying=false，finally 也不执行——realtime 帧便以全帧率
- * （25-44/s）被静默推进本缓冲，每帧含全量 accumulated message（~250KB-1MB），
- * 数分钟即可吃满堆且无任何日志（与「无 pino level>=40 记录」的事故症状吻合）。
+ * 事故背景（历史成因，旧全量快照设计）：events() 在「读历史 → 订阅实时」之间把
+ * 实时帧推进 liveBuffer；一旦 getEventsSince 悬挂（hung query / 连接池耗尽 /
+ * DB stall），await 永不 settle——既不解注 replaying=false，finally 也不执行——
+ * realtime 帧便以全帧率（25-44/s）被静默推进本缓冲，当时每帧含全量 accumulated
+ * message（~250KB-1MB，48min SSE ~800MB），数分钟即可吃满堆且无任何日志
+ * （与「无 pino level>=40 记录」的事故症状吻合）。
+ * 现状：message.part.delta 已改为 deltaOnly 增量帧
+ * `{message: <骨架>, delta: <增量 parts>, deltaOnly: true}`（不含累积 content），
+ * 但本缓冲上限继续保留作纵深防御。
  *
  * 取 1000（与 REALTIME_REPLAY_MAX 对齐的数值论证）：续拉缓冲只装「补拉执行
  * 期间新到达的实时帧」。正常补拉毫秒级返回、至多带回 1000 行 DB 事件：
@@ -47,15 +51,16 @@ export const REALTIME_LIVE_BUFFER_MAX_FRAMES = 1000;
 
 /**
  * 续拉期实时帧缓冲 liveBuffer 的**序列化字节预算**（incident-livebuffer-bound，Path F）。
- * 条数上限对「单条巨大」失明（1000 帧 × 1MB ≈ 1GB 常驻，正是事故量级），故并行
- * 按字节收敛：压入后保留的序列化总字节（Σ JSON.stringify(frame) 的 UTF-8 长度，
- * 与 SSE 下发同一 JSON 形态）超预算时，从**头部淘汰最旧帧**直到低于预算。
+ * 条数上限对「单条巨大」失明（事故前 1000 帧 × 1MB ≈ 1GB 常驻，正是事故量级），
+ * 故并行按字节收敛：压入后保留的序列化总字节（Σ JSON.stringify(frame) 的 UTF-8
+ * 长度，与 SSE 下发同一 JSON 形态）超预算时，从**头部淘汰最旧帧**直到低于预算。
  * 最坏保留量 = 预算 + 最新一帧体积（恒保留最新帧；单条即超预算时仍保留该条）。
  *
- * 取 64MiB 的数值论证：最坏正常补拉 4.4 帧 × 1MB ≈ 4.4MB，64MiB ≈ 14.5 倍余量；
- * 即使 1s 退化补拉 44 帧 × 1MB ≈ 44MB < 64MiB 也不触发淘汰。而悬挂路径下
- * 44 帧/s × 1MB = 44MB/s 的无界增长被钉死在 ~65MiB（预算 + 一帧），
- * 相较事故前「每分钟 GB 级」收敛约 40000 倍。
+ * 取 64MiB 的数值论证（按历史事故的最大单帧 ~1MB 保守包络，覆盖任意大帧，
+ * 当前 deltaOnly 增量帧远小于此）：最坏正常补拉 4.4 帧 × 1MB ≈ 4.4MB，
+ * 64MiB ≈ 14.5 倍余量；即使 1s 退化补拉 44 帧 × 1MB ≈ 44MB < 64MiB 也不触发
+ * 淘汰。而悬挂路径下 44 帧/s × 1MB = 44MB/s 的无界增长被钉死在 ~65MiB
+ * （预算 + 一帧），相较事故前「每分钟 GB 级」收敛约 40000 倍。
  */
 export const REALTIME_LIVE_BUFFER_MAX_BYTES = 64 * 1024 * 1024;
 
@@ -137,10 +142,11 @@ export class RealtimeController {
 
     return new Observable<MessageEvent>((subscriber) => {
       // 续拉期缓冲实时事件，避免「读历史 → 订阅实时」之间的事件缺口。
-      // incident-livebuffer-bound（Path F）：getEventsSince 一旦悬挂（hung query /
-      // 连接池耗尽 / DB stall），await 永不 settle——既不解注 replaying=false，
-      // finally 也不执行——realtime 帧便以全帧率（25-44/s）被静默推进本缓冲，
-      // 每帧含全量 accumulated message（~250KB-1MB），数分钟吃满堆且无任何日志。
+      // incident-livebuffer-bound（Path F，历史事故背景）：getEventsSince 一旦悬挂
+      // （hung query / 连接池耗尽 / DB stall），await 永不 settle——既不解注
+      // replaying=false，finally 也不执行——realtime 帧便以全帧率（25-44/s）被静默
+      // 推进本缓冲，事故当时每帧含全量 accumulated message（~250KB-1MB）。
+      // 现 deltaOnly 帧只带骨架 + 增量 parts，双上限仍作纵深防御。
       // 两道互补边界（正常路径均不可触及，数值论证见常量声明处）：
       //  1) 条数 + 字节双上限收敛：超限从头淘汰最旧帧并 warn（丢帧可见而非静默）；
       //  2) 重放期死线：超时强制结束重放期，实时帧改直通并立即下发已累积缓冲。
@@ -266,10 +272,11 @@ export class RealtimeController {
           }
         } finally {
           // 补拉尝试结束（无论 resolve / throw / 中途 return）都必须复位重放期标志。
-          // incident-livebuffer-finally：原先仅成功路径置 false，一旦 getEventsSince 抛错，
-          // catch 只负责 subscriber.error(err)，replaying 永久停在 true → 后续实时帧全被
-          // 推进 liveBuffer 静默累积（帧含全量 accumulated message，~250KB-1MB/帧），
-          // 且无任何日志（NestJS catchError 吞噬该 error），是无声无界内存增长路径。
+          // incident-livebuffer-finally（历史事故背景）：原先仅成功路径置 false，一旦
+          // getEventsSince 抛错，catch 只负责 subscriber.error(err)，replaying 永久停在
+          // true → 后续实时帧全被推进 liveBuffer 静默累积（事故当时帧含全量 accumulated
+          // message，~250KB-1MB/帧；现 deltaOnly 帧只含增量），且无任何日志
+          // （NestJS catchError 吞噬该 error），是无声无界内存增长路径。
           // 幂等赋值：成功路径语义与原先完全一致（false 已被提前置过，此处重复无副作用）。
           replaying = false;
           // incident-livebuffer-bound：拆除补拉死线（正常 settle 路径必到此处；

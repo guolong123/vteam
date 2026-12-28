@@ -20,8 +20,11 @@
  *
  * ## streaming 语义（重要）
  * `text` 必须是**「到目前为止的完整文本」**，不是本次增量。vteam 的
- * `message.part.delta` 帧携带的正是累积全文快照（worker 侧已累积），
- * 所以直接把 `part.text` 传进来即可，无需前端再拼。
+ * `message.part.delta` 现已改为 deltaOnly 增量帧
+ * `{message: <不含 content 的骨架>, delta: <本次增量 parts>, deltaOnly: true}`
+ * （历史事故前曾由帧直接携带累积全文快照，导致 48min ~800MB SSE 流量）；
+ * 由 `web/hooks/use-realtime.ts` 按 `part.id` 合并增量、还原完整消息后再传入，
+ * 因此本组件接收到的 `part.text` 仍是累积全文，直接传入即可，无需前端再拼。
  *
  * @module components/chat/dsh/dsh-markdown
  */

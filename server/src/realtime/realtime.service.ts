@@ -85,10 +85,16 @@ export const REALTIME_EVENTS_RETENTION_INTERVAL_MS_ENV =
 /**
  * 内存事件日志的**序列化字节预算**（incident-realtime-log-byte-cap）。
  *
- * 事故背景（2026-10 生产 OOM，2GiB cgroup 反复 OOMKilled）：内存日志原先只按
- * 条数收敛（DEFAULT_MAX_LOG=1000），但每条 message.part.delta 都带一份**全量
- * message 快照**（长流式回复单份 ~1MB），1000 条 × 1MB ≈ 1GB 常驻内存且被
- * GC 钉住（RSS 线性增长的主因之一）。条数上限对「单条巨大」完全失明。
+ * 事故背景（2026-10 生产 OOM，2GiB cgroup 反复 OOMKilled，**旧设计的历史成因**）：
+ * 当时每条 message.part.delta 都带一份**全量 message 快照**（toMessageDto 的
+ * content.text/parts，长流式回复单份 ~1MB；46 万帧 / 26GB realtime_events，
+ * 48min SSE 流量 ~800MB），内存日志只按条数收敛（DEFAULT_MAX_LOG=1000），
+ * 1000 条 × 1MB ≈ 1GB 常驻内存且被 GC 钉住（RSS 线性增长的主因之一）。
+ * 条数上限对「单条巨大」完全失明。
+ *
+ * 现状（deltaOnly 增量契约）：message.part.delta 已改为只发
+ * `{message: <不含 content 的骨架>, delta: <本次增量 parts>, deltaOnly: true}`，
+ * 单帧不再随累积内容线性膨胀；本字节预算继续保留作纵深防御（防任意大帧撑爆日志）。
  *
  * 本预算在条数上限之外追加**按字节**收敛：压入后若保留的序列化总字节
  * （Σ JSON.stringify(entry) 的 UTF-8 长度；与落库/下发同一 JSON 形态）超过
@@ -102,33 +108,36 @@ export const REALTIME_EVENTS_RETENTION_INTERVAL_MS_ENV =
 export const REALTIME_LOG_MAX_BYTES = 8 * 1024 * 1024;
 
 /**
- * **不保留全量快照**的流式增量帧类型集合（incident-realtime-log-byte-cap）。
+ * **不持久化**的流式增量帧类型集合（incident-realtime-log-byte-cap）。
  *
- * message.part.delta 每帧携带累积后的全量 message 快照（toMessageDto 的
- * content.text/parts，长流式回复可到 1MB+）。若照常落库 + 进内存日志：
+ * 历史事故成因（旧全量快照设计，已由 deltaOnly 契约消除）：message.part.delta
+ * 曾每帧携带累积后的全量 message 快照（toMessageDto 的 content.text/parts，
+ * 长流式回复可到 1MB+），若照常落库 + 进内存日志：
  *  - realtime_events 表：每 delta 一行全量快照（事故前 460,481 行 / 26GB，
  *    其中 100% 为 message.part.delta）；
- *  - 内存日志：最多保留 1000 份全量快照（~1GB 常驻，被 GC 钉住）。
+ *  - 内存日志：最多保留 1000 份全量快照（~1GB 常驻，被 GC 钉住），
+ *    叠加 48min ~800MB SSE 流量。
  * 两者都被「每 delta 一份全量快照」线性撑大，是 OOM 的直接驱动。
  *
- * 选择（最小变更、SSE wire 契约不变）：该类型**只做实时广播**——bus.emit
- * 仍携带完整 payload，在线订阅者收到的帧逐字节不变——但
+ * 现状（delta wire shape）：message.part.delta 只发
+ * `{message: <不含 content / mentions / 累积 parts 的骨架>, delta: <本次增量 parts>, deltaOnly: true}`
+ * （见 worker-event.ingress.ts handleMessagePartDelta）；前端
+ * web/hooks/use-realtime.ts 按 message.id 定位缓存、用 delta 增量合并，
+ * 同时兼容 deltaOnly !== true 的旧全量帧（滚动发布期间新旧 server 混跑）。
+ *
+ * 选择（保留）：该类型仍**只做实时广播**——bus.emit 携带 deltaOnly payload——但
  *  - 不写 realtime_events：终帧 chat.message.new 由 worker-dispatcher / 用户
  *    发送路径落库广播，消息内容以 messages 表 + REST 历史为准；
  *  - 不进内存日志的全量形态，只保留识别字段（messageId/channelId，见
  *    toLogEntry / compactDeltaPayload），日志里一条 ≈ 200B（含帧头）。
  *
- * 代价（显式声明）：断线重连的客户端不再经 SSE 补拉到流式中遗漏的 delta 帧。
- * 重连后的收敛依赖：(1) **REST 历史路径**——ingress 每 delta 都把 messages
- * 行更新为最新累积内容，重连页面拉历史即得最新进度；(2) 终帧 chat.message.new
- * 的重放（该帧照常落库）。此外 delta 帧消耗的 ev_ 序号在表中留空洞，进程重启
- * 后 id 计数器按库内最大值重新起号（P2002 自愈兜底 DB 主键冲突），极端情况下
- * 落后客户端的游标去重可能跳过极少事件——在滚动更新 + 超长流式叠加时出现。
- *
- * 曾评估「落紧凑行 + 重放」并被否决：前端 use-realtime.ts 的
- * message.part.delta 分支要求 payload.message 是完整 RealtimeChatMessage
- * （upsertMessage 直读 channelId/id，缺失即抛），任何非全量重放帧都会击穿
- * UI，且 web/ 由其他 lane 持有、不能改。
+ * 代价（显式声明）：断线重连的客户端不再经 SSE 补拉到流式中遗漏的 delta 帧
+ * （增量帧脱离缓存上下文后无法单独重放）。重连后的收敛依赖：
+ * (1) **REST 历史路径**——ingress 每 delta 都把 messages 行更新为最新累积内容，
+ * 重连页面拉历史即得最新进度；(2) 终帧 chat.message.new 的重放（该帧照常落库）。
+ * 此外 delta 帧消耗的 ev_ 序号在表中留空洞，进程重启后 id 计数器按库内最大值
+ * 重新起号（P2002 自愈兜底 DB 主键冲突），极端情况下落后客户端的游标去重可能
+ * 跳过极少事件——在滚动更新 + 超长流式叠加时出现。
  */
 const REALTIME_NON_RETAINED_TYPES: ReadonlySet<string> = new Set<string>([
   EVENT_TYPES.MESSAGE_PART_DELTA,

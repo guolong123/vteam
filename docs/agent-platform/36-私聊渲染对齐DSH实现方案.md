@@ -590,7 +590,7 @@ web/
 |---|---|---|---|---|
 | **R0** | **恢复 `sendDelta` 后流式/终态内容不一致**：流式 part id = `${turn}:${step}:${index}`，终态 part id = `${messageID}:text` | 若终态 content 未覆盖同一行 → 前端出现**两条消息**（流式一条 + 终态一条） | 终态路径**已实现**「复用 processing 行 + 整体覆写 content」（`worker-dispatcher.ts:3600-3615`），残留清扫也排除主行（`:3655-3700`）→ 不会双渲染。但**必须端到端实测**（P0-3/P0-4） | 还原 `sendDelta` 空实现 |
 | **R0b** | **`liveTexts` Map 永不清理**（`dsh-driver.ts:238`） | worker 重启 + DSH 会话 resume 后 turn 计数回退 → 增量文本**拼接上一轮陈旧内容** | P0-2 明确修：`turn/end` 清空或改键口径 | — |
-| **R0c** | **delta 帧带全量快照**（每帧一条完整 message） | 高频流式下 SSE 带宽与 server 写放大 | 现状设计如此（`realtime.service.ts:126` 已因 26GB 事故把 delta 排除出落库表）。恢复后需观测 QPS 与带宽 | 保留节流 `DELTA_PERSIST_INTERVAL_MS`（ingress `:834-852`） |
+| **R0c（历史，已解决）** | **旧 delta 帧带全量快照**（每帧一条完整 message，26GB realtime_events / OOM / 48min ~800MB SSE 的历史成因） | 高频流式下 SSE 带宽与 server 写放大 | 已由 deltaOnly 契约消除：`message.part.delta` 现只发 `{message: <骨架>, delta: <增量 parts>, deltaOnly: true}`，不带累积 content；`REALTIME_NON_RETAINED_TYPES` 仍不持久化 delta 帧，重连靠 REST + 终态 `chat.message.new` 收敛。恢复后仍需观测 QPS 与带宽 | 保留节流 `DELTA_PERSIST_INTERVAL_MS`（ingress `:834-852`）与 `REALTIME_NON_RETAINED_TYPES` |
 | R1 | **primitives 依赖链未声明完整**（import 了但没在 dependencies 里） | 安装后构建失败 | 已实测列出全部 17 个，见 §3.2 | 移除依赖，回退 `variant="line"` |
 | R2 | **React 18→19 行为差异**（虽无明显破坏性 API） | 偶发渲染差异 | 已在 React 19.3.1 实机冒烟通过；P1 阶段用 e2e 覆盖 | 同上 |
 | R3 | **`message.part.delta` 不落 `realtime_events`**（`realtime.service.ts:126`） | SSE 断线期间流式内容补不回（靠 30s 轮询） | 与本方案解耦；如需根治另立议题（持久化 delta 或改走 `session/follow`） | — |

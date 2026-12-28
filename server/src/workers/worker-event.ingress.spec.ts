@@ -491,19 +491,25 @@ describe('WorkerEventIngress', () => {
           }),
         }),
       );
-      // 广播 MESSAGE_PART_DELTA（scope=channel，payload 含最新消息 + 本次 delta）
+      // 广播 MESSAGE_PART_DELTA（scope=channel，deltaOnly 增量帧，message 无 content）
       expect(realtime.emit).toHaveBeenCalledWith(
         EVENT_TYPES.MESSAGE_PART_DELTA,
         {
-          message: expect.objectContaining({
+          message: {
             id: 'm_0000000043',
+            channelId: 'c_dm',
+            senderType: SENDER_TYPE.agent,
+            senderId: 'a_1',
+            senderInstanceId: undefined,
             status: MESSAGE_STATUS.processing,
-          }),
+            createdAt: '2026-08-10T00:00:00.000Z',
+          },
           delta: [
             { type: 'reasoning', text: '思考中' },
             { type: 'text', text: '你好', synthetic: false },
             { type: 'tool', tool: 'x' },
           ],
+          deltaOnly: true,
         },
         { type: 'channel', id: 'c_dm' },
       );
@@ -556,11 +562,12 @@ describe('WorkerEventIngress', () => {
           }),
         }),
       );
-      // 广播 delta 也不得携带注入 part
+      // 广播 delta 也不得携带注入 part（且为 deltaOnly 增量帧）
       expect(realtime.emit).toHaveBeenCalledWith(
         EVENT_TYPES.MESSAGE_PART_DELTA,
         expect.objectContaining({
           delta: [{ type: 'text', text: '你好', synthetic: false }],
+          deltaOnly: true,
         }),
         { type: 'channel', id: 'c_dm' },
       );
@@ -1110,6 +1117,7 @@ describe('WorkerEventIngress', () => {
             senderInstanceId: 'tmm_1',
           }),
           delta: [{ type: 'text', text: '处理中', synthetic: false }],
+          deltaOnly: true,
         },
         { type: 'channel', id: 'c_tpriv' },
       );
@@ -1249,6 +1257,7 @@ describe('WorkerEventIngress', () => {
         expect.objectContaining({
           message: expect.objectContaining({ id: 'm_stream' }),
           delta: [{ type: 'text', text: '世界', synthetic: false }],
+          deltaOnly: true,
         }),
         { type: 'channel', id: 'c_dm' },
       );
@@ -1337,7 +1346,7 @@ describe('WorkerEventIngress', () => {
 
     // ---- 写放大修复：DELTA_PERSIST_INTERVAL_MS 节流 + 终态/淘汰强制 flush ----
 
-    it('节流：窗口内 N 个 delta 至多 1 次落库，但每个 delta 都广播一帧（帧内容=到该 delta 为止的全量累积）', async () => {
+    it('节流：窗口内 N 个 delta 至多 1 次落库，但每个 delta 都广播一帧（deltaOnly 增量帧，不含全量累积）', async () => {
       prisma.chatChannel.findUnique.mockResolvedValue({
         id: 'c_dm',
         type: 'private',
@@ -1391,16 +1400,23 @@ describe('WorkerEventIngress', () => {
         (c) => c[0] === EVENT_TYPES.MESSAGE_PART_DELTA,
       );
       expect(emits).toHaveLength(chunks.length);
-      // 判据③（帧与逐 delta 落库时同形）：每帧 message.content 都是到该 delta 为止的全量累积
+      // 判据③（增量帧）：每帧 message 只带行标识字段，无 content / mentions / 累积 parts；
+      // delta 仅本次新增 part
       for (let i = 0; i < chunks.length; i++) {
-        const accumulated = chunks
-          .slice(0, i + 1)
-          .map((t) => ({ type: 'text', text: t, synthetic: false }));
-        expect(emits[i][1].message.content).toEqual({
-          text: chunks.slice(0, i + 1).join(''),
-          parts: accumulated,
+        const payload = emits[i][1];
+        expect(payload.deltaOnly).toBe(true);
+        expect(payload.message).toEqual({
+          id: 'm_thr',
+          channelId: 'c_dm',
+          senderType: SENDER_TYPE.agent,
+          senderId: 'a_1',
+          senderInstanceId: undefined,
+          status: MESSAGE_STATUS.processing,
+          createdAt: createdAt.toISOString(),
         });
-        expect(emits[i][1].delta).toEqual([
+        expect(payload.message.content).toBeUndefined();
+        expect(payload.message.mentions).toBeUndefined();
+        expect(payload.delta).toEqual([
           { type: 'text', text: chunks[i], synthetic: false },
         ]);
         expect(emits[i][2]).toEqual({ type: 'channel', id: 'c_dm' });
@@ -1424,6 +1440,85 @@ describe('WorkerEventIngress', () => {
           .map((t) => ({ type: 'text', text: t, synthetic: false }))
           .concat([{ type: 'text', text: 'K', synthetic: false }]),
       });
+    });
+
+    it('SSE 增量广播回归：连续 20 个 10KB delta 不序列化累积 content，末帧体积不随累积增长', async () => {
+      prisma.chatChannel.findUnique.mockResolvedValue({
+        id: 'c_dm',
+        type: 'private',
+      });
+      const createdAt = new Date('2026-08-10T00:00:00Z');
+      let currentContent: unknown;
+      const rowOf = () => ({
+        id: 'm_bw',
+        channelId: 'c_dm',
+        senderType: SENDER_TYPE.agent,
+        senderId: 'a_1',
+        content: currentContent,
+        mentions: null,
+        status: MESSAGE_STATUS.processing,
+        createdAt,
+      });
+      prisma.message.findFirst.mockResolvedValue(null);
+      prisma.message.create.mockImplementation(async (args: any) => {
+        currentContent = args.data.content;
+        return rowOf();
+      });
+      prisma.message.update.mockImplementation(async (args: any) => {
+        currentContent = args.data.content;
+        return rowOf();
+      });
+      useFakeClock();
+
+      const chunk = 'x'.repeat(10 * 1024);
+      const count = 20;
+      const expectedPart = { type: 'text', text: chunk, synthetic: false };
+      for (let i = 0; i < count; i++) {
+        // 跨过节流窗口让 DB 行按全量累积增长（~200KB），验证 SSE 帧与之解耦
+        if (i > 0) tickPersistWindow();
+        await ingress.handleEvent(
+          deltaEvent(600 + i, {
+            taskId: 't_1',
+            agentId: 'a_1',
+            sessionId: 's_1',
+            channelId: 'c_dm',
+            parts: [expectedPart],
+          }),
+        );
+      }
+
+      const emits = realtime.emit.mock.calls.filter(
+        (c) => c[0] === EVENT_TYPES.MESSAGE_PART_DELTA,
+      );
+      expect(emits).toHaveLength(count);
+      const accumulatedText = (currentContent as { text: string }).text;
+      expect(accumulatedText.length).toBeGreaterThanOrEqual(200 * 1024);
+
+      const sizes: number[] = [];
+      for (const emit of emits) {
+        const payload = emit[1];
+        expect(payload.deltaOnly).toBe(true);
+        expect(payload.message.content).toBeUndefined();
+        expect(payload.message.mentions).toBeUndefined();
+        expect(payload.delta).toEqual([expectedPart]);
+        sizes.push(Buffer.byteLength(JSON.stringify(payload)));
+      }
+      // 末帧 < 20KB，且各帧体积基本恒定（不随累积 content 线性增长）
+      expect(sizes[count - 1]).toBeLessThan(20 * 1024);
+      expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThan(1024);
+      // 若仍广播全量累积快照，末帧会膨胀到 ~200KB+
+      expect(sizes[count - 1]).toBeLessThan(
+        Buffer.byteLength(
+          JSON.stringify({
+            message: {
+              ...emits[count - 1][1].message,
+              content: currentContent,
+            },
+            delta: [expectedPart],
+            deltaOnly: true,
+          }),
+        ) / 10,
+      );
     });
 
     it('节流尾段定时自动 flush：长工具等待期间无后续 delta，DB 也会补齐 running tool 的 input', async () => {
