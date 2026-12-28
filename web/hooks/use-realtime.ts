@@ -401,11 +401,54 @@ export function useRealtimeEvents(options: UseRealtimeEventsOptions): void {
 }
 
 /**
- * 消息 upsert（幂等 + 终态优先）：
+ * 消息缓存硬上限（后台标签页内存泄漏兜底）：
+ * React Query 默认在标签页不可见时暂停 refetchInterval，后台挂机时 SSE 仍持续
+ * upsert 新消息，而 REST 的 limit=50 轮询不会再复位缓存 → items 与全量渲染的
+ * DOM 会随时间无界增长直至浏览器 OOM。这里对缓存做条数 + 体积双上限，保留最新窗口。
+ * 100 条 = REST 单次窗口 50 + 一次「加载更多」的余量。
+ */
+const MAX_CACHED_MESSAGES = 100;
+const MAX_CACHED_MESSAGE_CHARS = 2_000_000;
+
+/** 轻量估算单条消息文本体积（避免每帧 JSON.stringify 全量消息）。 */
+function approximateMessageChars(m: RealtimeChatMessage): number {
+  let n = (m.content?.text?.length ?? 0) * 2;
+  for (const part of m.content?.parts ?? []) {
+    if (part && typeof part === "object") {
+      for (const v of Object.values(part as Record<string, unknown>)) {
+        if (typeof v === "string") n += v.length;
+      }
+    }
+  }
+  return n + 128;
+}
+
+/** 从头部淘汰最旧消息，保证条数与文本体积有界；流式 processing 消息在尾部不会被裁掉。 */
+function capMessages(items: RealtimeChatMessage[]): RealtimeChatMessage[] {
+  let total = 0;
+  for (const m of items) total += approximateMessageChars(m);
+  if (items.length <= MAX_CACHED_MESSAGES && total <= MAX_CACHED_MESSAGE_CHARS) {
+    return items;
+  }
+  let start = 0;
+  let kept = 0;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const size = approximateMessageChars(items[i]);
+    // 至少保留最后一条（正在流式生成的消息），避免把当前消息裁空
+    if (start > 0 && kept + size > MAX_CACHED_MESSAGE_CHARS) break;
+    kept += size;
+    start = i;
+  }
+  return items.slice(Math.max(start, items.length - MAX_CACHED_MESSAGES));
+}
+
+/**
+ * 消息 upsert（幂等 + 终态优先 + 有界缓存）：
  * - 同 id 已存在且缓存为 processing（流式中）→ 替换为新消息（delta 累积内容 / 最终 sent 终态化）；
  * - 同 id 已存在且缓存非 processing（已终态）→ 跳过——断线重放的历史 delta 比当前内容旧，
  *   不得覆盖终态（终态由 chat.message.new 或后续 delta 写入）；
- * - 不存在 → 追加末尾（processing 消息先于最终回复出现，时间上即最新）。
+ * - 不存在 → 按 createdAt 有序插入；
+ * - 写回前统一 capMessages，防止后台标签页累积无界。
  * 无既有缓存时不凭空创建，交由页面 onMessage/onMessagePartDelta 自行处理。
  * queryKey 可显式指定：群聊「成员过程」视图与私聊频道共用消息 DTO，但缓存键不同。
  */
@@ -439,7 +482,7 @@ export function upsertMessage(
           }
         }
         items.splice(i, 0, message);
-        return { ...old, items };
+        return { ...old, items: capMessages(items) };
       }
       if (old.items[idx].status !== "processing") return old; // 终态优先：补拉重放不覆盖
       // 流式单调守卫（defense-in-depth，后端已是权威）：processing 期间不让同一 part.id
@@ -449,7 +492,7 @@ export function upsertMessage(
       }
       const items = [...old.items];
       items[idx] = message;
-      return { ...old, items };
+      return { ...old, items: capMessages(items) };
     },
   );
 }
