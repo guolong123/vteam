@@ -148,10 +148,26 @@ export function MessageNavigator({
     setActiveId(current);
   }, [anchors, scrollRef]);
 
+  // 最新回调 ref：观察器/滚动监听常驻，不随父组件 anchors 每次变动而重建
+  const measureRef = useRef(measure);
+  const updateActiveRef = useRef(updateActive);
+  measureRef.current = measure;
+  updateActiveRef.current = updateActive;
+  /** rAF 合批：一帧内无论多少次 MutationObserver/ResizeObserver 回调，最多量一次。 */
+  const measureRaf = useRef<number | null>(null);
+
   useEffect(() => {
     measure();
     updateActive();
   }, [measure, updateActive, measureKey]);
+
+  // hover 延迟定时器在卸载时清理，避免 setState on unmounted component
+  useEffect(
+    () => () => {
+      if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current);
+    },
+    [],
+  );
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -166,29 +182,38 @@ export function MessageNavigator({
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
+    const scheduleMeasure = () => {
+      if (measureRaf.current !== null) return;
+      measureRaf.current = window.requestAnimationFrame(() => {
+        measureRaf.current = null;
+        measureRef.current();
+      });
+    };
     let raf = 0;
     const onScroll = () => {
       if (raf) return;
       raf = window.requestAnimationFrame(() => {
         raf = 0;
-        updateActive();
+        updateActiveRef.current();
       });
     };
     el.addEventListener("scroll", onScroll, { passive: true });
-    const ro = new ResizeObserver(() => {
-      measure();
-    });
+    const ro = new ResizeObserver(scheduleMeasure);
     ro.observe(el);
-    // 内容异步撑高（图片、代码块、流式追加）也要重算
-    const mo = new MutationObserver(() => measure());
+    // 内容异步撑高（图片、代码块、流式追加）也要重算；rAF 合批避免流式文本每次 mutation 都全量量取
+    const mo = new MutationObserver(scheduleMeasure);
     mo.observe(el, { childList: true, subtree: true });
     return () => {
       el.removeEventListener("scroll", onScroll);
       if (raf) window.cancelAnimationFrame(raf);
+      if (measureRaf.current !== null) {
+        window.cancelAnimationFrame(measureRaf.current);
+        measureRaf.current = null;
+      }
       ro.disconnect();
       mo.disconnect();
     };
-  }, [scrollRef, measure, updateActive]);
+  }, [scrollRef]);
 
   const jumpTo = useCallback(
     (id: string) => {

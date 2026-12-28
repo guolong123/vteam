@@ -8,7 +8,7 @@
  * 安全边界：本组件只接收已脱敏的 input/output 文本，不做任何拼接渲染。
  */
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import {
   neutral,
@@ -86,7 +86,18 @@ function nonEmptyDetail(raw: string): string {
   return text === "{}" || text === "[]" ? "" : value;
 }
 
-export function MsgTool({ name, status, input, output, style, className }: MsgToolProps) {
+/** 每文档只注入一份 chat-bounce 动画样式，避免每个 running 工具行重复挂 <style>。SSR-safe。 */
+const CHAT_LOADING_STYLE_ID = "vteam-chat-loading-styles";
+function ensureChatLoadingStyles(): void {
+  if (typeof document === "undefined") return;
+  if (document.getElementById(CHAT_LOADING_STYLE_ID)) return;
+  const style = document.createElement("style");
+  style.id = CHAT_LOADING_STYLE_ID;
+  style.textContent = CHAT_LOADING_CSS;
+  document.head.appendChild(style);
+}
+
+function MsgToolImpl({ name, status, input, output, style, className }: MsgToolProps) {
   const st = toolStatus[status];
   const failed = status === "failed";
   const running = status === "running";
@@ -96,17 +107,25 @@ export function MsgTool({ name, status, input, output, style, className }: MsgTo
     if (status === "success" || status === "failed") setOpen(false);
   }, [status]);
 
-  const title = toolTitleOf(name, input);
+  // JSON.parse/stringify 与摘要计算只在 I/O 或工具名变化时执行，SSE 重渲染直接复用。
+  const { title, summary, outputLines, detailInput, detailOutput, noIO, editDiffs } = useMemo(() => {
+    const title = toolTitleOf(name, input);
+    const summary = summarizeToolInput(input) || summarizeToolOutput(output);
+    const outputLines = toolOutputLineCount(output);
+    const detailInput = nonEmptyDetail(input);
+    const detailOutput = nonEmptyDetail(output);
+    return {
+      title,
+      summary,
+      outputLines,
+      detailInput,
+      detailOutput,
+      noIO: detailInput.length === 0 && detailOutput.length === 0,
+      editDiffs: viewKindOf(name, output) === "diff" ? diffOfInput(input) : null,
+    };
+  }, [name, input, output]);
   const runningLabel = title === "运行命令" ? "等待返回…" : st.label;
-  const summary = summarizeToolInput(input) || summarizeToolOutput(output);
-  const outputLines = toolOutputLineCount(output);
-  const detailInput = nonEmptyDetail(input);
-  const detailOutput = nonEmptyDetail(output);
-  const editDiffs = useMemo(
-    () => (viewKindOf(name, output) === "diff" ? diffOfInput(input) : null),
-    [name, input, output],
-  );
-  const noIO = detailInput.length === 0 && detailOutput.length === 0;
+  if (running) ensureChatLoadingStyles();
   const detailFont: CSSProperties = {
     fontFamily: fontFamily.mono,
     fontSize: fontSize.xs,
@@ -136,7 +155,6 @@ export function MsgTool({ name, status, input, output, style, className }: MsgTo
         ...style,
       }}
     >
-      {running ? <style>{CHAT_LOADING_CSS}</style> : null}
       <button
         type="button"
         aria-expanded={open}
@@ -276,3 +294,7 @@ export function MsgTool({ name, status, input, output, style, className }: MsgTo
     </div>
   );
 }
+
+/** 默认浅比较即可：streaming/status/input/output 任一变化都会正常重渲染。 */
+export const MsgTool = memo(MsgToolImpl);
+MsgTool.displayName = "MsgTool";

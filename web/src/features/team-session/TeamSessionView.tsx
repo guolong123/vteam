@@ -305,6 +305,9 @@ interface TeamTaskListResponse {
 /** sessionId → agentId/instanceId 映射上限，防止长时间运行会话不断重建时单调增长。 */
 const MAX_SESSION_MAPPINGS = 200;
 
+/** 外部用户目录缺省值：模块级常量，避免每次渲染新建 {} 使 resolveMessage 回调失效。 */
+const EMPTY_EXTERNAL_USER_NAMES: Record<string, string> = {};
+
 export function TeamSessionView({
   teamId: teamIdProp,
   /** embedded=true：作为 /chat 群聊态内容区，隐藏页头与左侧成员面板（由 /chat 提供外壳）。 */
@@ -323,7 +326,7 @@ export function TeamSessionView({
   sharedBackgroundSeats,
   /** 外部用户目录 id→最新姓名：外部渠道消息的 senderId 只是入站时展示名快照，
    *  改名后应显示目录里的最新姓名（群聊身份行）。缺省时退回 senderId。 */
-  externalUserNameById = {},
+  externalUserNameById = EMPTY_EXTERNAL_USER_NAMES,
   /** 整理模式（由 /chat 群头控制，避免开关单独占一行）。 */
   organizeMode,
   onOrganizeModeChange,
@@ -1492,25 +1495,53 @@ export function TeamSessionView({
    * 局部展开（思考/工具/过程组）不会产生消息或 SSE delta，但会改变消息项高度。
    * 观察列表直属消息项的尺寸：仍贴底时跟随新底部，用户上翻后保持阅读位置。
    * 不观察滚动容器自身——它的 clientHeight 不变，ResizeObserver 不会因内容增高触发。
+   *
+   * 观察器实例常驻（只建一次），避免 SSE 每帧产生新 items 数组时 disconnect +
+   * 全量 re-observe 所有消息节点；新增/移除的子节点由下方 diff effect 增量同步。
    */
+  const listResizeObserverRef = useRef<ResizeObserver | null>(null);
+  const observedListChildrenRef = useRef<Set<Element>>(new Set());
   useEffect(() => {
-    const el = listRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
+    if (typeof ResizeObserver === "undefined") return;
     let frame: number | null = null;
     const followContentGrowth = (): void => {
       if (!stickToBottomRef.current) return;
       if (frame !== null) cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         frame = null;
-        if (listRef.current === el) scrollToBottom();
+        if (listRef.current) scrollToBottom();
       });
     };
     const observer = new ResizeObserver(followContentGrowth);
-    for (const child of Array.from(el.children)) observer.observe(child);
+    const observed = observedListChildrenRef.current;
+    observed.clear();
+    listResizeObserverRef.current = observer;
     return () => {
       observer.disconnect();
+      observed.clear();
+      listResizeObserverRef.current = null;
       if (frame !== null) cancelAnimationFrame(frame);
     };
+  }, [scrollToBottom]);
+
+  useEffect(() => {
+    const el = listRef.current;
+    const observer = listResizeObserverRef.current;
+    if (!el || !observer) return;
+    const observed = observedListChildrenRef.current;
+    const current = new Set(Array.from(el.children));
+    for (const child of observed) {
+      if (!current.has(child)) {
+        observer.unobserve(child);
+        observed.delete(child);
+      }
+    }
+    for (const child of current) {
+      if (!observed.has(child)) {
+        observer.observe(child);
+        observed.add(child);
+      }
+    }
   }, [
     isMemberView,
     filterMemberId,
@@ -1520,7 +1551,6 @@ export function TeamSessionView({
     memberHistoryQuery.data?.items,
     messagesQuery.data?.items,
     privateMessagesQuery.data?.items,
-    scrollToBottom,
   ]);
 
   /**
@@ -2447,6 +2477,184 @@ export function TeamSessionView({
   /** 当前成员/私聊视角对应的席位；其他 Agent 发来的私聊镜像对该视角而言是入站指令。 */
   const currentSeatId = isMemberView ? filterMemberId : selectedMemberKey;
 
+  const allMessages: RealtimeChatMessage[] = isMemberView
+    ? (memberHistoryQuery.data?.items ?? [])
+    : isGroupTab
+      ? (messagesQuery.data?.items ?? [])
+      : (privateMessagesQuery.data?.items ?? []);
+  // in-flight（status=processing）agent 消息不再抽出独立渲染：私聊与终态消息共用同一条
+  // MsgParts variant="line" 渲染路径（服务端 mergeSessionWithPlatform 已按 createdAt
+  // 并入真实时间线）。群聊 Tab 渲染路径逐字节不变。
+  const messages: RealtimeChatMessage[] = allMessages;
+  /** 当前激活的消息数据源（成员视角 / 群聊 / 私聊），用于加载、失败与空态判断。 */
+  const activeMessagesQuery = isMemberView
+    ? memberHistoryQuery
+    : isGroupTab
+      ? messagesQuery
+      : privateMessagesQuery;
+
+  /**
+   * 右侧导航条锚点：一条有文本的消息一个。
+   * 纯过程消息不进导航（成员视角已聚合进过程组，摘要为空会让刻度失去意义）。
+   */
+  const navAnchors: MessageNavAnchor[] = useMemo(() => {
+    const out: MessageNavAnchor[] = [];
+    for (const m of messages) {
+      const raw = ((m as unknown as { content?: { text?: string } })?.content
+        ?.text ?? "") as string;
+      const text = stripInjectedContext(raw).replace(/\s+/g, " ").trim();
+      if (!text) continue;
+      const st = (m as unknown as { senderType?: string }).senderType;
+      const role: MessageNavAnchor["role"] =
+        st === "user"
+          ? "user"
+          : st === "system"
+            ? "system"
+            : st === "external"
+              ? "external"
+              : "agent";
+      const inst = (m as unknown as { senderInstanceId?: string | null })
+        .senderInstanceId;
+      out.push({
+        id: (m as unknown as { id: string }).id,
+        label: text.slice(0, 140),
+        author: inst ? (nameByStateKey.get(inst) ?? undefined) : undefined,
+        role,
+      });
+    }
+    return out;
+  }, [messages, nameByStateKey]);
+
+  /** 右侧导航条拖拽框选：把两端锚点之间的所有消息（含过程消息）设为选中。 */
+  const handleOrganizeBrush = (startId: string, endId: string) => {
+    const ids = messages.map((m) => (m as unknown as { id: string }).id);
+    const a = ids.indexOf(startId);
+    const b = ids.indexOf(endId);
+    if (a < 0 || b < 0) return;
+    const picked = ids.slice(Math.min(a, b), Math.max(a, b) + 1);
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of picked) next.add(id);
+      return next;
+    });
+    setOrganizeError(null);
+  };
+
+  /**
+   * 成员视角的过程规模统计（用于**折叠历史过程**）。
+   *
+   * 为什么需要：成员视角展示该成员**完整会话历史**，而每个历史轮次都带一组
+   * `reasoning/tool` 片段 ⇒ 列表里出现满屏重复的「过程 · 1 次工具调用 · 1 段思考」
+   * （用户实测反馈：缩略信息没有实际意义、把正文全挤没了）。
+   * 处理策略：历史轮次只保留**正文**，最新一轮保留可展开过程，并在顶部给一条汇总。
+   */
+  const nextCursor = isMemberView
+    ? (memberHistoryQuery.data?.nextCursor ?? null)
+    : isGroupTab
+      ? (messagesQuery.data?.nextCursor ?? null)
+      : (privateMessagesQuery.data?.nextCursor ?? null);
+  const dateSeparatorFlagsByIndex = useMemo(
+    () => dateSeparatorFlags(messages),
+    [messages],
+  );
+
+  /** 单条消息展示解析（角色/作者/缩写/parts/附件/@我/发送实例）：历史 map 与置底 live 行共用。 */
+  const resolveMessage = useCallback((msg: RealtimeChatMessage) => {
+    const agent = msg.senderId ? agentMap.get(msg.senderId) : undefined;
+    const memberHit = msg.senderId
+      ? teamMemberById.get(msg.senderId)
+      : undefined;
+    const senderInstanceId = (msg as unknown as { senderInstanceId?: string })
+      .senderInstanceId;
+    // 同 agent 多席位（如两个 tester 都是 a_tester）时，senderId 只能定位到 Agent 模板，
+    // 必须优先用 senderInstanceId(tmm_) 定位具体席位，否则两个成员的回复都会被显示成
+    // 第一个席位（实测：测试-2 的私聊消息头像/作者显示为测试-1）。
+    const senderInstanceMember = senderInstanceId
+      ? teamMemberById.get(senderInstanceId)
+      : undefined;
+    // 外部渠道（企微）消息：senderId 承载的是**外部发送者展示名**（见
+    // message-inbound.service.ts），不是 agentId/成员 id —— 不可拿它查业务
+    // 映射或推断角色，否则查不到就回落成硬编码 "developer"（曾把企微消息
+    // 误显示为「开发者」）。此处直接用其作作者名，角色标签走中性 external。
+    const isExternal =
+      (msg as unknown as { senderType: string }).senderType === "external";
+    const role: RoleKey =
+      agent?.role ??
+      senderInstanceMember?.role ??
+      memberHit?.role ??
+      (msg.senderId ? toRole(msg.senderId) : null) ??
+      "developer";
+    // B5/B9：三路业务映射先解析出展示名，裸 sender/成员/实例 id 一律被过滤，
+    // 全部落空时不传 author（由 MessageIdentity/ChatBubble 回落角色标签）。
+    // 外部渠道消息优先用目录里的最新姓名：senderId 是入站当时的展示名快照，
+    // 用户把外部用户改名后应显示新姓名，而不是历史快照（用户反馈的核心问题）。
+    const externalUserId = (
+      msg as unknown as { externalUserId?: string | null }
+    ).externalUserId;
+    const externalDisplayName = isExternal
+      ? ((externalUserId ? externalUserNameById[externalUserId] : undefined) ??
+        msg.senderId)
+      : undefined;
+    // 顺序：具体席位(tmm) > 任务实例 > 外部发送者 > Agent 模板名 > senderId 成员。
+    const author = resolveDisplayAuthor([
+      senderInstanceMember?.name,
+      senderInstanceId ? instanceNameById.get(senderInstanceId) : undefined,
+      externalDisplayName,
+      agent?.name,
+      memberHit?.name,
+    ]);
+    // B8：头像缩写只从已解析的人名/别名生成（裸 id 已在 resolveDisplayAuthor 被丢弃），
+    // 解析不到名字 → undefined → AgentAvatar 回落角色字母，同角色不同成员因此不撞字母
+    const initials = messageInitials(author);
+    // 过程片段裁剪规则（按**数据源**而非 Tab 判定，2026-11-10 修正）：
+    // - 群聊「全部」视角：数据源是平台消息表（只有 group_post 发布的结论），保留 text；
+    // - **群聊「成员」视角**：数据源已切到该成员的 session-history，与私聊同源，
+    //   必须全量透传 reasoning/thinking/tool —— 此前按 isGroupTab 一刀切只留 text，
+    //   导致点了成员也看不到思考与工具卡片（用户反馈的核心问题）；
+    // - 私聊：session-history，全量透传（后端已做 synthetic/过程 part 策展）。
+    const richSource = !isGroupTab || isMemberView;
+    const rawParts = (msg as unknown as { content?: { parts?: unknown } })
+      ?.content?.parts;
+    const parts = Array.isArray(rawParts)
+      ? richSource
+        ? (rawParts as unknown[])
+        : (rawParts as unknown[]).filter(
+            (p) =>
+              (p as { type?: string; synthetic?: boolean }).type === "text" &&
+              !(p as { type?: string; synthetic?: boolean }).synthetic,
+          )
+      : [];
+    const isMentionMe =
+      Array.isArray((msg as unknown as { mentions?: unknown }).mentions) &&
+      ((
+        msg as unknown as { mentions: { type?: string; userId?: string }[] }
+      ).mentions.some(
+        (m) =>
+          m.type === "user" && m.userId === useAuthStore.getState().user?.id,
+      ) ||
+        (msg as unknown as { mentions: { type?: string }[] }).mentions.some(
+          (m) => m.type === "all",
+        ));
+    const attachments = resolveMessageAttachments(msg);
+    return {
+      isExternal,
+      role,
+      author,
+      initials,
+      parts,
+      isMentionMe,
+      attachments,
+      senderInstanceId,
+    };
+  }, [
+    agentMap,
+    teamMemberById,
+    externalUserNameById,
+    instanceNameById,
+    isGroupTab,
+    isMemberView,
+  ]);
+
   /* ---------- 渲染守卫 ---------- */
   if (teamQuery.isPending) {
     return (
@@ -2548,174 +2756,6 @@ export function TeamSessionView({
       </div>
     );
   }
-
-  const allMessages: RealtimeChatMessage[] = isMemberView
-    ? (memberHistoryQuery.data?.items ?? [])
-    : isGroupTab
-      ? (messagesQuery.data?.items ?? [])
-      : (privateMessagesQuery.data?.items ?? []);
-  // in-flight（status=processing）agent 消息不再抽出独立渲染：私聊与终态消息共用同一条
-  // MsgParts variant="line" 渲染路径（服务端 mergeSessionWithPlatform 已按 createdAt
-  // 并入真实时间线）。群聊 Tab 渲染路径逐字节不变。
-  const messages: RealtimeChatMessage[] = allMessages;
-  /** 当前激活的消息数据源（成员视角 / 群聊 / 私聊），用于加载、失败与空态判断。 */
-  const activeMessagesQuery = isMemberView
-    ? memberHistoryQuery
-    : isGroupTab
-      ? messagesQuery
-      : privateMessagesQuery;
-
-  /**
-   * 右侧导航条锚点：一条有文本的消息一个。
-   * 纯过程消息不进导航（成员视角已聚合进过程组，摘要为空会让刻度失去意义）。
-   */
-  const navAnchors: MessageNavAnchor[] = (() => {
-    const out: MessageNavAnchor[] = [];
-    for (const m of messages) {
-      const raw = ((m as unknown as { content?: { text?: string } })?.content
-        ?.text ?? "") as string;
-      const text = stripInjectedContext(raw).replace(/\s+/g, " ").trim();
-      if (!text) continue;
-      const st = (m as unknown as { senderType?: string }).senderType;
-      const role: MessageNavAnchor["role"] =
-        st === "user"
-          ? "user"
-          : st === "system"
-            ? "system"
-            : st === "external"
-              ? "external"
-              : "agent";
-      const inst = (m as unknown as { senderInstanceId?: string | null })
-        .senderInstanceId;
-      out.push({
-        id: (m as unknown as { id: string }).id,
-        label: text.slice(0, 140),
-        author: inst ? (nameByStateKey.get(inst) ?? undefined) : undefined,
-        role,
-      });
-    }
-    return out;
-  })();
-
-  /** 右侧导航条拖拽框选：把两端锚点之间的所有消息（含过程消息）设为选中。 */
-  const handleOrganizeBrush = (startId: string, endId: string) => {
-    const ids = messages.map((m) => (m as unknown as { id: string }).id);
-    const a = ids.indexOf(startId);
-    const b = ids.indexOf(endId);
-    if (a < 0 || b < 0) return;
-    const picked = ids.slice(Math.min(a, b), Math.max(a, b) + 1);
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      for (const id of picked) next.add(id);
-      return next;
-    });
-    setOrganizeError(null);
-  };
-
-  /**
-   * 成员视角的过程规模统计（用于**折叠历史过程**）。
-   *
-   * 为什么需要：成员视角展示该成员**完整会话历史**，而每个历史轮次都带一组
-   * `reasoning/tool` 片段 ⇒ 列表里出现满屏重复的「过程 · 1 次工具调用 · 1 段思考」
-   * （用户实测反馈：缩略信息没有实际意义、把正文全挤没了）。
-   * 处理策略：历史轮次只保留**正文**，最新一轮保留可展开过程，并在顶部给一条汇总。
-   */
-  const nextCursor = isMemberView
-    ? (memberHistoryQuery.data?.nextCursor ?? null)
-    : isGroupTab
-      ? (messagesQuery.data?.nextCursor ?? null)
-      : (privateMessagesQuery.data?.nextCursor ?? null);
-  const dateSeparatorFlagsByIndex = dateSeparatorFlags(messages);
-
-  /** 单条消息展示解析（角色/作者/缩写/parts/附件/@我/发送实例）：历史 map 与置底 live 行共用。 */
-  const resolveMessage = (msg: RealtimeChatMessage) => {
-    const agent = msg.senderId ? agentMap.get(msg.senderId) : undefined;
-    const memberHit = msg.senderId
-      ? teamMemberById.get(msg.senderId)
-      : undefined;
-    const senderInstanceId = (msg as unknown as { senderInstanceId?: string })
-      .senderInstanceId;
-    // 同 agent 多席位（如两个 tester 都是 a_tester）时，senderId 只能定位到 Agent 模板，
-    // 必须优先用 senderInstanceId(tmm_) 定位具体席位，否则两个成员的回复都会被显示成
-    // 第一个席位（实测：测试-2 的私聊消息头像/作者显示为测试-1）。
-    const senderInstanceMember = senderInstanceId
-      ? teamMemberById.get(senderInstanceId)
-      : undefined;
-    // 外部渠道（企微）消息：senderId 承载的是**外部发送者展示名**（见
-    // message-inbound.service.ts），不是 agentId/成员 id —— 不可拿它查业务
-    // 映射或推断角色，否则查不到就回落成硬编码 "developer"（曾把企微消息
-    // 误显示为「开发者」）。此处直接用其作作者名，角色标签走中性 external。
-    const isExternal =
-      (msg as unknown as { senderType: string }).senderType === "external";
-    const role: RoleKey =
-      agent?.role ??
-      senderInstanceMember?.role ??
-      memberHit?.role ??
-      (msg.senderId ? toRole(msg.senderId) : null) ??
-      "developer";
-    // B5/B9：三路业务映射先解析出展示名，裸 sender/成员/实例 id 一律被过滤，
-    // 全部落空时不传 author（由 MessageIdentity/ChatBubble 回落角色标签）。
-    // 外部渠道消息优先用目录里的最新姓名：senderId 是入站当时的展示名快照，
-    // 用户把外部用户改名后应显示新姓名，而不是历史快照（用户反馈的核心问题）。
-    const externalUserId = (
-      msg as unknown as { externalUserId?: string | null }
-    ).externalUserId;
-    const externalDisplayName = isExternal
-      ? ((externalUserId ? externalUserNameById[externalUserId] : undefined) ??
-        msg.senderId)
-      : undefined;
-    // 顺序：具体席位(tmm) > 任务实例 > 外部发送者 > Agent 模板名 > senderId 成员。
-    const author = resolveDisplayAuthor([
-      senderInstanceMember?.name,
-      senderInstanceId ? instanceNameById.get(senderInstanceId) : undefined,
-      externalDisplayName,
-      agent?.name,
-      memberHit?.name,
-    ]);
-    // B8：头像缩写只从已解析的人名/别名生成（裸 id 已在 resolveDisplayAuthor 被丢弃），
-    // 解析不到名字 → undefined → AgentAvatar 回落角色字母，同角色不同成员因此不撞字母
-    const initials = messageInitials(author);
-    // 过程片段裁剪规则（按**数据源**而非 Tab 判定，2026-11-10 修正）：
-    // - 群聊「全部」视角：数据源是平台消息表（只有 group_post 发布的结论），保留 text；
-    // - **群聊「成员」视角**：数据源已切到该成员的 session-history，与私聊同源，
-    //   必须全量透传 reasoning/thinking/tool —— 此前按 isGroupTab 一刀切只留 text，
-    //   导致点了成员也看不到思考与工具卡片（用户反馈的核心问题）；
-    // - 私聊：session-history，全量透传（后端已做 synthetic/过程 part 策展）。
-    const richSource = !isGroupTab || isMemberView;
-    const rawParts = (msg as unknown as { content?: { parts?: unknown } })
-      ?.content?.parts;
-    const parts = Array.isArray(rawParts)
-      ? richSource
-        ? (rawParts as unknown[])
-        : (rawParts as unknown[]).filter(
-            (p) =>
-              (p as { type?: string; synthetic?: boolean }).type === "text" &&
-              !(p as { type?: string; synthetic?: boolean }).synthetic,
-          )
-      : [];
-    const isMentionMe =
-      Array.isArray((msg as unknown as { mentions?: unknown }).mentions) &&
-      ((
-        msg as unknown as { mentions: { type?: string; userId?: string }[] }
-      ).mentions.some(
-        (m) =>
-          m.type === "user" && m.userId === useAuthStore.getState().user?.id,
-      ) ||
-        (msg as unknown as { mentions: { type?: string }[] }).mentions.some(
-          (m) => m.type === "all",
-        ));
-    const attachments = resolveMessageAttachments(msg);
-    return {
-      isExternal,
-      role,
-      author,
-      initials,
-      parts,
-      isMentionMe,
-      attachments,
-      senderInstanceId,
-    };
-  };
 
   return (
     <div
@@ -3674,6 +3714,9 @@ export function TeamSessionView({
                      * 锚点容器：右侧导航按 `data-msg-nav-id` 量取每条消息的真实位置。
                      * 用普通 div（不用 display:contents）——导航要 getBoundingClientRect，
                      * 而 contents 元素没有布局盒，量不出位置。
+                     * 长会话用 content-visibility: auto + contain-intrinsic-size 跳过屏外
+                     * 消息的布局/绘制，而非 DOM 虚拟化：MessageNavigator 需量取全部
+                     * [data-msg-nav-id] 节点，整理模式与加载更多也依赖 DOM 连续性。
                      */
                     const anchored = (
                       <div
@@ -3683,6 +3726,8 @@ export function TeamSessionView({
                           display: "flex",
                           flexDirection: "column",
                           minWidth: 0,
+                          contentVisibility: "auto",
+                          containIntrinsicSize: "auto 120px",
                         }}
                       >
                         {organizing && (

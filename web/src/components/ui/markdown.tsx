@@ -93,11 +93,25 @@ const mdStyles = `
 .md-render img { max-width: 100%; border-radius: 6px; }
 `;
 
+/** 每文档只注入一份 .md-render 样式，避免每条消息重复挂 2.5KB <style>。SSR-safe。 */
+const MD_STYLE_ID = "vteam-md-styles";
+function ensureMdStyles(): void {
+  if (typeof document === "undefined") return;
+  if (document.getElementById(MD_STYLE_ID)) return;
+  const style = document.createElement("style");
+  style.id = MD_STYLE_ID;
+  style.textContent = mdStyles;
+  document.head.appendChild(style);
+}
+
+/** 模块级常量，避免每次渲染新建插件数组触发 react-markdown 重解析。 */
+const REMARK_PLUGINS = [remarkGfm];
+
 export function Markdown({ children }: { children: string }) {
+  ensureMdStyles();
   return (
     <div className="md-render" data-testid="markdown-render">
-      <style>{mdStyles}</style>
-      <ReactMarkdown remarkPlugins={[remarkGfm]}>{children}</ReactMarkdown>
+      <ReactMarkdown remarkPlugins={REMARK_PLUGINS}>{children}</ReactMarkdown>
     </div>
   );
 }

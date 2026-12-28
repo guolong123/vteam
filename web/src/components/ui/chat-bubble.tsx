@@ -15,7 +15,7 @@
  * data-testid="message-attachment" 容器；单条的 AttachmentCard testid / 折叠行为与改造前一致，
  * 未传或空数组时不渲染附件区。带附件的气泡最大宽度收窄到 520px（与单附件时期一致）。
  */
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import type { CSSProperties } from "react";
 import {
   type RoleKey,
@@ -122,7 +122,7 @@ function userMessageStatus(status?: string): { key: string; label: string } | nu
   return null;
 }
 
-export function ChatBubble({
+function ChatBubbleImpl({
   text,
   type = "agent",
   author,
@@ -498,13 +498,17 @@ export function ChatBubble({
   );
 }
 
+/** 默认浅比较即可：text / status / streaming 相关 prop 变化都会正常重渲染。 */
+export const ChatBubble = memo(ChatBubbleImpl);
+ChatBubble.displayName = "ChatBubble";
+
 /** 附件卡片：图片内嵌预览（attachment-image）/ 文件下载链接（attachment-file）。
  *  embedded=true（气泡内/过程片段内）不带外层卡片；embedded=false 时自带 message-attachment 容器。
  *  多附件由调用方逐条渲染本组件并自行提供外层容器（ChatBubble 即如此）。
  *  B11：非图片且文件名超过 ATTACHMENT_DETAIL_COLLAPSE_CHARS 时附件详情默认收起——
  *  收起态只渲染 attachment-summary（徽标 + 名字头部 + 大小）与 attachment-detail-toggle，
  *  完整 attachment-file 链接只有展开后才进 DOM；图片与短文件名走原路径，零开关。 */
-export function AttachmentCard({
+function AttachmentCardImpl({
   attachment,
   isUser,
   embedded = false,
@@ -902,3 +906,7 @@ export function AttachmentCard({
     </div>
   );
 }
+
+/** 默认浅比较即可：attachment / isUser / 链接解析 prop 变化都会正常重渲染。 */
+export const AttachmentCard = memo(AttachmentCardImpl);
+AttachmentCard.displayName = "AttachmentCard";

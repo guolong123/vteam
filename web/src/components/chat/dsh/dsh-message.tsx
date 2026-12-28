@@ -26,7 +26,7 @@
  */
 "use client";
 
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import type { CSSProperties } from "react";
 import type { RoleKey } from "@/src/theme/tokens";
 import { space } from "@/src/theme/tokens";
@@ -88,7 +88,7 @@ export interface DshMessageProps {
  *
  * 无任何可渲染内容时返回 `null` —— 与 `MsgParts` 同口径，避免「只有头像+时间」的空消息。
  */
-export function DshMessage({
+function DshMessageImpl({
   parts,
   bodyText,
   author,
@@ -191,6 +191,10 @@ export function DshMessage({
     </div>
   );
 }
+
+/** 默认浅比较即可：parts / streaming / messageStatus 任一变化都会正常重渲染。 */
+export const DshMessage = memo(DshMessageImpl);
+DshMessage.displayName = "DshMessage";
 
 /** 一个「过程块」（reasoning / tool / error）—— 会被收进过程组。 */
 function isProcessBlock(block: DshBlock): boolean {

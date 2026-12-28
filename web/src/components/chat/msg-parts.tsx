@@ -30,7 +30,7 @@
  * msg-aborted/msg-unknown-part/chat-bubble），token 引用统一走 src/theme/tokens.ts。
  */
 "use client";
-import { useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import { type RoleKey, neutral, space, radius, fontSize, fontFamily } from "@/src/theme/tokens";
 import { ChatBubble, Markdown, MessageIdentity } from "@/src/components/ui";
@@ -60,6 +60,44 @@ const secondaryRows: CSSProperties = {
   boxSizing: "border-box",
   paddingLeft: 36,
 };
+
+/** 连续 reasoning/tool 片段合并为一条折叠摘要的分段类型。 */
+type ProcSegment =
+  | { kind: "group"; items: Array<{ part: PartShape; i: number }> }
+  | { kind: "single"; part: PartShape; i: number };
+
+/** bubble 模式的过程/正文交替分段类型。 */
+type BubbleSegment =
+  | { kind: "proc"; items: Array<{ part: PartShape; i: number }> }
+  | { kind: "text"; text: string };
+
+/** 按 part.id 去重，保留最后一次快照（顺序取最后一次出现的位置）。模块级纯函数，避免每次渲染重建。 */
+function dedupeById(items: PartShape[]): PartShape[] {
+  const seen = new Set<string>();
+  const out: PartShape[] = [];
+  for (let i = items.length - 1; i >= 0; i -= 1) {
+    const p = items[i];
+    const id = typeof p.id === "string" && p.id.length > 0 ? p.id : undefined;
+    if (id !== undefined) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+    }
+    out.push(p);
+  }
+  return out.reverse();
+}
+
+/** line 模式：part 文本（reasoning 兜底字段同 bubble 口径）。 */
+function partText(p: PartShape): string {
+  return p.text ?? p.summary ?? p.thoughts ?? p.detail ?? "";
+}
+function isSyntheticText(p: PartShape): boolean {
+  return p.synthetic === true;
+}
+/** line 模式：text 盒展示文本（剥离注入上下文）；reasoning 盒原样。 */
+function lineText(p: PartShape): string {
+  return stripInjectedContext(partText(p));
+}
 
 /** 前端认识的 part 字段（后端 parts Json 透传，宽松读取防御未知字段）。 */
 export interface PartShape {
@@ -200,9 +238,213 @@ export interface MsgPartsProps {
   variant?: "bubble" | "line" | "dsh";
 }
 
-export function MsgParts({ parts, bodyText, author, role, time, streaming, attachments, resolveArtifactDoc, fallbackDocsHref, isMentionMe, style, className, messageStatus, grouped, processOnly = false, leadingProcess, initials, secretAwaiting, variant = "bubble" }: MsgPartsProps) {
+function MsgPartsImpl({ parts, bodyText, author, role, time, streaming, attachments, resolveArtifactDoc, fallbackDocsHref, isMentionMe, style, className, messageStatus, grouped, processOnly = false, leadingProcess, initials, secretAwaiting, variant = "bubble" }: MsgPartsProps) {
   /** 多附件存在性（缺省 undefined / 空数组一律视为无附件，不渲染附件区、不参与有内容判定）。 */
   const hasAttachments = (attachments?.length ?? 0) > 0;
+  const hasLeadingProcess = !!leadingProcess;
+  /** 终态收敛：消息已 sent/failed 但 part 仍 pending/running → sent 收敛成功，failed 收敛失败 */
+  const terminal = messageStatus === "sent" || messageStatus === "failed";
+  const isStreaming = streaming === true || messageStatus === "processing";
+
+  /**
+   * tool part 的渲染视图（状态 + 规范化 I/O）；返回 null 表示该卡片不予渲染。
+   *
+   * 空卡兜底：输入与输出都「零信息量」（空串 / 字面 `{}` / `[]`）的 tool part 不渲染——
+   * 存量脏数据里成片「永久运行中 + 输入 {}」的卡片对用户零价值，且消息终态收敛后不会自愈。
+   * 两条豁免：① 仍在流式推进的当前消息上的 running 卡（进度反馈不能闪断）；
+   * ② `secret_command` 等待填写卡（用户唯一的操作入口）。
+   *
+   * 失败卡兜底：serve 对**出错的工具调用**只落 `state.error`、没有 `state.output`
+   * （实测 2026-10-13：MCP -32602 校验错误 → part status=error + error 字段）。
+   * 此前只渲染 output，导致「失败卡 +（无输出）」把错误原因整个丢掉——出错时
+   * 用 error 文本充当输出展示（MCP 错误文案对模型/用户都是唯一线索）。
+   */
+  const toolView = useCallback(
+    (p: PartShape): { name: string; status: MsgToolStatus; input: string; output: string } | null => {
+      const rawState = p.state;
+      const state =
+        rawState !== undefined && rawState !== null && typeof rawState === "object"
+          ? (rawState as unknown as Record<string, unknown>)
+          : undefined;
+      const name = String(p.tool ?? p.name ?? "工具");
+      let status: MsgToolStatus = toToolStatus(state?.status ?? p.status);
+      if (terminal && status === "running") {
+        status = messageStatus === "failed" ? "failed" : "success";
+      }
+      // awaiting-input 只在「仍在 running」时成立：question 已收敛或 part 已终态都不命中
+      if (secretAwaiting && status === "running" && isSecretCommandPart(name)) {
+        status = "awaiting-input";
+      }
+      const live = status === "running" && isStreaming;
+      const errorText = typeof state?.error === "string" ? state.error : "";
+      const input = formatToolIO(
+        state?.input,
+        isEditToolName(name) ? EDIT_DIFF_INPUT_MAX_CHARS : TOOL_IO_MAX_CHARS,
+      );
+      const output = formatToolIO(state?.output) || errorText;
+      if (
+        status !== "awaiting-input" &&
+        !live &&
+        isEmptyToolIO(input) &&
+        isEmptyToolIO(output)
+      ) {
+        return null;
+      }
+      return { name, status, input, output };
+    },
+    [terminal, messageStatus, secretAwaiting, isStreaming],
+  );
+
+  /** 所有重派生（去重 / stripInjectedContext / 分段 / toolView）只在输入变化时计算一次。 */
+  const derived = useMemo(() => {
+    const empty = {
+      aborted: undefined as PartShape | undefined,
+      procPartsDeduped: [] as PartShape[],
+      linePartsDeduped: [] as PartShape[],
+      cleanBody: "",
+      procSegments: [] as ProcSegment[],
+      activeReasoning: undefined as PartShape | undefined,
+      lineBodyFallback: "",
+      bubbleSegments: [] as BubbleSegment[],
+      lastTextIndex: -1,
+      bubbleHasContent: false,
+      hasContent: false,
+    };
+    // DSH 变体整条委托给 DshMessage，无需做 bubble/line 的派生。
+    if (variant === "dsh") return empty;
+
+    const list = (parts ?? []) as PartShape[];
+    // 中断独占：aborted 时其余未完成 Part 不渲染（10 篇 §2.3）
+    const aborted = list.find((p) => p.type === "aborted");
+    if (aborted) return { ...empty, aborted };
+
+    const procParts = list.filter((p) => p.type !== "text");
+    const textParts = list.filter((p) => p.type === "text");
+    // 按 part.id 去重，保留最后一次快照（顺序取最后一次出现的位置）：
+    // 历史脏数据里同一次工具调用会重复落多个快照，逐个渲染会让同一次调用出现多张卡。
+    const procPartsDeduped = dedupeById(procParts);
+    // line 模式：对**全部** part（含 text）按原顺序去重，一个 part 一个盒。
+    const linePartsDeduped = dedupeById(list);
+    const body = textParts.map((t) => t.text ?? "").join("\n") || bodyText || "";
+    const cleanBody = stripInjectedContext(body);
+
+    /** 连续 reasoning/tool 片段合并为一条折叠摘要（避免一长串工具卡刷屏）。 */
+    const procSegments: ProcSegment[] = [];
+    {
+      let run: Array<{ part: PartShape; i: number }> = [];
+      const isSecondary = (p: PartShape) =>
+        p.type === "reasoning" || p.type === "thinking" || p.type === "tool";
+      procPartsDeduped.forEach((p, i) => {
+        if (isSecondary(p)) {
+          run.push({ part: p, i });
+        } else {
+          if (run.length > 1) procSegments.push({ kind: "group", items: run });
+          else if (run.length === 1) procSegments.push({ kind: "single", part: run[0].part, i: run[0].i });
+          run = [];
+          procSegments.push({ kind: "single", part: p, i });
+        }
+      });
+      if (run.length > 1) procSegments.push({ kind: "group", items: run });
+      else if (run.length === 1) procSegments.push({ kind: "single", part: run[0].part, i: run[0].i });
+    }
+
+    /**
+     * reasoning 状态推断：serve 的 reasoning 通常没有 state，必须结合后续 part 判断。
+     * 只要它后面已经出现工具、正文或错误，就说明模型已离开思考阶段，不能继续显示思考中。
+     */
+    const activeReasoning = findActiveStreamingPart(
+      linePartsDeduped,
+      isStreaming,
+      "reasoning",
+    );
+    /** line 模式：该 part 是否渲染出可见盒（tool 走 toolView 空卡兜底，unknown 不渲染）。 */
+    const lineRenderable = (p: PartShape): boolean => {
+      const t = p.type ?? "";
+      if (t === "reasoning" || t === "thinking") return partText(p).trim().length > 0;
+      if (t === "text") return !isSyntheticText(p) && lineText(p).trim().length > 0;
+      if (t === "tool") return toolView(p) !== null;
+      return t === "error";
+    };
+    // line 模式兜底：parts 无 text 片段（或全被跳过）时，正文回落 content.text，
+    // 否则仅含 content.text 的历史私聊消息会整条消失（T10 落库 { text, parts } 两者可能其一为空）。
+    const hasRenderableText = linePartsDeduped.some(lineRenderable);
+    const lineBodyFallback = !hasRenderableText && cleanBody.length > 0 ? cleanBody : "";
+    /**
+     * bubble 模式：按 parts **原始顺序**交替输出「过程摘要 → 正文 → 过程摘要 → 正文」。
+     * 旧实现把所有 process 合并到顶部、所有正文拼成一段，多个正文段会粘在一起，
+     * 也看不到正文前后的思考/工具边界。
+     */
+    const bubbleSegments: BubbleSegment[] = [];
+    const procIndexByPart = new Map<PartShape, number>(
+      procPartsDeduped.map((p, i) => [p, i]),
+    );
+    {
+      let run: Array<{ part: PartShape; i: number }> = [];
+      const flush = (): void => {
+        if (run.length > 0) {
+          bubbleSegments.push({ kind: "proc", items: run });
+          run = [];
+        }
+      };
+      for (const p of linePartsDeduped) {
+        const t = p.type ?? "";
+        if (t === "text") {
+          if (isSyntheticText(p)) continue;
+          const txt = stripInjectedContext(partText(p));
+          if (txt.trim().length === 0) continue;
+          flush();
+          bubbleSegments.push({ kind: "text", text: txt });
+          continue;
+        }
+        if (t === "reasoning" || t === "thinking") {
+          if (partText(p).trim().length === 0) continue;
+          run.push({ part: p, i: procIndexByPart.get(p) ?? -1 });
+          continue;
+        }
+        if (t === "tool") {
+          if (!toolView(p)) continue;
+          run.push({ part: p, i: procIndexByPart.get(p) ?? -1 });
+          continue;
+        }
+        if (t === "error") {
+          run.push({ part: p, i: procIndexByPart.get(p) ?? -1 });
+        }
+      }
+      flush();
+      if (
+        !bubbleSegments.some((seg) => seg.kind === "text") &&
+        cleanBody.trim().length > 0
+      ) {
+        bubbleSegments.push({ kind: "text", text: cleanBody });
+      }
+    }
+    const lastTextIndex = bubbleSegments.reduce(
+      (last, s, idx) => (s.kind === "text" ? idx : last),
+      -1,
+    );
+    const bubbleHasContent =
+      bubbleSegments.length > 0 || hasAttachments || hasLeadingProcess;
+    const hasContent =
+      variant === "line"
+        ? hasAttachments ||
+          linePartsDeduped.some(lineRenderable) ||
+          lineBodyFallback.length > 0
+        : bubbleHasContent;
+    return {
+      aborted: undefined,
+      procPartsDeduped,
+      linePartsDeduped,
+      cleanBody,
+      procSegments,
+      activeReasoning,
+      lineBodyFallback,
+      bubbleSegments,
+      lastTextIndex,
+      bubbleHasContent,
+      hasContent,
+    };
+  }, [parts, bodyText, toolView, isStreaming, hasAttachments, hasLeadingProcess, variant]);
+
   // DSH 变体整条委托：本组件不认识它，避免把两套 part 语义混在一处。
   // 放在最前面（先于 aborted 判断）—— DshMessage 内部自己处理中断独占分支，
   // 保证 dsh 路径只有一个渲染入口。
@@ -228,12 +470,7 @@ export function MsgParts({ parts, bodyText, author, role, time, streaming, attac
     );
   }
 
-  const list = (parts ?? []) as PartShape[];
-  /** 终态收敛：消息已 sent/failed 但 part 仍 pending/running → sent 收敛成功，failed 收敛失败 */
-  const terminal = messageStatus === "sent" || messageStatus === "failed";
-
-  // 中断独占：aborted 时其余未完成 Part 不渲染（10 篇 §2.3）
-  const aborted = list.find((p) => p.type === "aborted");
+  const { aborted } = derived;
   if (aborted) {
     return (
       <div className={className} style={{ display: "flex", flexDirection: "column", gap: space.sm, ...style }}>
@@ -245,193 +482,7 @@ export function MsgParts({ parts, bodyText, author, role, time, streaming, attac
     );
   }
 
-  const procParts = list.filter((p) => p.type !== "text");
-  const textParts = list.filter((p) => p.type === "text");
-  // 按 part.id 去重，保留最后一次快照（顺序取最后一次出现的位置）：
-  // 历史脏数据里同一次工具调用会重复落多个快照，逐个渲染会让同一次调用出现多张卡。
-  const dedupeById = (items: PartShape[]): PartShape[] => {
-    const seen = new Set<string>();
-    const out: PartShape[] = [];
-    for (let i = items.length - 1; i >= 0; i -= 1) {
-      const p = items[i];
-      const id = typeof p.id === "string" && p.id.length > 0 ? p.id : undefined;
-      if (id !== undefined) {
-        if (seen.has(id)) continue;
-        seen.add(id);
-      }
-      out.push(p);
-    }
-    return out.reverse();
-  };
-  const procPartsDeduped = dedupeById(procParts);
-  // line 模式：对**全部** part（含 text）按原顺序去重，一个 part 一个盒。
-  const linePartsDeduped = dedupeById(list);
-  const body = textParts.map((t) => t.text ?? "").join("\n") || bodyText || "";
-  const cleanBody = stripInjectedContext(body);
-
-  /** 连续 reasoning/tool 片段合并为一条折叠摘要（避免一长串工具卡刷屏）。 */
-  type ProcSegment =
-    | { kind: "group"; items: Array<{ part: PartShape; i: number }> }
-    | { kind: "single"; part: PartShape; i: number };
-  const procSegments: ProcSegment[] = [];
-  {
-    let run: Array<{ part: PartShape; i: number }> = [];
-    const isSecondary = (p: PartShape) =>
-      p.type === "reasoning" || p.type === "thinking" || p.type === "tool";
-    procPartsDeduped.forEach((p, i) => {
-      if (isSecondary(p)) {
-        run.push({ part: p, i });
-      } else {
-        if (run.length > 1) procSegments.push({ kind: "group", items: run });
-        else if (run.length === 1) procSegments.push({ kind: "single", part: run[0].part, i: run[0].i });
-        run = [];
-        procSegments.push({ kind: "single", part: p, i });
-      }
-    });
-    if (run.length > 1) procSegments.push({ kind: "group", items: run });
-    else if (run.length === 1) procSegments.push({ kind: "single", part: run[0].part, i: run[0].i });
-  }
-
-  /**
-   * tool part 的渲染视图（状态 + 规范化 I/O）；返回 null 表示该卡片不予渲染。
-   *
-   * 空卡兜底：输入与输出都「零信息量」（空串 / 字面 `{}` / `[]`）的 tool part 不渲染——
-   * 存量脏数据里成片「永久运行中 + 输入 {}」的卡片对用户零价值，且消息终态收敛后不会自愈。
-   * 两条豁免：① 仍在流式推进的当前消息上的 running 卡（进度反馈不能闪断）；
-   * ② `secret_command` 等待填写卡（用户唯一的操作入口）。
-   *
-   * 失败卡兜底：serve 对**出错的工具调用**只落 `state.error`、没有 `state.output`
-   * （实测 2026-10-13：MCP -32602 校验错误 → part status=error + error 字段）。
-   * 此前只渲染 output，导致「失败卡 +（无输出）」把错误原因整个丢掉——出错时
-   * 用 error 文本充当输出展示（MCP 错误文案对模型/用户都是唯一线索）。
-   */
-  const toolView = (
-    p: PartShape,
-  ): {
-    name: string;
-    status: MsgToolStatus;
-    input: string;
-    output: string;
-  } | null => {
-    const rawState = p.state;
-    const state =
-      rawState !== undefined && rawState !== null && typeof rawState === "object"
-        ? (rawState as unknown as Record<string, unknown>)
-        : undefined;
-    const name = String(p.tool ?? p.name ?? "工具");
-    let status: MsgToolStatus = toToolStatus(state?.status ?? p.status);
-    if (terminal && status === "running") {
-      status = messageStatus === "failed" ? "failed" : "success";
-    }
-    // awaiting-input 只在「仍在 running」时成立：question 已收敛或 part 已终态都不命中
-    if (secretAwaiting && status === "running" && isSecretCommandPart(name)) {
-      status = "awaiting-input";
-    }
-    const live = status === "running" && (streaming === true || messageStatus === "processing");
-    const errorText = typeof state?.error === "string" ? state.error : "";
-    const input = formatToolIO(
-      state?.input,
-      isEditToolName(name) ? EDIT_DIFF_INPUT_MAX_CHARS : TOOL_IO_MAX_CHARS,
-    );
-    const output = formatToolIO(state?.output) || errorText;
-    if (
-      status !== "awaiting-input" &&
-      !live &&
-      isEmptyToolIO(input) &&
-      isEmptyToolIO(output)
-    ) {
-      return null;
-    }
-    return { name, status, input, output };
-  };
-
-  /**
-   * reasoning 状态推断：serve 的 reasoning 通常没有 state，必须结合后续 part 判断。
-   * 只要它后面已经出现工具、正文或错误，就说明模型已离开思考阶段，不能继续显示思考中。
-   */
-  const isStreaming = streaming === true || messageStatus === "processing";
-  const activeReasoning = findActiveStreamingPart(
-    linePartsDeduped,
-    isStreaming,
-    "reasoning",
-  );
-  /** line 模式：part 文本（reasoning 兜底字段同 bubble 口径）。 */
-  const partText = (p: PartShape): string => p.text ?? p.summary ?? p.thoughts ?? p.detail ?? "";
-  const isSyntheticText = (p: PartShape): boolean => p.synthetic === true;
-  /** line 模式：text 盒展示文本（剥离注入上下文）；reasoning 盒原样。 */
-  const lineText = (p: PartShape): string => stripInjectedContext(partText(p));
-  /** line 模式：该 part 是否渲染出可见盒（tool 走 toolView 空卡兜底，unknown 不渲染）。 */
-  const lineRenderable = (p: PartShape): boolean => {
-    const t = p.type ?? "";
-    if (t === "reasoning" || t === "thinking") return partText(p).trim().length > 0;
-    if (t === "text") return !isSyntheticText(p) && lineText(p).trim().length > 0;
-    if (t === "tool") return toolView(p) !== null;
-    return t === "error";
-  };
-  // line 模式兜底：parts 无 text 片段（或全被跳过）时，正文回落 content.text，
-  // 否则仅含 content.text 的历史私聊消息会整条消失（T10 落库 { text, parts } 两者可能其一为空）。
-  const hasRenderableText = linePartsDeduped.some(lineRenderable);
-  const lineBodyFallback = !hasRenderableText && cleanBody.length > 0 ? cleanBody : "";
-  /**
-   * bubble 模式：按 parts **原始顺序**交替输出「过程摘要 → 正文 → 过程摘要 → 正文」。
-   * 旧实现把所有 process 合并到顶部、所有正文拼成一段，多个正文段会粘在一起，
-   * 也看不到正文前后的思考/工具边界。
-   */
-  type BubbleSegment =
-    | { kind: "proc"; items: Array<{ part: PartShape; i: number }> }
-    | { kind: "text"; text: string };
-  const bubbleSegments: BubbleSegment[] = [];
-  const procIndexByPart = new Map<PartShape, number>(
-    procPartsDeduped.map((p, i) => [p, i]),
-  );
-  {
-    let run: Array<{ part: PartShape; i: number }> = [];
-    const flush = (): void => {
-      if (run.length > 0) {
-        bubbleSegments.push({ kind: "proc", items: run });
-        run = [];
-      }
-    };
-    for (const p of linePartsDeduped) {
-      const t = p.type ?? "";
-      if (t === "text") {
-        if (isSyntheticText(p)) continue;
-        const txt = stripInjectedContext(partText(p));
-        if (txt.trim().length === 0) continue;
-        flush();
-        bubbleSegments.push({ kind: "text", text: txt });
-        continue;
-      }
-      if (t === "reasoning" || t === "thinking") {
-        if (partText(p).trim().length === 0) continue;
-        run.push({ part: p, i: procIndexByPart.get(p) ?? -1 });
-        continue;
-      }
-      if (t === "tool") {
-        if (!toolView(p)) continue;
-        run.push({ part: p, i: procIndexByPart.get(p) ?? -1 });
-        continue;
-      }
-      if (t === "error") {
-        run.push({ part: p, i: procIndexByPart.get(p) ?? -1 });
-      }
-    }
-    flush();
-    if (
-      !bubbleSegments.some((seg) => seg.kind === "text") &&
-      cleanBody.trim().length > 0
-    ) {
-      bubbleSegments.push({ kind: "text", text: cleanBody });
-    }
-  }
-  const bubbleHasContent =
-    bubbleSegments.length > 0 || hasAttachments || !!leadingProcess;
-  const hasContent =
-    variant === "line"
-      ? hasAttachments ||
-        linePartsDeduped.some(lineRenderable) ||
-        lineBodyFallback.length > 0
-      : bubbleHasContent;
+  const { linePartsDeduped, activeReasoning, lineBodyFallback, bubbleSegments, lastTextIndex, hasContent } = derived;
 
   if (!hasContent) {
     return null;
@@ -569,10 +620,6 @@ export function MsgParts({ parts, bodyText, author, role, time, streaming, attac
                   renderProcPart(seg.items[0].part, seg.items[0].i, isStreaming, activeReasoning, toolView)
                 );
               }
-              const lastTextIndex = bubbleSegments.reduce(
-                (last, s, idx) => (s.kind === "text" ? idx : last),
-                -1,
-              );
               return renderTextBlock(seg.text, `text-${si}`, si === lastTextIndex);
             })}
             {hasAttachments && !bubbleSegments.some((seg) => seg.kind === "text") ? (
@@ -596,6 +643,9 @@ export function MsgParts({ parts, bodyText, author, role, time, streaming, attac
   );
 }
 
+/** 默认浅比较即可：streaming / messageStatus / parts 任一变化都会正常重渲染。 */
+export const MsgParts = memo(MsgPartsImpl);
+MsgParts.displayName = "MsgParts";
 /** 渲染单个过程片段（thinking / tool / error）。 */
 function renderProcPart(
   p: PartShape,

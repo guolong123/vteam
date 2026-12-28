@@ -237,16 +237,100 @@ const CODE_LANG_OVERRIDE: Record<string, string> = { tsx: "tsx", jsx: "jsx" };
  */
 const PROTOTYPE_RENDERABLE_EXTS = new Set(["tsx", "jsx"]);
 
-type ShikiHighlighter = import("shiki").Highlighter;
+type ShikiHighlighter = import("shiki/core").HighlighterCore;
 let highlighterPromise: Promise<ShikiHighlighter> | null = null;
-/** 单例高亮器（懒加载；第一次打开代码文件才付这份下载成本）。 */
+/**
+ * 单例高亮器（懒加载；第一次打开代码文件才付这份下载成本）。
+ * 用 `shiki/core` + JS RegExp 引擎，并逐个显式动态 import 20 个语言语法与 2 个主题：
+ * 不能走 `import("shiki")` 全量入口（会拉进 ~9MB / 270 个语法分包），
+ * 也不能用模板字符串 `import(`@shikijs/langs/${lang}`)`（webpack 会生成 context module 打包全量语法）。
+ */
 function ensureCodeHighlighter(): Promise<ShikiHighlighter> {
   if (!highlighterPromise) {
-    highlighterPromise = import("shiki").then((m) =>
-      m.createHighlighter({
-        themes: ["github-light", "github-dark"],
-        langs: CODE_SHIKI_LANGS,
-      }),
+    highlighterPromise = Promise.all([
+      import("shiki/core"),
+      import("shiki/engine/javascript"),
+      import("@shikijs/themes/github-light"),
+      import("@shikijs/themes/github-dark"),
+      import("@shikijs/langs/typescript"),
+      import("@shikijs/langs/tsx"),
+      import("@shikijs/langs/javascript"),
+      import("@shikijs/langs/jsx"),
+      import("@shikijs/langs/json"),
+      import("@shikijs/langs/css"),
+      import("@shikijs/langs/html"),
+      import("@shikijs/langs/markdown"),
+      import("@shikijs/langs/python"),
+      import("@shikijs/langs/go"),
+      import("@shikijs/langs/rust"),
+      import("@shikijs/langs/java"),
+      import("@shikijs/langs/shellscript"),
+      import("@shikijs/langs/yaml"),
+      import("@shikijs/langs/sql"),
+      import("@shikijs/langs/xml"),
+      import("@shikijs/langs/diff"),
+      import("@shikijs/langs/toml"),
+      import("@shikijs/langs/docker"),
+      import("@shikijs/langs/vue"),
+    ]).then(
+      ([
+        { createHighlighterCore },
+        { createJavaScriptRegexEngine },
+        githubLight,
+        githubDark,
+        typescript,
+        tsx,
+        javascript,
+        jsx,
+        json,
+        css,
+        html,
+        markdown,
+        python,
+        go,
+        rust,
+        java,
+        shellscript,
+        yaml,
+        sql,
+        xml,
+        diff,
+        toml,
+        docker,
+        vue,
+      ]) => {
+        const langs = [
+          typescript.default,
+          tsx.default,
+          javascript.default,
+          jsx.default,
+          json.default,
+          css.default,
+          html.default,
+          markdown.default,
+          python.default,
+          go.default,
+          rust.default,
+          java.default,
+          shellscript.default,
+          yaml.default,
+          sql.default,
+          xml.default,
+          diff.default,
+          toml.default,
+          docker.default,
+          vue.default,
+        ];
+        // 显式 import 必须与 CODE_SHIKI_LANGS 对齐，避免漏配语言静默退化为纯文本
+        if (CODE_SHIKI_LANGS.some((lang) => !langs.some((reg) => reg.some((r) => r.name === lang)))) {
+          throw new Error("shiki 语言显式 import 与 CODE_SHIKI_LANGS 不一致");
+        }
+        return createHighlighterCore({
+          engine: createJavaScriptRegexEngine(),
+          themes: [githubLight.default, githubDark.default],
+          langs,
+        });
+      },
     );
   }
   return highlighterPromise;

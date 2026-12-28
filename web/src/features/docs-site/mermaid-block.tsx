@@ -1,6 +1,5 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import mermaid from "mermaid";
 import { neutral, radius, space, fontSize } from "@/src/theme/tokens";
 
 const MERMAID_THEME_VARIABLES = {
@@ -16,11 +15,17 @@ const MERMAID_THEME_VARIABLES = {
   fontSize: "14px",
 } as const;
 
-let initialized = false;
-function ensureMermaidInitialized() {
-  if (initialized) return;
-  mermaid.initialize({ startOnLoad: false, theme: "base", themeVariables: MERMAID_THEME_VARIABLES, securityLevel: "strict" });
-  initialized = true;
+type MermaidApi = typeof import("mermaid").default;
+let mermaidPromise: Promise<MermaidApi> | null = null;
+/** 单例按需加载：仅在首次真正渲染图时下载 mermaid（含 d3/dompurify），并只初始化一次。 */
+function ensureMermaid(): Promise<MermaidApi> {
+  if (!mermaidPromise) {
+    mermaidPromise = import("mermaid").then(async ({ default: mermaid }) => {
+      mermaid.initialize({ startOnLoad: false, theme: "base", themeVariables: MERMAID_THEME_VARIABLES, securityLevel: "strict" });
+      return mermaid;
+    });
+  }
+  return mermaidPromise;
 }
 
 let seq = 0;
@@ -41,9 +46,8 @@ export function MermaidBlock({ code }: { code: string }) {
       return;
     }
     let cancelled = false;
-    ensureMermaidInitialized();
-    mermaid
-      .render(renderIdRef.current, source)
+    ensureMermaid()
+      .then((mermaid) => mermaid.render(renderIdRef.current, source))
       .then(({ svg: rendered }) => {
         if (cancelled) return;
         setSvg(rendered);

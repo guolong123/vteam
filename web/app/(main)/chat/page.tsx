@@ -1889,6 +1889,8 @@ function ChatPageContent() {
                     : `和「${title}」的私聊还没有消息`}
                 </div>
               ) : (
+                // content-visibility: auto 仅跳过屏外消息的布局/绘制，不做 DOM 虚拟化：
+                // MessageNavigator 需量取全部消息锚点，整理模式与加载更多依赖 DOM 连续性。
                 messages.map((msg) => {
                   const text =
                     typeof msg.content === "string"
@@ -1898,6 +1900,10 @@ function ChatPageContent() {
                     typeof msg.content === "object" && msg.content?.parts
                       ? msg.content.parts
                       : [];
+                  const offscreenStyle: CSSProperties = {
+                    contentVisibility: "auto",
+                    containIntrinsicSize: "auto 120px",
+                  };
                   if (msg.senderType === "system") {
                     return (
                       <div
@@ -1909,6 +1915,7 @@ function ChatPageContent() {
                           backgroundColor: neutral[100],
                           borderRadius: radius.pill,
                           padding: "2px 10px",
+                          ...offscreenStyle,
                         }}
                       >
                         {text || "系统消息"}
@@ -1932,6 +1939,7 @@ function ChatPageContent() {
                         role={role}
                         time={formatClockTime(msg.createdAt)}
                         messageStatus={msg.status}
+                        style={offscreenStyle}
                       />
                     );
                   }
@@ -1942,6 +1950,7 @@ function ChatPageContent() {
                       type="user"
                       time={formatClockTime(msg.createdAt)}
                       status={msg.status}
+                      style={offscreenStyle}
                     />
                   );
                 })

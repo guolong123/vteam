@@ -160,6 +160,12 @@ interface TriggersResponse {
   pageSize: number;
 }
 
+/** 页面级扩展（不改共享 API 契约）：客户端过滤触达取回上限时显式标记截断。 */
+type TriggersPageResponse = TriggersResponse & {
+  truncated?: boolean;
+  serverTotal?: number;
+};
+
 /* ------------------------------ 筛选 Tab ------------------------------ */
 
 /** 机制 Tab：按人话分类，不再暴露 hook_fire / hook_poll 等内部 kind。 */
@@ -1124,6 +1130,15 @@ function MechanismHelp() {
 const PAGE_SIZE = 20;
 /** 客户端过滤模式下的取回上限（后端最大 100）。 */
 const FETCH_ALL_SIZE = 100;
+/**
+ * 客户端过滤最多顺序拉取 5 页 × 100 = 500 条（不会再按后端 total 无限翻页）：
+ * 此前上限 50 页在后端 total 偏大时会退化成 50 次串行请求，叠加 15s 轮询与
+ * receipt/round SSE 失效重取，最容易引发请求放大拖垮页面。触达上限时标记
+ * truncated，由 UI 明示「仅扫描前 500 条」，避免静默给出错误筛选总数。
+ */
+const MAX_FETCH_ALL_PAGES = 5;
+/** receipt/round 事件成批到达，1s 尾部去抖合并失效，避免每个事件各触发一轮取数。 */
+let realtimeInvalidateTimer: ReturnType<typeof setTimeout> | null = null;
 /** 实时兜底轮询（workers/memories/团队会话既定 10-30s 模式，取中值 15s）。 */
 const POLL_INTERVAL_MS = 15_000;
 
@@ -1186,7 +1201,7 @@ export default function TriggersPage() {
   const needsTeamScope = !isAdmin && teamId === "";
 
   /* ---------- 数据查询 ---------- */
-  const triggersQuery = useQuery<TriggersResponse>({
+  const triggersQuery = useQuery<TriggersPageResponse>({
     queryKey: [
       "triggers",
       {
@@ -1203,17 +1218,15 @@ export default function TriggersPage() {
           query: { ...scope, page, pageSize: PAGE_SIZE },
         });
       }
-      // 客户端过滤需要全量数据：按页拉全（单页上限 100），避免只过滤前 100 条造成漏项和错误总数。
+      // 客户端过滤按页拉取（单页上限 100、最多 MAX_FETCH_ALL_PAGES 页），
+      // 触达页数上限或后端提前无数据时显式标记 truncated，不把部分结果冒充全量。
       const first = await api.get<TriggersResponse>("/triggers", {
         query: { ...scope, page: 1, pageSize: FETCH_ALL_SIZE },
       });
-      const total = first.total ?? first.items.length;
-      if (first.items.length >= total) {
-        return { ...first, items: first.items, total: first.items.length, page: 1 };
-      }
+      const serverTotal = first.total ?? first.items.length;
       let items = [...first.items];
       let pageNo = 2;
-      while (items.length < total && pageNo <= 50) {
+      while (items.length < serverTotal && pageNo <= MAX_FETCH_ALL_PAGES) {
         const next = await api.get<TriggersResponse>("/triggers", {
           query: { ...scope, page: pageNo, pageSize: FETCH_ALL_SIZE },
         });
@@ -1222,15 +1235,27 @@ export default function TriggersPage() {
         items = items.concat(chunk);
         pageNo += 1;
       }
-      return { ...first, items, total: items.length, page: 1 };
+      return {
+        ...first,
+        items,
+        total: items.length,
+        page: 1,
+        truncated: items.length < serverTotal,
+        serverTotal,
+      };
     },
     enabled: !!token && !isEventTab && !needsTeamScope,
     refetchInterval: POLL_INTERVAL_MS,
   });
 
-  /* ---------- 实时：receipt/round 事件 → 列表失效重取（+ 轮询兜底） ---------- */
-  const invalidate = () =>
-    queryClient.invalidateQueries({ queryKey: ["triggers"] });
+  /* ---------- 实时：receipt/round 事件 → 列表失效重取（1s 尾部去抖 + 轮询兜底） ---------- */
+  const invalidate = () => {
+    if (realtimeInvalidateTimer !== null) clearTimeout(realtimeInvalidateTimer);
+    realtimeInvalidateTimer = setTimeout(() => {
+      realtimeInvalidateTimer = null;
+      queryClient.invalidateQueries({ queryKey: ["triggers"] });
+    }, 1_000);
+  };
   useRealtimeEvents({
     onReceiptAcked: invalidate,
     onReceiptExpired: invalidate,
@@ -1452,6 +1477,27 @@ export default function TriggersPage() {
           )}
         </div>
       </div>
+
+      {/* ①.5 取回上限提示：客户端过滤仅扫描前 500 条，计数/筛选结果非全量 */}
+      {!isEventTab && !needsTeamScope && triggersQuery.data?.truncated && (
+        <div
+          data-testid="triggers-truncated-notice"
+          role="status"
+          style={{
+            fontSize: fontSize.sm,
+            color: "var(--color-warning-text)",
+            backgroundColor: "var(--color-warning-bg)",
+            border: `1px solid var(--color-warning-border)`,
+            borderRadius: radius.md,
+            padding: `${space.sm}px ${space.md}px`,
+          }}
+        >
+          仅加载并扫描前 {triggersQuery.data.items.length} 条（上限{" "}
+          {MAX_FETCH_ALL_PAGES * FETCH_ALL_SIZE} 条），共{" "}
+          {triggersQuery.data.serverTotal ?? triggersQuery.data.items.length} 条记录；
+          下方筛选结果与计数仅覆盖已加载范围，可能不完整。
+        </div>
+      )}
 
       {/* ② 事件 Tab：预留类型空态（不发请求、不报错） */}
       {isEventTab ? (
