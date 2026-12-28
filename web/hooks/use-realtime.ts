@@ -22,6 +22,25 @@ import { useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react
 import { useSSE, matchesScope, type SSEEvent } from "@/hooks/use-sse";
 import { concatText, mergePartsById } from "@/lib/message-parts-merge";
 
+/** SSE 高频事件触发的全局失效合并（1s 尾沿，按 queryKey 分组）。 */
+const invalidateTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function invalidateQueriesDebounced(
+  queryClient: QueryClient,
+  queryKey: QueryKey,
+): void {
+  const key = JSON.stringify(queryKey);
+  const existing = invalidateTimers.get(key);
+  if (existing) clearTimeout(existing);
+  invalidateTimers.set(
+    key,
+    setTimeout(() => {
+      invalidateTimers.delete(key);
+      queryClient.invalidateQueries({ queryKey });
+    }, 1000),
+  );
+}
+
 const EVENT = {
   CHAT_MESSAGE_NEW: "chat.message.new",
   AGENT_LOADING: "agent.loading",
@@ -399,8 +418,8 @@ export function useRealtimeEvents(options: UseRealtimeEventsOptions): void {
         }
         case EVENT.TASK_STATUS_CHANGED: {
           const payload = ev.payload as TaskStatusEvent;
-          // 看板缓存 queryKey 前缀 ["tasks", teamId, status] 一并失效重取
-          queryClient.invalidateQueries({ queryKey: ["tasks"] });
+          // 看板缓存 queryKey 前缀 ["tasks", teamId, status] 一并失效重取（1s 内多条状态变更合并一次）
+          invalidateQueriesDebounced(queryClient, ["tasks"]);
           onTaskStatusChanged?.(payload, ev as SSEEvent<TaskStatusEvent>);
           break;
         }
@@ -510,7 +529,7 @@ function approximateMessageChars(m: RealtimeChatMessage): number {
 }
 
 /** 从头部淘汰最旧消息，保证条数与文本体积有界；流式 processing 消息在尾部不会被裁掉。 */
-function capMessages(items: RealtimeChatMessage[]): RealtimeChatMessage[] {
+export function capMessages(items: RealtimeChatMessage[]): RealtimeChatMessage[] {
   let total = 0;
   for (const m of items) total += approximateMessageChars(m);
   if (items.length <= MAX_CACHED_MESSAGES && total <= MAX_CACHED_MESSAGE_CHARS) {

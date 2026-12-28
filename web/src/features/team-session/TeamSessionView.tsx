@@ -45,6 +45,7 @@ import { canManageCurrentSpace } from "@/lib/permissions";
 import { messagesApi } from "@/src/api/messages";
 import { useChatPrefsStore } from "@/lib/stores/chat-prefs-store";
 import {
+  capMessages,
   upsertMessage,
   useRealtimeEvents,
   type RealtimeChatMessage,
@@ -1686,8 +1687,10 @@ export function TeamSessionView({
     scope: `team:${teamId}${channelId ? `,channel:${channelId}` : ""}${activePrivateId ? `,channel:${activePrivateId}` : ""},global`,
     enabled: !!teamId && !!user?.id,
     onMessage: (payload) => {
-      // 滚动门控：team 域放行其他频道消息，仅当前可见频道的事件推动当前列表滚动
-      if (isVisibleMessageChannel(payload.message.channelId)) scrollToBottom();
+      // team: / global 域会放行其他团队的消息：仅当前可见频道参与滚动、
+      // 未读红点、loading 终态清理与失效，避免跨团队事件串群（成员历史 upsert 自带频道校验）。
+      if (!isVisibleMessageChannel(payload.message?.channelId)) return;
+      scrollToBottom();
       if (effectivePanelTaskId)
         queryClient.invalidateQueries({
           queryKey: ["plans", effectivePanelTaskId],
@@ -1745,8 +1748,8 @@ export function TeamSessionView({
     },
     onMessagePartDelta: (payload) => {
       const chId = payload.message?.channelId;
-      if (!chId) return;
-      if (isVisibleMessageChannel(chId)) scrollToBottom();
+      if (!chId || !isVisibleMessageChannel(chId)) return;
+      scrollToBottom();
       refetchPrivateHistoryIfUncached(chId);
       upsertMemberHistoryMessage(payload.message);
       if (payload.message.senderType === "agent" && payload.message.senderId) {
@@ -2123,18 +2126,17 @@ export function TeamSessionView({
         );
         queryClient.setQueryData<MessagesResponse>(
           ["channel", channelId, "member-history", filterMemberId],
-          (old: MessagesResponse | undefined) =>
-            old
-              ? {
-                  items: [
-                    ...next.items.filter(
-                      (n) => !old.items.some((o) => o.id === n.id),
-                    ),
-                    ...old.items,
-                  ],
-                  nextCursor: next.nextCursor,
-                }
-              : next,
+          (old: MessagesResponse | undefined) => {
+            if (!old) return next;
+            const existingIds = new Set(old.items.map((o) => o.id));
+            return {
+              items: capMessages([
+                ...next.items.filter((n) => !existingIds.has(n.id)),
+                ...old.items,
+              ]),
+              nextCursor: next.nextCursor,
+            };
+          },
         );
       } catch (e) {
         console.error("[TeamSession] load more member history failed", {
@@ -2160,18 +2162,17 @@ export function TeamSessionView({
       );
       queryClient.setQueryData<MessagesResponse>(
         ["channel", cid, "messages"],
-        (old) =>
-          old
-            ? {
-                items: [
-                  ...next.items.filter(
-                    (n) => !old.items.some((o) => o.id === n.id),
-                  ),
-                  ...old.items,
-                ],
-                nextCursor: next.nextCursor,
-              }
-            : next,
+        (old) => {
+          if (!old) return next;
+          const existingIds = new Set(old.items.map((o) => o.id));
+          return {
+            items: capMessages([
+              ...next.items.filter((n) => !existingIds.has(n.id)),
+              ...old.items,
+            ]),
+            nextCursor: next.nextCursor,
+          };
+        },
       );
     } catch (e) {
       console.error("[TeamSession] load more messages failed", {

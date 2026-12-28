@@ -1,7 +1,12 @@
 "use client";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { isApiError } from "@/lib/errors";
 import { useAuthStore } from "@/lib/stores/authStore";
@@ -140,6 +145,28 @@ const TEAM_TASK_BREATHE_STYLE = (
   <style>{`@keyframes team-task-breathe { 0%,100%{opacity:.25} 50%{opacity:1} }`}</style>
 );
 
+/** task.status.changed 高频广播合并：按团队 1s 尾沿失效，避免风暴式重取。 */
+const taskStatusInvalidateTimers = new Map<
+  string,
+  ReturnType<typeof setTimeout>
+>();
+
+function invalidateTeamTaskCachesDebounced(
+  queryClient: QueryClient,
+  teamId: string,
+): void {
+  const existing = taskStatusInvalidateTimers.get(teamId);
+  if (existing) clearTimeout(existing);
+  taskStatusInvalidateTimers.set(
+    teamId,
+    setTimeout(() => {
+      taskStatusInvalidateTimers.delete(teamId);
+      queryClient.invalidateQueries({ queryKey: ["team-tasks", teamId] });
+      queryClient.invalidateQueries({ queryKey: ["team", teamId] });
+    }, 1000),
+  );
+}
+
 export function TeamTaskListCard({
   team,
   selectedTaskId,
@@ -171,8 +198,7 @@ export function TeamTaskListCard({
     enabled: !!teamId,
     onEvent: (ev) => {
       if (ev.type === "task.status.changed") {
-        queryClient.invalidateQueries({ queryKey: ["team-tasks", teamId] });
-        queryClient.invalidateQueries({ queryKey: ["team", teamId] });
+        invalidateTeamTaskCachesDebounced(queryClient, teamId);
       }
     },
   });

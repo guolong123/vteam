@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { computeReconnectDelay, releaseListenerFromPool } from "@/lib/sse-backoff";
 import { useAuthStore } from "@/lib/stores/authStore";
+
+export { computeReconnectDelay };
 
 /**
  * SSE 事件帧（对齐 09 篇 §4 / server realtime.controller 契约）。
@@ -16,9 +19,6 @@ export interface SSEEvent<T = unknown> {
   payload: T;
   timestamp: string;
 }
-
-/** 断线重建延迟（ms）。后端心跳 15s，此间隔足以即时补拉且不打扰。 */
-const RECONNECT_DELAY_MS = 1000;
 
 /** 延迟关闭窗口（ms）：防 React StrictMode dev 双调用（mount→cleanup→mount）误关共享连接。 */
 const CLOSE_DELAY_MS = 50;
@@ -40,11 +40,41 @@ interface SharedConnection {
   lastId: string;
   /** 首连是否跳过历史重放（连接级语义，由首个订阅者创建连接时决定）。 */
   skipHistory: boolean;
+  /** 连续重连失败次数：onerror 递增，收到消息帧归零，驱动指数退避。 */
+  reconnectAttempt: number;
   retryTimer: ReturnType<typeof setTimeout> | null;
   closeTimer: ReturnType<typeof setTimeout> | null;
 }
 
 const pool = new Map<string, SharedConnection>();
+
+/**
+ * 按 listener 身份释放订阅（模块级，使用 pool）：
+ * 找到当前持有该 listener 的 SharedConnection，删除 listener、递减该连接 refCount，
+ * 归零时按 CLOSE_DELAY_MS 调度延迟关闭（保留 StrictMode 保活窗口与 closeTimer 取消语义）。
+ * token 迁移合并分支会把 listener 搬入 existing，因此绝不能按 cleanup 闭包捕获的旧 conn 递减。
+ */
+function releaseListener(listener: (e: SSEEvent<unknown>) => void): void {
+  const c = releaseListenerFromPool(pool, listener);
+  if (!c || c.refCount > 0) return;
+  // 无订阅者：立即取消待重连定时器（关闭/卸载不再触发重建）
+  if (c.retryTimer) {
+    clearTimeout(c.retryTimer);
+    c.retryTimer = null;
+  }
+  if (c.closeTimer) clearTimeout(c.closeTimer);
+  // 延迟关闭：StrictMode 双调用期间 refCount 短暂归零，立即关闭会抖动共享连接；
+  // 窗口内新订阅（clearTimeout）则取消关闭。窗口后仍归零 → 释放连接。
+  // 按对象身份释放（而非闭包里的旧 key）：token 续期原地迁移后 conn.key 会变化。
+  c.closeTimer = setTimeout(() => {
+    if (c.refCount <= 0) {
+      c.es?.close();
+      c.es = null;
+      if (c.retryTimer) clearTimeout(c.retryTimer);
+      if (pool.get(c.key) === c) pool.delete(c.key);
+    }
+  }, CLOSE_DELAY_MS);
+}
 
 /**
  * 前端 scope 过滤规则（原 URL scope 语义保留为过滤规则；连接 URL 恒 scope=all）。
@@ -150,6 +180,8 @@ function connect(conn: SharedConnection): void {
   conn.es = new EventSource(`/api/v1/events?${params.toString()}`);
 
   conn.es.onmessage = (ev) => {
+    // 收到消息帧说明连接存活：重置连续失败次数，下一次断线从基础退避开始
+    conn.reconnectAttempt = 0;
     let parsed: SSEEvent<unknown>;
     try {
       parsed = JSON.parse(ev.data) as SSEEvent<unknown>;
@@ -172,10 +204,12 @@ function connect(conn: SharedConnection): void {
   conn.es.onerror = () => {
     // 原生 EventSource 自动重连只带 Last-Event-ID header（服务端不读），
     // 必须关闭后手动重建，并在 URL 中携带 since 游标补拉断线期事件
+    conn.reconnectAttempt++;
     conn.es?.close();
     conn.es = null;
     if (conn.refCount <= 0) return; // 已无订阅者，不重连（等待关闭）
     if (conn.retryTimer) clearTimeout(conn.retryTimer);
+    const delay = computeReconnectDelay(conn.reconnectAttempt);
     /**
      * SSE 的鉴权 token 是**建连时刻**拼进 URL 的（EventSource 无法改 header），
      * 所以 accessToken 一续期，旧连接就永远 401、且重连只会拿旧 token 继续失败。
@@ -184,7 +218,7 @@ function connect(conn: SharedConnection): void {
      */
     conn.retryTimer = setTimeout(() => {
       reconnectWithFreshToken(conn);
-    }, RECONNECT_DELAY_MS);
+    }, delay);
   };
 }
 
@@ -266,7 +300,8 @@ export interface UseSSEOptions<T = unknown> {
  *  - 首连默认 since=latest（skipHistory 可关）：服务端跳过历史重放，仅推送连接时刻之后的新事件，
  *    避免首连重放全部历史触发各页缓存失效刷请求；历史数据由各页 REST 加载，SSE 只做实时增量
  *  - 原生 EventSource 自动重连不带 since 补拉（服务端只读 ?since=），
- *    故 onerror 时关闭并按固定延迟重建，URL 显式携带连接级游标补拉断线期事件
+ *    故 onerror 时关闭并按指数退避 + 抖动重建（收到消息帧重置），
+ *    URL 显式携带连接级游标补拉断线期事件
  *
  * 连接池：模块级 Map<`${token}|all`, SharedConnection>——同 token 的所有订阅者
  * 共享 1 条连接（引用计数 refCount），最后一个订阅者退出且超过关闭窗口后才释放。
@@ -302,6 +337,7 @@ export function useSSE<T = unknown>(options: UseSSEOptions<T>): void {
         refCount: 0,
         lastId: "",
         skipHistory,
+        reconnectAttempt: 0,
         retryTimer: null,
         closeTimer: null,
       };
@@ -328,22 +364,7 @@ export function useSSE<T = unknown>(options: UseSSEOptions<T>): void {
     }
 
     return () => {
-      const c = conn!;
-      c.listeners.delete(listener);
-      c.refCount--;
-      if (c.refCount <= 0) {
-        // 延迟关闭：StrictMode 双调用期间 refCount 短暂归零，立即关闭会抖动共享连接；
-        // 窗口内新订阅（clearTimeout）则取消关闭。窗口后仍归零 → 释放连接。
-        // 按对象身份释放（而非闭包里的旧 key）：token 续期原地迁移后 conn.key 会变化。
-        c.closeTimer = setTimeout(() => {
-          if (c.refCount <= 0) {
-            c.es?.close();
-            c.es = null;
-            if (c.retryTimer) clearTimeout(c.retryTimer);
-            if (pool.get(c.key) === c) pool.delete(c.key);
-          }
-        }, CLOSE_DELAY_MS);
-      }
+      releaseListener(listener);
     };
   }, [token, enabled, workspaceId, skipHistory]);
 }

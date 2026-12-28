@@ -21,7 +21,12 @@ import {
   type ReactNode,
 } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import Link from "next/link";
 import { useRealtimeEvents } from "@/hooks/use-realtime";
 import { useFocusTrap } from "@/hooks/use-focus-trap";
@@ -95,6 +100,28 @@ function toRoleKey(key: string | null | undefined): RoleKey {
     : "developer";
 }
 
+/**
+ * ["conversations"] 失效合并：SSE 消息、发送、已读、建私聊等高频入口共享 1s 尾沿防抖，
+ * 避免一次消息到达触发多次会话列表重取（尤其 SSE onMessage + markReadMutation 双触发）。
+ */
+const conversationsInvalidateTimers = new Map<
+  string,
+  ReturnType<typeof setTimeout>
+>();
+
+function invalidateConversationsDebounced(queryClient: QueryClient): void {
+  const key = "conversations";
+  const existing = conversationsInvalidateTimers.get(key);
+  if (existing) clearTimeout(existing);
+  conversationsInvalidateTimers.set(
+    key,
+    setTimeout(() => {
+      conversationsInvalidateTimers.delete(key);
+      queryClient.invalidateQueries({ queryKey: ["conversations"] });
+    }, 1000),
+  );
+}
+
 function ChatPageContent() {
   const user = useAuthStore((s) => s.user);
   const router = useRouter();
@@ -162,6 +189,15 @@ function ChatPageContent() {
   const [groupMainMemberId, setGroupMainMemberId] = useState<string | null>(null);
   const [groupError, setGroupError] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const scrollFrameRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (scrollFrameRef.current !== null) {
+        cancelAnimationFrame(scrollFrameRef.current);
+      }
+    },
+    [],
+  );
   /**
    * 会话列表（左栏）：可拖拽调宽 + 可收起（2026-11-18 小屏适配）。
    * 小屏默认收起，让中间聊天区先拿到空间；用户手动切过后按用户选择持久化。
@@ -190,7 +226,7 @@ function ChatPageContent() {
     queryKey: ["conversations"],
     queryFn: () => conversationsApi.list(),
     enabled: !!user?.id,
-    refetchInterval: 5000,
+    refetchInterval: 30_000,
   });
   const items = useMemo(
     () => conversationsQuery.data?.items ?? [],
@@ -198,12 +234,12 @@ function ChatPageContent() {
   );
 
   // 外部用户目录（契约 3.3.4）：左侧「外部用户」Tab 的数据源；
-  // 入站消息会自动新增/推进目录，10s 轮询足够跟手。
+  // 入站消息会自动新增/推进目录，30s 轮询兜底（与群聊消息轮询对齐）。
   const externalUsersQuery = useQuery({
     queryKey: ["external-users", "chat"],
     queryFn: () => externalUsersApi.list({ page: 1, pageSize: 100 }),
     enabled: !!user?.id,
-    refetchInterval: 10000,
+    refetchInterval: 30_000,
   });
   const externalUsers = useMemo(
     () => externalUsersQuery.data?.items ?? [],
@@ -268,9 +304,9 @@ function ChatPageContent() {
      *
      * 此前只在挂载/切换群时拉一次 ⇒ 成员开始执行后 `seat.sessionStatus` 冻结在
      * idle，头像状态角标永远不变黄（用户反馈「成员正在工作中，头像要显示状态角标」）。
-     * directoryQuery 本就 5s 轮询，这里与之对齐；只对当前打开的群生效，开销可控。
+     * directoryQuery 本就 30s 轮询，这里与之对齐；只对当前打开的群生效，开销可控。
      */
-    refetchInterval: 5000,
+    refetchInterval: 30_000,
   });
   /** 当前空间在线 Worker：无节点时给出明确提示（消息可发，但 Agent 不会执行）。 */
   const chatWorkersQuery = useQuery({
@@ -305,7 +341,7 @@ function ChatPageContent() {
             query: { limit: 50 },
           }),
     enabled: !!user?.id && (isGroup ? !!channelId : !!memberId),
-    refetchInterval: 5000,
+    refetchInterval: 30_000,
   });
   const messages = messagesQuery.data?.items ?? [];
 
@@ -324,8 +360,8 @@ function ChatPageContent() {
     queryKey: ["members", "directory"],
     queryFn: () => membersApi.list({ page: 1, pageSize: 100 }),
     enabled: !!user?.id,
-    // 成员运行状态（黄点）跟随轮询刷新；会话列表本身也 5s 轮询。
-    refetchInterval: 5000,
+    // 成员运行状态（黄点）跟随轮询刷新；会话列表本身也 30s 轮询。
+    refetchInterval: 30_000,
   });
   const directory = useMemo<MemberDto[]>(
     () => directoryQuery.data?.items ?? [],
@@ -388,7 +424,7 @@ function ChatPageContent() {
           ? { queryKey: ["channel", channelId, "messages"] }
           : { queryKey: ["member-messages", memberId] },
       );
-      queryClient.invalidateQueries({ queryKey: ["conversations"] });
+      invalidateConversationsDebounced(queryClient);
     },
     onError: (err) => setSendError(errorText(err)),
   });
@@ -400,7 +436,7 @@ function ChatPageContent() {
         ? api.patch(`/channels/${channelId}/read`)
         : api.patch(`/members/${memberId}/read`),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["conversations"] });
+      invalidateConversationsDebounced(queryClient);
     },
   });
 
@@ -412,7 +448,7 @@ function ChatPageContent() {
     onSuccess: (_channel, memberId) => {
       setShowDmPicker(false);
       setDmSearch("");
-      queryClient.invalidateQueries({ queryKey: ["conversations"] });
+      invalidateConversationsDebounced(queryClient);
       router.replace(`/chat?c=${encodeURIComponent(`dm:${memberId}`)}`);
     },
     onError: (err) => setSendError(errorText(err)),
@@ -459,7 +495,7 @@ function ChatPageContent() {
       });
       queryClient.invalidateQueries({ queryKey: ["team", teamId] });
       queryClient.invalidateQueries({ queryKey: ["teams"] });
-      queryClient.invalidateQueries({ queryKey: ["conversations"] });
+      invalidateConversationsDebounced(queryClient);
       queryClient.invalidateQueries({
         queryKey: ["team-member-session-info", teamId],
       });
@@ -517,7 +553,7 @@ function ChatPageContent() {
       setGroupMemberIds([]);
       setGroupMainMemberId(null);
       setGroupError(null);
-      queryClient.invalidateQueries({ queryKey: ["conversations"] });
+      invalidateConversationsDebounced(queryClient);
       queryClient.invalidateQueries({ queryKey: ["teams"] });
       router.replace(`/chat?c=${encodeURIComponent(`group:${team.id}`)}`);
     },
@@ -550,7 +586,7 @@ function ChatPageContent() {
     scope: channelId ? `channel:${channelId},global` : "global",
     enabled: !!user?.id && !!channelId,
     onMessage: () => {
-      queryClient.invalidateQueries({ queryKey: ["conversations"] });
+      invalidateConversationsDebounced(queryClient);
       if (active && active.unreadCount >= 0) {
         // 当前会话可见 → 新消息到达即视为已读，避免自己开着还累积未读
         markReadMutation.mutate();
@@ -560,7 +596,11 @@ function ChatPageContent() {
           queryKey: ["member-messages", memberId],
         });
       }
-      requestAnimationFrame(() => {
+      if (scrollFrameRef.current !== null) {
+        cancelAnimationFrame(scrollFrameRef.current);
+      }
+      scrollFrameRef.current = requestAnimationFrame(() => {
+        scrollFrameRef.current = null;
         const el = listRef.current;
         if (el) el.scrollTop = el.scrollHeight;
       });
@@ -4400,7 +4440,7 @@ function MemberContextPanel({
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["member", member?.id] });
       qc.invalidateQueries({ queryKey: ["members"] });
-      qc.invalidateQueries({ queryKey: ["conversations"] });
+      invalidateConversationsDebounced(qc);
     },
   });
 
