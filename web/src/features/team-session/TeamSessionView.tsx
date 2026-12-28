@@ -3714,9 +3714,6 @@ export function TeamSessionView({
                      * 锚点容器：右侧导航按 `data-msg-nav-id` 量取每条消息的真实位置。
                      * 用普通 div（不用 display:contents）——导航要 getBoundingClientRect，
                      * 而 contents 元素没有布局盒，量不出位置。
-                     * 长会话用 content-visibility: auto + contain-intrinsic-size 跳过屏外
-                     * 消息的布局/绘制，而非 DOM 虚拟化：MessageNavigator 需量取全部
-                     * [data-msg-nav-id] 节点，整理模式与加载更多也依赖 DOM 连续性。
                      */
                     const anchored = (
                       <div
@@ -3726,8 +3723,6 @@ export function TeamSessionView({
                           display: "flex",
                           flexDirection: "column",
                           minWidth: 0,
-                          contentVisibility: "auto",
-                          containIntrinsicSize: "auto 120px",
                         }}
                       >
                         {organizing && (

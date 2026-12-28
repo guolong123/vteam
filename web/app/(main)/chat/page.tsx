@@ -26,6 +26,7 @@ import {
   useQuery,
   useQueryClient,
   type QueryClient,
+  type QueryKey,
 } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRealtimeEvents } from "@/hooks/use-realtime";
@@ -118,6 +119,28 @@ function invalidateConversationsDebounced(queryClient: QueryClient): void {
     setTimeout(() => {
       conversationsInvalidateTimers.delete(key);
       queryClient.invalidateQueries({ queryKey: ["conversations"] });
+    }, 1000),
+  );
+}
+
+/**
+ * 席位/成员运行状态缓存失效合并：SSE session.updated / agent.status 高频事件
+ * 按 queryKey 分组共享 1s 尾沿防抖，避免连续状态变更触发重复重取。
+ */
+const statusInvalidateTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function invalidateStatusDebounced(
+  queryClient: QueryClient,
+  queryKey: QueryKey,
+): void {
+  const key = JSON.stringify(queryKey);
+  const existing = statusInvalidateTimers.get(key);
+  if (existing) clearTimeout(existing);
+  statusInvalidateTimers.set(
+    key,
+    setTimeout(() => {
+      statusInvalidateTimers.delete(key);
+      queryClient.invalidateQueries({ queryKey });
     }, 1000),
   );
 }
@@ -300,13 +323,13 @@ function ChatPageContent() {
     queryFn: () => teamsApi.get(teamId),
     enabled: !!user?.id && isGroup && !!teamId,
     /**
-     * 席级 sessionStatus（轮流状态点数据源）必须**轮询**才能反映「正在执行」。
+     * 席级 sessionStatus（轮流状态点数据源）必须**实时**反映「正在执行」。
      *
-     * 此前只在挂载/切换群时拉一次 ⇒ 成员开始执行后 `seat.sessionStatus` 冻结在
-     * idle，头像状态角标永远不变黄（用户反馈「成员正在工作中，头像要显示状态角标」）。
-     * directoryQuery 本就 30s 轮询，这里与之对齐；只对当前打开的群生效，开销可控。
+     * 这是头像状态角标与黄色忙碌横幅的状态源：SSE session.updated / agent.status
+     * 触发 1s 防抖失效，5s 轮询兜底；不能与 conversations/messages 一起拉长到 30s
+     * （否则状态变化最长延迟 30s）。只对当前打开的群生效，开销可控。
      */
-    refetchInterval: 30_000,
+    refetchInterval: 5000,
   });
   /** 当前空间在线 Worker：无节点时给出明确提示（消息可发，但 Agent 不会执行）。 */
   const chatWorkersQuery = useQuery({
@@ -360,8 +383,9 @@ function ChatPageContent() {
     queryKey: ["members", "directory"],
     queryFn: () => membersApi.list({ page: 1, pageSize: 100 }),
     enabled: !!user?.id,
-    // 成员运行状态（黄点）跟随轮询刷新；会话列表本身也 30s 轮询。
-    refetchInterval: 30_000,
+    // 成员运行状态（黄点）与席级 sessionStatus 同为状态源：SSE 1s 防抖失效 + 5s 轮询兜底，
+    // 必须保持响应；conversations / messages / external-users 仍维持 30s 轮询。
+    refetchInterval: 5000,
   });
   const directory = useMemo<MemberDto[]>(
     () => directoryQuery.data?.items ?? [],
@@ -580,11 +604,23 @@ function ChatPageContent() {
     setSeatCompactFeedback(null);
   }, [filterMemberId]);
 
+  const invalidateStatusCaches = () => {
+    if (teamId) invalidateStatusDebounced(queryClient, ["team", teamId]);
+    invalidateStatusDebounced(queryClient, ["members", "directory"]);
+  };
   // SSE：新消息自动 upsert 到 ["channel", channelId, "messages"]（hook 内建），
-  // 这里额外刷新左列表并滚动到底；agent.loading 事件只用来更新占位（下一步细化）。
+  // 这里额外刷新左列表并滚动到底；座位/成员状态事件失效对应缓存。
   useRealtimeEvents({
-    scope: channelId ? `channel:${channelId},global` : "global",
+    // team: 段放行 session.updated / agent.status（按 payload.teamId 或 taskId 匹配），
+    // 驱动座位与成员状态缓存失效；channel: 段继续负责消息事件。
+    scope: channelId
+      ? isGroup && teamId
+        ? `channel:${channelId},team:${teamId},global`
+        : `channel:${channelId},global`
+      : "global",
     enabled: !!user?.id && !!channelId,
+    onSessionUpdated: invalidateStatusCaches,
+    onAgentStatus: invalidateStatusCaches,
     onMessage: () => {
       invalidateConversationsDebounced(queryClient);
       if (active && active.unreadCount >= 0) {
@@ -1889,8 +1925,6 @@ function ChatPageContent() {
                     : `和「${title}」的私聊还没有消息`}
                 </div>
               ) : (
-                // content-visibility: auto 仅跳过屏外消息的布局/绘制，不做 DOM 虚拟化：
-                // MessageNavigator 需量取全部消息锚点，整理模式与加载更多依赖 DOM 连续性。
                 messages.map((msg) => {
                   const text =
                     typeof msg.content === "string"
@@ -1900,10 +1934,6 @@ function ChatPageContent() {
                     typeof msg.content === "object" && msg.content?.parts
                       ? msg.content.parts
                       : [];
-                  const offscreenStyle: CSSProperties = {
-                    contentVisibility: "auto",
-                    containIntrinsicSize: "auto 120px",
-                  };
                   if (msg.senderType === "system") {
                     return (
                       <div
@@ -1915,7 +1945,6 @@ function ChatPageContent() {
                           backgroundColor: neutral[100],
                           borderRadius: radius.pill,
                           padding: "2px 10px",
-                          ...offscreenStyle,
                         }}
                       >
                         {text || "系统消息"}
@@ -1939,7 +1968,6 @@ function ChatPageContent() {
                         role={role}
                         time={formatClockTime(msg.createdAt)}
                         messageStatus={msg.status}
-                        style={offscreenStyle}
                       />
                     );
                   }
@@ -1950,7 +1978,6 @@ function ChatPageContent() {
                       type="user"
                       time={formatClockTime(msg.createdAt)}
                       status={msg.status}
-                      style={offscreenStyle}
                     />
                   );
                 })
