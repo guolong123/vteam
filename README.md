@@ -1,163 +1,92 @@
-# vteam — 虚拟团队 AI 协作平台 / Virtual Team Collaboration Platform
+# vteam — 虚拟团队 AI 协作平台
 
-Virtual team collaboration platform for AI agents — assemble role-based agent teams (PM, architect, developer, tester) per task; collaborate via group chat, issues, and artifact workflows.
+vteam 让多个角色化 AI Agent 组成一支虚拟团队，围绕任务在群聊与私聊里协作。产出物可追溯、可沉淀，最终由人验收。
 
-vteam 是任务驱动的多 Agent 虚拟团队协作平台。用户先创建**全局团队**（一团队一群，成员多实例），再为任务**指派团队**（`teamId` 必填），各角色实例通过群聊、私聊、Issue 与产出物工作流协作交付；同团队多任务并行（可由团队并发上限约束），群聊与会话可按团队复用。
+## 亮点
 
-## 功能特性
+- **角色化虚拟团队**：6 个模板角色（含知识管理员）组队，一团队一群，主 Agent 兜底响应。
+- **群聊 @ 协作**：/chat 统一会话入口，`@` 定向唤起成员，SSE 流式回复与状态实时同步。
+- **任务 · 产出 · Issue 闭环**：任务六态流转，产出物可追溯、由人验收，Issue 跟进需求与缺陷。
+- **双引擎 Worker 池**：opencode + dsh 双执行引擎，六服务 Compose 一键启停，节点注册即入池。
 
-### 任务驱动
+## 界面预览
 
-- 任务全生命周期：创建任务（指派全局团队 `teamId`）→ 开始（`pending` → 进行中）→ 提交验收 → 验收/驳回 → 归档（状态机：待开始 / 进行中 / 阻塞中 / 待验收 / 已完成 / 已归档；`queued` 为已退役历史态）
-- 全局团队与并行执行：一团队一群（`team_group`），同团队多任务并行，可用团队级 `maxConcurrentTasks` 设置活跃任务（进行中+阻塞）并发上限（不设则不限）
-- 角色多实例：同一模板 Agent 可在团队内创建多个实例（如开发者-1、开发者-2），各实例独立会话、私聊、被 @ 与 issue 指派；实例在团队侧管理，任务侧为快照
-- 主 Agent 动态化：主 Agent 由用户选择（默认产品经理，须在团队内），职责在运行时动态注入；群聊中无 @ 的消息自动路由给主 Agent
-- 记忆开关：团队 `reuseSession`（默认 true 跨任务复用）与任务 `resetAfterComplete`（覆盖开关，下任务开新会话）控制会话复用
+**团队会话** · 群聊 @ 协作、任务验收与产出 / Issue
 
-### 角色化 Agent
+![团队会话](docs/images/prod-chat.png)
 
-- 5 个模板角色：产品经理（product）、项目经理（project_manager）、架构师（architect）、开发者（developer）、测试（tester），每个角色有独立身份与四方向提示词（职责 / 权限 / 工作方式 / 协同方式）
-- Agent 管理：模板、自定义、克隆，type=template 只读、权限范围最小化
-- 模型管理：模型目录维护，Worker 上报可用模型，创建/克隆 Agent 时绑定模型
+**任务中心** · 状态统计与任务流转
 
-### 协作方式
+![任务中心](docs/images/prod-tasks.png)
 
- - 团队常驻会话：`/teams/:id/session` 为团队唯一聊天入口（群聊 + `team_member_id` 维度私聊 + 模型选择 + 成员管理 + 可拖拽面板 + 右侧状态/配置/产出三 Tab + 队列/记忆卡片），看板任务卡片点击改为任务详情抽屉（抽屉内“进入团队会话”统一指向该路由），团队列表/详情的“进入会话”统一指向该路由；`/tasks/:id` 已剥离中央聊天区（仅任务详情 + 右侧面板 + 迁移提示，深度编辑仍可跳该路由）
-- 群聊：一团队一群（`team_group` 复用，消息按 `taskId` 分区过滤 + 系统分隔），@ 触发、@all 广播、Agent 互 @（`notify_agent`）、SSE 流式输出（两阶段 loading），历史跨任务可见，按 `team:` + `channel:` 订阅
-- 私聊：按 `team_member_id` 复用（`teamId + teamMemberId` 维度幂等），与群聊并行，历史可跨任务保留（`reuseSession` 时）
-- 任务列表：团队会话右侧任务 Tab 展示团队任务卡片（状态、验收操作与任务详情入口）
-- Issue 管理：需求 / 缺陷 issue 创建指派，状态流转（start → resolve → close），支持标签
-- 产出物管理：Agent 通过 MCP `submit_artifact` 提交产出物，沉淀为文档库，验收时版本基线锁定
+**团队与成员** · 席位、主 Agent 与会话复用
 
-### 平台能力
+![团队与成员](docs/images/prod-teams.png)
 
-- 平台 MCP Server（`vteam`）：提供 `task_context`、`chat_history`、`doclib`、`group_post`、`notify_agent`、`issue_*`、`submit_artifact` 等工具，Agent 在会话内经 MCP 协议调用
-- Worker 节点：集成 opencode 执行引擎，负责会话创建、执行、事件回流、首字超时、空闲判死，并注入模型凭据
-- 权限矩阵（RBAC）：admin / member 角色 + 团队成员管理
-- 实时事件：SSE 通道推送消息、事件与状态变更
+**Worker 节点** · 在线状态、双引擎与负载
 
-## 架构
+![Worker 节点](docs/images/prod-workers.png)
 
-三端 + 外部执行引擎：
+**统计看板** · 任务 / 产出 / 效率趋势与团队对比
 
+![统计看板](docs/images/prod-stats.png)
+
+## 设计架构
+
+控制面负责团队、任务与协作状态；Worker 负责会话执行，Agent 通过平台 MCP 工具读写任务、文档与 Issue，结果经 SSE 实时回到 Web。
+
+```mermaid
+flowchart TD
+    Web["Web (Next.js App Router)<br/>任务中心 · 团队会话 · 统计看板"]
+    Server["Server (NestJS + Prisma)<br/>chat · tasks · issues · agents · platform-mcp"]
+    DB[("MySQL 8")]
+    subgraph Workers["Worker 节点池"]
+        W1["worker<br/>opencode 引擎"]
+        W2["worker-dsh<br/>dsh 引擎"]
+    end
+    Serve["opencode serve"]
+
+    Web -->|"HTTP /api/v1 + SSE"| Server
+    Server -->|"Prisma ORM"| DB
+    Server <-->|"注册 / 心跳 / 事件回流"| Workers
+    W1 -->|"spawn 子进程"| Serve
 ```
-                    ┌──────────────────────────────────────────────┐
-                    │                 web (Next.js)                │
-                    │  任务/看板 · 群聊/私聊 · Issue · Agent/模型   │
-                    └─────────────────────┬────────────────────────┘
-                                          │ HTTP /api/v1 + SSE
-                    ┌─────────────────────▼────────────────────────┐
-                    │          server (NestJS + Prisma)            │
-                    │  chat · tasks · issues · agents · workers    │
-                    │  artifacts · models · tools · platform-mcp   │
-                    │              MCP Server (vteam)      │
-                    └───────┬───────────────────────┬──────────────┘
-                            │                       │ 注册/心跳/事件回流
-                   ┌────────▼────────┐     ┌────────▼──────────────┐
-                   │   MySQL (Prisma)│     │   worker (Node)       │
-                   └─────────────────┘     │  opencode 会话执行     │
-                                           │  凭证注入 · MCP 客户端 │
-                                           └────────┬──────────────┘
-                                                    │ spawn 子进程
-                                           ┌────────▼──────────────┐
-                                           │   opencode serve      │
-                                           │  (外部执行引擎)        │
-                                           └───────────────────────┘
+
+## 相比通用 Harness
+
+通用 Harness 擅长单人单会话的代码执行；vteam 面向**多角色、多任务、长期协作**的场景：
+
+| 场景 | 通用 Harness | vteam |
+|---|---|---|
+| 需求拆解 | 单 Agent 顺序推进 | 角色化团队分工，群聊 `@` 定向协作、主 Agent 兜底 |
+| 交付闭环 | 以对话结束为终点 | 任务六态流转、人工验收 / 驳回、产出物与 Issue 沉淀 |
+| 跨任务连续性 | 会话分散在各地 | 团队会话与记忆跨任务复用，历史与产出可追溯 |
+| 执行治理 | 本地单点运行 | opencode / dsh 双引擎 Worker 池、凭据注入、权限策略与托管模式 |
+
+单人快速改代码直接用通用 Harness 即可；需要多角色分工、可追溯交付与团队级复用时，用 vteam。
+
+## 快速开始
+
+```bash
+docker compose -p vteam up -d --build
 ```
+
+Web：http://127.0.0.1:13001 · 账号 `seed-admin / Admin@123456`
+
+本地约定（端口、数据、排障）见 [AGENTS.md](AGENTS.md)。
 
 ## 技术栈
 
 | 层 | 技术 |
-|----|------|
-| 后端 | NestJS（server），全局路由前缀 `/api/v1`，Swagger 挂载于 `/api/v1/docs` |
-| 前端 | Next.js App Router（web），页面基于 `app/(main)/` 分组 |
-| 执行节点 | Node worker，集成 opencode CLI（spawn 子进程 + REST 代理） |
-| 数据层 | Prisma ORM + MySQL 8，迁移文件位于 `server/prisma/migrations` |
-| 实时 | SSE（消息流式输出、事件推送），两阶段 loading 提示 |
-| Agent 工具 | MCP 协议（`vteam` MCP Server + worker 端 MCP 客户端） |
-| 部署 | Docker Compose（db / init / server / web / worker 五服务） |
+|---|---|
+| 全栈 | Next.js + NestJS/Prisma + MySQL 8 + Node Worker（opencode / dsh）+ MCP / SSE |
 
-## 快速开始
+## 更多
 
-依赖 Docker（Compose v2）。在仓库根目录执行：
+设计与实现：[08-平台架构设计](docs/agent-platform/08-平台架构设计.md) · [28-团队模型与排队设计](docs/agent-platform/28-团队模型与排队设计.md) · [35-团队统计看板设计](docs/agent-platform/35-团队统计看板设计.md)
 
-```bash
-docker compose up -d --build
-```
-
-首次启动时 `init` 容器自动执行 `prisma migrate deploy` 与 seed（迁移基线 + 种子数据），成功后才拉起 server。
-
-> 迁移已于 2026-09-25 折叠为单一基线 `20260925000000_squashed_baseline`。
-> **空库**直接 `migrate deploy` 即可；**已有数据的库**会被 Prisma 以
-> `P3005 The database schema is not empty` 拒绝（安全、不写库），需按
-> [docs/migration-baseline.md](docs/migration-baseline.md) 判定库是否落后于基线，
-> 再决定补迁移还是 `migrate resolve --applied`。`resolve` 是声明而非校验，
-> 对落后的库使用会静默留下 schema 不对齐的库。
-
-### 端口
-
-| 服务 | 容器内 | 宿主机 |
-|------|--------|--------|
-| server | 3000 | 13000 |
-| web | 3000 | 13001 |
-| db（MySQL 8） | 3306 | 不映射（compose 网络内互通） |
-| worker | - | 不暴露（由 server 通过 compose 网络访问） |
-
-- Web 控制台：http://localhost:13001
-- 后端 API：http://localhost:13000/api/v1
-- Swagger：http://localhost:13000/api/v1/docs
-
-### 预置账号
-
-| 账号 | 密码 | 角色 |
-|------|------|------|
-| admin | admin123 | 初始管理员 |
-| seed-admin | Admin@123456 | 种子管理员 |
-| seed-member | Admin@123456 | 普通成员 |
-
-### 种子数据
-
-- 5 个模板 Agent：产品经理 / 项目经理 / 架构师 / 开发者 / 测试
-- 示例团队 `tm_0000000001`（5 角色各 1 实例）
-- 内置工具 + `vteam` MCP 工具注册、模型目录
-
-### 本地开发
-
-各端独立开发（不经 Docker）：
-
-- `server/`：`npm install && npm run start:dev`（默认 3000，需配置 `.env` 指向本地 MySQL，参考 `server/.env.example`）
-- `web/`：`npm install && npm run dev`（默认 3001，代理到 server）
-- `worker/`：`npm install && npm run dev`（需 `X_WORKER_TOKEN` 等环境变量，参考 `worker/.env.example`）
-
-## 目录结构
-
-```
-.
-├── web/        # 前端（Next.js App Router）
-├── server/     # 后端（NestJS + Prisma + migrations）
-├── worker/     # opencode 执行节点（独立 Node 进程）
-├── docs/       # 设计文档（agent-platform/ 20+ 篇）+ 测试用例/报告
-├── docker-compose.yml  # 一键部署编排
-├── scripts/    # 辅助脚本
-└── .omo/       # 内部计划 / 验证证据目录
-```
-
-## 迁移（Breaking）
-
-团队重构为 **expand-contract** 迁移：新增 `teams`/`team_members`/`team_queues` 3 表，`tasks.team_id` 改必填（`teamId!`），`chat_channels(team_id, team_member_id)` 一团队一群（`task_group` 已废弃 400），`messages.task_id` 分区，任务六态新增 `queued` FIFO 排队。**回滚为重建库**：`docker compose down -v && docker compose up -d --build`（或 `npx prisma migrate reset` + `npm run seed`）。详见 [15-数据模型 §8](docs/agent-platform/15-数据模型细化（ER图）.md#8-团队重构-breaking-变更与迁移) 与 [28-团队模型与排队设计 §6](docs/agent-platform/28-团队模型与排队设计.md#6-迁移与回滚)。
-
-## 文档
-
-设计与实现细节见 `docs/agent-platform/`（20+ 篇设计文档），推荐从以下开始：
-
-- [08-平台架构设计](docs/agent-platform/08-平台架构设计.md)：三端架构与模块划分
-- [13-任务状态机与全生命周期](docs/agent-platform/13-任务状态机与全生命周期.md)：任务状态流转
-- [14-Agent配置与虚拟团队模型](docs/agent-platform/14-Agent配置与虚拟团队模型.md)：全局团队与实例模型
-- [28-团队模型与排队设计](docs/agent-platform/28-团队模型与排队设计.md)：全局团队、FIFO 排队与复用
-- [15-数据模型细化（ER图）](docs/agent-platform/15-数据模型细化（ER图）.md)：Team/TeamMember/TeamQueue ER 与迁移
-- [16-内置Agent角色与提示词库](docs/agent-platform/16-内置Agent角色与提示词库.md)：五类角色身份与四方向提示词
-- [21-平台MCP-Server设计方案](docs/agent-platform/21-平台MCP-Server设计方案.md)：vteam MCP 工具设计
+部署说明：[docs/deployment.md](docs/deployment.md)
 
 ## License
 
-MIT（待定，尚未正式确定许可证，确定后会更新此段）。
+MIT（待定）。
