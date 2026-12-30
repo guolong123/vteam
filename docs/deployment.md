@@ -1289,3 +1289,78 @@ cd /tmp/vteam-v1-rollback && docker compose up -d --build
 >   **两种情况的回滚步骤相同（§8.6 走同一套流程）**，区别只在于"不回滚卷"的后果有多严重
 >   ——以及**快照是不是硬前置**（见 §8.0 事实 3）。
 
+
+## 备份与恢复（PR-3）
+
+> 目标：覆盖本地 / Docker Compose 部署的最小可用备份与恢复闭环（MySQL + uploads）。K8s CronJob 自动化作为后续跟进（见文末）。
+
+### 备份范围
+
+| 数据 | 内容 | 推荐方式 |
+|------|------|----------|
+| MySQL | 业务数据（用户/团队/会话/消息/审计日志/凭据等） | `mysqldump` 逻辑备份（`scripts/backup-mysql.sh`） |
+| uploads 卷 | 上传文件 / 产出物文件（compose 卷 `vteam_uploads_data`，容器内 `/app/uploads`） | 卷归档（`scripts/backup-uploads.sh`） |
+
+> `audit_logs` / `messages` 等表的保留期清理属于 PR-2（运行时 retention pruning），与备份独立。**在调整激进的保留策略前，先做一次备份**，避免误删后无法回溯。
+
+### 脚本用法（Docker Compose）
+
+前置：本机可执行 `docker`，且目标 compose 项目存在（默认项目名 `vteam`）。
+
+```bash
+# MySQL 备份（默认：project=vteam, service=db, db=vteam, root/vteam-root）
+./scripts/backup-mysql.sh
+# 产物：./backups/mysql/vteam-mysql-<ts>.sql.gz + .sha256
+
+# uploads 备份（默认：volume=vteam_uploads_data）
+./scripts/backup-uploads.sh
+# 产物：./backups/uploads/vteam-uploads-<ts>.tar.gz + .sha256
+
+# 常用覆盖
+COMPOSE_PROJECT=vteam OUTPUT_DIR=./backups/mysql ./scripts/backup-mysql.sh
+VOLUME_NAME=vteam_uploads_data OUTPUT_DIR=./backups/uploads ./scripts/backup-uploads.sh
+SOURCE_DIR=/path/to/uploads ./scripts/backup-uploads.sh   # 直接备份本地目录
+```
+
+### 恢复
+
+```bash
+# MySQL 恢复（会覆盖库数据；需要显式确认）
+CONFIRM_RESTORE=YES ./scripts/restore-mysql.sh ./backups/mysql/vteam-mysql-<ts>.sql.gz
+
+# uploads 恢复（会覆盖卷/目录内容；需要 CONFIRM_RESTORE=YES）
+CONFIRM_RESTORE=YES ./scripts/restore-uploads.sh ./backups/uploads/vteam-uploads-<ts>.tar.gz
+
+# 恢复到本地目录（而非 docker volume）
+CONFIRM_RESTORE=YES TARGET_DIR=/path/to/uploads ./scripts/restore-uploads.sh ./backups/uploads/vteam-uploads-<ts>.tar.gz
+```
+
+恢复顺序建议：**先 DB → 再 uploads → 再做状态检查 / 迁移**。
+
+```bash
+# 1) 恢复 MySQL
+CONFIRM_RESTORE=YES ./scripts/restore-mysql.sh <mysql-backup>.sql.gz
+
+# 2) 恢复 uploads
+CONFIRM_RESTORE=YES ./scripts/restore-uploads.sh <uploads-backup>.tar.gz
+
+# 3) 确认 schema 与镜像版本一致（按实际部署方式选一种）
+docker compose -p vteam run --rm --no-deps init sh -c "npx prisma migrate deploy"
+docker compose -p vteam ps
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:13000/api/v1/health
+```
+
+### RPO / RTO（建议值，按业务调整）
+
+| 指标 | 建议（示例） | 说明 |
+|------|--------------|------|
+| RPO | ≤ 24h（日备）/ ≤ 1h（关键期） | 取决于备份频率；当前脚本为手动/外部 cron 触发 |
+| RTO | ≤ 30min（单机 compose） | DB restore + uploads restore + health check；以实测为准 |
+
+> 以上为示例，不构成 SLA；生产环境应按数据变更频率、磁盘容量和演练结果收敛。
+
+### Kubernetes 说明（后续）
+
+- **MySQL**：对 mysql service/pod 执行 `mysqldump`（或使用云厂商快照/备份能力）；确保凭据来自 Secret。
+- **uploads**：备份 PVC（`uploads`）快照，或运行临时 Job 挂载 PVC 做 `tar` 归档。
+- Chart 已预留 `backup.*` values stub（默认 `enabled: false`），**本 PR 不包含 CronJob 模板**（避免未经验证的 k8s 模板复杂度）；后续可基于该 stub 增加备份 CronJob + PVC。
