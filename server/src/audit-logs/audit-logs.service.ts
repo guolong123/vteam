@@ -168,7 +168,7 @@ export class AuditLogsService implements OnModuleInit {
   private toJsonSafe(value: Record<string, unknown>): Record<string, unknown> {
     try {
       return JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
-    } catch {
+    } catch (_err) {
       return { note: 'metadata_not_json_serializable' };
     }
   }
