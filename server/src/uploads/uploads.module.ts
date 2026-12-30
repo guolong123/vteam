@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ArtifactsModule } from '../artifacts/artifacts.module';
+import { AuditLogsModule } from '../audit-logs/audit-logs.module';
 import { UploadsController } from './uploads.controller';
 import { FileStorageService } from './uploads.service';
 
@@ -14,7 +15,7 @@ import { FileStorageService } from './uploads.service';
  * 无其它数据库/事件依赖（纯文件系统 + 静态服务，main.ts 挂载）。
  */
 @Module({
-  imports: [ArtifactsModule],
+  imports: [ArtifactsModule, AuditLogsModule],
   controllers: [UploadsController],
   providers: [FileStorageService],
   exports: [FileStorageService],

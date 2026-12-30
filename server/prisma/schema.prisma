@@ -145,6 +145,7 @@ model Workspace {
   workerMetricSamples        WorkerMetricSample[]
   auditLogs                  AuditLog[]
   searchDocs                 SearchDoc[]
+  platformEvents             PlatformEvent[]
 
   @@index([ownerUserId], map: "idx_workspaces_owner")
   @@index([isSystem], map: "idx_workspaces_is_system")
@@ -1805,6 +1806,7 @@ model NotificationChannel {
   updatedAt   DateTime  @updatedAt @map("updated_at")
 
   deliveries  NotificationDelivery[]
+  eventDeliveries EventDelivery[]
   taskLinks   TaskNotificationChannel[]
   teamLinks   TeamNotificationChannel[]
   memberLinks MemberNotificationChannel[]
@@ -2211,4 +2213,48 @@ model UserNotificationSetting {
 
   @@index([workspaceId], map: "idx_user_notification_settings_workspace")
   @@map("user_notification_settings")
+}
+
+model PlatformEvent {
+  id          String    @id
+  workspaceId String    @default("ws_default") @map("workspace_id")
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  teamId      String?   @map("team_id")
+  taskId      String?   @map("task_id")
+  type        String    @db.VarChar(64)
+  source      String    @db.VarChar(64)
+  payload     Json
+  dedupKey    String?   @map("dedup_key") @db.VarChar(191)
+  status      String    @default("recorded") @db.VarChar(16)
+  occurredAt  DateTime  @default(now()) @map("occurred_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  deliveries EventDelivery[]
+
+  @@index([workspaceId, createdAt], map: "idx_platform_events_workspace_created")
+  @@index([type, createdAt], map: "idx_platform_events_type_created")
+  @@index([taskId, createdAt], map: "idx_platform_events_task_created")
+  @@index([dedupKey], map: "idx_platform_events_dedup_key")
+  @@map("platform_events")
+}
+
+model EventDelivery {
+  id             String              @id
+  eventId        String              @map("event_id")
+  event          PlatformEvent       @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  channelId      String              @map("channel_id")
+  channel        NotificationChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  attempt        Int                 @default(0)
+  status         String              @db.VarChar(16)
+  nextRetryAt    DateTime?           @map("next_retry_at")
+  lastError      String?             @map("last_error") @db.VarChar(1024)
+  responseCode   Int?                @map("response_code")
+  replayedFromId String?             @map("replayed_from_id")
+  createdAt      DateTime            @default(now()) @map("created_at")
+  updatedAt      DateTime            @updatedAt @map("updated_at")
+
+  @@index([status, nextRetryAt], map: "idx_event_deliveries_status_next_retry")
+  @@index([eventId, createdAt], map: "idx_event_deliveries_event_created")
+  @@index([channelId, createdAt], map: "idx_event_deliveries_channel_created")
+  @@map("event_deliveries")
 }

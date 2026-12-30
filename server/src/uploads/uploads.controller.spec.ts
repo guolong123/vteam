@@ -13,7 +13,7 @@ import { ArtifactsService } from '../artifacts/artifacts.service';
 
 describe('UploadsController', () => {
   let controller: UploadsController;
-  let service: { describe: jest.Mock };
+  let service: { describe: jest.Mock; finalizeStoredFile: jest.Mock };
   let artifactsService: {
     archiveFile: jest.Mock;
     assertTaskMember: jest.Mock;
@@ -34,7 +34,7 @@ describe('UploadsController', () => {
   };
 
   beforeEach(async () => {
-    service = { describe: jest.fn() };
+    service = { describe: jest.fn(), finalizeStoredFile: jest.fn() };
     artifactsService = {
       archiveFile: jest.fn(),
       assertTaskMember: jest.fn().mockResolvedValue(undefined),
@@ -56,7 +56,7 @@ describe('UploadsController', () => {
   });
 
   it('POST /uploads 返回 service.describe 结果（{url,name,size,ext}）', async () => {
-    service.describe.mockReturnValue({
+    service.finalizeStoredFile.mockResolvedValue({
       url: '/uploads/uuid-1.docx',
       name: '报告.docx',
       size: 4096,
@@ -65,7 +65,10 @@ describe('UploadsController', () => {
 
     const result = await controller.upload(file, {});
 
-    expect(service.describe).toHaveBeenCalledWith(file, undefined);
+    expect(service.finalizeStoredFile).toHaveBeenCalledWith(file, {
+      actorId: undefined,
+      workspaceId: undefined,
+    });
     expect(result).toEqual({
       url: '/uploads/uuid-1.docx',
       name: '报告.docx',
@@ -83,7 +86,7 @@ describe('UploadsController', () => {
       filename: 'uuid-2.zip',
       path: '/tmp/uploads/uuid-2.zip',
     };
-    service.describe.mockReturnValue({
+    service.finalizeStoredFile.mockResolvedValue({
       url: '/uploads/uuid-2.zip',
       name: '归档.zip',
       size: 4096,
@@ -92,7 +95,10 @@ describe('UploadsController', () => {
 
     const result = await controller.upload(zipFile, {});
 
-    expect(service.describe).toHaveBeenCalledWith(zipFile, undefined);
+    expect(service.finalizeStoredFile).toHaveBeenCalledWith(zipFile, {
+      actorId: undefined,
+      workspaceId: undefined,
+    });
     expect(result).toEqual({
       url: '/uploads/uuid-2.zip',
       name: '归档.zip',
@@ -109,7 +115,7 @@ describe('UploadsController', () => {
       filename: 'uuid-3',
       path: '/tmp/uploads/uuid-3',
     };
-    service.describe.mockReturnValue({
+    service.finalizeStoredFile.mockResolvedValue({
       url: '/uploads/uuid-3',
       name: 'Makefile',
       size: 128,
@@ -118,7 +124,10 @@ describe('UploadsController', () => {
 
     const result = await controller.upload(noExtFile, {});
 
-    expect(service.describe).toHaveBeenCalledWith(noExtFile, undefined);
+    expect(service.finalizeStoredFile).toHaveBeenCalledWith(noExtFile, {
+      actorId: undefined,
+      workspaceId: undefined,
+    });
     expect(result).toEqual({
       url: '/uploads/uuid-3',
       name: 'Makefile',
@@ -128,7 +137,7 @@ describe('UploadsController', () => {
   });
 
   it('带 taskId：读落盘文件计算 sha256 → 归档为 file 产出物，返回上传元数据', async () => {
-    service.describe.mockReturnValue({
+    service.finalizeStoredFile.mockResolvedValue({
       url: '/uploads/uuid-1.docx',
       name: '报告.docx',
       size: 4096,
@@ -169,7 +178,7 @@ describe('UploadsController', () => {
   });
 
   it('带 taskId 但归档失败（archiveFile 抛错）→ 不阻断上传成功返回（warn 记录）', async () => {
-    service.describe.mockReturnValue({
+    service.finalizeStoredFile.mockResolvedValue({
       url: '/uploads/uuid-1.docx',
       name: '报告.docx',
       size: 4096,
@@ -199,7 +208,7 @@ describe('UploadsController', () => {
 
   describe('M0 止血：带 taskId 归档前归属校验', () => {
     it('非团队成员 → 403 PERMISSION_TEAM_NOT_MEMBER，且不落归档（不读文件/不写产出物）', async () => {
-      service.describe.mockReturnValue({
+      service.finalizeStoredFile.mockResolvedValue({
         url: '/uploads/uuid-1.docx',
         name: '报告.docx',
         size: 4096,
@@ -228,7 +237,7 @@ describe('UploadsController', () => {
     });
 
     it('任务不存在 → 404 TASK_NOT_FOUND（不静默降级为普通上传）', async () => {
-      service.describe.mockReturnValue({
+      service.finalizeStoredFile.mockResolvedValue({
         url: '/uploads/uuid-1.docx',
         name: '报告.docx',
         size: 4096,
@@ -251,7 +260,7 @@ describe('UploadsController', () => {
     });
 
     it('带 taskId 但无调用方身份 → 401（fail-closed，不落归档）', async () => {
-      service.describe.mockReturnValue({
+      service.finalizeStoredFile.mockResolvedValue({
         url: '/uploads/uuid-1.docx',
         name: '报告.docx',
         size: 4096,
@@ -272,7 +281,7 @@ describe('UploadsController', () => {
         code: UPLOAD_ERRORS.FILE_REQUIRED,
       }),
     });
-    expect(service.describe).not.toHaveBeenCalled();
+    expect(service.finalizeStoredFile).not.toHaveBeenCalled();
     expect(artifactsService.archiveFile).not.toHaveBeenCalled();
   });
 

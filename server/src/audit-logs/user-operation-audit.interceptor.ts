@@ -7,6 +7,7 @@ import {
 import { Request, Response } from 'express';
 import { Observable } from 'rxjs';
 import { tap } from 'rxjs/operators';
+import { getRequestId } from '../common/request-context/request-context';
 import { AuditLogsService } from './audit-logs.service';
 
 /**
@@ -61,6 +62,7 @@ export class UserOperationAuditInterceptor implements NestInterceptor {
         : {};
     const startedAt = Date.now();
     const baseMetadata: Record<string, unknown> = {
+      requestId: getRequestId(),
       method,
       path: String(req.originalUrl ?? req.url ?? '').split('?')[0],
       route: routePath,

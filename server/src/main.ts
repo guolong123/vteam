@@ -1,5 +1,7 @@
 import { NestFactory } from '@nestjs/core';
 import { Logger, ValidationPipe } from '@nestjs/common';
+import { randomUUID } from 'crypto';
+import { runWithRequestContext } from './common/request-context/request-context';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { Logger as PinoLogger } from 'nestjs-pino';
@@ -10,6 +12,7 @@ import {
   SwaggerDocsProvider,
 } from './swagger-mcp/swagger-docs.provider';
 import {
+  isUploadSignatureRequired,
   resolveUploadDir,
   verifyUploadUrlSignature,
 } from './uploads/uploads.constants';
@@ -29,8 +32,46 @@ async function bootstrap() {
     rawBody: true,
   } as never);
 
+  app.enableShutdownHooks();
+
+  let shuttingDown = false;
+  const shutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    Logger.log(
+      `Received ${signal}, starting graceful shutdown...`,
+      'Bootstrap',
+    );
+    try {
+      await app.close();
+      process.exit(0);
+    } catch (err) {
+      Logger.error(
+        `Graceful shutdown failed: ${
+          err instanceof Error ? (err.stack ?? err.message) : String(err)
+        }`,
+        undefined,
+        'Bootstrap',
+      );
+      process.exit(1);
+    }
+  };
+  process.once('SIGTERM', () => void shutdown('SIGTERM'));
+  process.once('SIGINT', () => void shutdown('SIGINT'));
+
   // 全局路由前缀 /api/v1（对齐 09 篇 API 契约）
   app.setGlobalPrefix('api/v1');
+
+  // Request ID propagation (x-request-id): generate when missing, echo in response.
+  app.use((req: any, res: any, next: any) => {
+    const header = req.headers['x-request-id'];
+    const id =
+      typeof header === 'string' && header.length > 0 ? header : randomUUID();
+    req.id = id;
+    req.headers['x-request-id'] = id;
+    res.setHeader('x-request-id', id);
+    runWithRequestContext({ requestId: id }, () => next());
+  });
 
   // 静态文件服务：/uploads/* → server uploads 目录（上传端点磁盘存储目录，读/写同源）。
   // 文件经 UPLOAD_DIR 可覆盖（默认 server/uploads，upload.constants resolveUploadDir 同源）；
@@ -46,9 +87,9 @@ async function bootstrap() {
   // 加载（浏览器对子资源忽略该头），图片预览/缩略图展示保持可用。
   // 空间分区上传 URL 签名校验（M3 安全收口）：/uploads/workspaces/* 必须带有效
   // exp/sig，防枚举/UUID 猜测盗链；存量 /uploads/<file> 保持可读（兼容旧数据）。
-  // 迁移期可用 UPLOAD_URL_SIGNATURE_ENFORCE=false 关闭（默认开启）。
+  // 迁移期可用 UPLOAD_URL_SIGNATURE_ENFORCE=false（或 UPLOAD_REQUIRE_SIGNATURE=false）关闭（默认开启）。
   app.use('/uploads', (req: any, res: any, next: any) => {
-    if (process.env.UPLOAD_URL_SIGNATURE_ENFORCE === 'false') return next();
+    if (!isUploadSignatureRequired()) return next();
     const ok = verifyUploadUrlSignature(
       String(req.originalUrl ?? ''),
       (req.query ?? {}) as { exp?: unknown; sig?: unknown },

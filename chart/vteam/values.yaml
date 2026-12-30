@@ -491,6 +491,24 @@ monitoring:
     # 额外加到 PrometheusRule metadata.labels
     labels: {}
 
+## ---------------------------------------------------------------------------
+## 备份（PR-3 stub，默认关闭；本 PR 不含 CronJob 模板，后续按需补）
+## ---------------------------------------------------------------------------
+backup:
+  enabled: false
+  schedule: "0 3 * * *"
+  retentionDays: 7
+  image:
+    repository: docker.ketaops.cc/library/mysql
+    tag: "8"
+  mysql:
+    enabled: true
+  uploads:
+    enabled: true
+  persistence:
+    size: 20Gi
+    storageClass: ""
+
 ## 额外 env（透传给 server / web / worker 全部容器，可用于覆盖 NODE_ENV 等）
 extraEnv: []
 #  - name: LOG_LEVEL

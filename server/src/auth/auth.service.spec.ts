@@ -70,6 +70,10 @@ describe('AuthService', () => {
   let workspaces: WorkspacesService;
   let prisma: ReturnType<typeof createMockPrisma>;
   let jwt: JwtService;
+  let auditLogs: {
+    recordSecurityBestEffort: jest.Mock;
+    recordBestEffort: jest.Mock;
+  };
 
   const config = {
     get: jest.fn((key: string) => {
@@ -102,11 +106,16 @@ describe('AuthService', () => {
       createForUser: jest.fn(async () => ({ id: 'ws_user' })),
       switchTo: jest.fn(async () => undefined),
     } as unknown as WorkspacesService;
+    auditLogs = {
+      recordSecurityBestEffort: jest.fn().mockResolvedValue(undefined),
+      recordBestEffort: jest.fn().mockResolvedValue(undefined),
+    };
     service = new AuthService(
       prisma as unknown as PrismaService,
       jwt,
       config,
       workspaces,
+      auditLogs as any,
     );
   });
 
@@ -179,15 +188,67 @@ describe('AuthService', () => {
     beforeEach(async () => {
       await service.register({
         username: 'admin',
-        password: 'admin123',
+        password: 'test-login-pass-1',
         displayName: 'Admin',
       });
+      auditLogs.recordSecurityBestEffort.mockClear();
+    });
+
+    it('登录成功应记录 security 审计（不含密码/token）', async () => {
+      await service.login({ username: 'admin', password: 'test-login-pass-1' });
+      expect(auditLogs.recordSecurityBestEffort).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'auth.login.success',
+          target: expect.stringContaining('user:'),
+        }),
+      );
+      const calls = JSON.stringify(
+        auditLogs.recordSecurityBestEffort.mock.calls,
+      );
+      expect(calls).not.toContain('test-login-pass-1');
+      expect(calls).not.toContain('password');
+    });
+
+    it('登录失败（密码错误）应记录 security 审计且不含密码', async () => {
+      await expect(
+        service.login({ username: 'admin', password: 'bad-login-pass-1' }),
+      ).rejects.toMatchObject({
+        response: { code: AUTH_ERRORS.INVALID_CREDENTIALS },
+      });
+      expect(auditLogs.recordSecurityBestEffort).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'auth.login.failed',
+          metadata: expect.objectContaining({ reason: 'bad_password' }),
+        }),
+      );
+      const calls = JSON.stringify(
+        auditLogs.recordSecurityBestEffort.mock.calls,
+      );
+      expect(calls).not.toContain('bad-login-pass-1');
+    });
+
+    it('登录失败（用户不存在）应记录 security 审计', async () => {
+      await expect(
+        service.login({ username: 'nobody', password: 'whatever' }),
+      ).rejects.toMatchObject({
+        response: { code: AUTH_ERRORS.INVALID_CREDENTIALS },
+      });
+      expect(auditLogs.recordSecurityBestEffort).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'auth.login.failed',
+          metadata: expect.objectContaining({ reason: 'user_not_found' }),
+        }),
+      );
+      const calls = JSON.stringify(
+        auditLogs.recordSecurityBestEffort.mock.calls,
+      );
+      expect(calls).not.toContain('whatever');
     });
 
     it('正确凭证应返回 accessToken/refreshToken 与 user 摘要', async () => {
       const result = await service.login({
         username: 'admin',
-        password: 'admin123',
+        password: 'test-login-pass-1',
       });
       expect(result.accessToken).toBeTruthy();
       expect(result.refreshToken).toBeTruthy();
@@ -200,7 +261,7 @@ describe('AuthService', () => {
     it('user 摘要应携带角色 permissions（member 简写 {all:false}），供前端导航过滤', async () => {
       const result = await service.login({
         username: 'admin',
-        password: 'admin123',
+        password: 'test-login-pass-1',
       });
       // member 角色 permissions 原样透传（ISSUE-005 前端权限数据源）
       expect(result.user.permissions).toEqual({ all: false });

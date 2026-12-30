@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { NOTIFICATION_ADAPTERS } from './notification.constants';
 import { NotificationRegistryService } from './notification-registry.service';
 import { NotificationDeliveryService } from './notification-delivery.service';
@@ -8,9 +8,10 @@ import { WecomGroupRobotAdapter } from './adapters/wecom-group-robot.adapter';
 import { NotificationChannelsController } from './notification-channels.controller';
 import { PermissionGuard } from '../common/guards/permission.guard';
 import { RealtimeModule } from '../realtime/realtime.module';
+import { EventBusModule } from '../event-bus/event-bus.module';
 
 @Module({
-  imports: [RealtimeModule],
+  imports: [RealtimeModule, forwardRef(() => EventBusModule)],
   controllers: [NotificationChannelsController],
   providers: [
     PermissionGuard,

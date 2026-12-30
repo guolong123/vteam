@@ -13,6 +13,7 @@ jest.mock('@apidevtools/json-schema-ref-parser', () => ({
 }));
 
 import { PrismaService } from '../prisma/prisma.service';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { WorkerTokenGuard } from '../workers/worker-token.guard';
 import { AgentsService } from '../agents/agents.service';
 import { ArtifactsService } from '../artifacts/artifacts.service';
@@ -132,6 +133,13 @@ describe('SwaggerMcpController (HTTP)', () => {
           useValue: { build: () => mockHandlers },
         },
         SwaggerMcpAuthService,
+        {
+          provide: AuditLogsService,
+          useValue: {
+            recordSecurityBestEffort: jest.fn().mockResolvedValue(undefined),
+            recordBestEffort: jest.fn().mockResolvedValue(undefined),
+          },
+        },
         { provide: PrismaService, useValue: prisma },
         { provide: ConfigService, useValue: { get: jest.fn(() => undefined) } },
         WorkerTokenGuard,

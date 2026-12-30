@@ -2,6 +2,7 @@ import { NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { IdGeneratorService } from '../common/id-generator';
 import { PrismaService } from '../prisma/prisma.service';
+import { runWithRequestContext } from '../common/request-context/request-context';
 import { AuditLogsService } from './audit-logs.service';
 import { AUDIT_LOG_ERRORS } from './audit-logs.constants';
 
@@ -55,6 +56,41 @@ describe('AuditLogsService', () => {
       select: { id: true },
     });
     expect(idGen.seed).toHaveBeenCalledWith('aud', 42);
+  });
+
+  it('record 合并 requestId：metadata 显式值优先，否则取请求上下文', async () => {
+    await runWithRequestContext({ requestId: 'req_ctx_1' }, async () => {
+      await service.record({
+        action: 'auth.login.success',
+        category: 'security',
+        metadata: { username: 'admin' },
+      });
+    });
+    expect(prisma.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        metadata: expect.objectContaining({
+          requestId: 'req_ctx_1',
+          username: 'admin',
+        }),
+      }),
+    });
+
+    prisma.auditLog.create.mockClear();
+    await runWithRequestContext({ requestId: 'req_ctx_2' }, async () => {
+      await service.record({
+        action: 'auth.login.success',
+        category: 'security',
+        metadata: { requestId: 'req_explicit', username: 'admin' },
+      });
+    });
+    expect(prisma.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        metadata: expect.objectContaining({
+          requestId: 'req_explicit',
+          username: 'admin',
+        }),
+      }),
+    });
   });
 
   it('record 写入完整字段并默认规范值/截断超长字段', async () => {

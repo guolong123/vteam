@@ -101,7 +101,11 @@ export class UploadsController {
       });
     }
     // M2：URL 带空间段（文件已由 multer destination 落盘到该空间目录）。
-    const meta = this.uploadsService.describe(file, tenant?.workspaceId);
+    // finalizeStoredFile：轻量治理校验 + sha256（审计）+ best-effort 审计事件；返回结构不变。
+    const meta = await this.uploadsService.finalizeStoredFile(file, {
+      actorId: user?.id,
+      workspaceId: tenant?.workspaceId,
+    });
     if (body?.taskId) {
       // M0：归档前校验任务归属团队且调用者为成员（失败即拒，不静默跳过归档）
       await this.assertTaskMember(body.taskId, user?.id);

@@ -4355,11 +4355,308 @@ function NotificationChannelModal({
   );
 }
 
+// ---------- Event Bus Deliveries (admin) ----------
+
+type EventDeliveryItem = {
+  id: string;
+  eventId: string;
+  channelId: string;
+  attempt: number;
+  status: string;
+  nextRetryAt: string | null;
+  lastError: string | null;
+  responseCode: number | null;
+  replayedFromId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  event?: { id: string; type: string; taskId: string | null; teamId: string | null } | null;
+  channel?: { id: string; name: string; type: string } | null;
+};
+
+type Paginated<T> = { items: T[]; total: number; page: number; pageSize: number };
+
+const DELIVERY_STATUS_META: Record<string, { label: string; bg: string; fg: string; border: string }> = {
+  ok: { label: "成功", bg: "var(--color-success-soft)", fg: "var(--color-success-text)", border: "rgba(34,197,94,0.22)" },
+  failed: { label: "失败", bg: "var(--color-danger-soft)", fg: "var(--color-danger-text)", border: "rgba(239,68,68,0.22)" },
+  dead: { label: "死信", bg: "var(--color-danger-soft)", fg: "var(--color-danger-text)", border: "rgba(239,68,68,0.22)" },
+  pending: { label: "待投递", bg: "var(--color-warning-soft)", fg: "var(--color-warning-text)", border: "rgba(245,158,11,0.22)" },
+  retrying: { label: "重试中", bg: "var(--color-warning-soft)", fg: "var(--color-warning-text)", border: "rgba(245,158,11,0.22)" },
+};
+
+function formatDateTime(value: string | null | undefined): string {
+  if (!value) return "-";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return value;
+  return d.toLocaleString("zh-CN", { hour12: false });
+}
+
+function EventDeliveriesTab() {
+  const queryClient = useQueryClient();
+  const [notice, setNotice] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [replayingId, setReplayingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 3000);
+    return () => clearTimeout(t);
+  }, [notice]);
+
+  const q = useQuery({
+    queryKey: ["event-bus-deliveries", statusFilter],
+    queryFn: () =>
+      api.get<Paginated<EventDeliveryItem>>("/event-bus/deliveries", {
+        query: {
+          page: 1,
+          pageSize: 50,
+          status: statusFilter === "all" ? undefined : statusFilter,
+        },
+      }),
+    refetchInterval: 15000,
+  });
+
+  const replayMut = useMutation({
+    mutationFn: (id: string) => api.post<EventDeliveryItem>(`/event-bus/deliveries/${id}/replay`),
+    onMutate: (id) => setReplayingId(id),
+    onSuccess: (row) => {
+      queryClient.invalidateQueries({ queryKey: ["event-bus-deliveries"] });
+      setNotice({
+        kind: "success",
+        text: `投递 ${row.id} 已重放，状态：${DELIVERY_STATUS_META[row.status]?.label ?? row.status}`,
+      });
+    },
+    onError: (e) => {
+      setNotice({ kind: "error", text: isApiError(e) ? e.message : "重放失败" });
+    },
+    onSettled: () => setReplayingId(null),
+  });
+
+  const items = q.data?.items ?? [];
+  const total = q.data?.total ?? 0;
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: space.lg }}>
+      <div className="integration-tab-header" style={{ display: "flex", alignItems: "center", gap: space.md }}>
+        <div style={{ flex: 1 }}>
+          <div style={{ fontSize: fontSize.md, fontWeight: 600, color: neutral[800] }}>
+            平台事件投递
+          </div>
+          <div style={{ fontSize: fontSize.sm, color: neutral[500] }}>
+            查看事件投递记录与失败原因，可手动重放单条投递（仅管理员）
+          </div>
+        </div>
+        <select
+          data-testid="event-delivery-status-filter"
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          style={{
+            padding: `${space.sm}px ${space.md}px`,
+            borderRadius: radius.md,
+            border: `1px solid ${neutral[200]}`,
+            backgroundColor: "var(--color-surface)",
+            color: neutral[700],
+            fontSize: fontSize.sm,
+            ...baseFont,
+          }}
+        >
+          <option value="all">全部状态</option>
+          <option value="failed">失败</option>
+          <option value="dead">死信</option>
+          <option value="retrying">重试中</option>
+          <option value="pending">待投递</option>
+          <option value="ok">成功</option>
+        </select>
+        <button
+          type="button"
+          data-testid="event-delivery-refresh"
+          onClick={() => {
+            void q.refetch();
+          }}
+          style={{
+            padding: `${space.sm}px ${space.lg}px`,
+            borderRadius: radius.md,
+            border: `1px solid ${neutral[200]}`,
+            backgroundColor: "var(--color-surface)",
+            color: neutral[700],
+            cursor: "pointer",
+            fontSize: fontSize.sm,
+            ...baseFont,
+          }}
+        >
+          刷新
+        </button>
+      </div>
+
+      {notice && (
+        <InlineNotice
+          testid="event-delivery-notice"
+          kind={notice.kind}
+          text={notice.text}
+        />
+      )}
+
+      {q.isPending ? (
+        <div style={{ color: neutral[500], textAlign: "center", padding: space.xl }}>加载中…</div>
+      ) : q.isError ? (
+        <div
+          role="alert"
+          style={{
+            padding: `${space.md}px ${space.lg}px`,
+            borderRadius: radius.md,
+            backgroundColor: "var(--color-danger-soft)",
+            border: "1px solid rgba(239,68,68,0.22)",
+            color: "var(--color-danger-text)",
+            fontSize: fontSize.sm,
+          }}
+        >
+          {isApiError(q.error) ? q.error.message : "加载事件投递记录失败"}
+        </div>
+      ) : items.length === 0 ? (
+        <EmptyState
+          testid="event-delivery-empty"
+          icon={<Icon name="integrations" size={24} strokeWidth={1.5} />}
+          title="暂无事件投递记录"
+          description="平台事件投递后会在这里显示，可用于排查失败原因并手动重放"
+        />
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: space.sm }}>
+          <div style={{ fontSize: fontSize.xs, color: neutral[500] }}>
+            共 {total} 条，显示最近 {items.length} 条
+          </div>
+          {items.map((d) => {
+            const meta = DELIVERY_STATUS_META[d.status] ?? {
+              label: d.status,
+              bg: neutral[100],
+              fg: neutral[700],
+              border: neutral[200],
+            };
+            const canReplay = ["failed", "dead", "ok"].includes(d.status);
+            const isReplaying = replayingId === d.id && replayMut.isPending;
+            return (
+              <div
+                key={d.id}
+                data-testid="event-delivery-item"
+                data-delivery-id={d.id}
+                data-status={d.status}
+                style={{
+                  display: "flex",
+                  alignItems: "flex-start",
+                  gap: space.md,
+                  padding: `${space.md}px ${space.lg}px`,
+                  borderRadius: radius.lg,
+                  backgroundColor: "var(--color-surface)",
+                  border: `1px solid ${neutral[200]}`,
+                  boxShadow: shadow.sm,
+                  ...baseFont,
+                }}
+              >
+                <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
+                    <span
+                      data-testid="event-delivery-status"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        padding: `2px ${space.sm}px`,
+                        borderRadius: radius.pill,
+                        fontSize: fontSize.xs,
+                        fontWeight: 600,
+                        backgroundColor: meta.bg,
+                        color: meta.fg,
+                        border: `1px solid ${meta.border}`,
+                      }}
+                    >
+                      {meta.label}
+                    </span>
+                    <span style={{ fontSize: fontSize.sm, fontWeight: 600, color: neutral[900] }}>
+                      {d.event?.type ?? "-"}
+                    </span>
+                    <span style={{ fontSize: fontSize.xs, color: neutral[500], fontFamily: fontFamily.mono }}>
+                      #{d.attempt}
+                    </span>
+                    {d.replayedFromId && (
+                      <span style={{ fontSize: fontSize.xs, color: neutral[500] }}>
+                        重放自 {d.replayedFromId}
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ display: "flex", gap: space.lg, flexWrap: "wrap", fontSize: fontSize.xs, color: neutral[600] }}>
+                    <span>
+                      通道：<span style={{ color: neutral[800] }}>{d.channel?.name ?? d.channelId}</span>
+                      {d.channel?.type ? <span style={{ color: neutral[500] }}> ({d.channel.type})</span> : null}
+                    </span>
+                    <span>
+                      事件：<span style={{ fontFamily: fontFamily.mono, color: neutral[700] }}>{d.eventId}</span>
+                    </span>
+                    <span>时间：{formatDateTime(d.createdAt)}</span>
+                    {d.responseCode != null && <span>HTTP {d.responseCode}</span>}
+                  </div>
+                  {d.lastError && (
+                    <div
+                      data-testid="event-delivery-error"
+                      style={{
+                        fontSize: fontSize.xs,
+                        color: "var(--color-danger-text)",
+                        backgroundColor: "var(--color-danger-soft)",
+                        border: "1px solid rgba(239,68,68,0.14)",
+                        borderRadius: radius.sm,
+                        padding: `${space.xs}px ${space.sm}px`,
+                        whiteSpace: "pre-wrap",
+                        wordBreak: "break-word",
+                      }}
+                    >
+                      {d.lastError}
+                    </div>
+                  )}
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexShrink: 0 }}>
+                  {canReplay && (
+                    <button
+                      type="button"
+                      data-testid="event-delivery-replay"
+                      disabled={isReplaying}
+                      onClick={() => replayMut.mutate(d.id)}
+                      style={{
+                        padding: `${space.xs}px ${space.md}px`,
+                        borderRadius: radius.md,
+                        border: `1px solid ${neutral[200]}`,
+                        backgroundColor: "var(--color-surface)",
+                        color: neutral[700],
+                        cursor: isReplaying ? "not-allowed" : "pointer",
+                        fontSize: fontSize.xs,
+                        opacity: isReplaying ? 0.6 : 1,
+                        ...baseFont,
+                      }}
+                    >
+                      {isReplaying ? "重放中…" : "重放"}
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ---------- Main Page with dual tabs ----------
 export default function IntegrationsPage() {
-  const [activeTab, setActiveTab] = useState<"message" | "notification">(
+  const user = useAuthStore((s) => s.user);
+  const isAdmin = canManageCurrentSpace(user);
+  const [activeTab, setActiveTab] = useState<"message" | "notification" | "event">(
     "message",
   );
+  const tabs: Array<{ key: "message" | "notification" | "event"; label: string; icon: string }> = [
+    { key: "message", label: "消息渠道", icon: "✉" },
+    { key: "notification", label: "通知渠道", icon: "◎" },
+  ];
+  if (isAdmin) {
+    tabs.push({ key: "event", label: "事件投递", icon: "↻" });
+  }
+  const resolvedTab = activeTab === "event" && !isAdmin ? "message" : activeTab;
+
   return (
     <PageWindow
       style={{
@@ -4393,18 +4690,17 @@ export default function IntegrationsPage() {
         </div>
       </div>
       <SegmentedTabs
-        items={[
-          { key: "message", label: "消息渠道", icon: "✉" },
-          { key: "notification", label: "通知渠道", icon: "◎" },
-        ]}
-        active={activeTab}
-        onChange={(k) => setActiveTab(k as "message" | "notification")}
+        items={tabs}
+        active={resolvedTab}
+        onChange={(k) => setActiveTab(k as "message" | "notification" | "event")}
       />
-      <div data-testid="integration-tab-panel" data-tab={activeTab}>
-        {activeTab === "message" ? (
+      <div data-testid="integration-tab-panel" data-tab={resolvedTab}>
+        {resolvedTab === "message" ? (
           <MessageChannelsTab />
-        ) : (
+        ) : resolvedTab === "notification" ? (
           <NotificationChannelsTab />
+        ) : (
+          <EventDeliveriesTab />
         )}
       </div>
     </PageWindow>

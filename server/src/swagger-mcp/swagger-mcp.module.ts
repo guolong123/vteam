@@ -19,6 +19,7 @@ import { SwaggerMcpController } from './swagger-mcp.controller';
 import { SwaggerDocsProvider } from './swagger-docs.provider';
 import { SwaggerMcpHandlers } from './swagger-mcp.handlers';
 import { SwaggerToolSyncService } from './swagger-tools.sync';
+import { AuditLogsModule } from '../audit-logs/audit-logs.module';
 
 /**
  * Swagger-MCP（vteam-api）模块（阶段 2 任务 13）。
@@ -50,6 +51,7 @@ import { SwaggerToolSyncService } from './swagger-tools.sync';
 @Module({
   imports: [
     DiscoveryModule,
+    AuditLogsModule,
     RealtimeModule,
     WorkersModule,
     ModelsModule,
