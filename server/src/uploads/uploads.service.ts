@@ -1,14 +1,30 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
-import { randomUUID } from 'crypto';
-import { promises as fsp } from 'fs';
-import { existsSync, mkdirSync, statSync } from 'fs';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
+import { createHash, randomUUID } from 'crypto';
+import {
+  createReadStream,
+  existsSync,
+  mkdirSync,
+  promises as fsp,
+  statSync,
+} from 'fs';
 import { join } from 'path';
 import { diskStorage } from 'multer';
 import { repairMultipartText } from './filename-encoding';
 import {
   FILE_SIZE_LIMIT,
+  isBlockDangerousExecutablesEnabled,
+  isDangerousUploadExtension,
   resolveUploadDir,
   signUploadUrl,
+  uploadAllowedExts,
+  uploadAllowedMimes,
+  uploadMaxSizeBytes,
   uploadRelativePathOf,
   uploadUrlPath,
   UPLOAD_ERRORS,
@@ -16,7 +32,7 @@ import {
   uploadWorkspaceSegment,
 } from './uploads.constants';
 import { getTenantContext } from '../common/tenant/tenant-context';
-import { ForbiddenException } from '@nestjs/common';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
 
 /** multer diskStorage 写入后挂到 file 上的元数据（对齐 multer 磁盘存储字段子集）。 */
 export interface StoredFile {
@@ -46,6 +62,12 @@ export interface UploadedFileMeta {
   ext: string;
 }
 
+/** 上传审计/校验上下文（可选；缺失不影响上传主链路）。 */
+export interface UploadStoreContext {
+  actorId?: string;
+  workspaceId?: string;
+}
+
 /**
  * 文件存储服务（平台统一上传基础，FILE-01/02、UX-10 共享）。
  *
@@ -61,6 +83,9 @@ export interface UploadedFileMeta {
  */
 @Injectable()
 export class FileStorageService {
+  private readonly logger = new Logger(FileStorageService.name);
+
+  constructor(@Optional() private readonly auditLogs?: AuditLogsService) {}
   /**
    * 构建 multer 磁盘存储策略（controller 装饰器用）：
    * - destination：落盘 resolveUploadDir()（目录缺失时递归创建）
@@ -206,6 +231,119 @@ export class FileStorageService {
     kept = kept.trim();
     if (!kept) return '';
     return ext ? `${kept}.${ext}` : kept;
+  }
+
+  /** 轻量上传治理校验（不读魔数；按扩展名/MIME/大小/危险扩展名策略）。 */
+  static validateStoredFile(
+    file: Pick<StoredFile, 'originalname' | 'mimetype' | 'size'>,
+  ): void {
+    const name = repairMultipartText(file.originalname);
+    const ext = FileStorageService.extractExtension(name) ?? '';
+    const maxBytes = uploadMaxSizeBytes();
+    if (typeof file.size === 'number' && file.size > maxBytes) {
+      throw new BadRequestException({
+        code: 'UPLOAD_FILE_TOO_LARGE',
+        message: `文件大小超过上限 ${Math.floor(maxBytes / 1024 / 1024)}MB`,
+      });
+    }
+
+    const allowedExts = uploadAllowedExts();
+    if (allowedExts && !allowedExts.has(ext.toLowerCase())) {
+      throw new BadRequestException({
+        code: 'UPLOAD_FILE_TYPE_NOT_ALLOWED',
+        message: `文件扩展名 .${ext || '(none)'} 不在允许列表`,
+      });
+    }
+
+    const allowedMimes = uploadAllowedMimes();
+    const mime = (file.mimetype || '').trim().toLowerCase();
+    if (allowedMimes && !allowedMimes.has(mime)) {
+      throw new BadRequestException({
+        code: 'UPLOAD_FILE_TYPE_NOT_ALLOWED',
+        message: `文件 MIME 类型 ${mime || '(empty)'} 不在允许列表`,
+      });
+    }
+
+    if (
+      isBlockDangerousExecutablesEnabled() &&
+      isDangerousUploadExtension(ext)
+    ) {
+      throw new BadRequestException({
+        code: 'UPLOAD_DANGEROUS_FILE_BLOCKED',
+        message: `危险可执行/脚本文件被禁止上传: .${ext}`,
+      });
+    }
+  }
+
+  /** 计算文件 sha256（流式，避免整文件入内存）。 */
+  static async hashFileSha256(filePath: string): Promise<string> {
+    return await new Promise<string>((resolve, reject) => {
+      const hash = createHash('sha256');
+      const stream = createReadStream(filePath);
+      stream.on('data', (chunk) => hash.update(chunk));
+      stream.on('error', reject);
+      stream.on('end', () => resolve(hash.digest('hex')));
+    });
+  }
+
+  /**
+   * 上传落盘后的治理收口：校验策略、计算 sha256（审计用）、记录 best-effort 审计。
+   * 不改变返回结构（仍返回 UploadedFileMeta）。
+   */
+  async finalizeStoredFile(
+    file: StoredFile,
+    context?: UploadStoreContext,
+  ): Promise<UploadedFileMeta> {
+    try {
+      FileStorageService.validateStoredFile(file);
+    } catch (err) {
+      // 校验失败时尽量清理已落盘文件（避免孤儿文件）
+      await fsp.unlink(file.path).catch(() => undefined);
+      throw err;
+    }
+
+    const workspaceId = context?.workspaceId ?? getTenantContext()?.workspaceId;
+    const meta = this.describe(file, workspaceId);
+    let sha256: string | undefined;
+    try {
+      sha256 = await FileStorageService.hashFileSha256(file.path);
+    } catch (err) {
+      this.logger.warn(
+        `上传文件 sha256 计算失败（不阻断）: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
+
+    const actorId = context?.actorId?.trim() || undefined;
+    void this.auditLogs?.recordBestEffort({
+      workspaceId,
+      actorType: actorId ? 'user' : 'system',
+      actorId: actorId ?? 'system',
+      action: 'upload.stored',
+      category: 'security',
+      severity: 'info',
+      target: `upload:${meta.url}`,
+      summary: `文件已上传: ${meta.name}`,
+      metadata: {
+        url: meta.url,
+        name: meta.name,
+        size: meta.size,
+        ext: meta.ext,
+        mime: file.mimetype ?? '',
+        sha256: sha256 ?? null,
+        originalName: repairMultipartText(file.originalname),
+        storedFilename: file.filename,
+      },
+    });
+
+    if (sha256) {
+      this.logger.log(
+        `upload.stored name=${meta.name} size=${meta.size} sha256=${sha256} url=${meta.url}`,
+      );
+    }
+
+    return meta;
   }
 
   /** 上传成功响应元数据：`{url: '/uploads/<filename>', name, size, ext}`。

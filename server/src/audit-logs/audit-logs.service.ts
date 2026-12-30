@@ -15,6 +15,7 @@ import {
   paginated,
 } from '../common/pagination';
 import { getTenantContext } from '../common/tenant/tenant-context';
+import { getRequestId } from '../common/request-context/request-context';
 import { TENANT_WORKSPACE_ID } from '../common/tenant/tenant.constants';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -47,6 +48,10 @@ function normalizeText(value: unknown, fallback: string): string {
   if (typeof value !== 'string') return fallback;
   const trimmed = value.trim();
   return trimmed === '' ? fallback : trimmed;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -111,6 +116,7 @@ export class AuditLogsService implements OnModuleInit {
       input.workspaceId?.trim() ||
       getTenantContext()?.workspaceId ||
       TENANT_WORKSPACE_ID.DEFAULT;
+    const metadata = this.mergeMetadata(input.metadata);
     const id = await this.idGen.nextId(AUDIT_LOG_ID_PREFIX);
     return this.prisma.auditLog.create({
       data: {
@@ -123,11 +129,48 @@ export class AuditLogsService implements OnModuleInit {
         severity,
         target,
         summary,
-        ...(input.metadata !== undefined && input.metadata !== null
-          ? { metadata: input.metadata as Prisma.InputJsonValue }
+        ...(metadata !== undefined
+          ? { metadata: metadata as Prisma.InputJsonValue }
           : {}),
       },
     });
+  }
+
+  /**
+   * 合并 requestId（metadata.requestId 优先，其次 ALS 请求上下文），并确保 metadata JSON-safe。
+   * 显式 metadata.requestId 非空时保留；否则用上下文 requestId 补齐。
+   */
+  private mergeMetadata(
+    metadata: Record<string, unknown> | null | undefined,
+  ): Record<string, unknown> | undefined {
+    const explicitRequestId = isPlainObject(metadata)
+      ? normalizeText((metadata as Record<string, unknown>).requestId, '')
+      : '';
+    const resolvedRequestId = explicitRequestId || getRequestId() || '';
+    const base = isPlainObject(metadata)
+      ? { ...(metadata as Record<string, unknown>) }
+      : undefined;
+
+    if (!resolvedRequestId && base === undefined) {
+      return undefined;
+    }
+
+    const merged: Record<string, unknown> = base ?? {};
+    if (resolvedRequestId) {
+      merged.requestId = resolvedRequestId;
+    }
+    if (Object.keys(merged).length === 0) {
+      return undefined;
+    }
+    return this.toJsonSafe(merged);
+  }
+
+  private toJsonSafe(value: Record<string, unknown>): Record<string, unknown> {
+    try {
+      return JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
+    } catch {
+      return { note: 'metadata_not_json_serializable' };
+    }
   }
 
   /**
@@ -159,6 +202,30 @@ export class AuditLogsService implements OnModuleInit {
     });
   }
 
+  /** 安全事件审计便捷入口（category=security；失败语义由调用方选择）。 */
+  async recordSecurity(input: {
+    actorType?: string;
+    actorId?: string;
+    action: string;
+    severity?: string;
+    target?: string;
+    summary?: string;
+    workspaceId?: string;
+    metadata?: Record<string, unknown> | null;
+  }): Promise<unknown> {
+    return this.record({
+      workspaceId: input.workspaceId,
+      actorType: input.actorType ?? 'system',
+      actorId: input.actorId ?? 'system',
+      action: input.action,
+      category: 'security',
+      severity: input.severity ?? 'info',
+      target: input.target ?? '-',
+      summary: input.summary,
+      metadata: input.metadata,
+    });
+  }
+
   /** best-effort 写入：审计失败只告警，不阻断调用方主链路。 */
   async recordBestEffort(input: RecordAuditLogInput): Promise<void> {
     try {
@@ -166,6 +233,21 @@ export class AuditLogsService implements OnModuleInit {
     } catch (err) {
       this.logger.warn(
         `[audit] 审计日志写入失败 action=${input.action}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
+  }
+
+  /** best-effort 安全事件审计：失败只告警，不阻断调用方主链路。 */
+  async recordSecurityBestEffort(
+    input: Parameters<AuditLogsService['recordSecurity']>[0],
+  ): Promise<void> {
+    try {
+      await this.recordSecurity(input);
+    } catch (err) {
+      this.logger.warn(
+        `[audit] security 审计日志写入失败 action=${input.action}: ${
           err instanceof Error ? err.message : String(err)
         }`,
       );

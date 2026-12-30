@@ -1,14 +1,18 @@
 import {
+  Inject,
   Injectable,
   Logger,
   OnModuleDestroy,
   OnModuleInit,
+  Optional,
+  forwardRef,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService, RealtimeEvent } from '../realtime/realtime.service';
 import { CHANNEL_TYPE, EVENT_TYPES } from '../common/constants/event.constants';
 import { NotificationRegistryService } from './notification-registry.service';
 import { NotificationDeliveryService } from './notification-delivery.service';
+import { EventBusService } from '../event-bus/event-bus.service';
 import {
   NotificationChannelResolved,
   OutboundMessage,
@@ -177,14 +181,16 @@ export class NotificationDispatcherService
     private readonly prisma: PrismaService,
     private readonly registry: NotificationRegistryService,
     private readonly delivery: NotificationDeliveryService,
+    @Optional()
+    @Inject(forwardRef(() => EventBusService))
+    private readonly eventBus?: EventBusService,
   ) {}
 
   async onModuleInit(): Promise<void> {
     if (!this.autoPushEnabled) {
       this.logger.log(
-        'Notification auto-push disabled: outbound webhook notifications are agent-decided via MCP channel_send only',
+        'Notification auto-push disabled: outbound webhook notifications are agent-decided via MCP channel_send only (outbox publish still active)',
       );
-      return;
     }
     this.unsubscribe = this.realtime.subscribe((event) => {
       void this.handle(event).catch((err: unknown) =>
@@ -207,9 +213,7 @@ export class NotificationDispatcherService
 
   async handle(event: RealtimeEvent): Promise<void> {
     // Decoupled: auto-push disabled by default. Agent must call channel_send MCP tool.
-    if (!this.autoPushEnabled) {
-      return;
-    }
+    // When auto-push is disabled we still publish to outbox, but skip auto-delivery.
     switch (event.type) {
       case EVENT_TYPES.TASK_STATUS_CHANGED:
       case NOTIFICATION_EVENTS.TASK_STATUS_CHANGED:
@@ -253,6 +257,16 @@ export class NotificationDispatcherService
     };
     const taskId = payload.taskId;
     if (!taskId) return;
+
+    await this.eventBus?.publish({
+      type: NOTIFICATION_EVENTS.TASK_STATUS_CHANGED,
+      source: 'notification-dispatcher.task_status_changed',
+      taskId,
+      teamId: await this.teamIdOfTask(taskId),
+      payload: { ...(payload as Record<string, unknown>), taskId },
+      bestEffort: true,
+    });
+    if (!this.autoPushEnabled) return;
 
     const channels = await this.resolveChannelsForTask(
       taskId,
@@ -314,6 +328,16 @@ export class NotificationDispatcherService
       }
     }
     if (!taskId && !memberId) return;
+
+    await this.eventBus?.publish({
+      type: NOTIFICATION_EVENTS.AGENT_QUESTION,
+      source: 'notification-dispatcher.agent_question',
+      taskId: taskId ?? null,
+      teamId: taskId ? await this.teamIdOfTask(taskId) : null,
+      payload: { ...(payload as Record<string, unknown>), taskId, memberId },
+      bestEffort: true,
+    });
+    if (!this.autoPushEnabled) return;
 
     const channels = memberId
       ? await this.resolveChannelsForMember(
@@ -498,6 +522,21 @@ export class NotificationDispatcherService
       taskId = event.scopeId;
     }
     if (!taskId && !replyMemberId) return;
+
+    await this.eventBus?.publish({
+      type: NOTIFICATION_EVENTS.AGENT_REPLY,
+      source: 'notification-dispatcher.agent_reply',
+      taskId: taskId ?? null,
+      teamId: taskId ? await this.teamIdOfTask(taskId) : null,
+      payload: {
+        taskId,
+        memberId: replyMemberId,
+        channelId: channelIdCandidate,
+        text: text.slice(0, 500),
+      },
+      bestEffort: true,
+    });
+    if (!this.autoPushEnabled) return;
 
     const channels = replyMemberId
       ? await this.resolveChannelsForMember(

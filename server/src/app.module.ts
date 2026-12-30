@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { LoggerModule } from 'nestjs-pino';
+import { randomUUID } from 'crypto';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
 import { AgentsModule } from './agents/agents.module';
@@ -33,6 +34,7 @@ import { AuditLogsModule } from './audit-logs/audit-logs.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { MessageChannelsModule } from './message-channels/message-channels.module';
 import { NotificationChannelsModule } from './notifications/notification-channels.module';
+import { EventBusModule } from './event-bus/event-bus.module';
 import { GlobalNotifyModule } from './global-notify/global-notify.module';
 import { ConversationsModule } from './conversations/conversations.module';
 import { MembersModule } from './members/members.module';
@@ -44,6 +46,7 @@ import { StatsModule } from './stats/stats.module';
 import { PlatformConfigModule } from './platform-config/platform-config.module';
 import { WorkspacesModule } from './workspaces/workspaces.module';
 import { SearchModule } from './search/search.module';
+import { MaintenanceModule } from './maintenance/maintenance.module';
 
 @Module({
   imports: [
@@ -58,6 +61,20 @@ import { SearchModule } from './search/search.module';
             ? { target: 'pino-pretty', options: { singleLine: true } }
             : undefined,
         redact: ['req.headers.authorization', 'req.headers.cookie'],
+        genReqId: (req: any, res: any) => {
+          const header = req.headers?.['x-request-id'];
+          const existing =
+            req.id ??
+            (typeof header === 'string' && header.length > 0
+              ? header
+              : undefined);
+          const id = existing || randomUUID();
+          req.id = id;
+          req.headers['x-request-id'] = id;
+          res.setHeader('x-request-id', id);
+          return id;
+        },
+        customProps: (req: any) => ({ requestId: req.id }),
       },
     }),
     PrismaModule,
@@ -95,6 +112,7 @@ import { SearchModule } from './search/search.module';
     AuditLogsModule,
     MessageChannelsModule,
     NotificationChannelsModule,
+    EventBusModule,
     GlobalNotifyModule,
     TeamsModule,
     TimersModule,
@@ -103,6 +121,7 @@ import { SearchModule } from './search/search.module';
     PlatformConfigModule,
     WorkspacesModule,
     SearchModule,
+    MaintenanceModule,
   ],
   controllers: [],
   providers: [],

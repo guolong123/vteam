@@ -424,4 +424,153 @@ describe('FileStorageService（文件存储基础：文件名生成 / 不限类�
       expect(meta.ext).toBe('');
     });
   });
+
+  describe('上传治理（PR-4：allowlist/危险扩展名/sha256 审计）', () => {
+    const envBackup = { ...process.env };
+
+    afterEach(() => {
+      for (const k of Object.keys(process.env)) {
+        if (!(k in envBackup)) delete process.env[k];
+      }
+      Object.assign(process.env, envBackup);
+      jest.restoreAllMocks();
+    });
+
+    const makeFile = (overrides: Partial<StoredFile> = {}): StoredFile => ({
+      fieldname: 'file',
+      originalname: 'report.pdf',
+      encoding: '7bit',
+      mimetype: 'application/pdf',
+      size: 123,
+      destination: '/tmp/uploads',
+      filename: 'uuid-report.pdf',
+      path: '/tmp/uploads/uuid-report.pdf',
+      ...overrides,
+    });
+
+    it('默认行为：任意扩展名允许（无 allowlist/无危险阻断）', () => {
+      delete process.env.UPLOAD_ALLOWED_EXTS;
+      delete process.env.UPLOAD_ALLOWED_MIME;
+      delete process.env.UPLOAD_BLOCK_DANGEROUS_EXECUTABLES;
+      expect(() =>
+        FileStorageService.validateStoredFile(
+          makeFile({
+            originalname: 'archive.zip',
+            mimetype: 'application/zip',
+          }),
+        ),
+      ).not.toThrow();
+      expect(() =>
+        FileStorageService.validateStoredFile(
+          makeFile({
+            originalname: 'run.exe',
+            mimetype: 'application/octet-stream',
+          }),
+        ),
+      ).not.toThrow();
+    });
+
+    it('危险扩展名：默认不阻断，启用 UPLOAD_BLOCK_DANGEROUS_EXECUTABLES=true 时阻断', () => {
+      delete process.env.UPLOAD_BLOCK_DANGEROUS_EXECUTABLES;
+      expect(() =>
+        FileStorageService.validateStoredFile(
+          makeFile({
+            originalname: 'run.exe',
+            mimetype: 'application/octet-stream',
+          }),
+        ),
+      ).not.toThrow();
+
+      process.env.UPLOAD_BLOCK_DANGEROUS_EXECUTABLES = 'true';
+      expect(() =>
+        FileStorageService.validateStoredFile(
+          makeFile({
+            originalname: 'run.exe',
+            mimetype: 'application/octet-stream',
+          }),
+        ),
+      ).toThrow(/危险可执行/);
+    });
+
+    it('扩展名 allowlist 配置后仅允许命中项（大小写不敏感）', () => {
+      process.env.UPLOAD_ALLOWED_EXTS = 'pdf,PNG, .md ';
+      expect(() =>
+        FileStorageService.validateStoredFile(
+          makeFile({ originalname: 'a.PDF' }),
+        ),
+      ).not.toThrow();
+      expect(() =>
+        FileStorageService.validateStoredFile(
+          makeFile({ originalname: 'a.zip', mimetype: 'application/zip' }),
+        ),
+      ).toThrow(/不在允许列表/);
+    });
+
+    it('MIME allowlist 配置后仅允许命中项', () => {
+      process.env.UPLOAD_ALLOWED_MIME = 'application/pdf,text/plain';
+      expect(() =>
+        FileStorageService.validateStoredFile(
+          makeFile({ originalname: 'a.pdf', mimetype: 'application/pdf' }),
+        ),
+      ).not.toThrow();
+      expect(() =>
+        FileStorageService.validateStoredFile(
+          makeFile({ originalname: 'a.pdf', mimetype: 'image/png' }),
+        ),
+      ).toThrow(/MIME/);
+    });
+
+    it('超过 UPLOAD_MAX_SIZE_MB 时拒绝', () => {
+      process.env.UPLOAD_MAX_SIZE_MB = '1';
+      expect(() =>
+        FileStorageService.validateStoredFile(
+          makeFile({ size: 1024 * 1024 + 1 }),
+        ),
+      ).toThrow(/大小超过上限/);
+    });
+
+    it('finalizeStoredFile：计算 sha256 并 best-effort 写审计，返回结构不变', async () => {
+      const dir = 'uploads-test-governance';
+      fs.mkdirSync(dir, { recursive: true });
+      const filePath = `${dir}/uuid-a.bin`;
+      fs.writeFileSync(filePath, 'hello upload', 'utf8');
+      const audit = {
+        recordBestEffort: jest.fn().mockResolvedValue(undefined),
+      };
+      const svc = new FileStorageService(audit as any);
+      const file = makeFile({
+        originalname: 'hello.txt',
+        filename: 'uuid-a.bin',
+        path: filePath,
+        size: 12,
+        mimetype: 'text/plain',
+      });
+
+      const meta = await svc.finalizeStoredFile(file, {
+        actorId: 'u_1',
+        workspaceId: 'ws_default',
+      });
+
+      expect(meta).toEqual({
+        url: expect.stringContaining('/uploads/'),
+        name: 'hello.txt',
+        size: 12,
+        ext: 'txt',
+      });
+      expect(meta).not.toHaveProperty('sha256');
+      expect(audit.recordBestEffort).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'upload.stored',
+          category: 'security',
+          actorId: 'u_1',
+          workspaceId: 'ws_default',
+          metadata: expect.objectContaining({
+            name: 'hello.txt',
+            sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+          }),
+        }),
+      );
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+  });
 });

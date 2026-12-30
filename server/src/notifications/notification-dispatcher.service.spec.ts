@@ -92,9 +92,9 @@ describe('NotificationDispatcherService', () => {
   });
 
   describe('onModuleInit decoupled (auto-push disabled by default)', () => {
-    it('does NOT subscribe to realtime when autoPushEnabled is false (default)', async () => {
+    it('subscribes to realtime even when autoPushEnabled is false (outbox publish), but does not auto-deliver', async () => {
       await service.onModuleInit();
-      expect(realtime.subscribe).not.toHaveBeenCalled();
+      expect(realtime.subscribe).toHaveBeenCalledTimes(1);
     });
 
     it('subscribes when autoPushEnabled is forced true (legacy opt-in via env)', async () => {

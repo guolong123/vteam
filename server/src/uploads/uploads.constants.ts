@@ -35,8 +35,90 @@ export const UPLOAD_ERRORS = {
 export type UploadErrorCode =
   (typeof UPLOAD_ERRORS)[keyof typeof UPLOAD_ERRORS];
 
-/** 单文件大小上限（20MB，与前端/worker 对齐）。 */
-export const FILE_SIZE_LIMIT = 20 * 1024 * 1024;
+/** 解析正整数环境变量（无效/缺失回落默认值）。 */
+function parsePositiveIntEnv(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const n = Number.parseInt(raw, 10);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+/** 解析逗号分隔 env 列表（去空白/小写/去重；空或未配置返回 null = 不限制）。 */
+function parseCsvEnv(name: string): Set<string> | null {
+  const raw = process.env[name];
+  if (raw === undefined) return null;
+  const items = raw
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter((s) => s.length > 0);
+  return items.length > 0 ? new Set(items) : null;
+}
+
+/** 上传大小上限（MB，UPLOAD_MAX_SIZE_MB，默认 20）。 */
+export function uploadMaxSizeMb(): number {
+  return parsePositiveIntEnv('UPLOAD_MAX_SIZE_MB', 20);
+}
+
+/** 上传大小上限（字节）。 */
+export function uploadMaxSizeBytes(): number {
+  return uploadMaxSizeMb() * 1024 * 1024;
+}
+
+/** 单文件大小上限（默认 20MB，可用 UPLOAD_MAX_SIZE_MB 覆盖）。 */
+export const FILE_SIZE_LIMIT = uploadMaxSizeBytes();
+
+/**
+ * 上传 URL 签名是否强制开启（默认 true）。
+ * 兼容：UPLOAD_URL_SIGNATURE_ENFORCE=false（既有）或 UPLOAD_REQUIRE_SIGNATURE=false/0 关闭；
+ * 未配置时默认开启。
+ */
+export function isUploadSignatureRequired(): boolean {
+  if (process.env.UPLOAD_URL_SIGNATURE_ENFORCE === 'false') return false;
+  const require = process.env.UPLOAD_REQUIRE_SIGNATURE?.trim().toLowerCase();
+  if (require === 'false' || require === '0') return false;
+  return true;
+}
+
+/** 允许的扩展名白名单（UPLOAD_ALLOWED_EXTS，逗号分隔，不带点；未配置/空 = 允许全部）。 */
+export function uploadAllowedExts(): Set<string> | null {
+  const set = parseCsvEnv('UPLOAD_ALLOWED_EXTS');
+  if (!set) return null;
+  // normalize: accept ".pdf" or "pdf"
+  return new Set(
+    Array.from(set).map((s) => (s.startsWith('.') ? s.slice(1) : s)),
+  );
+}
+
+/** 允许的 MIME 白名单（UPLOAD_ALLOWED_MIME，逗号分隔；未配置/空 = 允许全部）。 */
+export function uploadAllowedMimes(): Set<string> | null {
+  return parseCsvEnv('UPLOAD_ALLOWED_MIME');
+}
+
+/** 是否阻断危险可执行/脚本扩展名（UPLOAD_BLOCK_DANGEROUS_EXECUTABLES，默认 false=仅告警不阻断）。 */
+export function isBlockDangerousExecutablesEnabled(): boolean {
+  const raw =
+    process.env.UPLOAD_BLOCK_DANGEROUS_EXECUTABLES?.trim().toLowerCase();
+  return raw === 'true' || raw === '1';
+}
+
+/** 明显可执行/脚本扩展名（用于可选阻断；不作为安全边界，仅治理层）。 */
+export const DANGEROUS_EXECUTABLE_EXTS = new Set([
+  'exe',
+  'bat',
+  'cmd',
+  'com',
+  'msi',
+  'scr',
+  'ps1',
+  'sh',
+  'bash',
+  'zsh',
+]);
+
+export function isDangerousUploadExtension(ext: string): boolean {
+  const normalized = ext.trim().toLowerCase().replace(/^\./, '');
+  return normalized.length > 0 && DANGEROUS_EXECUTABLE_EXTS.has(normalized);
+}
 
 /** 默认存储根目录（相对 server 进程 cwd，即 `server/uploads/`）。 */
 export const DEFAULT_UPLOAD_DIR = 'uploads';

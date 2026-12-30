@@ -1,5 +1,6 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
 
 /**
  * Swagger-MCP 域错误码（随 HttpException 响应的 code 字段返回；控制器
@@ -35,7 +36,10 @@ export interface SwaggerMcpAuthContext {
  */
 @Injectable()
 export class SwaggerMcpAuthService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auditLogs: AuditLogsService,
+  ) {}
 
   /**
    * 工具级权限校验。返回 {agentId, instanceId} 供 controller 归属校验/透传；
@@ -48,6 +52,15 @@ export class SwaggerMcpAuthService {
     toolName: string,
   ): Promise<SwaggerMcpAuthContext> {
     if (!workerId) {
+      await this.auditLogs.recordSecurityBestEffort({
+        actorType: 'worker',
+        actorId: 'unknown',
+        action: 'auth.mcp.swagger.denied',
+        severity: 'warning',
+        target: `tool:${toolName}`,
+        summary: 'Swagger MCP 鉴权拒绝（缺少 worker id）',
+        metadata: { reason: 'missing_worker_id', tool: toolName },
+      });
       throw new ForbiddenException({
         code: SWAGGER_MCP_ERRORS.FORBIDDEN,
         message: '缺少 x-worker-id header',
@@ -59,6 +72,15 @@ export class SwaggerMcpAuthService {
       select: { teamMemberId: true },
     });
     if (!session || !session.teamMemberId) {
+      await this.auditLogs.recordSecurityBestEffort({
+        actorType: 'worker',
+        actorId: workerId,
+        action: 'auth.mcp.swagger.denied',
+        severity: 'warning',
+        target: `tool:${toolName}`,
+        summary: 'Swagger MCP 鉴权拒绝（无法解析调用实例上下文）',
+        metadata: { reason: 'context_unresolved', tool: toolName, workerId },
+      });
       throw new ForbiddenException({
         code: SWAGGER_MCP_ERRORS.FORBIDDEN,
         message: '无法解析调用实例上下文',
@@ -73,6 +95,15 @@ export class SwaggerMcpAuthService {
         select: { agentId: true },
       });
       if (!member) {
+        await this.auditLogs.recordSecurityBestEffort({
+          actorType: 'worker',
+          actorId: workerId,
+          action: 'auth.mcp.swagger.denied',
+          severity: 'warning',
+          target: `tool:${toolName}`,
+          summary: 'Swagger MCP 鉴权拒绝（成员不存在）',
+          metadata: { reason: 'member_not_found', tool: toolName, workerId },
+        });
         throw new ForbiddenException({
           code: SWAGGER_MCP_ERRORS.FORBIDDEN,
           message: '无法解析调用实例上下文',
@@ -82,6 +113,15 @@ export class SwaggerMcpAuthService {
       instanceId = session.teamMemberId;
     }
     if (!agentId || !instanceId) {
+      await this.auditLogs.recordSecurityBestEffort({
+        actorType: 'worker',
+        actorId: workerId,
+        action: 'auth.mcp.swagger.denied',
+        severity: 'warning',
+        target: `tool:${toolName}`,
+        summary: 'Swagger MCP 鉴权拒绝（无法解析 agent/instance）',
+        metadata: { reason: 'agent_unresolved', tool: toolName, workerId },
+      });
       throw new ForbiddenException({
         code: SWAGGER_MCP_ERRORS.FORBIDDEN,
         message: '无法解析调用实例上下文',
@@ -91,6 +131,21 @@ export class SwaggerMcpAuthService {
     // 管理面 API 默认拒绝（安全默认）：per-agent tool effect 机制已退役，
     // 权限唯一来源为 ExecutionPolicy；v1 按工具点的 allow 配置未实现，
     // 此处保持拒绝（与退役前 0 行时的实际行为一致）。
+    await this.auditLogs.recordSecurityBestEffort({
+      actorType: 'worker',
+      actorId: workerId,
+      action: 'auth.mcp.swagger.denied',
+      severity: 'warning',
+      target: `tool:${toolName}`,
+      summary: 'Swagger MCP 工具调用被拒绝（未授权）',
+      metadata: {
+        reason: 'not_authorized',
+        tool: toolName,
+        workerId,
+        agentId,
+        instanceId,
+      },
+    });
     throw new ForbiddenException({
       code: SWAGGER_MCP_ERRORS.FORBIDDEN,
       message: `工具 ${toolName} 未授权，请联系管理员配置 ExecutionPolicy`,
@@ -103,6 +158,15 @@ export class SwaggerMcpAuthService {
    */
   async assertWorkerTask(workerId: string, taskId: string): Promise<void> {
     if (!workerId) {
+      await this.auditLogs.recordSecurityBestEffort({
+        actorType: 'worker',
+        actorId: 'unknown',
+        action: 'auth.mcp.swagger.denied',
+        severity: 'warning',
+        target: `task:${taskId}`,
+        summary: 'Swagger MCP 任务归属校验拒绝（缺少 worker id）',
+        metadata: { reason: 'missing_worker_id', taskId },
+      });
       throw new ForbiddenException({
         code: SWAGGER_MCP_ERRORS.FORBIDDEN,
         message: '缺少 x-worker-id header',
@@ -120,6 +184,15 @@ export class SwaggerMcpAuthService {
       select: { id: true },
     });
     if (!session) {
+      await this.auditLogs.recordSecurityBestEffort({
+        actorType: 'worker',
+        actorId: workerId,
+        action: 'auth.mcp.swagger.denied',
+        severity: 'warning',
+        target: `task:${taskId}`,
+        summary: 'Swagger MCP 任务归属校验拒绝（跨任务/无会话）',
+        metadata: { reason: 'task_not_owned', taskId, workerId },
+      });
       throw new ForbiddenException({
         code: SWAGGER_MCP_ERRORS.FORBIDDEN,
         message: '该 worker 无此任务会话，禁止跨任务访问',

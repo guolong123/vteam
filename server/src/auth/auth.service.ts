@@ -10,6 +10,7 @@ import { randomBytes } from 'node:crypto';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
 import { WorkspacesService } from '../workspaces/workspaces.service';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import type { WorkspaceSummary } from '../workspaces/workspaces.constants';
 import { AUTH_ERRORS, BUILTIN_ROLES, JWT_TOKEN_TYPE } from './auth.constants';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
@@ -56,6 +57,7 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
     private readonly workspaces: WorkspacesService,
+    private readonly auditLogs: AuditLogsService,
   ) {}
 
   /** POST /auth/register：创建内置账号（默认角色 member，无项目） */
@@ -116,6 +118,15 @@ export class AuthService {
       // 空间创建失败不回滚账号；resolveOrCreateDefault 会在首次登录时补建
     }
 
+    await this.auditLogs.recordSecurityBestEffort({
+      actorType: 'user',
+      actorId: user.id,
+      action: 'auth.register.success',
+      target: `user:${user.id}`,
+      summary: '用户注册成功',
+      metadata: { username: user.username },
+    });
+
     return {
       id: user.id,
       username: user.username,
@@ -134,12 +145,30 @@ export class AuthService {
       include: { role: true },
     });
     if (!user) {
+      await this.auditLogs.recordSecurityBestEffort({
+        actorType: 'anonymous',
+        actorId: dto.username,
+        action: 'auth.login.failed',
+        severity: 'warning',
+        target: `username:${dto.username}`,
+        summary: '登录失败（用户不存在）',
+        metadata: { reason: 'user_not_found', username: dto.username },
+      });
       throw new UnauthorizedException({
         code: AUTH_ERRORS.INVALID_CREDENTIALS,
         message: '用户名或密码错误',
       });
     }
     if (!user.enabled) {
+      await this.auditLogs.recordSecurityBestEffort({
+        actorType: 'user',
+        actorId: user.id,
+        action: 'auth.login.failed',
+        severity: 'warning',
+        target: `user:${user.id}`,
+        summary: '登录失败（账号已禁用）',
+        metadata: { reason: 'disabled', username: dto.username },
+      });
       throw new UnauthorizedException({
         code: AUTH_ERRORS.DISABLED,
         message: '该账号已被禁用',
@@ -147,6 +176,15 @@ export class AuthService {
     }
     const ok = await bcrypt.compare(dto.password, user.passwordHash);
     if (!ok) {
+      await this.auditLogs.recordSecurityBestEffort({
+        actorType: 'user',
+        actorId: user.id,
+        action: 'auth.login.failed',
+        severity: 'warning',
+        target: `user:${user.id}`,
+        summary: '登录失败（密码错误）',
+        metadata: { reason: 'bad_password', username: dto.username },
+      });
       throw new UnauthorizedException({
         code: AUTH_ERRORS.INVALID_CREDENTIALS,
         message: '用户名或密码错误',
@@ -160,6 +198,14 @@ export class AuthService {
       user.roleId,
       workspaceId,
     );
+    await this.auditLogs.recordSecurityBestEffort({
+      actorType: 'user',
+      actorId: user.id,
+      action: 'auth.login.success',
+      target: `user:${user.id}`,
+      summary: '登录成功',
+      metadata: { username: user.username },
+    });
     return {
       ...tokens,
       user: await this.buildUserView(user, workspaceId),
@@ -214,6 +260,14 @@ export class AuthService {
       user.roleId,
       workspaceId,
     );
+    await this.auditLogs.recordSecurityBestEffort({
+      actorType: 'user',
+      actorId: user.id,
+      action: 'auth.workspace.switched',
+      target: `workspace:${workspaceId}`,
+      summary: '切换工作空间成功',
+      metadata: { workspaceId },
+    });
     return { ...tokens, user: await this.buildUserView(user, workspaceId) };
   }
 
@@ -225,12 +279,30 @@ export class AuthService {
         secret: this.config.get<string>('JWT_SECRET') ?? 'dev-secret',
       });
     } catch {
+      await this.auditLogs.recordSecurityBestEffort({
+        actorType: 'anonymous',
+        actorId: 'unknown',
+        action: 'auth.refresh.failed',
+        severity: 'warning',
+        target: 'refresh_token',
+        summary: '刷新 token 失败（token 无效或过期）',
+        metadata: { reason: 'invalid_token' },
+      });
       throw new UnauthorizedException({
         code: AUTH_ERRORS.REFRESH_INVALID,
         message: 'refresh token 无效或已过期',
       });
     }
     if (payload.type !== JWT_TOKEN_TYPE.REFRESH) {
+      await this.auditLogs.recordSecurityBestEffort({
+        actorType: 'anonymous',
+        actorId: payload.sub ?? 'unknown',
+        action: 'auth.refresh.failed',
+        severity: 'warning',
+        target: `user:${payload.sub ?? 'unknown'}`,
+        summary: '刷新 token 失败（token 类型错误）',
+        metadata: { reason: 'invalid_token_type' },
+      });
       throw new UnauthorizedException({
         code: AUTH_ERRORS.REFRESH_INVALID,
         message: 'refresh token 无效',
@@ -240,6 +312,15 @@ export class AuthService {
       where: { id: payload.sub },
     });
     if (!user || !user.enabled) {
+      await this.auditLogs.recordSecurityBestEffort({
+        actorType: 'user',
+        actorId: payload.sub ?? 'unknown',
+        action: 'auth.refresh.failed',
+        severity: 'warning',
+        target: `user:${payload.sub ?? 'unknown'}`,
+        summary: '刷新 token 失败（用户不存在或已禁用）',
+        metadata: { reason: !user ? 'user_not_found' : 'disabled' },
+      });
       throw new UnauthorizedException({
         code: AUTH_ERRORS.REFRESH_INVALID,
         message: '账号不存在或已禁用',
@@ -266,6 +347,15 @@ export class AuthService {
       });
     }
     if (!user) {
+      await this.auditLogs.recordSecurityBestEffort({
+        actorType: 'anonymous',
+        actorId: dto.account,
+        action: 'auth.password.forgot.failed',
+        severity: 'warning',
+        target: `account:${dto.account}`,
+        summary: '忘记密码请求失败（账号不存在）',
+        metadata: { reason: 'user_not_found', account: dto.account },
+      });
       throw new NotFoundException({
         code: AUTH_ERRORS.USER_NOT_FOUND,
         message: '账号不存在',
@@ -277,6 +367,14 @@ export class AuthService {
     await this.prisma.user.update({
       where: { id: user.id },
       data: { resetToken, resetTokenExpires: expiresAt },
+    });
+    await this.auditLogs.recordSecurityBestEffort({
+      actorType: 'user',
+      actorId: user.id,
+      action: 'auth.password.forgot.requested',
+      target: `user:${user.id}`,
+      summary: '忘记密码请求已受理（已生成重置令牌）',
+      metadata: { account: dto.account },
     });
     return { resetToken, expiresAt };
   }
@@ -291,6 +389,15 @@ export class AuthService {
       !user.resetTokenExpires ||
       user.resetTokenExpires.getTime() < Date.now()
     ) {
+      await this.auditLogs.recordSecurityBestEffort({
+        actorType: 'anonymous',
+        actorId: 'unknown',
+        action: 'auth.password.reset.failed',
+        severity: 'warning',
+        target: 'reset_token',
+        summary: '重置密码失败（token 无效或过期）',
+        metadata: { reason: 'invalid_or_expired' },
+      });
       throw new UnauthorizedException({
         code: AUTH_ERRORS.RESET_TOKEN_INVALID,
         message: '重置 token 无效或已过期',
@@ -301,6 +408,13 @@ export class AuthService {
     await this.prisma.user.update({
       where: { id: user.id },
       data: { passwordHash, resetToken: null, resetTokenExpires: null },
+    });
+    await this.auditLogs.recordSecurityBestEffort({
+      actorType: 'user',
+      actorId: user.id,
+      action: 'auth.password.reset.success',
+      target: `user:${user.id}`,
+      summary: '重置密码成功',
     });
     return { ok: true };
   }

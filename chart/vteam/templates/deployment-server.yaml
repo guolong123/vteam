@@ -136,13 +136,13 @@ spec:
               mountPath: /app/uploads
           resources:
             {{- toYaml .Values.server.resources | nindent 12 }}
-          # 探针：/api/v1/health（容器 node 内置 fetch，对齐 compose healthcheck）
+          # 探针：live/ready 分离（live 不依赖 DB，ready 检查 DB）
           startupProbe:
             exec:
               command:
                 - node
                 - -e
-                - "fetch('http://127.0.0.1:{{ .Values.server.env.port }}/api/v1/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+                - "fetch('http://127.0.0.1:{{ .Values.server.env.port }}/api/v1/health/live').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
             failureThreshold: {{ .Values.server.probes.startup.failureThreshold }}
             periodSeconds: {{ .Values.server.probes.startup.periodSeconds }}
             timeoutSeconds: {{ .Values.server.probes.startup.timeoutSeconds }}
@@ -151,7 +151,7 @@ spec:
               command:
                 - node
                 - -e
-                - "fetch('http://127.0.0.1:{{ .Values.server.env.port }}/api/v1/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+                - "fetch('http://127.0.0.1:{{ .Values.server.env.port }}/api/v1/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
             failureThreshold: {{ .Values.server.probes.readiness.failureThreshold }}
             periodSeconds: {{ .Values.server.probes.readiness.periodSeconds }}
             timeoutSeconds: {{ .Values.server.probes.readiness.timeoutSeconds }}
@@ -160,7 +160,7 @@ spec:
               command:
                 - node
                 - -e
-                - "fetch('http://127.0.0.1:{{ .Values.server.env.port }}/api/v1/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+                - "fetch('http://127.0.0.1:{{ .Values.server.env.port }}/api/v1/health/live').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
             failureThreshold: {{ .Values.server.probes.liveness.failureThreshold }}
             periodSeconds: {{ .Values.server.probes.liveness.periodSeconds }}
             timeoutSeconds: {{ .Values.server.probes.liveness.timeoutSeconds }}
