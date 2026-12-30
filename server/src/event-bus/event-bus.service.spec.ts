@@ -6,6 +6,8 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { NotificationRegistryService } from '../notifications/notification-registry.service';
 import { NotificationDeliveryService } from '../notifications/notification-delivery.service';
 import {
+  EVENT_DELIVERY_MAX_ATTEMPTS,
+  EVENT_DELIVERY_RETRY_BACKOFF_MS,
   EVENT_DELIVERY_STATUS,
   PLATFORM_EVENT_STATUS,
 } from './event-bus.constants';
@@ -31,6 +33,7 @@ describe('EventBusService', () => {
         count: jest.fn(),
         findUnique: jest.fn(),
         update: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
     };
     idGen = { nextId: jest.fn() };
@@ -177,16 +180,27 @@ describe('EventBusService', () => {
           channelId: 'nc_1',
           attempt: 2,
           status: EVENT_DELIVERY_STATUS.pending,
+          nextRetryAt: null,
           replayedFromId: 'evd_old',
         }),
+      }),
+    );
+    expect(prisma.eventDelivery.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: 'evd_new' }),
       }),
     );
     expect(prisma.eventDelivery.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: 'evd_new' },
-        data: expect.objectContaining({ status: EVENT_DELIVERY_STATUS.ok }),
+        data: expect.objectContaining({
+          status: EVENT_DELIVERY_STATUS.ok,
+          nextRetryAt: null,
+          lastError: null,
+        }),
       }),
     );
+    expect(delivery.log).toHaveBeenCalled();
     expect(auditLogs.recordBestEffort).toHaveBeenCalled();
     expect(res.status).toBe(EVENT_DELIVERY_STATUS.ok);
   });
@@ -220,7 +234,204 @@ describe('EventBusService', () => {
 
     const res = await service.replayDelivery('evd_old', 'u_admin');
 
-    expect(res.status).toBe(EVENT_DELIVERY_STATUS.failed);
+    // manual replay uses shared dispatch: first failure schedules retry (attempt 1 < max)
+    expect(res.status).toBe(EVENT_DELIVERY_STATUS.retrying);
     expect(res.lastError).toContain('boom');
+    expect(res.nextRetryAt).toBeInstanceOf(Date);
+  });
+
+  it('runDeliveryWorkerOnce sends due pending delivery and marks ok', async () => {
+    const now = new Date('2026-01-01T00:00:00Z');
+    prisma.eventDelivery.findMany.mockResolvedValue([
+      {
+        id: 'evd_1',
+        eventId: 'pev_1',
+        channelId: 'nc_1',
+        attempt: 0,
+        status: EVENT_DELIVERY_STATUS.pending,
+        nextRetryAt: null,
+        event: {
+          id: 'pev_1',
+          type: 'agent.reply',
+          taskId: 't_1',
+          payload: { text: 'hi' },
+        },
+        channel: {
+          id: 'nc_1',
+          type: 'webhook',
+          config: { url: 'https://example.test' },
+          secrets: {},
+          enabled: true,
+        },
+      },
+    ]);
+    prisma.eventDelivery.update.mockImplementation(
+      async ({ where, data }: any) => ({ id: where.id, ...data }),
+    );
+    registry.get.mockReturnValue({
+      sendOutbound: jest.fn().mockResolvedValue({ statusCode: 204 }),
+    });
+
+    const res = await service.runDeliveryWorkerOnce(now);
+
+    expect(prisma.eventDelivery.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          status: {
+            in: [EVENT_DELIVERY_STATUS.pending, EVENT_DELIVERY_STATUS.retrying],
+          },
+          OR: [{ nextRetryAt: null }, { nextRetryAt: { lte: now } }],
+        }),
+      }),
+    );
+    expect(prisma.eventDelivery.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'evd_1' },
+        data: expect.objectContaining({
+          attempt: 1,
+          status: EVENT_DELIVERY_STATUS.ok,
+          responseCode: 204,
+          lastError: null,
+          nextRetryAt: null,
+        }),
+      }),
+    );
+    expect(res).toEqual(
+      expect.objectContaining({
+        skipped: false,
+        processed: 1,
+        ok: 1,
+        failed: 0,
+        dead: 0,
+      }),
+    );
+  });
+
+  it('runDeliveryWorkerOnce schedules retry with backoff on failure', async () => {
+    const now = new Date('2026-01-01T00:00:00Z');
+    prisma.eventDelivery.findMany.mockResolvedValue([
+      {
+        id: 'evd_2',
+        eventId: 'pev_2',
+        channelId: 'nc_1',
+        attempt: 0,
+        status: EVENT_DELIVERY_STATUS.pending,
+        nextRetryAt: null,
+        event: { id: 'pev_2', type: 'agent.reply', taskId: 't_1', payload: {} },
+        channel: {
+          id: 'nc_1',
+          type: 'webhook',
+          config: {},
+          secrets: {},
+          enabled: true,
+        },
+      },
+    ]);
+    prisma.eventDelivery.update.mockImplementation(
+      async ({ where, data }: any) => ({ id: where.id, ...data }),
+    );
+    registry.get.mockReturnValue({
+      sendOutbound: jest.fn().mockRejectedValue(new Error('network down')),
+    });
+
+    const res = await service.runDeliveryWorkerOnce(now);
+
+    expect(prisma.eventDelivery.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'evd_2' },
+        data: expect.objectContaining({
+          attempt: 1,
+          status: EVENT_DELIVERY_STATUS.retrying,
+          lastError: 'network down',
+          nextRetryAt: new Date(
+            now.getTime() + EVENT_DELIVERY_RETRY_BACKOFF_MS[0],
+          ),
+        }),
+      }),
+    );
+    expect(res.failed).toBe(1);
+    expect(res.dead).toBe(0);
+  });
+
+  it('runDeliveryWorkerOnce marks dead when max attempts reached', async () => {
+    const now = new Date('2026-01-01T00:00:00Z');
+    prisma.eventDelivery.findMany.mockResolvedValue([
+      {
+        id: 'evd_dead',
+        eventId: 'pev_3',
+        channelId: 'nc_1',
+        attempt: EVENT_DELIVERY_MAX_ATTEMPTS - 1,
+        status: EVENT_DELIVERY_STATUS.retrying,
+        nextRetryAt: now,
+        event: { id: 'pev_3', type: 'agent.reply', taskId: 't_1', payload: {} },
+        channel: {
+          id: 'nc_1',
+          type: 'webhook',
+          config: {},
+          secrets: {},
+          enabled: true,
+        },
+      },
+    ]);
+    prisma.eventDelivery.update.mockImplementation(
+      async ({ where, data }: any) => ({ id: where.id, ...data }),
+    );
+    registry.get.mockReturnValue({
+      sendOutbound: jest.fn().mockRejectedValue(new Error('still broken')),
+    });
+
+    const res = await service.runDeliveryWorkerOnce(now);
+
+    expect(prisma.eventDelivery.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'evd_dead' },
+        data: expect.objectContaining({
+          attempt: EVENT_DELIVERY_MAX_ATTEMPTS,
+          status: EVENT_DELIVERY_STATUS.dead,
+          lastError: 'still broken',
+          nextRetryAt: null,
+        }),
+      }),
+    );
+    expect(res.dead).toBe(1);
+  });
+
+  it('runDeliveryWorkerOnce skips when claim is lost', async () => {
+    const now = new Date('2026-01-01T00:00:00Z');
+    prisma.eventDelivery.findMany.mockResolvedValue([
+      {
+        id: 'evd_3',
+        eventId: 'pev_3',
+        channelId: 'nc_1',
+        attempt: 0,
+        status: EVENT_DELIVERY_STATUS.pending,
+        nextRetryAt: null,
+        event: { id: 'pev_3', type: 'agent.reply', taskId: 't_1', payload: {} },
+        channel: {
+          id: 'nc_1',
+          type: 'webhook',
+          config: {},
+          secrets: {},
+          enabled: true,
+        },
+      },
+    ]);
+    prisma.eventDelivery.updateMany.mockResolvedValue({ count: 0 });
+    const sendOutbound = jest.fn();
+    registry.get.mockReturnValue({ sendOutbound });
+
+    const res = await service.runDeliveryWorkerOnce(now);
+
+    expect(sendOutbound).not.toHaveBeenCalled();
+    expect(prisma.eventDelivery.update).not.toHaveBeenCalled();
+    expect(res).toEqual(
+      expect.objectContaining({
+        skipped: false,
+        processed: 1,
+        ok: 0,
+        failed: 0,
+        dead: 0,
+      }),
+    );
   });
 });

@@ -2,6 +2,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -25,7 +26,11 @@ import {
 } from '../notifications/notification.constants';
 import {
   EVENT_BUS_ERRORS,
+  EVENT_DELIVERY_BATCH_SIZE,
   EVENT_DELIVERY_ID_PREFIX,
+  EVENT_DELIVERY_MAX_ATTEMPTS,
+  EVENT_DELIVERY_RETRY_BACKOFF_MS,
+  EVENT_DELIVERY_SCAN_INTERVAL_MS,
   EVENT_DELIVERY_STATUS,
   PLATFORM_EVENT_ID_PREFIX,
   PLATFORM_EVENT_STATUS,
@@ -61,8 +66,10 @@ export interface ListEventDeliveriesQuery {
 }
 
 @Injectable()
-export class EventBusService implements OnModuleInit {
+export class EventBusService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(EventBusService.name);
+  private deliveryWorkerTimer: NodeJS.Timeout | null = null;
+  private deliveryWorkerInFlight = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -83,6 +90,21 @@ export class EventBusService implements OnModuleInit {
       EVENT_DELIVERY_ID_PREFIX,
       this.idGen,
     );
+    this.deliveryWorkerTimer = setInterval(() => {
+      void this.runDeliveryWorkerOnce().catch((err) => {
+        this.logger.warn(
+          `event delivery worker tick failed: ${(err as Error).message}`,
+        );
+      });
+    }, EVENT_DELIVERY_SCAN_INTERVAL_MS);
+    this.deliveryWorkerTimer.unref?.();
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    if (this.deliveryWorkerTimer) {
+      clearInterval(this.deliveryWorkerTimer);
+      this.deliveryWorkerTimer = null;
+    }
   }
 
   private resolveWorkspaceId(workspaceId?: string): string {
@@ -197,107 +219,239 @@ export class EventBusService implements OnModuleInit {
         channelId: source.channelId,
         attempt,
         status: EVENT_DELIVERY_STATUS.pending,
+        nextRetryAt: null,
         replayedFromId: source.id,
       },
     });
 
-    // Best-effort actual dispatch using the notification adapter directly.
-    const msg = this.buildOutboundMessage(source.event);
-    let status: string = EVENT_DELIVERY_STATUS.ok;
-    let lastError: string | null = null;
-    let responseCode: number | null = null;
-    try {
-      const adapter = this.registry.get(source.channel.type);
-      if (!adapter) {
-        throw new Error(`adapter not found for type ${source.channel.type}`);
-      }
-      const resolved = {
-        id: source.channel.id,
-        type: source.channel.type,
-        config: (source.channel.config as Record<string, any>) ?? {},
-        secrets: (source.channel.secrets as Record<string, any>) ?? {},
-        enabled: source.channel.enabled ?? true,
-      };
-      const res: any = await adapter.sendOutbound(resolved as any, msg as any);
-      responseCode =
-        typeof res?.statusCode === 'number'
-          ? res.statusCode
-          : typeof res?.code === 'number'
-            ? res.code
-            : null;
-      // also log into legacy notification_deliveries for visibility
-      try {
-        await this.notificationDelivery.log(
-          DELIVERY_DIRECTIONS.outbound,
-          (msg as any).kind ?? 'markdown',
-          DELIVERY_STATUS.ok,
-          {
-            channelId: source.channelId,
-            payload: {
-              replay: true,
-              eventId: source.eventId,
-              deliveryId: row.id,
-              message: msg,
-            },
-            meta: { replayedFromId: source.id },
-          },
-        );
-      } catch (logErr) {
-        this.logger.warn(
-          `replay legacy delivery log failed: ${(logErr as Error).message}`,
-        );
-      }
-    } catch (err) {
-      status = EVENT_DELIVERY_STATUS.failed;
-      lastError = (err as Error).message ?? String(err);
-      try {
-        await this.notificationDelivery.log(
-          DELIVERY_DIRECTIONS.outbound,
-          (msg as any).kind ?? 'markdown',
-          DELIVERY_STATUS.failed,
-          {
-            channelId: source.channelId,
-            error: lastError,
-            payload: {
-              replay: true,
-              eventId: source.eventId,
-              deliveryId: row.id,
-              message: msg,
-            },
-            meta: { replayedFromId: source.id },
-          },
-        );
-      } catch (logErr) {
-        this.logger.warn(
-          `replay legacy delivery log failed: ${(logErr as Error).message}`,
-        );
-      }
-    }
-
-    const updated = await (this.prisma as any).eventDelivery.update({
-      where: { id: row.id },
-      data: { status, lastError, responseCode },
-    });
+    const updated = await this.dispatchDeliveryRow(
+      { ...row, event: source.event, channel: source.channel },
+      new Date(),
+      { forceAttempt: attempt, manualReplay: true },
+    );
 
     await this.auditLogs.recordBestEffort?.({
       actorType: 'user',
       actorId: actorUserId,
       action: 'event_bus.delivery.replay',
       category: 'system',
-      severity: status === EVENT_DELIVERY_STATUS.ok ? 'info' : 'warn',
+      severity: updated.status === EVENT_DELIVERY_STATUS.ok ? 'info' : 'warn',
       target: `event_delivery:${source.id}`,
-      summary: `Replay delivery ${source.id} -> ${updated.id} (${status})`,
+      summary: `Replay delivery ${source.id} -> ${updated.id} (${updated.status})`,
       metadata: {
         sourceDeliveryId: source.id,
         newDeliveryId: updated.id,
         eventId: source.eventId,
         channelId: source.channelId,
-        status,
-        error: lastError,
+        status: updated.status,
+        error: updated.lastError ?? null,
       },
     });
 
     return updated;
+  }
+
+  /**
+   * Scan due EventDelivery rows and dispatch them.
+   * Public for tests; production uses the OnModuleInit interval.
+   */
+  async runDeliveryWorkerOnce(now = new Date()) {
+    if (this.deliveryWorkerInFlight) {
+      return { skipped: true, processed: 0, ok: 0, failed: 0, dead: 0 };
+    }
+    this.deliveryWorkerInFlight = true;
+    try {
+      const due = await (this.prisma as any).eventDelivery.findMany({
+        where: {
+          status: {
+            in: [EVENT_DELIVERY_STATUS.pending, EVENT_DELIVERY_STATUS.retrying],
+          },
+          OR: [{ nextRetryAt: null }, { nextRetryAt: { lte: now } }],
+        },
+        orderBy: { createdAt: 'asc' },
+        take: EVENT_DELIVERY_BATCH_SIZE,
+        include: { event: true, channel: true },
+      });
+
+      let ok = 0;
+      let failed = 0;
+      let dead = 0;
+      for (const row of due) {
+        try {
+          const updated = await this.dispatchDeliveryRow(row, now);
+          if (!updated || (updated as any).skipped) continue;
+          if (updated.status === EVENT_DELIVERY_STATUS.ok) ok += 1;
+          else if (updated.status === EVENT_DELIVERY_STATUS.dead) dead += 1;
+          else failed += 1;
+        } catch (err) {
+          this.logger.warn(
+            `event delivery worker row failed: delivery=${row?.id} ${(err as Error).message}`,
+          );
+        }
+      }
+      return { skipped: false, processed: due.length, ok, failed, dead };
+    } finally {
+      this.deliveryWorkerInFlight = false;
+    }
+  }
+
+  private async claimDelivery(id: string, now: Date): Promise<boolean> {
+    const res = await (this.prisma as any).eventDelivery.updateMany({
+      where: {
+        id,
+        status: {
+          in: [EVENT_DELIVERY_STATUS.pending, EVENT_DELIVERY_STATUS.retrying],
+        },
+        OR: [{ nextRetryAt: null }, { nextRetryAt: { lte: now } }],
+      },
+      data: { nextRetryAt: new Date(now.getTime() + 5 * 60_000) },
+    });
+    return (res?.count ?? 0) > 0;
+  }
+
+  private getRetryBackoffMs(attempt: number): number {
+    const idx = Math.max(
+      0,
+      Math.min(attempt - 1, EVENT_DELIVERY_RETRY_BACKOFF_MS.length - 1),
+    );
+    return EVENT_DELIVERY_RETRY_BACKOFF_MS[idx];
+  }
+
+  /**
+   * Dispatch a single delivery row (already loaded with event+channel).
+   * Uses an atomic claim to avoid duplicate sends across worker ticks/replay races.
+   */
+  private async dispatchDeliveryRow(
+    row: any,
+    now: Date,
+    opts?: { forceAttempt?: number; manualReplay?: boolean },
+  ): Promise<any> {
+    const claimed = await this.claimDelivery(row.id, now);
+    if (!claimed) return { skipped: true, id: row.id };
+
+    const attempt =
+      typeof opts?.forceAttempt === 'number'
+        ? opts.forceAttempt
+        : (row.attempt ?? 0) + 1;
+    const msg = this.buildOutboundMessage(row.event);
+    const result = await this.attemptSend(row, msg);
+
+    await this.logLegacyDeliveryAttempt(row, msg, result, {
+      replay: !!opts?.manualReplay,
+      replayedFromId: row.replayedFromId ?? null,
+    });
+
+    if (result.ok) {
+      return (this.prisma as any).eventDelivery.update({
+        where: { id: row.id },
+        data: {
+          attempt,
+          status: EVENT_DELIVERY_STATUS.ok,
+          responseCode: result.responseCode,
+          lastError: null,
+          nextRetryAt: null,
+        },
+      });
+    }
+
+    const maxAttempts = EVENT_DELIVERY_MAX_ATTEMPTS;
+    const dead = attempt >= maxAttempts;
+    const nextRetryAt = dead
+      ? null
+      : new Date(now.getTime() + this.getRetryBackoffMs(attempt));
+    const status = dead
+      ? EVENT_DELIVERY_STATUS.dead
+      : EVENT_DELIVERY_STATUS.retrying;
+
+    return (this.prisma as any).eventDelivery.update({
+      where: { id: row.id },
+      data: {
+        attempt,
+        status,
+        responseCode: result.responseCode,
+        lastError: result.lastError,
+        nextRetryAt,
+      },
+    });
+  }
+
+  private async attemptSend(
+    row: any,
+    msg: { kind: 'markdown'; text: string },
+  ): Promise<{
+    ok: boolean;
+    responseCode: number | null;
+    lastError: string | null;
+  }> {
+    try {
+      if (!row.channel) {
+        throw new Error(
+          `channel ${row.channelId ?? 'unknown'} not found for delivery`,
+        );
+      }
+      const adapter = this.registry.get(row.channel.type);
+      if (!adapter) {
+        throw new Error(`adapter not found for type ${row.channel.type}`);
+      }
+      const resolved = {
+        id: row.channel.id,
+        type: row.channel.type,
+        config: (row.channel.config as Record<string, any>) ?? {},
+        secrets: (row.channel.secrets as Record<string, any>) ?? {},
+        enabled: row.channel.enabled ?? true,
+      };
+      const res: any = await adapter.sendOutbound(resolved as any, msg as any);
+      const responseCode =
+        typeof res?.statusCode === 'number'
+          ? res.statusCode
+          : typeof res?.code === 'number'
+            ? res.code
+            : null;
+      return { ok: true, responseCode, lastError: null };
+    } catch (err) {
+      return {
+        ok: false,
+        responseCode: null,
+        lastError: (err as Error).message ?? String(err),
+      };
+    }
+  }
+
+  private async logLegacyDeliveryAttempt(
+    row: any,
+    msg: { kind: 'markdown'; text: string },
+    result: {
+      ok: boolean;
+      responseCode: number | null;
+      lastError: string | null;
+    },
+    meta: { replay: boolean; replayedFromId: string | null },
+  ): Promise<void> {
+    try {
+      await this.notificationDelivery.log(
+        DELIVERY_DIRECTIONS.outbound,
+        msg.kind ?? 'markdown',
+        result.ok ? DELIVERY_STATUS.ok : DELIVERY_STATUS.failed,
+        {
+          channelId: row.channelId,
+          error: result.lastError ?? undefined,
+          payload: {
+            replay: meta.replay,
+            eventId: row.eventId,
+            deliveryId: row.id,
+            message: msg,
+          },
+          meta: {
+            replayedFromId: meta.replayedFromId,
+            responseCode: result.responseCode,
+          },
+        },
+      );
+    } catch (logErr) {
+      this.logger.warn(
+        `event delivery legacy log failed: ${(logErr as Error).message}`,
+      );
+    }
   }
 
   /**
@@ -324,6 +478,7 @@ export class EventBusService implements OnModuleInit {
     attempt?: number;
     lastError?: string | null;
     responseCode?: number | null;
+    nextRetryAt?: Date | null;
     replayedFromId?: string | null;
   }) {
     const id = await this.idGen.nextId(EVENT_DELIVERY_ID_PREFIX);
@@ -336,6 +491,7 @@ export class EventBusService implements OnModuleInit {
         status: input.status,
         lastError: input.lastError ?? null,
         responseCode: input.responseCode ?? null,
+        nextRetryAt: input.nextRetryAt ?? null,
         replayedFromId: input.replayedFromId ?? null,
       },
     });
