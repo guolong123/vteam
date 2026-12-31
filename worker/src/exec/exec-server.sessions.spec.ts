@@ -13,7 +13,10 @@
  * 而不是断言 HTTP 出站请求（那是被驱动端实现自己的事，T9 负责）。
  */
 
+import * as fs from 'fs';
 import * as http from 'http';
+import * as os from 'os';
+import * as path from 'path';
 import { EventSender } from '../client/event-client';
 import {
   DriverMessage,
@@ -35,6 +38,9 @@ function mockDriver(): {
   abort: jest.Mock;
   listModels: jest.Mock;
   listIntegrations: jest.Mock;
+  exportSession: jest.Mock;
+  importSession: jest.Mock;
+  deleteSession: jest.Mock;
 } {
   const createSession = jest.fn().mockResolvedValue('ses_new');
   const sendMessage = jest.fn().mockResolvedValue({ messageId: 'inbox_1' });
@@ -42,6 +48,15 @@ function mockDriver(): {
   const abort = jest.fn().mockResolvedValue(undefined);
   const listModels = jest.fn().mockResolvedValue([]);
   const listIntegrations = jest.fn().mockResolvedValue([]);
+  const exportSession = jest.fn().mockResolvedValue({
+    data: { info: {}, messages: [] },
+    messageCount: 0,
+    byteSize: 0,
+  });
+  const importSession = jest
+    .fn()
+    .mockResolvedValue({ sessionId: 'ses_orig', messageCount: 0 });
+  const deleteSession = jest.fn().mockResolvedValue(undefined);
   const driver = {
     baseUrl: 'http://127.0.0.1:4199',
     authPassword: '',
@@ -51,6 +66,9 @@ function mockDriver(): {
     abort,
     listModels,
     listIntegrations,
+    exportSession,
+    importSession,
+    deleteSession,
   } as unknown as OpenCodeDriver;
   return {
     driver,
@@ -60,6 +78,9 @@ function mockDriver(): {
     abort,
     listModels,
     listIntegrations,
+    exportSession,
+    importSession,
+    deleteSession,
   };
 }
 
@@ -126,13 +147,19 @@ function request(
 /** 起一个带 mock 驱动的 ExecServer。 */
 async function startExec(
   driver: OpenCodeDriver,
+  extra: { workDir?: string; maxSessionImportBytes?: number } = {},
 ): Promise<{ port: number; stop: () => Promise<void> }> {
-  const exec = new ExecServer({ errorPolicy: 'abort',
+  const exec = new ExecServer({
+    errorPolicy: 'abort',
     port: 0,
     driver,
     sender: createSender(),
     workerToken: WORKER_TOKEN,
     logger: SILENT_LOGGER,
+    ...(extra.workDir !== undefined ? { workDir: extra.workDir } : {}),
+    ...(extra.maxSessionImportBytes !== undefined
+      ? { maxSessionImportBytes: extra.maxSessionImportBytes }
+      : {}),
   });
   const port = await exec.start();
   return { port, stop: () => exec.stop() };
@@ -883,6 +910,371 @@ describe('T10 会话/模型端点（决策 D3：控制面不再直连 opencode�
     });
   });
 
+  describe('GET /sessions/:id/export（迁移导出）', () => {
+    it('200 {data,messageCount,byteSize} + 驱动收到 id 与 sanitize=false', async () => {
+      const { driver, exportSession } = mockDriver();
+      exportSession.mockResolvedValue({
+        data: { info: { id: 'ses_1' }, messages: [{ id: 'm1' }] },
+        messageCount: 1,
+        byteSize: 123,
+      });
+      const { port, stop } = await startExec(driver);
+      try {
+        const res = await request(port, 'GET', '/sessions/ses_1/export', {
+          token: WORKER_TOKEN,
+        });
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({
+          data: { info: { id: 'ses_1' }, messages: [{ id: 'm1' }] },
+          messageCount: 1,
+          byteSize: 123,
+        });
+        expect(exportSession).toHaveBeenCalledWith('ses_1', { sanitize: false });
+      } finally {
+        await stop();
+      }
+    });
+
+    it('显式 sanitize=true 才透传 true', async () => {
+      const { driver, exportSession } = mockDriver();
+      const { port, stop } = await startExec(driver);
+      try {
+        const res = await request(port, 'GET', '/sessions/ses_1/export?sanitize=true', {
+          token: WORKER_TOKEN,
+        });
+        expect(res.status).toBe(200);
+        expect(exportSession).toHaveBeenCalledWith('ses_1', { sanitize: true });
+      } finally {
+        await stop();
+      }
+    });
+
+    it('缺 / 错 X-Worker-Token → 401', async () => {
+      const { driver, exportSession } = mockDriver();
+      const { port, stop } = await startExec(driver);
+      try {
+        const missing = await request(port, 'GET', '/sessions/ses_1/export');
+        expect(missing.status).toBe(401);
+        const wrong = await request(port, 'GET', '/sessions/ses_1/export', {
+          token: 'bad',
+        });
+        expect(wrong.status).toBe(401);
+        expect(exportSession).not.toHaveBeenCalled();
+      } finally {
+        await stop();
+      }
+    });
+
+    it('导出超限（驱动 SESSION_EXPORT_TOO_LARGE/413）→ 413', async () => {
+      const { driver, exportSession } = mockDriver();
+      exportSession.mockRejectedValue(
+        new DriverRequestError('too large', 413, 'SESSION_EXPORT_TOO_LARGE'),
+      );
+      const { port, stop } = await startExec(driver);
+      try {
+        const res = await request(port, 'GET', '/sessions/ses_1/export', {
+          token: WORKER_TOKEN,
+        });
+        expect(res.status).toBe(413);
+        expect(res.body.code).toBe('SESSION_EXPORT_TOO_LARGE');
+      } finally {
+        await stop();
+      }
+    });
+
+    it('驱动错误 → 502（不吞成 200）', async () => {
+      const { driver, exportSession } = mockDriver();
+      exportSession.mockRejectedValue(new DriverRequestError('export failed', 500));
+      const { port, stop } = await startExec(driver);
+      try {
+        const res = await request(port, 'GET', '/sessions/ses_1/export', {
+          token: WORKER_TOKEN,
+        });
+        expect(res.status).toBe(502);
+        expect(typeof res.body.error).toBe('string');
+      } finally {
+        await stop();
+      }
+    });
+
+    it('非 GET → 405', async () => {
+      const { driver } = mockDriver();
+      const { port, stop } = await startExec(driver);
+      try {
+        const res = await request(port, 'POST', '/sessions/ses_1/export', {
+          token: WORKER_TOKEN,
+        });
+        expect(res.status).toBe(405);
+      } finally {
+        await stop();
+      }
+    });
+  });
+
+  describe('POST /sessions/import（迁移导入）', () => {
+    const TRANSCRIPT = {
+      info: { id: 'ses_orig' },
+      messages: [{ id: 'm1' }],
+    };
+
+    it('200 {sessionId,messageCount} + 驱动收到 data（无 directory 时传 undefined）', async () => {
+      const { driver, importSession } = mockDriver();
+      importSession.mockResolvedValue({ sessionId: 'ses_orig', messageCount: 1 });
+      const { port, stop } = await startExec(driver);
+      try {
+        const res = await request(port, 'POST', '/sessions/import', {
+          token: WORKER_TOKEN,
+          body: { data: TRANSCRIPT },
+        });
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ sessionId: 'ses_orig', messageCount: 1 });
+        expect(importSession).toHaveBeenCalledWith(TRANSCRIPT, undefined);
+      } finally {
+        await stop();
+      }
+    });
+
+    it('兼容顶层 {info,messages} 形态', async () => {
+      const { driver, importSession } = mockDriver();
+      importSession.mockResolvedValue({ sessionId: 'ses_orig', messageCount: 1 });
+      const { port, stop } = await startExec(driver);
+      try {
+        const res = await request(port, 'POST', '/sessions/import', {
+          token: WORKER_TOKEN,
+          body: TRANSCRIPT,
+        });
+        expect(res.status).toBe(200);
+        expect(importSession).toHaveBeenCalledWith(TRANSCRIPT, undefined);
+      } finally {
+        await stop();
+      }
+    });
+
+    it('directory 在 workDir 内：mkdir -p 后传真实路径给驱动', async () => {
+      const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vteam-import-root-'));
+      const target = path.join(workDir, 'nested', 'session-dir');
+      const { driver, importSession } = mockDriver();
+      importSession.mockResolvedValue({ sessionId: 'ses_orig', messageCount: 1 });
+      const { port, stop } = await startExec(driver, { workDir });
+      try {
+        const res = await request(port, 'POST', '/sessions/import', {
+          token: WORKER_TOKEN,
+          body: { data: TRANSCRIPT, directory: target },
+        });
+        expect(res.status).toBe(200);
+        expect(fs.existsSync(target)).toBe(true);
+        expect(importSession).toHaveBeenCalledWith(TRANSCRIPT, fs.realpathSync(target));
+      } finally {
+        await stop();
+        fs.rmSync(workDir, { recursive: true, force: true });
+      }
+    });
+
+    it('directory 越界（../ 或绝对路径在 workDir 外）→ 403 且驱动未被调用', async () => {
+      const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vteam-import-root-'));
+      const outside = path.join(path.dirname(workDir), 'vteam-import-outside-' + process.pid);
+      const { driver, importSession } = mockDriver();
+      const { port, stop } = await startExec(driver, { workDir });
+      try {
+        const traversal = await request(port, 'POST', '/sessions/import', {
+          token: WORKER_TOKEN,
+          body: { data: TRANSCRIPT, directory: path.join(workDir, '..', path.basename(outside)) },
+        });
+        expect(traversal.status).toBe(403);
+        const absolute = await request(port, 'POST', '/sessions/import', {
+          token: WORKER_TOKEN,
+          body: { data: TRANSCRIPT, directory: outside },
+        });
+        expect(absolute.status).toBe(403);
+        expect(importSession).not.toHaveBeenCalled();
+        expect(fs.existsSync(outside)).toBe(false);
+      } finally {
+        await stop();
+        fs.rmSync(workDir, { recursive: true, force: true });
+      }
+    });
+
+    it('directory 非字符串 → 400', async () => {
+      const { driver, importSession } = mockDriver();
+      const { port, stop } = await startExec(driver);
+      try {
+        const res = await request(port, 'POST', '/sessions/import', {
+          token: WORKER_TOKEN,
+          body: { data: TRANSCRIPT, directory: 123 },
+        });
+        expect(res.status).toBe(400);
+        expect(importSession).not.toHaveBeenCalled();
+      } finally {
+        await stop();
+      }
+    });
+
+    it('请求体超过上限 → 413 且驱动未被调用', async () => {
+      const { driver, importSession } = mockDriver();
+      const { port, stop } = await startExec(driver, { maxSessionImportBytes: 64 });
+      try {
+        const res = await request(port, 'POST', '/sessions/import', {
+          token: WORKER_TOKEN,
+          body: { data: { info: { id: 'ses_orig' }, messages: [{ text: 'x'.repeat(200) }] } },
+        });
+        expect(res.status).toBe(413);
+        expect(importSession).not.toHaveBeenCalled();
+      } finally {
+        await stop();
+      }
+    });
+
+    it('驱动 409 → 409 {error:SESSION_IMPORT_CONFLICT, sessionId, message}', async () => {
+      const { driver, importSession } = mockDriver();
+      importSession.mockRejectedValue(
+        new DriverRequestError('conflict from upstream', 409, 'SESSION_IMPORT_CONFLICT'),
+      );
+      const { port, stop } = await startExec(driver);
+      try {
+        const res = await request(port, 'POST', '/sessions/import', {
+          token: WORKER_TOKEN,
+          body: { data: TRANSCRIPT },
+        });
+        expect(res.status).toBe(409);
+        expect(res.body).toEqual({
+          error: 'SESSION_IMPORT_CONFLICT',
+          sessionId: 'ses_orig',
+          message: 'conflict from upstream',
+        });
+      } finally {
+        await stop();
+      }
+    });
+
+    it('驱动其他错误 → 502（不吞成 200）', async () => {
+      const { driver, importSession } = mockDriver();
+      importSession.mockRejectedValue(new DriverRequestError('upstream boom', 500));
+      const { port, stop } = await startExec(driver);
+      try {
+        const res = await request(port, 'POST', '/sessions/import', {
+          token: WORKER_TOKEN,
+          body: { data: TRANSCRIPT },
+        });
+        expect(res.status).toBe(502);
+        expect(typeof res.body.error).toBe('string');
+      } finally {
+        await stop();
+      }
+    });
+
+    it('缺 / 错 X-Worker-Token → 401', async () => {
+      const { driver, importSession } = mockDriver();
+      const { port, stop } = await startExec(driver);
+      try {
+        const missing = await request(port, 'POST', '/sessions/import', {
+          body: { data: TRANSCRIPT },
+        });
+        expect(missing.status).toBe(401);
+        const wrong = await request(port, 'POST', '/sessions/import', {
+          token: 'bad',
+          body: { data: TRANSCRIPT },
+        });
+        expect(wrong.status).toBe(401);
+        expect(importSession).not.toHaveBeenCalled();
+      } finally {
+        await stop();
+      }
+    });
+
+    it('缺 data / data 形状非法 → 400', async () => {
+      const { driver, importSession } = mockDriver();
+      const { port, stop } = await startExec(driver);
+      try {
+        const missing = await request(port, 'POST', '/sessions/import', {
+          token: WORKER_TOKEN,
+          body: {},
+        });
+        expect(missing.status).toBe(400);
+        const bad = await request(port, 'POST', '/sessions/import', {
+          token: WORKER_TOKEN,
+          body: { data: { info: {}, messages: 'nope' } },
+        });
+        expect(bad.status).toBe(400);
+        expect(importSession).not.toHaveBeenCalled();
+      } finally {
+        await stop();
+      }
+    });
+
+    it('非 POST → 405', async () => {
+      const { driver } = mockDriver();
+      const { port, stop } = await startExec(driver);
+      try {
+        const res = await request(port, 'GET', '/sessions/import', {
+          token: WORKER_TOKEN,
+        });
+        expect(res.status).toBe(405);
+      } finally {
+        await stop();
+      }
+    });
+  });
+
+  describe('DELETE /sessions/:id（迁移后清理源会话）', () => {
+    it('200 {deleted:true} + 驱动收到会话 id', async () => {
+      const { driver, deleteSession } = mockDriver();
+      const { port, stop } = await startExec(driver);
+      try {
+        const res = await request(port, 'DELETE', '/sessions/ses_1', {
+          token: WORKER_TOKEN,
+        });
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ deleted: true });
+        expect(deleteSession).toHaveBeenCalledWith('ses_1');
+      } finally {
+        await stop();
+      }
+    });
+
+    it('驱动 404（会话不存在）→ 仍 200 {deleted:true}', async () => {
+      const { driver, deleteSession } = mockDriver();
+      deleteSession.mockRejectedValue(new DriverRequestError('not found', 404));
+      const { port, stop } = await startExec(driver);
+      try {
+        const res = await request(port, 'DELETE', '/sessions/ses_missing', {
+          token: WORKER_TOKEN,
+        });
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ deleted: true });
+      } finally {
+        await stop();
+      }
+    });
+
+    it('驱动 500 → 502', async () => {
+      const { driver, deleteSession } = mockDriver();
+      deleteSession.mockRejectedValue(new DriverRequestError('delete failed', 500));
+      const { port, stop } = await startExec(driver);
+      try {
+        const res = await request(port, 'DELETE', '/sessions/ses_1', {
+          token: WORKER_TOKEN,
+        });
+        expect(res.status).toBe(502);
+      } finally {
+        await stop();
+      }
+    });
+
+    it('缺 / 错 X-Worker-Token → 401', async () => {
+      const { driver, deleteSession } = mockDriver();
+      const { port, stop } = await startExec(driver);
+      try {
+        const missing = await request(port, 'DELETE', '/sessions/ses_1');
+        expect(missing.status).toBe(401);
+        const wrong = await request(port, 'DELETE', '/sessions/ses_1', { token: 'bad' });
+        expect(wrong.status).toBe(401);
+        expect(deleteSession).not.toHaveBeenCalled();
+      } finally {
+        await stop();
+      }
+    });
+  });
+
   describe('未配置 workerToken → 一律 401（fail closed）', () => {
     it('五个端点全部拒绝', async () => {
       const { driver } = mockDriver();
@@ -900,6 +1292,9 @@ describe('T10 会话/模型端点（决策 D3：控制面不再直连 opencode�
           ['POST', '/sessions/ses_1/abort'],
           ['GET', '/sessions/ses_1/messages'],
           ['GET', '/models'],
+          ['GET', '/sessions/ses_1/export'],
+          ['POST', '/sessions/import'],
+          ['DELETE', '/sessions/ses_1'],
         ];
         for (const [method, path] of paths) {
           const res = await request(port, method, path, {

@@ -81,23 +81,23 @@ export class ModelsController {
   }
 
   /**
-   * 按 provider 吊销凭据（软撤销，AdminGuard）。
+   * 按 provider 吊销凭据（软撤销）。
    * DELETE /api/v1/models/providers/:providerID/credentials → 200 + 脱敏视图
    *   凭据不存在 → 404 MODEL_CREDENTIAL_NOT_FOUND；
    *   不依赖模型行存在（worker-only provider 也能删）；
+   *   仅 Provider 所有者本人或管理员可操作。
    *   静态段 providers 声明在 :id 之前（对齐 @Get('providers') 顺序）。
    */
   @Delete('providers/:providerID/credentials')
-  @UseGuards(WorkspaceAdminGuard)
   @ApiOperation({
-    summary: '按 provider 吊销凭据（不依赖模型 id，AdminGuard）',
+    summary: '按 provider 吊销凭据（不依赖模型 id，所有者或管理员）',
   })
   revokeCredentialByProvider(@Param('providerID') providerID: string) {
     return this.modelsService.revokeCredentialByProvider(providerID);
   }
 
   /**
-   * 按 provider 保存凭据（**注册表级** provider 的唯一入口，AdminGuard）。
+   * 按 provider 保存凭据（**注册表级** provider 的唯一入口）。
    * POST /api/v1/models/providers/:providerID/credentials {token, providerID?, targetWorkerIds?}
    *   → 201 + 脱敏视图
    *   不依赖模型行存在——`opencode-go` 这类没有模型行的内置集成也能配 apikey
@@ -105,12 +105,13 @@ export class ModelsController {
    *   provider 三查皆无（无模型行 ∧ 无既有凭据 ∧ 不在集成注册表）→ 404 PROVIDER_NOT_FOUND；
    *   body.providerID 与路径不一致 → 400 MODEL_PROVIDER_MISMATCH；
    *   非 local/custom 且 token 空 → 400 MODEL_TOKEN_REQUIRED。
+   *   普通成员可为自己的个人 provider 配置；首次配置无归属 provider 时自动认领为个人。
+   *   平台 provider 仅管理员可配置。
    *   静态段 providers 声明在 :id 之前（对齐 @Get('providers') 顺序）。
    */
   @Post('providers/:providerID/credentials')
-  @UseGuards(WorkspaceAdminGuard)
   @ApiOperation({
-    summary: '按 provider 保存凭据（不依赖模型 id，AdminGuard）',
+    summary: '按 provider 保存凭据（不依赖模型 id，所有者或管理员）',
   })
   setCredentialByProvider(
     @Param('providerID') providerID: string,
@@ -125,35 +126,34 @@ export class ModelsController {
   }
 
   /**
-   * 按 provider 物理删除（整 Provider 重建场景，AdminGuard）。
+   * 按 provider 物理删除（整 Provider 重建场景）。
    * DELETE /api/v1/models/providers/:providerID → 200 + {providerID, deletedModels, deletedCredential}
    *   物理删除该 provider 全部模型行 + WorkerModelAvailability + ModelCredential（若存在）；
    *   provider 全无痕迹（无模型行 ∧ 无凭据 ∧ worker caps 无提及）→ 404 MODEL_NOT_FOUND；
    *   幽灵行（仅 worker caps 提及）可删 deletedModels:0；
    *   删除带 baseUrl 的行 → 触发 C6 门控下发。
+   *   仅 Provider 所有者本人或管理员可操作。
    *   静态段 providers 声明在 :id 之前（对齐 @Get('providers') 顺序）。
    */
   @Delete('providers/:providerID')
-  @UseGuards(WorkspaceAdminGuard)
   @ApiOperation({
-    summary: '按 provider 物理删除（全部模型行 + 凭据 + 可用性，AdminGuard）',
+    summary:
+      '按 provider 物理删除（全部模型行 + 凭据 + 可用性，所有者或管理员）',
   })
   removeProvider(@Param('providerID') providerID: string) {
     return this.modelsService.removeProvider(providerID);
   }
 
   /**
-   * 探测 OpenAI 兼容端点的模型元数据（C8 自动预填，AdminGuard）。
+   * 探测 OpenAI 兼容端点的模型元数据（C8 自动预填）。
    * POST /api/v1/models/probe-endpoint {baseUrl} → 200 + {models:[{id, context?}]}
    *   context 来自 vLLM 的 max_model_len（OpenAI 官方端点无此字段 → 空返回）；
    *   探测失败不报错（返回空列表，前端提示手填）——探测是便利功能不是校验。
    *   静态段 probe-endpoint 声明在 :id 之前（Nest 路由按声明顺序匹配）。
    */
   @Post('probe-endpoint')
-  @UseGuards(WorkspaceAdminGuard)
   @ApiOperation({
-    summary:
-      '探测端点模型元数据（vLLM max_model_len → 上下文长度预填，AdminGuard）',
+    summary: '探测端点模型元数据（vLLM max_model_len → 上下文长度预填）',
   })
   probeEndpoint(@Body() dto: ProbeEndpointDto) {
     return this.modelsService.probeEndpoint(dto.baseUrl);
@@ -211,10 +211,9 @@ export class ModelsController {
   }
 
   @Patch('providers/:providerID')
-  @UseGuards(WorkspaceAdminGuard)
   @ApiOperation({
     summary:
-      '更新 Provider 配置（providerType/baseUrl 全模型行原子重写，AdminGuard）',
+      '更新 Provider 配置（providerType/baseUrl 全模型行原子重写，所有者或管理员）',
   })
   updateProvider(
     @Param('providerID') providerID: string,
@@ -324,11 +323,12 @@ export class ModelsController {
    * POST /api/v1/models/:id/credentials {token, providerID?, targetWorkerIds?} → 201 + 脱敏视图
    *   model 不存在 → 404；body.providerID 与 model 不一致 → 400；同 provider 重复 POST 覆盖更新（幂等）；
    *   targetWorkerIds 非空 → 凭据定向下发到指定 worker；空 → 全量广播。
+   *   仅 Provider 所有者本人或管理员可操作。
    */
   @Post(':id/credentials')
-  @UseGuards(WorkspaceAdminGuard)
   @ApiOperation({
-    summary: '保存模型 provider 凭据（AES-256-GCM 加密存储 + C5 下发）',
+    summary:
+      '保存模型 provider 凭据（AES-256-GCM 加密存储 + C5 下发，所有者或管理员）',
   })
   setCredential(@Param('id') id: string, @Body() dto: SetModelCredentialDto) {
     return this.modelsService.setCredential(
@@ -354,10 +354,10 @@ export class ModelsController {
    * 吊销凭据（软撤销）。
    * DELETE /api/v1/models/:id/credentials → 200 + 脱敏视图（revokedAt 已置）
    *   凭据不存在 → 404 MODEL_CREDENTIAL_NOT_FOUND。
+   *   仅 Provider 所有者本人或管理员可操作。
    */
   @Delete(':id/credentials')
-  @UseGuards(WorkspaceAdminGuard)
-  @ApiOperation({ summary: '吊销模型凭据（revokedAt 软撤销）' })
+  @ApiOperation({ summary: '吊销模型凭据（revokedAt 软撤销，所有者或管理员）' })
   revokeCredential(@Param('id') id: string) {
     return this.modelsService.revokeCredential(id);
   }

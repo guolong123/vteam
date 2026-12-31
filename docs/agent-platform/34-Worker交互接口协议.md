@@ -284,6 +284,15 @@ Worker 与 Server 之间共有 **5 条 HTTP 通道**（其中 ⑤ 已于 D3 / T1
 | POST | `/omo-config` | `X-Worker-Token` | `200` | 写 OmO 配置（写路径，失败抛错） |
 | GET | `/omo-agent-prompt?name=` | `X-Worker-Token` | `200` | 单 agent 系统提示词全文 |
 | POST | `/config/*` | `X-Worker-Token` | `200` | **独立模式本地配置下推**（仅 `WORKER_STANDALONE=true`，见 §6.3，含 `/config/plugins` 插件直接注册） |
+| GET | `/sessions/:id/export?sanitize=false` | `X-Worker-Token` | `200` | 导出 opencode 会话转录 `{data:{info,messages}, messageCount, byteSize}`；超限 `413`（`code:'SESSION_EXPORT_TOO_LARGE'`）；迁移**恒传 `sanitize=false`**（`true` 会脱敏文本，不适用于迁移） |
+| POST | `/sessions/import` | `X-Worker-Token` | `200` | 导入转录 `{data:{info,messages}, directory?}`（也兼容顶层 `info/messages`）→ `{sessionId, messageCount}`；保留原 `ses_` id 并重绑 `location.directory`（必须在 `WORK_DIR` 内，否则 `403`；目录自动 `mkdir -p`）；opencode 冲突 → `409 {error:'SESSION_IMPORT_CONFLICT', sessionId?, message}`；其余驱动失败 `502` |
+| DELETE | `/sessions/:id` | `X-Worker-Token` | `200` | 迁移完成后的源端尽力删除 `{deleted:true}`（源端 `404` 容忍，不阻断迁移） |
+
+**会话迁移执行端点补充说明（43 篇）**：
+
+- 上述 3 个会话迁移端点同样受 `X-Worker-Token` 保护；请求体上限 64MB。
+- 导出上限由 `SESSION_EXPORT_MAX_BYTES` 控制（默认 `52428800` = 50MB），导出/导入/删除请求超时由 `SESSION_TRANSFER_TIMEOUT_MS` 控制（默认 `120000` = 120s）；`SESSION_MIGRATION_ENABLED` 为 worker 侧信息性开关（真正门控在 server）。
+- `409 SESSION_IMPORT_CONFLICT` 表示目标 worker 已存在同 id 会话（或导入冲突），调用方应按迁移失败处理并回滚绑定，不得覆盖目标端已有会话；其余非 2xx 按驱动失败返回 `502`。
 
 ### 6.1 `POST /execute` 请求体（`ExecuteOptions`）
 

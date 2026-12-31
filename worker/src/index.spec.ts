@@ -96,6 +96,9 @@ const CONFIG: WorkerConfig = {
   workerMaxInstances: 5,
   workerTotalTimeoutMs: 0,
   standalone: false,
+  sessionMigrationEnabled: false,
+  sessionExportMaxBytes: 50 * 1024 * 1024,
+  sessionTransferTimeoutMs: 120000,
   isolationScope: resolveIsolationScope({ HOME: '/tmp/worker-home' }),
 };
 

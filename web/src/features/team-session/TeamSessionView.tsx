@@ -60,6 +60,7 @@ import {
   AgentAvatar,
   ChatBubble,
   ConfirmDialog,
+  InlineNotice,
   MessageInput,
   QueryErrorState,
   Skeleton,
@@ -280,6 +281,10 @@ interface MessagesResponse {
   items: RealtimeChatMessage[];
   nextCursor: string | null;
 }
+type SessionHistorySource = "session" | "db";
+interface MessagesWithSource extends MessagesResponse {
+  source?: SessionHistorySource;
+}
 interface AgentsResponse {
   items: AgentItem[];
   total: number;
@@ -458,6 +463,10 @@ export function TeamSessionView({
   const [notice, setNotice] = useState<{ kind: string; text: string } | null>(
     null,
   );
+  /** 会话历史回退平台表提示条：按「当前频道+席位」记住本轮关闭，不跨视图串扰。 */
+  const [dismissedDbFallbackKey, setDismissedDbFallbackKey] = useState<
+    string | null
+  >(null);
 
   useEffect(() => {
     if (!notice) return;
@@ -742,29 +751,30 @@ export function TeamSessionView({
    */
   const memberHistoryQuery = useQuery({
     queryKey: ["channel", channelId, "member-history", filterMemberId],
-    queryFn: async () => {
+    queryFn: async (): Promise<MessagesWithSource> => {
       if (!channelId || !filterMemberId) {
-        return { items: [], nextCursor: null } as MessagesResponse;
+        return { items: [], nextCursor: null };
       }
       const res = await api.get<{
         items: RealtimeChatMessage[];
         nextCursor: string | null;
+        source?: SessionHistorySource;
       }>(`/channels/${channelId}/session-history`, {
         query: { limit: 50, teamMemberId: filterMemberId },
       });
       return {
         items: res.items,
         nextCursor: res.nextCursor ?? null,
-      } as MessagesResponse;
+        ...(res.source ? { source: res.source } : {}),
+      };
     },
     enabled: !!channelId && !!filterMemberId && !!user?.id && isGroupTab,
     refetchInterval: 30_000,
   });
   const privateMessagesQuery = useQuery({
     queryKey: ["channel", activePrivateId, "messages"],
-    queryFn: async () => {
-      if (!activePrivateId)
-        return { items: [], nextCursor: null } as MessagesResponse;
+    queryFn: async (): Promise<MessagesWithSource> => {
+      if (!activePrivateId) return { items: [], nextCursor: null };
       try {
         // ⚠️ 必须带分页：不带 limit 时服务端会把整个会话历史（含全部 tool/reasoning
         // parts）一次性返回 —— 实测单频道 2391 条 / 14.6MB / 31.9s，切一次私聊卡半分钟。
@@ -773,19 +783,21 @@ export function TeamSessionView({
         const res = await api.get<{
           items: RealtimeChatMessage[];
           nextCursor: string | null;
+          source?: SessionHistorySource;
         }>(`/channels/${activePrivateId}/session-history`, {
           query: { limit: 50 },
         });
         return {
           items: res.items,
           nextCursor: res.nextCursor ?? null,
-        } as MessagesResponse;
+          ...(res.source ? { source: res.source } : {}),
+        };
       } catch (e) {
         console.error("[TeamSession] session-history fallback to messages", {
           channelId: activePrivateId,
           error: e,
         });
-        return api.get<MessagesResponse>(
+        return api.get<MessagesWithSource>(
           `/channels/${activePrivateId}/messages`,
           { query: { limit: 50 } },
         );
@@ -2154,12 +2166,13 @@ export function TeamSessionView({
             query: { cursor: memberHistoryQuery.data.nextCursor, limit: 50 },
           },
         );
-        queryClient.setQueryData<MessagesResponse>(
+        queryClient.setQueryData<MessagesWithSource>(
           ["channel", channelId, "member-history", filterMemberId],
-          (old: MessagesResponse | undefined) => {
+          (old: MessagesWithSource | undefined) => {
             if (!old) return next;
             const existingIds = new Set(old.items.map((o) => o.id));
             return {
+              ...(old.source ? { source: old.source } : {}),
               items: capMessages([
                 ...next.items.filter((n) => !existingIds.has(n.id)),
                 ...old.items,
@@ -2190,12 +2203,13 @@ export function TeamSessionView({
           query: { cursor: q.data.nextCursor, limit: 50 },
         },
       );
-      queryClient.setQueryData<MessagesResponse>(
+      queryClient.setQueryData<MessagesWithSource>(
         ["channel", cid, "messages"],
         (old) => {
           if (!old) return next;
           const existingIds = new Set(old.items.map((o) => o.id));
           return {
+            ...(old.source ? { source: old.source } : {}),
             items: capMessages([
               ...next.items.filter((n) => !existingIds.has(n.id)),
               ...old.items,
@@ -2492,6 +2506,27 @@ export function TeamSessionView({
     : isGroupTab
       ? messagesQuery
       : privateMessagesQuery;
+  /** 会话历史是否由 worker 会话直读（session）还是回退平台表（db）。 */
+  const activeHistorySource: SessionHistorySource | undefined = isMemberView
+    ? memberHistoryQuery.data?.source
+    : isGroupTab
+      ? undefined
+      : privateMessagesQuery.data?.source;
+  /** 当前查看的席位是否已绑定 worker（用于避免「从未建会话」时的 db 提示误报）。 */
+  const activeSeatCurrentWorkerId = useMemo(() => {
+    if (!currentSeatId) return null;
+    const seat = team?.members.find((m) => m.id === currentSeatId);
+    if (seat?.currentWorkerId) return seat.currentWorkerId;
+    const agent = teamAgentMembers.find(
+      (a) => a.instanceId === currentSeatId || a.id === currentSeatId,
+    );
+    return agent?.currentWorkerId ?? null;
+  }, [currentSeatId, team, teamAgentMembers]);
+  const dbFallbackNoticeKey = `${visibleChannelId ?? ""}:${currentSeatId ?? ""}`;
+  const showDbFallbackNotice =
+    activeHistorySource === "db" &&
+    !!activeSeatCurrentWorkerId &&
+    dismissedDbFallbackKey !== dbFallbackNoticeKey;
 
   /**
    * 右侧导航条锚点：一条有文本的消息一个。
@@ -3589,6 +3624,17 @@ export function TeamSessionView({
                   style={{ flex: 1, height: 1, backgroundColor: neutral[200] }}
                 />
               </div>
+              {showDbFallbackNotice && (
+                <InlineNotice
+                  testid="session-history-db-fallback-notice"
+                  kind="info"
+                  onClose={() => setDismissedDbFallbackKey(dbFallbackNoticeKey)}
+                  closeLabel="关闭历史降级提示"
+                  style={{ fontSize: fontSize.xs }}
+                >
+                  当前展示的是平台记录；引擎上下文未同步，可能已切换执行节点
+                </InlineNotice>
+              )}
               {activeMessagesQuery.isLoading ? (
                 <div
                   data-testid="messages-loading"

@@ -1,4 +1,8 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { MessageChannelsController } from './message-channels.controller';
 import { PrismaService } from '../prisma/prisma.service';
@@ -9,6 +13,12 @@ import { MessageInboundService } from './message-inbound.service';
 
 describe('MessageChannelsController', () => {
   let controller: MessageChannelsController;
+  const adminUser = {
+    id: 'u_admin',
+    username: 'admin',
+    roleId: 'r_admin',
+  } as any;
+  const normalUser = { id: 'u_1', username: 'u1', roleId: 'r_member' } as any;
 
   beforeEach(async () => {
     const module = await Test.createTestingModule({
@@ -27,6 +37,10 @@ describe('MessageChannelsController', () => {
             messageDelivery: { findMany: jest.fn() },
             taskMessageChannel: { findMany: jest.fn() },
             task: { findUnique: jest.fn() },
+            user: {
+              findUnique: jest.fn(),
+              findMany: jest.fn().mockResolvedValue([]),
+            },
           },
         },
         IdGeneratorService,
@@ -48,6 +62,11 @@ describe('MessageChannelsController', () => {
       ],
     }).compile();
     controller = module.get(MessageChannelsController);
+    (controller as any).prisma.user.findUnique.mockResolvedValue({
+      id: 'u_admin',
+      enabled: true,
+      role: { permissions: { users: { manage: true } } },
+    });
   });
 
   it('should be defined', () => {
@@ -119,11 +138,14 @@ describe('MessageChannelsController', () => {
 
       let caught: any;
       try {
-        await (controller as any).create({
-          name: '新机器人',
-          type: 'wecom_aibot',
-          secrets: { botId: 'bot_dup', secret: 's' },
-        });
+        await (controller as any).create(
+          {
+            name: '新机器人',
+            type: 'wecom_aibot',
+            secrets: { botId: 'bot_dup', secret: 's' },
+          },
+          adminUser,
+        );
         fail('应拒绝重复 botId');
       } catch (e) {
         caught = e;
@@ -150,11 +172,14 @@ describe('MessageChannelsController', () => {
       );
 
       await expect(
-        (controller as any).create({
-          name: '新机器人',
-          type: 'wecom_aibot',
-          secrets: { botId: 'bot_dup', secret: 's' },
-        }),
+        (controller as any).create(
+          {
+            name: '新机器人',
+            type: 'wecom_aibot',
+            secrets: { botId: 'bot_dup', secret: 's' },
+          },
+          adminUser,
+        ),
       ).resolves.toBeDefined();
       expect(prisma.messageChannel.create).toHaveBeenCalled();
     });
@@ -167,11 +192,14 @@ describe('MessageChannelsController', () => {
       );
 
       await expect(
-        (controller as any).create({
-          name: 'webhook',
-          type: 'generic_webhook',
-          secrets: { botId: 'bot_dup' },
-        }),
+        (controller as any).create(
+          {
+            name: 'webhook',
+            type: 'generic_webhook',
+            secrets: { botId: 'bot_dup' },
+          },
+          adminUser,
+        ),
       ).resolves.toBeDefined();
       // 非 wecom 类型连查都不该查
       expect(prisma.messageChannel.findMany).not.toHaveBeenCalled();
@@ -194,7 +222,7 @@ describe('MessageChannelsController', () => {
       );
 
       await expect(
-        (controller as any).update('mc_6', { name: '改名' }),
+        (controller as any).update('mc_6', { name: '改名' }, adminUser),
       ).rejects.toBeInstanceOf(ConflictException);
       expect(prisma.messageChannel.update).not.toHaveBeenCalled();
     });
@@ -215,7 +243,7 @@ describe('MessageChannelsController', () => {
       );
 
       await expect(
-        (controller as any).update('mc_old', { name: '改名' }),
+        (controller as any).update('mc_old', { name: '改名' }, adminUser),
       ).resolves.toBeDefined();
       expect(prisma.messageChannel.update).toHaveBeenCalled();
     });
@@ -236,7 +264,7 @@ describe('MessageChannelsController', () => {
       );
 
       await expect(
-        (controller as any).update('mc_new', { name: '改名' }),
+        (controller as any).update('mc_new', { name: '改名' }, adminUser),
       ).resolves.toBeDefined();
       expect(prisma.messageChannel.update).toHaveBeenCalled();
     });
@@ -257,7 +285,7 @@ describe('MessageChannelsController', () => {
       );
 
       await expect(
-        (controller as any).update('mc_2', { name: '群主机器人2' }),
+        (controller as any).update('mc_2', { name: '群主机器人2' }, adminUser),
       ).resolves.toBeDefined();
       // id: { not: 'mc_2' } 必须传下去，否则自己跟自己冲突
       expect(prisma.messageChannel.findMany).toHaveBeenCalledWith(
@@ -283,7 +311,9 @@ describe('MessageChannelsController', () => {
         ]),
       );
 
-      await expect((controller as any).disable('mc_6')).resolves.toBeDefined();
+      await expect(
+        (controller as any).disable('mc_6', adminUser),
+      ).resolves.toBeDefined();
       expect(prisma.messageChannel.update).toHaveBeenCalledWith(
         expect.objectContaining({ data: { enabled: false } }),
       );
@@ -320,7 +350,7 @@ describe('MessageChannelsController', () => {
 
         let caught: any;
         try {
-          await (controller as any).enable('mc_new');
+          await (controller as any).enable('mc_new', adminUser);
           fail('应拒绝重复 botId 的启用');
         } catch (e) {
           caught = e;
@@ -361,7 +391,7 @@ describe('MessageChannelsController', () => {
         (controller as any).registry.startEnabled.mockResolvedValue(undefined);
 
         await expect(
-          (controller as any).enable('mc_new'),
+          (controller as any).enable('mc_new', adminUser),
         ).resolves.toBeDefined();
 
         expect(prisma.messageChannel.update).toHaveBeenCalledWith(
@@ -390,7 +420,7 @@ describe('MessageChannelsController', () => {
         );
 
         await expect(
-          (controller as any).enable('mc_new'),
+          (controller as any).enable('mc_new', adminUser),
         ).resolves.toBeDefined();
         // id: { not: 'mc_new' } 必须传下去，否则自己跟自己冲突
         expect(prisma.messageChannel.findMany).toHaveBeenCalledWith(
@@ -419,7 +449,7 @@ describe('MessageChannelsController', () => {
         );
 
         await expect(
-          (controller as any).enable('mc_new'),
+          (controller as any).enable('mc_new', adminUser),
         ).resolves.toBeDefined();
         expect(prisma.messageChannel.findMany).not.toHaveBeenCalled();
         expect(prisma.messageChannel.update).toHaveBeenCalled();
@@ -441,7 +471,7 @@ describe('MessageChannelsController', () => {
         (controller as any).registry.get.mockReturnValue(adapter);
         (controller as any).registry.startEnabled.mockResolvedValue(undefined);
 
-        const out = await (controller as any).enable('mc_new');
+        const out = await (controller as any).enable('mc_new', adminUser);
 
         expect(out).toMatchObject({ id: 'mc_self', enabled: true });
         expect(out.secrets).toEqual({}); // 掩码
@@ -453,10 +483,277 @@ describe('MessageChannelsController', () => {
         prisma.messageChannel.findUnique.mockResolvedValue(null);
 
         await expect(
-          (controller as any).enable('mc_gone'),
+          (controller as any).enable('mc_gone', adminUser),
         ).rejects.toBeInstanceOf(NotFoundException);
         expect(prisma.messageChannel.update).not.toHaveBeenCalled();
       });
     });
+  });
+  describe('ownership', () => {
+    let prisma: any;
+    beforeEach(() => {
+      prisma = (controller as any).prisma;
+      prisma.messageChannel.create.mockImplementation(
+        async ({ data }: any) => ({
+          ...data,
+          lastStatus: null,
+          lastError: null,
+        }),
+      );
+    });
+
+    it('normal user create becomes personal channel', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'u_1',
+        enabled: true,
+        role: { permissions: {} },
+      });
+      const row = await (controller as any).create(
+        { name: 'mine', type: 'generic_webhook', secrets: {} },
+        normalUser,
+      );
+      expect(prisma.messageChannel.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            ownerType: 'user',
+            ownerUserId: 'u_1',
+          }),
+        }),
+      );
+      expect(row.ownerType).toBe('user');
+      expect(row.ownerUserId).toBe('u_1');
+    });
+
+    it('normal user list includes platform channels + own channels, excludes other users channels', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'u_1',
+        enabled: true,
+        role: { permissions: {} },
+      });
+      prisma.messageChannel.findMany.mockResolvedValue([
+        {
+          id: 'mc_platform',
+          name: 'platform',
+          ownerType: 'platform',
+          ownerUserId: null,
+          secrets: {},
+        },
+        {
+          id: 'mc_mine',
+          name: 'mine',
+          ownerType: 'user',
+          ownerUserId: 'u_1',
+          secrets: {},
+        },
+      ]);
+      const rows = await (controller as any).list(normalUser);
+      expect(prisma.messageChannel.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            OR: [
+              { ownerType: 'platform' },
+              { ownerType: 'user', ownerUserId: 'u_1' },
+            ],
+          },
+        }),
+      );
+      expect(rows).toHaveLength(2);
+      expect(rows.map((r: any) => r.id)).toEqual(['mc_platform', 'mc_mine']);
+    });
+
+    it('normal user cannot update others channel', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'u_1',
+        enabled: true,
+        role: { permissions: {} },
+      });
+      prisma.messageChannel.findUnique.mockResolvedValue({
+        id: 'mc_other',
+        name: 'other',
+        type: 'generic_webhook',
+        config: {},
+        secrets: {},
+        enabled: true,
+        ownerType: 'user',
+        ownerUserId: 'u_2',
+      });
+      await expect(
+        (controller as any).update('mc_other', { name: 'x' }, normalUser),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(prisma.messageChannel.update).not.toHaveBeenCalled();
+    });
+
+    it('normal user can read platform channel detail but cannot update/delete it', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'u_1',
+        enabled: true,
+        role: { permissions: {} },
+      });
+      const platformChannel = {
+        id: 'mc_platform',
+        name: 'platform',
+        type: 'generic_webhook',
+        config: {},
+        secrets: { token: 'secret' },
+        enabled: true,
+        ownerType: 'platform',
+        ownerUserId: null,
+      };
+      prisma.messageChannel.findUnique.mockResolvedValue(platformChannel);
+
+      const detail = await (controller as any).findOne(
+        'mc_platform',
+        normalUser,
+      );
+      expect(detail.id).toBe('mc_platform');
+      expect(detail.ownerType).toBe('platform');
+
+      await expect(
+        (controller as any).update('mc_platform', { name: 'x' }, normalUser),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      await expect(
+        (controller as any).remove('mc_platform', normalUser),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(prisma.messageChannel.update).not.toHaveBeenCalled();
+      expect(prisma.messageChannel.delete).not.toHaveBeenCalled();
+    });
+
+    it('admin can list all and change owner', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'u_admin',
+        enabled: true,
+        role: { permissions: { users: { manage: true } } },
+      });
+      prisma.messageChannel.findMany.mockResolvedValue([]);
+      await (controller as any).list(adminUser);
+      expect(prisma.messageChannel.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: undefined }),
+      );
+
+      prisma.messageChannel.findUnique.mockResolvedValue({
+        id: 'mc_1',
+        name: 'mine',
+        type: 'generic_webhook',
+        config: {},
+        secrets: {},
+        enabled: true,
+        ownerType: 'user',
+        ownerUserId: 'u_1',
+      });
+      prisma.messageChannel.update.mockImplementation(
+        async ({ data }: any) => ({
+          id: 'mc_1',
+          name: 'mine',
+          type: 'generic_webhook',
+          config: {},
+          secrets: {},
+          enabled: true,
+          ...data,
+        }),
+      );
+      const updated = await (controller as any).update(
+        'mc_1',
+        { ownerType: 'platform', ownerUserId: null },
+        adminUser,
+      );
+      expect(prisma.messageChannel.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            ownerType: 'platform',
+            ownerUserId: null,
+          }),
+        }),
+      );
+      expect(updated.ownerType).toBe('platform');
+    });
+
+    it('admin changing owner to non-existent user gets BadRequestException', async () => {
+      const prisma = (controller as any).prisma;
+      prisma.user.findUnique.mockImplementation(async ({ where }: any) => {
+        if (where.id === 'u_admin') {
+          return {
+            id: 'u_admin',
+            enabled: true,
+            role: { permissions: { users: { manage: true } } },
+          };
+        }
+        return null;
+      });
+      prisma.messageChannel.findUnique.mockResolvedValue({
+        id: 'mc_1',
+        name: 'mine',
+        type: 'generic_webhook',
+        config: {},
+        secrets: {},
+        enabled: true,
+        ownerType: 'platform',
+        ownerUserId: null,
+      });
+
+      const err = await (controller as any)
+        .update(
+          'mc_1',
+          { ownerType: 'user', ownerUserId: 'u_missing' },
+          adminUser,
+        )
+        .catch((e: any) => e);
+      expect(err).toBeInstanceOf(BadRequestException);
+      expect(err.getResponse()).toMatchObject({
+        code: 'OWNER_USER_NOT_FOUND',
+        message: 'owner user not found',
+      });
+      expect(prisma.messageChannel.update).not.toHaveBeenCalled();
+    });
+  });
+
+  it('list/findOne enrich user-owned channel with ownerDisplayName (no raw id fallback)', async () => {
+    const prisma = (controller as any).prisma;
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'u_admin',
+      enabled: true,
+      role: { permissions: { users: { manage: true } } },
+    });
+    prisma.user.findMany.mockResolvedValue([
+      { id: 'u_1', displayName: 'Alice', username: 'alice' },
+    ]);
+    prisma.messageChannel.findMany.mockResolvedValue([
+      {
+        id: 'ch_1',
+        name: 'mine',
+        type: 'webhook',
+        config: {},
+        secrets: {},
+        enabled: true,
+        ownerType: 'user',
+        ownerUserId: 'u_1',
+      },
+      {
+        id: 'ch_2',
+        name: 'platform',
+        type: 'webhook',
+        config: {},
+        secrets: {},
+        enabled: true,
+        ownerType: 'platform',
+        ownerUserId: null,
+      },
+    ]);
+    const rows = await (controller as any).list(adminUser);
+    expect(rows[0].ownerDisplayName).toBe('Alice');
+    expect(rows[0].ownerUserId).toBe('u_1');
+    expect(rows[1].ownerDisplayName).toBeNull();
+
+    prisma.messageChannel.findUnique.mockResolvedValue({
+      id: 'ch_1',
+      name: 'mine',
+      type: 'webhook',
+      config: {},
+      secrets: {},
+      enabled: true,
+      ownerType: 'user',
+      ownerUserId: 'u_1',
+    });
+    const one = await (controller as any).findOne('ch_1', adminUser);
+    expect(one.ownerDisplayName).toBe('Alice');
   });
 });

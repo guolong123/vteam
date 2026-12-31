@@ -126,9 +126,10 @@ export default function MembersPage() {
   } | null>(null);
   const [resetTarget, setResetTarget] = useState<MemberDto | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [noticeKind, setNoticeKind] = useState<"success" | "error">("success");
+  const [noticeKind, setNoticeKind] = useState<"success" | "error" | "info">("success");
   const showSuccess = (text: string) => { setNoticeKind("success"); setNotice(text); };
   const showError = (text: string) => { setNoticeKind("error"); setNotice(text); };
+  const showInfo = (text: string) => { setNoticeKind("info"); setNotice(text); };
   const [page, setPage] = useState(1);
   const pageSize = 20;
 
@@ -431,6 +432,8 @@ export default function MembersPage() {
       return;
     }
     if (editing) {
+      const preferredWorkerChanged =
+        (editing.preferredWorkerId ?? "") !== form.preferredWorkerId;
       try {
         await updateMutation.mutateAsync({
           id: editing.id,
@@ -498,7 +501,13 @@ export default function MembersPage() {
           }
         }
         queryClient.invalidateQueries({ queryKey: ["members"] });
-        showSuccess(`已保存成员「${name}」`);
+        if (preferredWorkerChanged) {
+          showInfo(
+            "已更新首选 Worker；历史上下文将在下一轮对话时自动迁移（需开启会话迁移）",
+          );
+        } else {
+          showSuccess(`已保存成员「${name}」`);
+        }
         closeForm();
       } catch (err) {
         setFormError(errorText(err));

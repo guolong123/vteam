@@ -196,6 +196,11 @@ describe('WorkerDispatcher', () => {
     policyService?: PolicyResolverStub,
     receipts?: { ackPendingFor: jest.Mock },
     externalQuestions?: { listPending: jest.Mock },
+    sessionMigration?: {
+      migrateIfNeeded: jest.Mock;
+      getPendingNotice?: jest.Mock;
+      markNoticeDelivered?: jest.Mock;
+    },
   ) =>
     new WorkerDispatcher(
       prisma as any,
@@ -215,6 +220,7 @@ describe('WorkerDispatcher', () => {
       undefined,
       undefined,
       externalQuestions as any,
+      sessionMigration as any,
     );
 
   beforeEach(() => {
@@ -4585,6 +4591,353 @@ describe('WorkerDispatcher', () => {
         expect.anything(),
         expect.anything(),
       );
+    });
+
+    it('T7：会话迁移成功 → 不 unbind、不绑 PENDING、不 createSession；w_new 复用原 ses_old', async () => {
+      mockBoundSession('w_old');
+      mockPreference('w_new');
+      workersService.assignWorker.mockResolvedValue('w_new');
+      const sessionMigration = {
+        migrateIfNeeded: jest.fn().mockResolvedValue({
+          migrated: true,
+          sessionId: 's_0000000001',
+          sourceWorkerId: 'w_old',
+          targetWorkerId: 'w_new',
+          instanceRef: 'ses_old',
+        }),
+      };
+      const d = createDispatcher(
+        undefined,
+        undefined,
+        undefined,
+        sessionMigration,
+      );
+      const logSpy = jest.spyOn(d['logger'], 'log');
+
+      await d.dispatch(request);
+
+      expect(sessionMigration.migrateIfNeeded).toHaveBeenCalledWith({
+        session: expect.objectContaining({
+          id: 's_0000000001',
+          workerId: 'w_old',
+          instanceRef: 'ses_old',
+        }),
+        targetWorkerId: 'w_new',
+        trigger: 'preference',
+      });
+      expect(sessionLifecycle.unbindSession).not.toHaveBeenCalled();
+      expect(sessionLifecycle.bindSessionToWorker).not.toHaveBeenCalled();
+      expect(workerClient.createSession).not.toHaveBeenCalled();
+      // 执行走新节点 + 原 opencode 会话
+      expect(workerClient.execute).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'w_new' }),
+        expect.objectContaining({ sessionId: 'ses_old' }),
+      );
+      // 日志包含 sessionId / 旧 worker / 新 worker
+      const logged = logSpy.mock.calls.map((c) => String(c[0]));
+      expect(
+        logged.some(
+          (m) =>
+            m.includes('s_0000000001') &&
+            m.includes('w_old') &&
+            m.includes('w_new'),
+        ),
+      ).toBe(true);
+      logSpy.mockRestore();
+    });
+
+    it('迁移后首轮分派：注入【执行节点变更】一次性提示并在 execute 后标记已下发', async () => {
+      mockBoundSession('w_old');
+      mockPreference('w_new');
+      workersService.assignWorker.mockResolvedValue('w_new');
+      const sessionMigration = {
+        migrateIfNeeded: jest.fn().mockResolvedValue({
+          migrated: true,
+          sessionId: 's_0000000001',
+          sourceWorkerId: 'w_old',
+          targetWorkerId: 'w_new',
+          instanceRef: 'ses_old',
+        }),
+        getPendingNotice: jest.fn().mockResolvedValue({
+          migrationId: 'sm_0000000001',
+          oldWorkerId: 'w_old',
+          newWorkerId: 'w_new',
+        }),
+        markNoticeDelivered: jest.fn().mockResolvedValue(undefined),
+      };
+      const d = createDispatcher(
+        undefined,
+        undefined,
+        undefined,
+        sessionMigration,
+      );
+
+      await d.dispatch(request);
+
+      expect(sessionMigration.getPendingNotice).toHaveBeenCalledWith(
+        's_0000000001',
+      );
+      const system = workerClient.execute.mock.calls[0][1].system as string;
+      expect(system).toContain('【执行节点变更】');
+      expect(system).toContain('w_old');
+      expect(system).toContain('w_new');
+      expect(sessionMigration.markNoticeDelivered).toHaveBeenCalledWith(
+        'sm_0000000001',
+      );
+    });
+
+    it('无待通知迁移：不注入【执行节点变更】且不调用 markNoticeDelivered', async () => {
+      mockBoundSession('w_old');
+      mockPreference('w_new');
+      workersService.assignWorker.mockResolvedValue('w_new');
+      const sessionMigration = {
+        migrateIfNeeded: jest.fn().mockResolvedValue({
+          migrated: true,
+          sessionId: 's_0000000001',
+          sourceWorkerId: 'w_old',
+          targetWorkerId: 'w_new',
+          instanceRef: 'ses_old',
+        }),
+        getPendingNotice: jest.fn().mockResolvedValue(null),
+        markNoticeDelivered: jest.fn().mockResolvedValue(undefined),
+      };
+      const d = createDispatcher(
+        undefined,
+        undefined,
+        undefined,
+        sessionMigration,
+      );
+
+      await d.dispatch(request);
+
+      const system = workerClient.execute.mock.calls[0][1].system as string;
+      expect(system).not.toContain('【执行节点变更】');
+      expect(sessionMigration.markNoticeDelivered).not.toHaveBeenCalled();
+    });
+
+    it('T7：迁移未生效（disabled/degraded）→ 回退既有 unbind + PENDING + 新节点重建', async () => {
+      mockBoundSession('w_old');
+      mockPreference('w_new');
+      workersService.assignWorker.mockResolvedValue('w_new');
+      const sessionMigration = {
+        migrateIfNeeded: jest.fn().mockResolvedValue({
+          migrated: false,
+          reason: 'degraded',
+          sessionId: 's_0000000001',
+          sourceWorkerId: 'w_old',
+          targetWorkerId: 'w_new',
+        }),
+      };
+      const d = createDispatcher(
+        undefined,
+        undefined,
+        undefined,
+        sessionMigration,
+      );
+
+      await d.dispatch(request);
+
+      expect(sessionMigration.migrateIfNeeded).toHaveBeenCalledTimes(1);
+      expect(sessionLifecycle.unbindSession).toHaveBeenCalledWith(
+        's_0000000001',
+      );
+      expect(sessionLifecycle.bindSessionToWorker).toHaveBeenCalledWith(
+        's_0000000001',
+        'w_new',
+        PENDING_INSTANCE_REF,
+      );
+      expect(workerClient.createSession).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'w_new' }),
+        expect.anything(),
+        expect.anything(),
+        expect.anything(),
+      );
+      expect(workerClient.execute).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'w_new' }),
+        expect.objectContaining({ sessionId: 'ses_new' }),
+      );
+    });
+
+    it('T7：未注入 SessionMigrationService → 行为与旧版一致（解绑重建）', async () => {
+      mockBoundSession('w_old');
+      mockPreference('w_new');
+      workersService.assignWorker.mockResolvedValue('w_new');
+      const d = createDispatcher();
+
+      await d.dispatch(request);
+
+      expect(sessionLifecycle.unbindSession).toHaveBeenCalledWith(
+        's_0000000001',
+      );
+      expect(sessionLifecycle.bindSessionToWorker).toHaveBeenCalledWith(
+        's_0000000001',
+        'w_new',
+        PENDING_INSTANCE_REF,
+      );
+      expect(workerClient.createSession).toHaveBeenCalled();
+    });
+  });
+
+  // ------------------------------------------------------------------
+  // T7：离线重分配路径接入会话迁移
+  // ------------------------------------------------------------------
+  describe('T7 离线重分配：会话迁移接入', () => {
+    const WORKER_ROWS: Record<string, any> = {
+      w_offline: {
+        id: 'w_offline',
+        status: 'offline',
+        capabilities: {},
+        defaultModelId: null,
+      },
+      w_online: {
+        id: 'w_online',
+        status: 'online',
+        capabilities: {},
+        defaultModelId: null,
+      },
+      w_dsh_offline: {
+        id: 'w_dsh_offline',
+        status: 'offline',
+        capabilities: { engine: 'dsh' },
+        defaultModelId: null,
+      },
+      w_dsh_online: {
+        id: 'w_dsh_online',
+        status: 'online',
+        capabilities: { engine: 'dsh' },
+        defaultModelId: null,
+      },
+    };
+
+    const setup = (sessionWorkerId: string, instanceRef: string) => {
+      prisma.session.findUnique.mockResolvedValue({
+        id: 's_0000000001',
+        workerId: sessionWorkerId,
+        instanceRef,
+        teamId: 'tm_0000000001',
+        teamMemberId: 'tmm_0000000001',
+      });
+      prisma.worker.findUnique.mockImplementation(
+        async (q: any) => WORKER_ROWS[q?.where?.id] ?? null,
+      );
+      prisma.agent.findUnique.mockResolvedValue({
+        id: 'a_product',
+        defaultModelId: null,
+        baseAgentId: null,
+        type: 'template',
+      });
+      prisma.artifact.findMany.mockResolvedValue([]);
+      (prisma as any).teamMember.findFirst = jest
+        .fn()
+        .mockImplementation(async (q: any) =>
+          q?.select?.preferredWorkerId !== undefined
+            ? { preferredWorkerId: null }
+            : { overrideModelId: null },
+        );
+      (prisma as any).team.findFirst = jest
+        .fn()
+        .mockResolvedValue({ preferredWorkerId: null });
+      workerClient.createSession.mockResolvedValue({ sessionId: 'ses_new' });
+    };
+
+    it('迁移降级（source_offline/degraded）→ 离线路径保持旧行为：unbind + PENDING + 重建', async () => {
+      setup('w_offline', 'ses_stale');
+      workersService.assignWorker.mockResolvedValue('w_online');
+      const sessionMigration = {
+        migrateIfNeeded: jest.fn().mockResolvedValue({
+          migrated: false,
+          reason: 'source_offline',
+          sessionId: 's_0000000001',
+          sourceWorkerId: 'w_offline',
+          targetWorkerId: 'w_online',
+        }),
+      };
+      const d = createDispatcher(
+        undefined,
+        undefined,
+        undefined,
+        sessionMigration,
+      );
+
+      await d.dispatch(request);
+
+      expect(sessionMigration.migrateIfNeeded).toHaveBeenCalledWith({
+        session: expect.objectContaining({
+          id: 's_0000000001',
+          workerId: 'w_offline',
+          instanceRef: 'ses_stale',
+        }),
+        targetWorkerId: 'w_online',
+        trigger: 'offline',
+      });
+      expect(sessionLifecycle.unbindSession).toHaveBeenCalledWith(
+        's_0000000001',
+      );
+      expect(sessionLifecycle.bindSessionToWorker).toHaveBeenCalledWith(
+        's_0000000001',
+        'w_online',
+        PENDING_INSTANCE_REF,
+      );
+      expect(workerClient.createSession).toHaveBeenCalled();
+      expect(workerClient.execute).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'w_online' }),
+        expect.objectContaining({ sessionId: 'ses_new' }),
+      );
+    });
+
+    it('迁移成功（源实际可达）→ 跳过 unbind/PENDING，新节点复用原 ses_', async () => {
+      setup('w_offline', 'ses_stale');
+      workersService.assignWorker.mockResolvedValue('w_online');
+      const sessionMigration = {
+        migrateIfNeeded: jest.fn().mockResolvedValue({
+          migrated: true,
+          sessionId: 's_0000000001',
+          sourceWorkerId: 'w_offline',
+          targetWorkerId: 'w_online',
+          instanceRef: 'ses_stale',
+        }),
+      };
+      const d = createDispatcher(
+        undefined,
+        undefined,
+        undefined,
+        sessionMigration,
+      );
+
+      await d.dispatch(request);
+
+      expect(sessionMigration.migrateIfNeeded).toHaveBeenCalledWith(
+        expect.objectContaining({
+          trigger: 'offline',
+          targetWorkerId: 'w_online',
+        }),
+      );
+      expect(sessionLifecycle.unbindSession).not.toHaveBeenCalled();
+      expect(sessionLifecycle.bindSessionToWorker).not.toHaveBeenCalled();
+      expect(workerClient.createSession).not.toHaveBeenCalled();
+      expect(workerClient.execute).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'w_online' }),
+        expect.objectContaining({ sessionId: 'ses_stale' }),
+      );
+    });
+
+    it('dsh 引擎 → 不调用会话迁移、不解绑（分支保持原样）', async () => {
+      setup('w_dsh_offline', 'ses_dsh');
+      workersService.assignWorker.mockResolvedValue('w_dsh_online');
+      const sessionMigration = {
+        migrateIfNeeded: jest.fn().mockResolvedValue({ migrated: true }),
+      };
+      const d = createDispatcher(
+        undefined,
+        undefined,
+        undefined,
+        sessionMigration,
+      );
+
+      await d.dispatch(request);
+
+      expect(sessionMigration.migrateIfNeeded).not.toHaveBeenCalled();
+      expect(sessionLifecycle.unbindSession).not.toHaveBeenCalled();
     });
   });
 

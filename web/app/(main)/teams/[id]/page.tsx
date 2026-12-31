@@ -398,6 +398,12 @@ export default function TeamDetailPage() {
   const [forceDeleteConfirm, setForceDeleteConfirm] = useState(false);
   const [removeConfirm, setRemoveConfirm] = useState<TeamMemberDto | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [workerHint, setWorkerHint] = useState<string | null>(null);
+  useEffect(() => {
+    if (!workerHint) return undefined;
+    const timer = setTimeout(() => setWorkerHint(null), 5000);
+    return () => clearTimeout(timer);
+  }, [workerHint]);
 
   const teamQuery = useQuery({
     queryKey: ["team", id],
@@ -526,11 +532,17 @@ export default function TeamDetailPage() {
   // 团队级首选 worker：写既有 PATCH /teams/:id（带 version），成功后按既有键失效回显。
   const handleSetPreferredWorker = async (workerId: string) => {
     if (!team) return;
+    const changed = (team.preferredWorkerId ?? "") !== workerId;
     setActionError(null);
     try {
       await patchMutation.mutateAsync({ preferredWorkerId: workerId || null });
       queryClient.invalidateQueries({ queryKey: ["team", id] });
       queryClient.invalidateQueries({ queryKey: ["teams"] });
+      if (changed) {
+        setWorkerHint(
+          "已更新首选 Worker；历史上下文将在下一轮对话时自动迁移（需开启会话迁移）",
+        );
+      }
     } catch (err) {
       setActionError(isApiError(err) ? err.message : "更新失败");
     }
@@ -985,8 +997,18 @@ export default function TeamDetailPage() {
                   </option>
                 ))}
               </select>
-              <span style={{ fontSize: fontSize.xs, color: neutral[500], lineHeight: 1.5, minWidth: 0 }}>
-                未选则自动调度到任意可用节点；成员可在会话页覆盖
+              <span
+                data-testid="team-worker-hint"
+                role={workerHint ? "status" : undefined}
+                style={{
+                  fontSize: fontSize.xs,
+                  color: workerHint ? "var(--color-accent-text)" : neutral[500],
+                  lineHeight: 1.5,
+                  minWidth: 0,
+                }}
+              >
+                {workerHint ??
+                  "未选则自动调度到任意可用节点；成员可在会话页覆盖"}
               </span>
             </div>
 

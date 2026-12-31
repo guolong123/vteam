@@ -45,6 +45,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { WORKER_STATUS } from '../workers/workers.constants';
 import { SessionLifecycleService } from '../workers/session-lifecycle.service';
+import { SessionMigrationService } from '../workers/session-migration.service';
 import { SessionTurnsService } from '../workers/session-turns.service';
 import { PlatformConfigService } from '../platform-config/platform-config.service';
 import { isMemberSessionScope } from '../workers/session-scope';
@@ -826,6 +827,11 @@ export interface BuildSystemInstructionsOptions {
    * 缺省/null → 按 'append' 处理。
    */
   memberPromptMode?: 'append' | 'override' | null;
+  /**
+   * 会话迁移后的执行节点变更提示（一次性）：dispatcher 在迁移成功后的下一轮分派
+   * 注入；缺省/null → 不注入（存量调用输出逐字节不变）。
+   */
+  workerMigrationNotice?: { oldWorkerId: string; newWorkerId: string } | null;
 }
 
 /**
@@ -955,6 +961,10 @@ export function buildSystemInstructions(
     opts?.persistentWorkDir
       ? `【运行时工作目录】本任务为你分配的实际持久化工作目录为：${opts.persistentWorkDir}。` +
         '工作产物、脚本、中间文件等请写入该目录（提交 doc/file 产出物时 fileRef 使用该目录下的路径）。'
+      : '',
+    opts?.workerMigrationNotice
+      ? `【执行节点变更】本会话刚从执行节点 ${opts.workerMigrationNotice.oldWorkerId} 迁移到 ${opts.workerMigrationNotice.newWorkerId}：` +
+        '对话上下文已保留，但目标节点上的本地工作区文件/仓库/计划文件可能未同步，如遇文件缺失请重新生成或向用户说明。'
       : '',
     // Todo 4：非空才注入（空串被下方 filter 剔除 → 无边界时输出字节不变）
     opts?.boundarySection ?? '',
@@ -1971,6 +1981,11 @@ export class WorkerDispatcher
     // 强制逐条作答。缺省可空——单测/旧装配不提供时 prompt 与引入前逐字节一致。
     @Optional()
     private readonly externalQuestions?: ExternalQuestionLedgerService,
+    // 会话迁移服务（T7）：首选/离线换节点时优先把旧 opencode 会话迁移到新节点
+    // （保留上下文，ses_ 不变）。缺省可空——单测/旧装配未提供时跳过迁移，
+    // 回退既有「解绑 + 新节点重建」行为。生产装配经 ChatModule 提供。
+    @Optional()
+    private readonly sessionMigration?: SessionMigrationService,
   ) {
     super();
     const maxBytes = config.get<number>('DOCLIB_MAX_BYTES');
@@ -2940,34 +2955,79 @@ export class WorkerDispatcher
       const engine = (
         workerRow?.capabilities as { engine?: string } | undefined
       )?.engine;
-      if (engine !== 'dsh') {
-        await this.sessionLifecycle.unbindSession(sessionId);
-      } else {
+      if (engine === 'dsh') {
         this.logger.log(
           `[dsh] worker ${staleWorkerId} 离线但保留会话引用 ${String(session.instanceRef)}（重启后可 resume）`,
         );
+        workerId = await this.workersService.assignWorker(assignmentReq);
+        workerResolvedByAssignWorker = true;
+        if (!workerId) {
+          throw new Error(
+            '无可用 worker：请先启动 worker 节点（mock 降级需 WORKER_MOCK_FALLBACK）',
+          );
+        }
+        workerRow = await this.prisma.worker.findUnique({
+          where: { id: workerId },
+          select: {
+            id: true,
+            status: true,
+            capabilities: true,
+            defaultModelId: true,
+          },
+        });
+        if (!workerRow) {
+          throw new Error(`worker ${workerId} 不存在`);
+        }
+        opencodeSessionId = null;
+        await bindSession(PENDING_INSTANCE_REF);
+      } else {
+        // opencode 引擎：先裁决新节点，再尝试把旧节点上的 opencode 会话迁移过去
+        // （T7；源已离线时迁移门快速返回 migrated:false），失败/未启用时回退既有
+        // 「解绑 + 新节点重建」行为。
+        workerId = await this.workersService.assignWorker(assignmentReq);
+        workerResolvedByAssignWorker = true;
+        if (!workerId) {
+          throw new Error(
+            '无可用 worker：请先启动 worker 节点（mock 降级需 WORKER_MOCK_FALLBACK）',
+          );
+        }
+        workerRow = await this.prisma.worker.findUnique({
+          where: { id: workerId },
+          select: {
+            id: true,
+            status: true,
+            capabilities: true,
+            defaultModelId: true,
+          },
+        });
+        if (!workerRow) {
+          throw new Error(`worker ${workerId} 不存在`);
+        }
+        const offlineMigration = this.sessionMigration
+          ? await this.sessionMigration.migrateIfNeeded({
+              session: {
+                id: sessionId,
+                workerId: staleWorkerId,
+                instanceRef: opencodeSessionId ?? session.instanceRef ?? null,
+                busyState:
+                  (session as { busyState?: string | null }).busyState ?? null,
+              },
+              targetWorkerId: workerId,
+              trigger: 'offline',
+            })
+          : undefined;
+        if (offlineMigration?.migrated === true) {
+          opencodeSessionId = offlineMigration.instanceRef ?? opencodeSessionId;
+          this.logger.log(
+            `[worker-migrate] 成员 ${teamMemberId}（session=${sessionId}）会话随离线重分配迁移：` +
+              `worker ${staleWorkerId} → ${workerId}（ses=${String(opencodeSessionId)}，上下文保留）`,
+          );
+        } else {
+          await this.sessionLifecycle.unbindSession(sessionId);
+          opencodeSessionId = null;
+          await bindSession(PENDING_INSTANCE_REF);
+        }
       }
-      workerId = await this.workersService.assignWorker(assignmentReq);
-      workerResolvedByAssignWorker = true;
-      if (!workerId) {
-        throw new Error(
-          '无可用 worker：请先启动 worker 节点（mock 降级需 WORKER_MOCK_FALLBACK）',
-        );
-      }
-      workerRow = await this.prisma.worker.findUnique({
-        where: { id: workerId },
-        select: {
-          id: true,
-          status: true,
-          capabilities: true,
-          defaultModelId: true,
-        },
-      });
-      if (!workerRow) {
-        throw new Error(`worker ${workerId} 不存在`);
-      }
-      opencodeSessionId = null;
-      await bindSession(PENDING_INSTANCE_REF);
     }
 
     // ── 首选 worker 迁移（语义②落地）────────────────────────────────────────
@@ -2983,10 +3043,11 @@ export class WorkerDispatcher
     //     本条消息直送进**当前节点**上那个在飞的 opencode 会话（execute 带
     //     inFlight 标记），当前回合照常跑完；迁移顺延到下一次**不在飞**的分派
     //     ⇒ 上下文不丢、偏好最终也会落地。
-    // 迁移动作：unbindSession（软删旧 TaskGroupInstance + 清 workerId/instanceRef）
-    //  → bindSessionToWorker(PENDING) → 后续 createSession 在**新节点**重建
-    //  opencode 会话并回写真实 instanceRef。副作用（有意）：agent 引擎侧上下文
-    //  在新节点重启，平台侧消息历史（Message 表）不受影响。
+    // 迁移动作（T7）：先经 SessionMigrationService.migrateIfNeeded 惰性迁移旧
+    //  opencode 会话（保留 ses_ 与上下文）；迁移未生效（disabled/locked/busy/
+    //  degraded/…）才回退既有降级：unbindSession（软删旧 TaskGroupInstance + 清
+    //  workerId/instanceRef）→ bindSessionToWorker(PENDING) → 后续 createSession
+    //  在**新节点**重建 opencode 会话并回写真实 instanceRef。
     if (
       !workerResolvedByAssignWorker &&
       preferredWorkerId &&
@@ -2997,11 +3058,22 @@ export class WorkerDispatcher
       const migratedWorkerId =
         await this.workersService.assignWorker(assignmentReq);
       if (migratedWorkerId && migratedWorkerId === preferredWorkerId) {
-        await this.sessionLifecycle.unbindSession(sessionId);
+        // T7：先尝试惰性迁移旧节点上的 opencode 会话到首选节点（保留 ses_ 与
+        // 上下文）；未启用/失败/降级时回退既有「解绑 + 新节点重建」行为。
+        const preferenceMigration = this.sessionMigration
+          ? await this.sessionMigration.migrateIfNeeded({
+              session: {
+                id: sessionId,
+                workerId: previousWorkerId,
+                instanceRef: opencodeSessionId ?? session.instanceRef ?? null,
+                busyState:
+                  (session as { busyState?: string | null }).busyState ?? null,
+              },
+              targetWorkerId: migratedWorkerId,
+              trigger: 'preference',
+            })
+          : undefined;
         workerId = migratedWorkerId;
-        // 旧 instanceRef 属于旧节点，不能复用 → 强制在新节点重建 opencode 会话
-        opencodeSessionId = null;
-        await bindSession(PENDING_INSTANCE_REF);
         // 重读新节点行：capabilities（能力位门控）与 defaultModelId（模型兜底
         // 来源）必须来自新节点——沿用旧节点的值就是「跑在新节点、用旧节点配置」
         const migratedRow = await this.prisma.worker.findUnique({
@@ -3023,11 +3095,30 @@ export class WorkerDispatcher
               `（member=${teamMemberId} session=${sessionId}），沿用迁移前行信息，后续分派将自动重分配`,
           );
         }
-        this.logger.warn(
-          `[preferred-worker-migrate] 成员 ${teamMemberId}（session=${sessionId}）` +
-            `从 worker ${previousWorkerId} 迁移到首选 worker ${workerId}` +
-            `（opencode 会话在新节点重建，平台侧消息历史保留）`,
-        );
+        if (preferenceMigration?.migrated === true) {
+          // 迁移已把 Session.workerId 重绑到目标节点、instanceRef 保持不变；
+          // 不得再 unbind / 置空 / 绑 pending（否则会丢上下文并新建会话）。
+          opencodeSessionId =
+            preferenceMigration.instanceRef ?? opencodeSessionId;
+          this.logger.log(
+            `[preferred-worker-migrate] 成员 ${teamMemberId}（session=${sessionId}，ses=${String(opencodeSessionId)}）` +
+              `会话已迁移：worker ${previousWorkerId} → 首选 worker ${workerId}` +
+              `（上下文保留，不重建 opencode 会话）`,
+          );
+        } else {
+          // 迁移未生效（disabled/locked/busy/degraded/…）→ 保持既有降级行为：
+          // 解绑旧绑定 + 在新节点重建 opencode 会话。
+          await this.sessionLifecycle.unbindSession(sessionId);
+          // 旧 instanceRef 属于旧节点，不能复用 → 强制在新节点重建 opencode 会话
+          opencodeSessionId = null;
+          await bindSession(PENDING_INSTANCE_REF);
+          this.logger.warn(
+            `[preferred-worker-migrate] 成员 ${teamMemberId}（session=${sessionId}）` +
+              `从 worker ${previousWorkerId} 迁移到首选 worker ${workerId}` +
+              `（会话迁移未生效 reason=${preferenceMigration?.reason ?? 'no_service'}；` +
+              `opencode 会话在新节点重建，平台侧消息历史保留）`,
+          );
+        }
       } else {
         // 软回退：首选节点当前不可用（离线/容量/版本/模型过滤未通过）→
         // assignWorker 回退到自动调度结果（≠ 首选）→ 保持当前绑定不动
@@ -3517,6 +3608,21 @@ export class WorkerDispatcher
     // 推导共享同一次解析，不重复查；未绑岗位/解析失败 → 常量回退，不阻断分派。
     const { correction, tools: resolvedTools } =
       await this.resolveBoundaryAndTools(agentIdentity, selfRoleAuthority);
+    // 会话迁移一次性提示：迁移成功后的下一次分派通知 agent 执行节点已变更。
+    // fail-open：查询失败/未注入服务 → 不注入提示、不阻断本轮分派。
+    let pendingNotice: {
+      migrationId: string;
+      oldWorkerId: string;
+      newWorkerId: string;
+    } | null = null;
+    try {
+      pendingNotice =
+        (await this.sessionMigration?.getPendingNotice?.(sessionId)) ?? null;
+    } catch (err) {
+      this.logger.warn(
+        `[worker-migrate] 查询迁移提示失败 session=${sessionId}: ${this.describeError(err)}`,
+      );
+    }
     const systemOpts: BuildSystemInstructionsOptions = {
       isMainAgent,
       mainAgentMemberId,
@@ -3547,6 +3653,15 @@ export class WorkerDispatcher
       // Agent 维度（persona）且不注入【成员专属要求】，绝不阻断分派。
       memberPrompt: selfSeat?.member?.prompt ?? null,
       memberPromptMode: selfSeat?.member?.promptMode ?? null,
+      // 会话迁移成功后的首轮分派注入一次性【执行节点变更】提示（无则 null）。
+      ...(pendingNotice
+        ? {
+            workerMigrationNotice: {
+              oldWorkerId: pendingNotice.oldWorkerId,
+              newWorkerId: pendingNotice.newWorkerId,
+            },
+          }
+        : {}),
       // Todo 9：平台内部派发（记忆整理）→ 团队直聊时不注入【团队接待】人格段。
       internal: request.internal === true,
     };
@@ -3680,6 +3795,18 @@ export class WorkerDispatcher
         ...(compactIfStale ? { compactIfStale } : {}),
         system: buildSystemInstructions(agentIdentity, systemOpts),
       });
+      // execute 已受理：标记一次性节点变更提示已下发（失败仅告警，不阻断分派）。
+      if (pendingNotice) {
+        try {
+          await this.sessionMigration?.markNoticeDelivered?.(
+            pendingNotice.migrationId,
+          );
+        } catch (err) {
+          this.logger.warn(
+            `[worker-migrate] 标记迁移提示已下发失败 migration=${pendingNotice.migrationId}: ${this.describeError(err)}`,
+          );
+        }
+      }
     } catch (err) {
       void err; // 故意忽略：降级路径，错误原因不改变语义
       if (injectFlight) {

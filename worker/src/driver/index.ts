@@ -49,6 +49,10 @@ export interface OpencodeDriverOptions {
   serverPasswordProvider?: () => string | null | undefined;
   /** 单次请求超时 ms */
   timeoutMs?: number;
+  /** 会话导出最大字节数（缺省 50MB；透传给 V2Driver.sessionExportMaxBytes）。 */
+  sessionExportMaxBytes?: number;
+  /** 会话导出/导入/删除请求超时 ms（缺省 120000；透传给 V2Driver.sessionTransferTimeoutMs）。 */
+  sessionTransferTimeoutMs?: number;
   /** 日志输出 */
   logger?: Logger;
   /** 默认工作目录（v2 建会话时的 location.directory；缺省 = 被驱动端默认目录） */

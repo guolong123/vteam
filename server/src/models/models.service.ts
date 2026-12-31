@@ -304,15 +304,49 @@ export class ModelsService implements OnModuleInit {
       select: { providerID: true },
     });
     if (!row) this.throwNotFound(id);
+    await this.assertCanManageProvider(row.providerID);
+  }
+
+  /**
+   * Provider 级配置/凭据/删除的授权：
+   * - 管理员：全部；
+   * - 普通成员：仅可操作自己名下的个人 Provider（ownerType=user 且 ownerUserId=本人）；
+   * - 平台 Provider、他人个人 Provider、或无归属行的既有平台 provider → 403。
+   *
+   * allowClaim=true：当 provider 尚无归属行且调用者是普通成员时，自动把该 provider
+   * 认领为个人所有（用于「首次为无归属 provider 配凭据/创建」场景）。管理员不认领
+   * （保持平台/无归属语义）。
+   */
+  private async assertCanManageProvider(
+    providerID: string,
+    opts: { allowClaim?: boolean } = {},
+  ): Promise<void> {
     if (await this.isPrivilegedCaller()) return;
-    const owner = await this.providerOwner(row.providerID);
-    if (!owner || owner.ownerType === PROVIDER_OWNER_TYPE.PLATFORM) {
-      this.throwOwnerForbidden();
-    }
+    const owner = await this.providerOwner(providerID);
     const caller = this.currentCaller();
-    if (!caller || owner.ownerUserId !== caller.userId) {
+    if (!owner) {
+      if (opts.allowClaim && caller?.userId) {
+        await this.prisma.modelProvider.upsert({
+          where: tenantUniqueWhere('ModelProvider', { providerID }),
+          create: {
+            providerID,
+            ownerType: PROVIDER_OWNER_TYPE.USER,
+            ownerUserId: caller.userId,
+          },
+          update: {},
+        });
+        return;
+      }
       this.throwOwnerForbidden();
     }
+    if (
+      owner.ownerType === PROVIDER_OWNER_TYPE.USER &&
+      caller &&
+      owner.ownerUserId === caller.userId
+    ) {
+      return;
+    }
+    this.throwOwnerForbidden();
   }
 
   async findAll(query: QueryModelsDto = {}) {
@@ -1033,6 +1067,7 @@ export class ModelsService implements OnModuleInit {
         message: `provider ${providerID} 不存在`,
       });
     }
+    await this.assertCanManageProvider(providerID);
     const effectiveType =
       dto.providerType !== undefined
         ? this.normalizeProviderType(dto.providerType)
@@ -1153,6 +1188,7 @@ export class ModelsService implements OnModuleInit {
         this.throwNotFound(providerID);
       }
     }
+    await this.assertCanManageProvider(providerID);
     const ids = rows.map((r) => r.id);
     const refs = this.modelReferenceValues(
       rows.map((r) => ({
@@ -1895,6 +1931,7 @@ export class ModelsService implements OnModuleInit {
         });
       }
     }
+    await this.assertCanManageProvider(modelProviderID);
     const providerType = await this.resolveProviderType(modelProviderID);
     return this.saveCredentialForProvider(
       modelProviderID,
@@ -2021,6 +2058,8 @@ export class ModelsService implements OnModuleInit {
         message: `provider ${pid} 不存在（不在模型目录，也不是 opencode 可配置集成）`,
       });
     }
+    // 普通成员可为自己的个人 provider 配凭据；首次为无归属 provider 配凭据时认领为个人
+    await this.assertCanManageProvider(pid, { allowClaim: true });
     const providerType = await this.resolveProviderType(pid);
     return this.saveCredentialForProvider(
       pid,
@@ -2454,6 +2493,7 @@ export class ModelsService implements OnModuleInit {
    */
   async revokeCredential(modelId: string): Promise<ModelCredentialView> {
     const providerID = await this.resolveProviderID(modelId);
+    await this.assertCanManageProvider(providerID);
     const existing = await this.prisma.modelCredential.findUnique({
       where: tenantUniqueWhere('ModelCredential', { providerID }),
     });
@@ -2485,6 +2525,7 @@ export class ModelsService implements OnModuleInit {
   async revokeCredentialByProvider(
     providerID: string,
   ): Promise<ModelCredentialView> {
+    await this.assertCanManageProvider(providerID);
     const existing = await this.prisma.modelCredential.findUnique({
       where: tenantUniqueWhere('ModelCredential', { providerID }),
     });

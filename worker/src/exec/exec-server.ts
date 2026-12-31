@@ -108,10 +108,13 @@ import type {
   SensitiveCommandOutput,
   SessionAbortResponsePayload,
   SessionCompactResponsePayload,
+  SessionImportRequest,
+  SessionImportResponse,
   SessionMessagesQuery,
   SessionMessagesResponsePayload,
   SessionPromptRequestPayload,
   SessionPromptResponsePayload,
+  SessionTransferData,
   WorkerIntegrationInfo,
   WorkerModelInfo,
   WorkerModelRef,
@@ -229,6 +232,9 @@ export const PLAN_DOCS_DIR = PLAN_DOCS_DIRS[0];
 export const MAX_PLAN_DOC_BYTES = 256 * 1024;
 /** 计划文档上传上限（1MB，与 maxBodyBytes 默认对齐；超限 413）。 */
 export const MAX_PLAN_UPLOAD_BYTES = 1024 * 1024;
+
+/** POST /sessions/import 请求体上限（64MB；会话迁移大会话整包导入，独立于 maxBodyBytes）。 */
+export const MAX_SESSION_IMPORT_BODY_BYTES = 64 * 1024 * 1024;
 /**
  * 计划文件名白名单（路径穿越唯一防线）：字母数字开头，仅含字母数字/`_`.`-`，
  * 必须 `.md` 结尾。`basename` 之后仍校验——`a/../b.md` 之类全部拒绝。
@@ -321,6 +327,8 @@ export interface ExecServerOptions {
   serveLogReader?: (sessionID: string) => string[];
   /** 请求体大小上限 bytes；默认 1MB。 */
   maxBodyBytes?: number;
+  /** POST /sessions/import 请求体大小上限 bytes；默认 64MB（MAX_SESSION_IMPORT_BODY_BYTES）。 */
+  maxSessionImportBytes?: number;
   /**
    * 控制面基址（config.serverUrl，如 http://server:3000）：附件相对路径
    * （/uploads/…）按此拼接下载。缺省则只接受绝对 URL 的附件。
@@ -497,6 +505,21 @@ export function parseSessionActionPath(
     return null;
   }
   return { id, action };
+}
+
+/**
+ * 会话资源路径解析（`/sessions/:id`，仅两段），用于 DELETE /sessions/:id。
+ * 段数必须精确匹配；段做 URL 解码，非法转义返回 null。
+ */
+export function parseSessionIdPath(pathname: string): string | null {
+  const segments = pathname.split('/');
+  if (segments.length !== 3) {
+    return null;
+  }
+  if (segments[0] !== '' || segments[1] !== 'sessions') {
+    return null;
+  }
+  return decodePathSegment(segments[2]);
 }
 
 /** 单个路径段的 URL 解码；空段或非法转义序列 → null。 */
@@ -730,6 +753,8 @@ export class ExecServer {
   private readonly serveErrorReader: ((sessionID: string) => string[]) | undefined;
   private readonly serveLogReader: ((sessionID: string) => string[]) | undefined;
   private readonly maxBodyBytes: number;
+  /** POST /sessions/import 单独的体积上限（默认 64MB）。 */
+  private readonly maxSessionImportBytes: number;
   private readonly serverBaseUrl: string;
   private readonly browserProfileRoot: string;
   /** GET /agents 的 directory 回落值（worker workDir；缺省空串 = 不回落）。 */
@@ -797,6 +822,8 @@ export class ExecServer {
     this.serveErrorReader = options.serveErrorReader;
     this.serveLogReader = options.serveLogReader;
     this.maxBodyBytes = options.maxBodyBytes ?? 1024 * 1024;
+    this.maxSessionImportBytes =
+      options.maxSessionImportBytes ?? MAX_SESSION_IMPORT_BODY_BYTES;
     this.serverBaseUrl = (options.serverBaseUrl ?? '').replace(/\/+$/, '');
     this.browserProfileRoot = options.browserProfileRoot ?? '';
     this.workDir = options.workDir ?? '';
@@ -1015,6 +1042,17 @@ export class ExecServer {
     if (url.pathname === '/sessions') {
       await this.handleSessionCreate(req, res);
       return;
+    }
+    if (url.pathname === '/sessions/import') {
+      await this.handleSessionImport(req, res);
+      return;
+    }
+    if (req.method === 'DELETE') {
+      const deleteSessionId = parseSessionIdPath(url.pathname);
+      if (deleteSessionId !== null) {
+        await this.handleSessionDelete(req, res, deleteSessionId);
+        return;
+      }
     }
     const sessionRoute = parseSessionActionPath(url.pathname);
     if (sessionRoute) {
@@ -1877,6 +1915,291 @@ export class ExecServer {
   }
 
   /**
+   * GET /sessions/:id/export?sanitize=false——会话迁移导出。
+   *
+   * - 鉴权：X-Worker-Token；仅 GET。
+   * - 调用驱动 exportSession（opencode v2 原生 export 端点）；默认 sanitize=false，
+   *   仅 query 显式 true 时脱敏（迁移必须保留原文）。
+   * - 响应 200 { data, messageCount, byteSize }；导出超限由驱动抛
+   *   SESSION_EXPORT_TOO_LARGE/413 → 本端点映射 413；其余驱动错误走 sendDriverError。
+   * - 日志只记 sessionId/messageCount/byteSize，不打印 transcript 内容。
+   */
+  private async handleSessionExport(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    sessionId: string,
+    url: URL,
+  ): Promise<void> {
+    if (req.method !== 'GET') {
+      sendJson(res, 405, { error: `仅支持 GET，收到 ${req.method}` });
+      return;
+    }
+    if (!this.checkWorkerToken(req, res, 'session export')) {
+      return;
+    }
+    if (typeof this.driver.exportSession !== 'function') {
+      sendJson(res, 501, { error: '当前引擎不支持会话导出' });
+      return;
+    }
+    const sanitize = url.searchParams.get('sanitize') === 'true';
+    try {
+      const result = await this.driver.exportSession(sessionId, { sanitize });
+      sendJson(res, 200, result);
+      this.logger.info(
+        `[exec] session export -> sessionId=${sessionId} messageCount=${result.messageCount} byteSize=${result.byteSize}`,
+      );
+    } catch (err) {
+      if (
+        err instanceof DriverRequestError &&
+        (err.code === 'SESSION_EXPORT_TOO_LARGE' || err.status === 413)
+      ) {
+        this.logger.warn(`[exec] session export 超限 -> sessionId=${sessionId}`);
+        sendJson(res, 413, { error: err.message, code: 'SESSION_EXPORT_TOO_LARGE' });
+        return;
+      }
+      this.sendDriverError(res, err, 'session export');
+    }
+  }
+
+  /**
+   * POST /sessions/import——会话迁移导入（保留原 ses_ id）。
+   *
+   * - 鉴权：X-Worker-Token；仅 POST。
+   * - 请求体上限独立于 maxBodyBytes（默认 64MB），超限 413。
+   * - 接受 { data: {info, messages}, directory? }，并容错顶层 { info, messages, directory? }。
+   * - directory 若提供：必须在 worker workDir 内（词法 + realpath 双校验，防符号链接逃逸），
+   *   校验通过后 mkdir -p 再交给驱动（opencode 要求目录已存在）。
+   * - 响应 200 { sessionId, messageCount }；409 冲突透传 { error:'SESSION_IMPORT_CONFLICT', sessionId?, message }。
+   * - 日志只记 sessionId/messageCount/byteSize。
+   */
+  private async handleSessionImport(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+  ): Promise<void> {
+    if (req.method !== 'POST') {
+      sendJson(res, 405, { error: `仅支持 POST，收到 ${req.method}` });
+      return;
+    }
+    if (!this.checkWorkerToken(req, res, 'session import')) {
+      return;
+    }
+    if (typeof this.driver.importSession !== 'function') {
+      await drainRequest(req);
+      sendJson(res, 501, { error: '当前引擎不支持会话导入' });
+      return;
+    }
+    let raw: string;
+    try {
+      raw = await readBody(req, this.maxSessionImportBytes);
+    } catch (err) {
+      await drainRequest(req);
+      this.logger.warn('[exec] session import -> 请求体超限 (HTTP 413)');
+      sendJson(res, 413, {
+        error: err instanceof Error ? err.message : '请求体过大',
+      });
+      return;
+    }
+    const byteSize = Buffer.byteLength(raw, 'utf8');
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw || '{}');
+    } catch {
+      sendJson(res, 400, { error: '请求体必须是合法 JSON' });
+      return;
+    }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      sendJson(res, 400, { error: '请求体必须是 JSON 对象' });
+      return;
+    }
+    const body = parsed as SessionImportRequest & {
+      info?: unknown;
+      messages?: unknown;
+    };
+    let dataCandidate: unknown;
+    if (body.data !== undefined) {
+      dataCandidate = body.data;
+    } else if (body.info !== undefined || body.messages !== undefined) {
+      dataCandidate = { info: body.info, messages: body.messages };
+    }
+    if (
+      !dataCandidate ||
+      typeof dataCandidate !== 'object' ||
+      Array.isArray(dataCandidate)
+    ) {
+      sendJson(res, 400, {
+        error: '缺少必填字段 data（须含 info 与 messages）',
+      });
+      return;
+    }
+    const dataObj = dataCandidate as { info?: unknown; messages?: unknown };
+    if (
+      !dataObj.info ||
+      typeof dataObj.info !== 'object' ||
+      Array.isArray(dataObj.info)
+    ) {
+      sendJson(res, 400, { error: 'data.info 必须是对象' });
+      return;
+    }
+    if (!Array.isArray(dataObj.messages)) {
+      sendJson(res, 400, { error: 'data.messages 必须是数组' });
+      return;
+    }
+    const transcript = dataCandidate as SessionTransferData;
+
+    let directory: string | undefined;
+    if (body.directory !== undefined && body.directory !== null) {
+      if (typeof body.directory !== 'string') {
+        sendJson(res, 400, { error: 'directory 必须是字符串' });
+        return;
+      }
+      const resolved = await this.resolveSessionImportDirectory(body.directory);
+      if (resolved.error !== undefined) {
+        const status = resolved.status ?? 400;
+        this.logger.warn(
+          `[exec] session import -> directory 校验失败 (HTTP ${status})`,
+        );
+        sendJson(res, status, { error: resolved.error });
+        return;
+      }
+      directory = resolved.directory;
+    }
+
+    try {
+      const result = await this.driver.importSession(transcript, directory);
+      this.rememberSession(result.sessionId);
+      const response: SessionImportResponse = {
+        sessionId: result.sessionId,
+        messageCount: result.messageCount,
+      };
+      sendJson(res, 200, response);
+      this.logger.info(
+        `[exec] session import -> sessionId=${response.sessionId} messageCount=${response.messageCount} byteSize=${byteSize}`,
+      );
+    } catch (err) {
+      if (
+        err instanceof DriverRequestError &&
+        (err.status === 409 || err.code === 'SESSION_IMPORT_CONFLICT')
+      ) {
+        const infoId =
+          typeof transcript.info?.id === 'string' && transcript.info.id !== ''
+            ? transcript.info.id
+            : undefined;
+        const conflictBody: Record<string, unknown> = {
+          error: 'SESSION_IMPORT_CONFLICT',
+          message: err.message,
+        };
+        if (infoId !== undefined) {
+          conflictBody.sessionId = infoId;
+        }
+        this.logger.warn(
+          `[exec] session import 冲突 -> sessionId=${infoId ?? '-'} messageCount=${transcript.messages.length} byteSize=${byteSize}`,
+        );
+        sendJson(res, 409, conflictBody);
+        return;
+      }
+      this.sendDriverError(res, err, 'session import');
+    }
+  }
+
+  /** 校验并准备工作目录内的导入目标目录（词法 + realpath 包含性校验；mkdir -p）。 */
+  private async resolveSessionImportDirectory(
+    rawDirectory: string,
+  ): Promise<{ directory?: string; status?: number; error?: string }> {
+    const trimmed = rawDirectory.trim();
+    if (trimmed === '') {
+      return {};
+    }
+    if (!this.workDir) {
+      return { status: 400, error: '未配置 worker 工作目录，无法校验 directory' };
+    }
+    const workRoot = path.resolve(this.workDir);
+    await fsp.mkdir(workRoot, { recursive: true }).catch(() => undefined);
+    const rootReal = await fsp.realpath(workRoot).catch(() => workRoot);
+    const mapped = toLocalWorkspacePath(trimmed, this.workDir);
+    const target = path.isAbsolute(mapped)
+      ? path.resolve(mapped)
+      : path.resolve(rootReal, mapped);
+    const isInside = (candidate: string, root: string): boolean => {
+      const prefix = root.endsWith(pathSep) ? root : root + pathSep;
+      return candidate === root || candidate.startsWith(prefix);
+    };
+    if (!isInside(target, workRoot) && !isInside(target, rootReal)) {
+      return { status: 403, error: 'directory 必须在 worker 工作目录内' };
+    }
+    // 在 mkdir 之前先检查最近的已存在祖先，避免经由符号链接父路径在工作目录外建目录。
+    let probe = target;
+    while (true) {
+      const realAncestor = await fsp.realpath(probe).catch(() => null);
+      if (realAncestor !== null) {
+        if (!isInside(realAncestor, rootReal)) {
+          return { status: 403, error: 'directory 必须在 worker 工作目录内' };
+        }
+        break;
+      }
+      const parent = path.dirname(probe);
+      if (parent === probe) {
+        break;
+      }
+      probe = parent;
+    }
+    try {
+      await fsp.mkdir(target, { recursive: true });
+    } catch (err) {
+      return {
+        status: 400,
+        error: `directory 创建失败: ${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+    const realTarget = await fsp.realpath(target).catch(() => null);
+    if (realTarget === null || !isInside(realTarget, rootReal)) {
+      return { status: 403, error: 'directory 必须在 worker 工作目录内' };
+    }
+    return { directory: realTarget };
+  }
+
+  /**
+   * DELETE /sessions/:id——删除引擎侧会话（会话迁移成功后清理源会话）。
+   *
+   * - 鉴权：X-Worker-Token；仅 DELETE。
+   * - 驱动删除 404（会话已不存在）按幂等成功处理，仍返回 200 { deleted: true }。
+   */
+  private async handleSessionDelete(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    sessionId: string,
+  ): Promise<void> {
+    if (req.method !== 'DELETE') {
+      sendJson(res, 405, { error: `仅支持 DELETE，收到 ${req.method}` });
+      return;
+    }
+    if (!this.checkWorkerToken(req, res, 'session delete')) {
+      return;
+    }
+    if (typeof this.driver.deleteSession !== 'function') {
+      await drainRequest(req);
+      sendJson(res, 501, { error: '当前引擎不支持删除会话' });
+      return;
+    }
+    await drainRequest(req);
+    try {
+      await this.driver.deleteSession(sessionId);
+      this.knownSessions.delete(sessionId);
+      this.logger.info(`[exec] session delete -> sessionId=${sessionId}`);
+      sendJson(res, 200, { deleted: true });
+    } catch (err) {
+      if (err instanceof DriverRequestError && err.status === 404) {
+        this.knownSessions.delete(sessionId);
+        this.logger.info(
+          `[exec] session delete -> sessionId=${sessionId}（不存在，幂等成功）`,
+        );
+        sendJson(res, 200, { deleted: true });
+        return;
+      }
+      this.sendDriverError(res, err, 'session delete');
+    }
+  }
+
+  /**
    * POST /sessions/:id/prompt——向会话下发一条提示。
    *
    * ⚠️ **语义**：本端点是「**持久化入队**」，**不是**「同步执行」——响应只表示
@@ -2345,6 +2668,10 @@ export class ExecServer {
     }
     if (route.action === 'compact') {
       await this.handleSessionCompact(req, res, route.id);
+      return;
+    }
+    if (route.action === 'export') {
+      await this.handleSessionExport(req, res, route.id, url);
       return;
     }
     sendJson(res, 404, { error: `未支持的路径: /sessions/:id/${route.action}` });

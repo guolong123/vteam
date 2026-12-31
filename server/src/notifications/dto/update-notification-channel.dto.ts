@@ -36,4 +36,21 @@ export class UpdateNotificationChannelDto {
   @IsOptional()
   @IsObject()
   secrets?: Record<string, unknown>;
+
+  @ApiPropertyOptional({
+    description: '归属类型（仅管理员可修改）',
+    enum: ['platform', 'user'],
+  })
+  @IsOptional()
+  @IsString()
+  @IsIn(['platform', 'user'])
+  ownerType?: 'platform' | 'user';
+
+  @ApiPropertyOptional({
+    description: '归属用户 id（ownerType=user 时必填，仅管理员可修改）',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(191)
+  ownerUserId?: string | null;
 }
