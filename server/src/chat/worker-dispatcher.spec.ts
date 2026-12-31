@@ -4677,10 +4677,12 @@ describe('WorkerDispatcher', () => {
       expect(sessionMigration.getPendingNotice).toHaveBeenCalledWith(
         's_0000000001',
       );
-      const system = workerClient.execute.mock.calls[0][1].system as string;
-      expect(system).toContain('【执行节点变更】');
-      expect(system).toContain('w_old');
-      expect(system).toContain('w_new');
+      const payload = workerClient.execute.mock.calls[0][1];
+      const prompt = (payload.prompt[0] as { type: string; text: string }).text;
+      expect(prompt).toContain('【执行节点变更】');
+      expect(prompt).toContain('w_old');
+      expect(prompt).toContain('w_new');
+      expect(payload.system as string).not.toContain('【执行节点变更】');
       expect(sessionMigration.markNoticeDelivered).toHaveBeenCalledWith(
         'sm_0000000001',
       );
@@ -4710,8 +4712,10 @@ describe('WorkerDispatcher', () => {
 
       await d.dispatch(request);
 
-      const system = workerClient.execute.mock.calls[0][1].system as string;
-      expect(system).not.toContain('【执行节点变更】');
+      const payload = workerClient.execute.mock.calls[0][1];
+      const prompt = (payload.prompt[0] as { type: string; text: string }).text;
+      expect(prompt).not.toContain('【执行节点变更】');
+      expect(payload.system as string).not.toContain('【执行节点变更】');
       expect(sessionMigration.markNoticeDelivered).not.toHaveBeenCalled();
     });
 

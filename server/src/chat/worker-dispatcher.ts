@@ -827,11 +827,6 @@ export interface BuildSystemInstructionsOptions {
    * 缺省/null → 按 'append' 处理。
    */
   memberPromptMode?: 'append' | 'override' | null;
-  /**
-   * 会话迁移后的执行节点变更提示（一次性）：dispatcher 在迁移成功后的下一轮分派
-   * 注入；缺省/null → 不注入（存量调用输出逐字节不变）。
-   */
-  workerMigrationNotice?: { oldWorkerId: string; newWorkerId: string } | null;
 }
 
 /**
@@ -962,10 +957,6 @@ export function buildSystemInstructions(
       ? `【运行时工作目录】本任务为你分配的实际持久化工作目录为：${opts.persistentWorkDir}。` +
         '工作产物、脚本、中间文件等请写入该目录（提交 doc/file 产出物时 fileRef 使用该目录下的路径）。'
       : '',
-    opts?.workerMigrationNotice
-      ? `【执行节点变更】本会话刚从执行节点 ${opts.workerMigrationNotice.oldWorkerId} 迁移到 ${opts.workerMigrationNotice.newWorkerId}：` +
-        '对话上下文已保留，但目标节点上的本地工作区文件/仓库/计划文件可能未同步，如遇文件缺失请重新生成或向用户说明。'
-      : '',
     // Todo 4：非空才注入（空串被下方 filter 剔除 → 无边界时输出字节不变）
     opts?.boundarySection ?? '',
   ];
@@ -1033,6 +1024,20 @@ export const GROUP_TRIGGER_INSTRUCTION =
  * 运行循环每 step 重读消息库，本 user 消息将在其下一 step 边界被消化。给 agent 一句
  * 机内提示，避免它把追加消息误判为新一轮独立任务的开工指令。
  */
+/**
+ * 会话迁移后的执行节点变更一次性提示文本：由 dispatcher 在迁移成功后的下一轮分派
+ * 前置到本轮用户消息（execute prompt 载荷）中，不修改 system prompt 前缀。
+ */
+export function buildWorkerMigrationNotice(
+  oldWorkerId: string,
+  newWorkerId: string,
+): string {
+  return (
+    `【执行节点变更】本会话刚从执行节点 ${oldWorkerId} 迁移到 ${newWorkerId}：` +
+    '对话上下文已保留，但目标节点上的本地工作区文件/仓库/计划文件可能未同步，如遇文件缺失请重新生成或向用户说明。'
+  );
+}
+
 export const IN_FLIGHT_INJECT_NOTICE =
   '【追加消息】用户在任务执行中发来新消息并已直接送达本会话：处理完当前动作后请接着处理本条内容。';
 
@@ -3653,15 +3658,6 @@ export class WorkerDispatcher
       // Agent 维度（persona）且不注入【成员专属要求】，绝不阻断分派。
       memberPrompt: selfSeat?.member?.prompt ?? null,
       memberPromptMode: selfSeat?.member?.promptMode ?? null,
-      // 会话迁移成功后的首轮分派注入一次性【执行节点变更】提示（无则 null）。
-      ...(pendingNotice
-        ? {
-            workerMigrationNotice: {
-              oldWorkerId: pendingNotice.oldWorkerId,
-              newWorkerId: pendingNotice.newWorkerId,
-            },
-          }
-        : {}),
       // Todo 9：平台内部派发（记忆整理）→ 团队直聊时不注入【团队接待】人格段。
       internal: request.internal === true,
     };
@@ -3780,8 +3776,13 @@ export class WorkerDispatcher
           );
         }
       }
+      // 会话迁移成功后的首轮分派：一次性【执行节点变更】提示前置到本轮用户消息
+      // （仅随 execute 载荷下发，不写入 messages DB，也不改 system prompt 前缀）。
+      const execPrompt = pendingNotice
+        ? `${buildWorkerMigrationNotice(pendingNotice.oldWorkerId, pendingNotice.newWorkerId)}\n\n${finalPrompt}`
+        : finalPrompt;
       await this.workerClient.execute(worker, {
-        prompt: [{ type: 'text', text: finalPrompt }],
+        prompt: [{ type: 'text', text: execPrompt }],
         model,
         directory: teamWorkDir,
         taskId: request.taskContext?.taskId ?? '',
