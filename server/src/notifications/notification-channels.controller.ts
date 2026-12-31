@@ -556,7 +556,7 @@ export class NotificationChannelsController {
     try {
       // create pending delivery
       await this.dispatcher.dispatchToChannel(channel, msg);
-    } catch {
+    } catch (_err) {
       // Fallback to direct adapter if dispatcher fails
       try {
         await (adapter as any).sendOutbound(resolved, msg);

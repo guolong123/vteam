@@ -1338,7 +1338,7 @@ export class WorkerClient {
       try {
         const raw = await res.text();
         parsed = JSON.parse(raw) as typeof parsed;
-      } catch {
+      } catch (_err) {
         // 非 JSON 冲突体：仍按 409 冲突抛出（无 sessionId，调用方按原 instanceRef 校验）
       }
       throw new SessionImportConflictError(
