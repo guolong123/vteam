@@ -49,6 +49,7 @@ import { externalUsersApi } from "@/src/api/external-users";
 import { teamsApi, type TeamDto, type TeamMemberDto } from "@/src/api/teams";
 import { agentRolesApi } from "@/src/api/agent-roles";
 import { fetchAllAvailableModels } from "@/src/api/models";
+import { sessionsApi, type MigrateWorkerResult } from "@/src/api/sessions";
 import { stripInjectedContext } from "@/lib/strip-injected-context";
 import { stripExternalChannelPrefix } from "@/lib/strip-external-channel";
 import {
@@ -4434,6 +4435,11 @@ function MemberContextPanel({
   const [agentId, setAgentId] = useState(member?.agentId ?? "");
   const [modelId, setModelId] = useState(member?.defaultModelId ?? "");
   const [workerId, setWorkerId] = useState(member?.preferredWorkerId ?? "");
+  const [workerHint, setWorkerHint] = useState<string | null>(null);
+  const [migrationFeedback, setMigrationFeedback] = useState<{
+    kind: "success" | "error";
+    text: string;
+  } | null>(null);
   useEffect(() => {
     setAgentId(member?.agentId ?? "");
     setModelId(member?.defaultModelId ?? "");
@@ -4444,6 +4450,14 @@ function MemberContextPanel({
     member?.defaultModelId,
     member?.preferredWorkerId,
   ]);
+  useEffect(() => {
+    if (!workerHint) return undefined;
+    const timer = setTimeout(() => setWorkerHint(null), 5000);
+    return () => clearTimeout(timer);
+  }, [workerHint]);
+  useEffect(() => {
+    setMigrationFeedback(null);
+  }, [member?.id, workerId]);
   const agentsQuery = useQuery({
     queryKey: ["agents", "chat-member-panel"],
     queryFn: () =>
@@ -4477,6 +4491,34 @@ function MemberContextPanel({
       qc.invalidateQueries({ queryKey: ["member", member?.id] });
       qc.invalidateQueries({ queryKey: ["members"] });
       invalidateConversationsDebounced(qc);
+    },
+  });
+  const migrateSession = useMutation({
+    mutationFn: (input: { sessionId: string; workerId: string }) =>
+      sessionsApi.migrateWorker(input.sessionId, input.workerId),
+    onSuccess: (res) => {
+      const target = (workersQuery.data ?? []).find(
+        (w) => w.id === res.targetWorkerId,
+      );
+      const targetLabel = target?.name ?? res.targetWorkerId;
+      if (res.migrated) {
+        setMigrationFeedback({
+          kind: "success",
+          text: `会话已迁移到「${targetLabel}」`,
+        });
+        qc.invalidateQueries({ queryKey: ["member", member?.id] });
+        qc.invalidateQueries({ queryKey: ["members"] });
+        qc.invalidateQueries({ queryKey: ["team-member-session-info"] });
+      } else {
+        const reasonText = migrationReasonLabel(res.reason);
+        setMigrationFeedback({
+          kind: "error",
+          text: res.error ? `${reasonText}：${res.error}` : reasonText,
+        });
+      }
+    },
+    onError: (err) => {
+      setMigrationFeedback({ kind: "error", text: errorText(err) });
     },
   });
 
@@ -4676,9 +4718,22 @@ function MemberContextPanel({
             value={workerId}
             onChange={(e) => {
               const v = e.target.value;
+              const changed = v !== (member?.preferredWorkerId ?? "");
               setWorkerId(v);
-              if (member)
-                saveMemberConfig.mutate({ preferredWorkerId: v || undefined });
+              if (member) {
+                saveMemberConfig.mutate(
+                  { preferredWorkerId: v || undefined },
+                  {
+                    onSuccess: () => {
+                      if (changed) {
+                        setWorkerHint(
+                          "已更新首选 Worker；历史上下文将在下一轮对话时自动迁移（需开启会话迁移）",
+                        );
+                      }
+                    },
+                  },
+                );
+              }
             }}
             style={{
               padding: "5px 8px",
@@ -4699,6 +4754,67 @@ function MemberContextPanel({
             ))}
           </select>
         </label>
+        {workerHint && (
+          <span
+            data-testid="member-worker-hint"
+            role="status"
+            style={{
+              fontSize: 11,
+              color: "var(--color-accent-text)",
+              lineHeight: 1.5,
+            }}
+          >
+            {workerHint}
+          </span>
+        )}
+        <button
+          type="button"
+          data-testid="member-migrate-session"
+          disabled={!session?.id || !workerId || migrateSession.isPending}
+          title={
+            !session?.id
+              ? "尚未建立会话，无需迁移"
+              : !workerId
+                ? "请先选择目标 Worker"
+                : "将当前会话迁移到所选 Worker 节点"
+          }
+          onClick={() => {
+            if (!session?.id || !workerId) return;
+            migrateSession.mutate({ sessionId: session.id, workerId });
+          }}
+          style={{
+            padding: "5px 8px",
+            borderRadius: radius.md,
+            border: `1px solid ${neutral[200]}`,
+            backgroundColor: "var(--color-surface)",
+            color: neutral[700],
+            fontSize: fontSize.xs,
+            fontFamily: fontFamily.body,
+            cursor:
+              !session?.id || !workerId || migrateSession.isPending
+                ? "not-allowed"
+                : "pointer",
+            opacity: !session?.id || !workerId ? 0.55 : 1,
+          }}
+        >
+          {migrateSession.isPending ? "迁移中…" : "迁移会话"}
+        </button>
+        {migrationFeedback && (
+          <span
+            data-testid="member-migrate-session-feedback"
+            role={migrationFeedback.kind === "error" ? "alert" : "status"}
+            style={{
+              fontSize: 11,
+              lineHeight: 1.5,
+              color:
+                migrationFeedback.kind === "error"
+                  ? "var(--color-danger-text)"
+                  : "#059669",
+            }}
+          >
+            {migrationFeedback.text}
+          </span>
+        )}
         <div
           style={{
             display: "grid",
@@ -4948,4 +5064,37 @@ function MemberSidePanel({
 function errorText(err: unknown): string {
   if (isApiError(err)) return err.message;
   return err instanceof Error ? err.message : "操作失败";
+}
+
+function migrationReasonLabel(
+  reason: MigrateWorkerResult["reason"],
+): string {
+  switch (reason) {
+    case "disabled":
+      return "未开启会话迁移";
+    case "not_opencode":
+      return "当前引擎不支持会话迁移";
+    case "source_offline":
+      return "源节点离线";
+    case "no_instance_ref":
+      return "当前会话没有可迁移的引擎会话";
+    case "same_worker":
+      return "目标节点与当前节点相同";
+    case "locked":
+      return "会话正在迁移或被占用，请稍后重试";
+    case "busy":
+      return "会话正在处理中，请等待当前轮次结束";
+    case "pending_questions":
+      return "存在待回答的问题，请先处理后迁移";
+    case "export_failed":
+      return "导出会话失败";
+    case "import_failed":
+      return "导入会话失败";
+    case "bind_failed":
+      return "绑定目标会话失败";
+    case "degraded":
+      return "迁移失败，已降级为平台记录";
+    default:
+      return "会话迁移未执行";
+  }
 }

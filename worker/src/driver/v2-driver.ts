@@ -76,9 +76,20 @@ import {
 } from '../runtime/workspace-path-shim';
 import { SystemHandoffPort } from './v2-system-handoff';
 import { maxJsonResponseChars } from './json-limits';
+import {
+  SessionExportResponse,
+  SessionImportResponse,
+  SessionTransferData,
+} from '../protocol/worker-protocol';
 
 /** 默认请求超时 ms（与 v1 实现同口径：宽松，避免长轮询被误杀）。 */
 export const V2_DEFAULT_REQUEST_TIMEOUT_MS = 60_000;
+
+/** 会话导出默认上限 50MB（与 config.sessionExportMaxBytes 缺省一致）。 */
+export const DEFAULT_SESSION_EXPORT_MAX_BYTES = 50 * 1024 * 1024;
+
+/** 会话导出/导入/删除默认超时 120s（大会话序列化/传输慢）。 */
+export const DEFAULT_SESSION_TRANSFER_TIMEOUT_MS = 120_000;
 
 /** 单页拉取的消息条数（翻页直到取完；保证长会话不丢消息）。 */
 const MESSAGE_PAGE_SIZE = 200;
@@ -497,6 +508,16 @@ export interface V2DriverOptions {
   serverPasswordProvider?: () => string | null | undefined;
   /** 单次 HTTP 请求超时 ms；默认 60000 */
   timeoutMs?: number;
+  /**
+   * 会话导出最大字节数；缺省 {@link DEFAULT_SESSION_EXPORT_MAX_BYTES}（50MB）。
+   * 由 config.sessionExportMaxBytes 注入；超限抛 DriverRequestError（code=SESSION_EXPORT_TOO_LARGE）。
+   */
+  sessionExportMaxBytes?: number;
+  /**
+   * 会话导出/导入/删除请求超时 ms；缺省 {@link DEFAULT_SESSION_TRANSFER_TIMEOUT_MS}（120000）。
+   * 由 config.sessionTransferTimeoutMs 注入。
+   */
+  sessionTransferTimeoutMs?: number;
   /** 日志输出；默认 console */
   logger?: Logger;
   /**
@@ -536,6 +557,10 @@ export class V2Driver implements OpenCodeDriver {
   private readonly timeoutMs: number;
   private readonly logger: Logger;
   private readonly defaultDirectory: string;
+  /** 会话导出最大字节数（config.sessionExportMaxBytes；缺省 DEFAULT_SESSION_EXPORT_MAX_BYTES）。 */
+  private readonly sessionExportMaxBytes: number;
+  /** 会话导出/导入/删除请求超时 ms（缺省 DEFAULT_SESSION_TRANSFER_TIMEOUT_MS）。 */
+  private readonly sessionTransferTimeoutMs: number;
   /**
    * 逐消息 system blob 的**插件交接**通道（D6 候选 (f)）。
    *
@@ -591,6 +616,18 @@ export class V2Driver implements OpenCodeDriver {
     this.logger = options.logger ?? console;
     this.defaultDirectory = options.directory ?? '';
     this.systemHandoff = options.systemHandoff;
+    this.sessionExportMaxBytes =
+      options.sessionExportMaxBytes !== undefined &&
+      Number.isFinite(options.sessionExportMaxBytes) &&
+      options.sessionExportMaxBytes > 0
+        ? Math.floor(options.sessionExportMaxBytes)
+        : DEFAULT_SESSION_EXPORT_MAX_BYTES;
+    this.sessionTransferTimeoutMs =
+      options.sessionTransferTimeoutMs !== undefined &&
+      Number.isFinite(options.sessionTransferTimeoutMs) &&
+      options.sessionTransferTimeoutMs > 0
+        ? Math.floor(options.sessionTransferTimeoutMs)
+        : DEFAULT_SESSION_TRANSFER_TIMEOUT_MS;
   }
 
   /** 当前 serve baseUrl（空=尚未注入，serve 启动成功后由 index.ts 注入）。 */
@@ -664,6 +701,170 @@ export class V2Driver implements OpenCodeDriver {
     }
     this.logger.info(`[v2-driver] createSession -> ${sessionID}`);
     return sessionID;
+  }
+
+  /**
+   * 会话迁移：导出会话 transcript。
+   *
+   * 调用 opencode v2 `GET /api/experimental/session/{id}/export?sanitize=…`；
+   * `sanitize` 缺省 false（true 会脱敏全部文本，迁移必须保留原文），仅显式 true 时透传。
+   * 响应 `{data: {info, messages}}` 整包原样返回，并按 sessionExportMaxBytes 限制字节数
+   * （超限抛 DriverRequestError code=SESSION_EXPORT_TOO_LARGE，执行端点映射 413）。
+   */
+  async exportSession(
+    sessionID: string,
+    opts: { sanitize?: boolean } = {},
+  ): Promise<SessionExportResponse> {
+    const sanitize = opts.sanitize === true;
+    const path =
+      `/api/experimental/session/${encodeURIComponent(sessionID)}/export?sanitize=` +
+      (sanitize ? 'true' : 'false');
+    const res = await this.request(path, {}, this.sessionTransferTimeoutMs);
+    const contentType = res.headers.get('content-type') ?? '';
+    if (!contentType.toLowerCase().includes('json')) {
+      throw new DriverRequestError(
+        `[v2-driver] ${path} 响应不是 JSON（Content-Type=${contentType || '未设置'}）`,
+      );
+    }
+    const declaredLength = Number(res.headers.get('content-length'));
+    if (Number.isFinite(declaredLength) && declaredLength > this.sessionExportMaxBytes) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new DriverRequestError(
+        `[v2-driver] 会话导出超过上限（${declaredLength} > ${this.sessionExportMaxBytes} bytes）`,
+        413,
+        'SESSION_EXPORT_TOO_LARGE',
+      );
+    }
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > this.sessionExportMaxBytes) {
+      throw new DriverRequestError(
+        `[v2-driver] 会话导出超过上限（${buf.length} > ${this.sessionExportMaxBytes} bytes）`,
+        413,
+        'SESSION_EXPORT_TOO_LARGE',
+      );
+    }
+    let parsed: { data?: unknown };
+    try {
+      parsed = JSON.parse(buf.toString('utf8')) as { data?: unknown };
+    } catch (err) {
+      throw new DriverRequestError(
+        `[v2-driver] ${path} 响应不是合法 JSON: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    const rawData = parsed?.data;
+    if (
+      !rawData ||
+      typeof rawData !== 'object' ||
+      Array.isArray(rawData) ||
+      !Array.isArray((rawData as { messages?: unknown }).messages) ||
+      !(rawData as { info?: unknown }).info ||
+      typeof (rawData as { info?: unknown }).info !== 'object' ||
+      Array.isArray((rawData as { info?: unknown }).info)
+    ) {
+      throw new DriverRequestError(
+        '[v2-driver] exportSession 响应缺少合法 data（须含 info 对象与 messages 数组）',
+      );
+    }
+    const data = rawData as SessionTransferData;
+    const messageCount = data.messages.length;
+    const byteSize = buf.length;
+    this.logger.info(
+      `[v2-driver] exportSession -> session=${sessionID} messageCount=${messageCount} byteSize=${byteSize}`,
+    );
+    return { data, messageCount, byteSize };
+  }
+
+  /**
+   * 会话迁移：导入会话 transcript（保留原 ses_ id；409 冲突透传 status）。
+   *
+   * 调用 opencode v2 `POST /api/experimental/session/import`，body 为
+   * `{info, messages, location?:{directory}}`；location 缺省不传（沿用 transcript 原目录）。
+   */
+  async importSession(
+    transcript: SessionTransferData,
+    location?: string,
+  ): Promise<SessionImportResponse> {
+    if (
+      !transcript ||
+      typeof transcript !== 'object' ||
+      Array.isArray(transcript) ||
+      !transcript.info ||
+      typeof transcript.info !== 'object' ||
+      Array.isArray(transcript.info) ||
+      !Array.isArray(transcript.messages)
+    ) {
+      throw new DriverRequestError(
+        '[v2-driver] importSession transcript 非法：须为 {info: object, messages: array}',
+      );
+    }
+    const directory = typeof location === 'string' ? location.trim() : '';
+    const path = '/api/experimental/session/import';
+    const body: Record<string, unknown> = {
+      info: transcript.info,
+      messages: transcript.messages,
+    };
+    if (directory !== '') {
+      body.location = { directory };
+    }
+    const bodyJson = JSON.stringify(body);
+    let res: Response;
+    try {
+      res = await this.request(
+        path,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: bodyJson,
+        },
+        this.sessionTransferTimeoutMs,
+      );
+    } catch (err) {
+      if (err instanceof DriverRequestError && err.status === 409) {
+        throw new DriverRequestError(
+          err.message || '[v2-driver] importSession 冲突（HTTP 409）',
+          409,
+          'SESSION_IMPORT_CONFLICT',
+        );
+      }
+      throw err;
+    }
+    const payload = await this.readJson<{ data?: V2SessionInfo }>(res, path);
+    const sessionID = payload.data?.id;
+    if (typeof sessionID !== 'string' || sessionID === '') {
+      throw new DriverRequestError(
+        '[v2-driver] importSession 响应缺少会话 id',
+      );
+    }
+    if (directory !== '') {
+      this.sessionDirectories.set(sessionID, directory);
+    }
+    this.logger.info(
+      `[v2-driver] importSession -> session=${sessionID} messageCount=${transcript.messages.length} byteSize=${Buffer.byteLength(bodyJson, 'utf8')}`,
+    );
+    return { sessionId: sessionID, messageCount: transcript.messages.length };
+  }
+
+  /**
+   * 会话迁移：删除会话（opencode v2 `DELETE /api/session/{id}`；404 视为幂等成功）。
+   */
+  async deleteSession(sessionID: string): Promise<void> {
+    const path = `/api/session/${encodeURIComponent(sessionID)}`;
+    try {
+      await this.request(path, { method: 'DELETE' }, this.sessionTransferTimeoutMs);
+    } catch (err) {
+      if (err instanceof DriverRequestError && err.status === 404) {
+        this.sessionDirectories.delete(sessionID);
+        this.promptedSessions.delete(sessionID);
+        this.logger.info(
+          `[v2-driver] deleteSession -> session=${sessionID} 不存在（HTTP 404，幂等成功）`,
+        );
+        return;
+      }
+      throw err;
+    }
+    this.sessionDirectories.delete(sessionID);
+    this.promptedSessions.delete(sessionID);
+    this.logger.info(`[v2-driver] deleteSession -> session=${sessionID}`);
   }
 
   /**

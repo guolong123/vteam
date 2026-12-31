@@ -42,6 +42,7 @@ export const WORKER_CLIENT_ERRORS = {
   SESSION_NOT_FOUND: 'SESSION_NOT_FOUND',
   RATE_LIMITED: 'RATE_LIMITED',
   FILE_NOT_FOUND: 'FILE_NOT_FOUND',
+  SESSION_IMPORT_CONFLICT: 'SESSION_IMPORT_CONFLICT',
 } as const;
 
 /** 错误码 → 异常 message 前缀（各码的语义不同，不能一律说「不可用」）。 */
@@ -54,6 +55,8 @@ const WORKER_ERROR_MESSAGES: Record<string, (workerId: string) => string> = {
     `worker ${workerId} 上游限流：`,
   [WORKER_CLIENT_ERRORS.FILE_NOT_FOUND]: (workerId) =>
     `worker ${workerId} 上未找到该文件：`,
+  [WORKER_CLIENT_ERRORS.SESSION_IMPORT_CONFLICT]: (workerId) =>
+    `worker ${workerId} 会话导入冲突：`,
 };
 
 /**
@@ -143,6 +146,36 @@ export class WorkerFileNotFoundException extends WorkerUnavailableException {
 }
 
 /**
+ * 会话导入冲突（worker `POST /sessions/import` 409）。
+ *
+ * 迁移语义：409 表示目标 worker 已存在同 id 会话（可能是上一次迁移在 import 成功后
+ * 崩溃重试）。是否可视为幂等成功由调用方按目标会话消息数校验后决定，客户端只负责
+ * 把冲突结构化抛出（携带 worker 回传的冲突 sessionId / message）。
+ */
+export class SessionImportConflictError extends WorkerUnavailableException {
+  readonly sessionId?: string;
+  readonly conflictMessage?: string;
+
+  constructor(workerId: string, sessionId: string | undefined, detail: string) {
+    super(workerId, detail, 409, WORKER_CLIENT_ERRORS.SESSION_IMPORT_CONFLICT, {
+      ...(sessionId ? { sessionId } : {}),
+    });
+    this.sessionId = sessionId;
+    this.conflictMessage = detail;
+  }
+
+  override getStatus(): number {
+    return 409;
+  }
+}
+
+export function isSessionImportConflict(
+  err: unknown,
+): err is SessionImportConflictError {
+  return err instanceof SessionImportConflictError;
+}
+
+/**
  * worker 执行端点默认端口（对齐 worker config WORKER_EXEC_PORT=4198）。
  * 执行端点是独立于 opencode serve 的 node:http 端口（POST /execute 等），server 侧在
  * capabilities.execBaseUrl 缺失时以「worker 对外公布的主机」+ ':' + execPort 拼接发现。
@@ -216,6 +249,28 @@ export interface SessionPromptOptions {
    * ⇒ 强制 `delivery:'steer'`（插队语义），忽略本字段以外的分叉。
    */
   inFlight?: boolean;
+}
+
+/**
+ * worker `GET /sessions/:id/export` 的会话导出数据（opencode 2.4.5 原生导出格式）：
+ * { info, messages }。整包透传给目标 worker 的 `POST /sessions/import`，server 只
+ * 计算 checksum/字节数/消息数，不解析/不改写内容（transcript 内容不进日志/DB）。
+ */
+export interface SessionExportData {
+  info: Record<string, unknown>;
+  messages: unknown[];
+  [key: string]: unknown;
+}
+
+export interface SessionExportResult {
+  data: SessionExportData;
+  messageCount: number;
+  byteSize: number;
+}
+
+export interface SessionImportResult {
+  sessionId: string;
+  messageCount?: number;
 }
 
 /** 模型列表项（worker `GET /models` 的返回项；id=providerID/modelID）。 */
@@ -1201,6 +1256,136 @@ export class WorkerClient {
       await this.failFromResponse(worker, res, 'compactSession');
     }
     return (await res.json()) as SessionCompactResponsePayload;
+  }
+
+  /**
+   * GET /sessions/:id/export?sanitize=false：导出引擎侧会话（迁移用，T4）。
+   * 超时 120s（大会话序列化/传输慢），失败走统一 failFromResponse 语义。
+   */
+  async exportSession(
+    worker: WorkerEndpointRef,
+    sessionId: string,
+    opts: { sanitize?: boolean } = {},
+  ): Promise<SessionExportResult> {
+    const sanitize = opts.sanitize === true;
+    const res = await this.requestExec(
+      worker,
+      `/sessions/${encodeURIComponent(sessionId)}/export?sanitize=${sanitize}`,
+      {
+        method: 'GET',
+        headers: { 'X-Worker-Token': this.workerToken },
+      },
+      120_000,
+    );
+    if (!res.ok) {
+      await this.failFromResponse(worker, res, 'exportSession');
+    }
+    const body = (await res.json()) as Partial<SessionExportResult>;
+    if (!body?.data || typeof body.data !== 'object') {
+      throw new WorkerUnavailableException(
+        worker.id,
+        `exportSession 响应缺少 data`,
+      );
+    }
+    return {
+      data: body.data as SessionExportData,
+      messageCount:
+        typeof body.messageCount === 'number'
+          ? body.messageCount
+          : Array.isArray(body.data.messages)
+            ? body.data.messages.length
+            : 0,
+      byteSize: typeof body.byteSize === 'number' ? body.byteSize : 0,
+    };
+  }
+
+  /**
+   * POST /sessions/import：向目标 worker 导入会话（迁移用，T4）。
+   *
+   * 200 → { sessionId, messageCount }（opencode 2.4.5 import 保留原 ses_ id）。
+   * 409 → 抛 `SessionImportConflictError`（目标已存在同 id 会话；调用方按消息数
+   * 校验是否可视为幂等成功）。其余非 2xx → 统一 WorkerUnavailableException。
+   * 超时 120s。
+   */
+  async importSession(
+    worker: WorkerEndpointRef,
+    data: SessionExportData,
+    directory?: string,
+  ): Promise<SessionImportResult> {
+    const body = {
+      data,
+      ...(directory ? { directory } : {}),
+    };
+    const res = await this.requestExec(
+      worker,
+      '/sessions/import',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Worker-Token': this.workerToken,
+        },
+        body: JSON.stringify(body),
+      },
+      120_000,
+    );
+    if (res.status === 409) {
+      let parsed: {
+        sessionId?: string;
+        message?: string;
+        error?: string;
+      } = {};
+      try {
+        const raw = await res.text();
+        parsed = JSON.parse(raw) as typeof parsed;
+      } catch {
+        // 非 JSON 冲突体：仍按 409 冲突抛出（无 sessionId，调用方按原 instanceRef 校验）
+      }
+      throw new SessionImportConflictError(
+        worker.id,
+        parsed.sessionId,
+        parsed.message ?? parsed.error ?? 'SESSION_IMPORT_CONFLICT',
+      );
+    }
+    if (!res.ok) {
+      await this.failFromResponse(worker, res, 'importSession');
+    }
+    const parsed = (await this.readJsonSafe(res)) as Partial<SessionImportResult>;
+    if (!parsed.sessionId) {
+      throw new WorkerUnavailableException(
+        worker.id,
+        `importSession 响应缺少 sessionId：${JSON.stringify(parsed)}`,
+      );
+    }
+    return {
+      sessionId: parsed.sessionId,
+      ...(typeof parsed.messageCount === 'number'
+        ? { messageCount: parsed.messageCount }
+        : {}),
+    };
+  }
+
+  /**
+   * DELETE /sessions/:id：删除引擎侧会话（迁移成功后的源会话 best-effort 清理，T4）。
+   * 非 2xx → 统一 WorkerUnavailableException（调用方按 best-effort 记警告不失败迁移）。
+   */
+  async deleteSession(
+    worker: WorkerEndpointRef,
+    sessionId: string,
+  ): Promise<{ deleted: boolean }> {
+    const res = await this.requestExec(
+      worker,
+      `/sessions/${encodeURIComponent(sessionId)}`,
+      {
+        method: 'DELETE',
+        headers: { 'X-Worker-Token': this.workerToken },
+      },
+    );
+    if (!res.ok) {
+      await this.failFromResponse(worker, res, 'deleteSession');
+    }
+    const parsed = (await this.readJsonSafe(res)) as { deleted?: boolean };
+    return { deleted: parsed.deleted !== false };
   }
 
   /**

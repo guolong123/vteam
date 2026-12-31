@@ -531,6 +531,33 @@ describe('MembersService', () => {
     );
   });
 
+  it('仅改 preferredWorkerId → 不重置会话绑定（保留旧绑定供派发期惰性迁移）', async () => {
+    const { service, prisma, sessionLifecycle } = createService();
+    prisma.member.findUnique
+      .mockResolvedValueOnce({
+        ...detailRow,
+        id: 'mbr_1',
+        preferredWorkerId: 'w_old',
+      })
+      .mockResolvedValueOnce({
+        ...detailRow,
+        id: 'mbr_1',
+        preferredWorkerId: 'w_new',
+      });
+    prisma.worker.findUnique.mockResolvedValue({ id: 'w_new' });
+    prisma.member.update.mockResolvedValue({});
+
+    await service.update('mbr_1', { preferredWorkerId: 'w_new' });
+
+    expect(prisma.member.update).toHaveBeenCalledWith({
+      where: { id: 'mbr_1' },
+      data: { preferredWorkerId: 'w_new' },
+    });
+    expect(
+      sessionLifecycle.resetSessionBindingsByMember,
+    ).not.toHaveBeenCalled();
+  });
+
   it('改同名 defaultModelId / 仅改名 → 不触发会话重置', async () => {
     const { service, prisma, sessionLifecycle } = createService();
     prisma.member.findUnique

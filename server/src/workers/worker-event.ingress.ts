@@ -624,6 +624,10 @@ export class WorkerEventIngress {
       this.str(raw.taskId),
       this.str(raw.agentId),
     );
+    if (sessionId === null) {
+      // T9：旧 worker 迁移后的迟到事件 → 丢弃（不改状态、不 emit、不通知）
+      return;
+    }
     const mapped = this.mapSessionStatus(raw.status);
     // 本轮失败 ≠ 会话不可用（2026-11-25 线上丢上下文事故）：
     // worker 在「本轮终态非 succeeded」时无条件上送 session.updated{failed}，
@@ -744,6 +748,9 @@ export class WorkerEventIngress {
       this.str(raw.taskId),
       this.str(raw.agentId),
     );
+    if (platformSessionId === null) {
+      return;
+    }
     if (!platformSessionId) {
       this.logger.warn(
         `[ingress] session.background 无法解析平台会话（session=${this.str(raw.sessionId) || '-'} worker=${dto.workerId}），忽略`,
@@ -966,6 +973,9 @@ export class WorkerEventIngress {
       this.str(raw.taskId),
       this.str(raw.agentId),
     );
+    if (platformSessionId === null) {
+      return;
+    }
     if (platformSessionId && phase === 'done') {
       const before = this.intOrNull(raw.tokensBefore);
       const after = this.intOrNull(raw.tokensAfter);
@@ -1060,6 +1070,9 @@ export class WorkerEventIngress {
       payload.taskId,
       payload.agentId,
     );
+    if (platformSessionId === null) {
+      return;
+    }
     let instanceId: string | null | undefined;
     if (platformSessionId) {
       const sessionRow = await this.prisma.session.findUnique({
@@ -1122,13 +1135,7 @@ export class WorkerEventIngress {
       // 不归一则 dispatcher handleAgentStatus 内 findUnique(ses_) 永 miss →
       // failTeamProcessingMessage 跳过 → 失败无落库，会话页静默（团队直聊必现，
       // taskId 为 team: scope 时任务兜底分支也查不到）。SSE emit 载荷保持原样。
-      sessionId:
-        (await this.resolvePlatformSessionId(
-          this.str(payload.sessionId),
-          dto.workerId,
-          payload.taskId,
-          payload.agentId,
-        )) ?? payload.sessionId,
+      sessionId: platformSessionId ?? payload.sessionId,
       workerId: dto.workerId,
     });
     // 判死 watchdog：agent 状态上报即活动（thinking/operating 均刷新 idle 计时）
@@ -1181,6 +1188,9 @@ export class WorkerEventIngress {
       taskId,
       this.str(raw.agentId),
     );
+    if (sessionId === null) {
+      return true;
+    }
     // Todo 7 team-only：会话归属唯一读团队行（团队会话）；taskId 仅归因透传
     // （activity 通知/日志），不参与频道定位。存量任务会话无团队行 → teamId 为
     // 空 → privateTarget 为空 → 回退来源频道（私聊来源照常落库；群聊来源跳过）。
@@ -1506,6 +1516,9 @@ export class WorkerEventIngress {
         taskId,
         agentIdRaw,
       );
+      if (sessionId === null) {
+        return null;
+      }
       let agentId = agentIdRaw;
       if (!agentId && sessionId) {
         const session = await this.prisma.session.findUnique({
@@ -1782,6 +1795,17 @@ export class WorkerEventIngress {
    */
   private async handleTaskCompleted(dto: WorkerEventDto): Promise<boolean> {
     const raw = dto.payload as Record<string, unknown>;
+    // T9：先归一 sessionId；旧 worker 迁移后的迟到 task.completed 直接丢弃（不 flush、
+    // 不通知回调、不触发落库/广播）。
+    const sessionId = await this.resolvePlatformSessionId(
+      this.str(raw.sessionId),
+      dto.workerId,
+      this.str(raw.taskId),
+      this.str(raw.agentId),
+    );
+    if (sessionId === null) {
+      return true;
+    }
     // 终态事件：本轮流式已结束，先补写未落库尾段再精准失效其组装态缓存（同
     // resolveDeltaStreamKey 键）——下一条流式首 delta 重新以 DB 定位，防止命中已终态化
     // 消息的 messageId 并 update 到 sent。
@@ -1799,16 +1823,10 @@ export class WorkerEventIngress {
     if (doneStreamKey) {
       await this.flushAndDropDeltaStream(doneStreamKey);
     }
-    // wave1 对齐：sessionId 统一经 resolvePlatformSessionId 归一（s_ 前缀透传；ses_ 前缀
-    // opencode 会话 id 经 instanceRef 反查映射；查不到留空，由回调内 sessionId 反查 agentId
-    // 的兜底逻辑接管）。F3 缺陷②：ses_ 反查未命中（worker 404 重建新会话）→ 回写
-    // instanceRef 后返回平台主键，保证回调侧 sessionId 反查 agentId 也能命中。
-    const sessionId = await this.resolvePlatformSessionId(
-      this.str(raw.sessionId),
-      dto.workerId,
-      this.str(raw.taskId),
-      this.str(raw.agentId),
-    );
+    // wave1 对齐：sessionId 已在方法入口归一（s_ 前缀透传；ses_ 前缀 opencode 会话 id
+    // 经 instanceRef 反查映射；查不到留空，由回调内 sessionId 反查 agentId 的兜底逻辑接管）。
+    // F3 缺陷②：ses_ 反查未命中（worker 404 重建新会话）→ 回写 instanceRef 后返回平台
+    // 主键，保证回调侧 sessionId 反查 agentId 也能命中。
     const payload: TaskCompletedPayload = {
       taskId: this.str(raw.taskId),
       agentId: this.str(raw.agentId),
@@ -1888,8 +1906,11 @@ export class WorkerEventIngress {
           dto.workerId,
           taskId,
           agentId,
-        ).catch(() => null)
-      : null;
+        ).catch(() => undefined)
+      : undefined;
+    if (platformSessionId === null) {
+      return true;
+    }
     const rawTarget = this.str(raw.target);
     const target = platformSessionId
       ? rawTarget && !rawTarget.startsWith('session:')
@@ -1999,6 +2020,9 @@ export class WorkerEventIngress {
       this.str(raw.taskId),
       this.str(raw.agentId),
     );
+    if (sessionId === null) {
+      return true;
+    }
     const storeSessionId = sessionId ?? this.str(raw.sessionId);
     if (!storeSessionId) {
       this.logger.debug(
@@ -2529,15 +2553,45 @@ export class WorkerEventIngress {
     return row.workspaceId ?? TENANT_WORKSPACE_ID.DEFAULT;
   }
 
-  /** F2 MINOR：opencode 会话 id（ses_ 前缀）经 Session.instanceRef 反查平台 sessionId。 */
+  /** F2 MINOR：opencode 会话 id（ses_ 前缀）经 Session.instanceRef 反查平台会话（含当前 workerId）。 */
   private async resolveSessionIdByInstanceRef(
     instanceRef: string,
-  ): Promise<string | undefined> {
+  ): Promise<{ id: string; workerId: string | null } | undefined> {
     const session = await this.prisma.session.findFirst({
       where: { instanceRef },
-      select: { id: true },
+      select: { id: true, workerId: true },
     });
-    return session?.id;
+    return session ?? undefined;
+  }
+
+  /**
+   * T9：判断 (平台会话, ses_) 是否属于「已 bound 迁移的旧实例晚到事件」。
+   *
+   * 仅当事件来自与 Session.workerId 不同的 worker 时才调用（见 resolvePlatformSessionId），
+   * 迁移完成后 old worker 的迟到事件不得再改动已迁走会话。事件到达时间 > 迁移完成时间
+   * （finishedAt，缺失回落 createdAt）才判 stale；迁移前在途事件保持原处理。
+   */
+  private async isStaleMigratedInstance(
+    sessionId: string,
+    oldInstanceRef: string,
+  ): Promise<boolean> {
+    const row = await this.prisma.sessionMigration.findFirst({
+      where: { sessionId, oldInstanceRef, status: 'bound' },
+      orderBy: { createdAt: 'desc' },
+      select: { finishedAt: true, createdAt: true },
+    });
+    if (!row) {
+      return false;
+    }
+    const completedAt = row.finishedAt ?? row.createdAt;
+    if (!completedAt) {
+      return false;
+    }
+    const completedMs = new Date(completedAt).getTime();
+    if (!Number.isFinite(completedMs)) {
+      return false;
+    }
+    return Date.now() > completedMs;
   }
 
   /**
@@ -2559,21 +2613,39 @@ export class WorkerEventIngress {
     workerId?: string,
     taskId?: string,
     agentId?: string,
-  ): Promise<string | undefined> {
+  ): Promise<string | undefined | null> {
     if (!sessionId) {
       return undefined;
     }
     if (sessionId.startsWith('s_')) {
       return sessionId;
     }
-    const platformId = await this.resolveSessionIdByInstanceRef(sessionId);
-    if (platformId) {
-      return platformId;
+    const resolved = await this.resolveSessionIdByInstanceRef(sessionId);
+    if (resolved) {
+      // T9：只有「非当前 worker」的事件才需要查 session_migrations（绝大多数事件来自当前
+      // worker，无额外查询）；命中已 bound 迁移且晚于迁移完成 → stale，返回 null 供各 handler
+      // 丢弃（区别于 undefined「解析不到，走兜底」）。
+      if (
+        workerId &&
+        resolved.workerId &&
+        resolved.workerId !== workerId &&
+        (await this.isStaleMigratedInstance(resolved.id, sessionId))
+      ) {
+        this.logger.debug(
+          `[ingress] session_migration_stale_event_dropped session=${resolved.id} workerId=${workerId} sessionWorkerId=${resolved.workerId} oldInstanceRef=${sessionId}`,
+        );
+        return null;
+      }
+      return resolved.id;
     }
     if (!workerId) {
       return undefined;
     }
     const adopted = await this.adoptNewInstanceRef(sessionId, workerId);
+    if (adopted === null) {
+      // T9：未知 ses_ 属于已 bound 迁移的旧实例 → 拒绝采纳且丢弃事件，避免劫持新会话。
+      return null;
+    }
     if (adopted) {
       return adopted;
     }
@@ -2589,7 +2661,25 @@ export class WorkerEventIngress {
   private async adoptNewInstanceRef(
     newRef: string,
     workerId: string,
-  ): Promise<string | undefined> {
+  ): Promise<string | undefined | null> {
+    // T9：未知 ses_ 若是某条已 bound 迁移的 oldInstanceRef（且迁移已完成），它属于
+    // 迁走的旧实例，绝不能采纳回写到新会话（否则旧实例的会话被劫持）。null = 明确拒绝；
+    // undefined = 现有「不唯一/无法定位」语义（调用方走兜底）。
+    const staleMigration = await this.prisma.sessionMigration.findFirst({
+      where: { oldInstanceRef: newRef, status: 'bound' },
+      orderBy: { createdAt: 'desc' },
+      select: { finishedAt: true, createdAt: true },
+    });
+    if (staleMigration) {
+      const migratedAt = staleMigration.finishedAt ?? staleMigration.createdAt;
+      const migratedMs = migratedAt ? new Date(migratedAt).getTime() : NaN;
+      if (Number.isFinite(migratedMs) && migratedMs < Date.now()) {
+        this.logger.warn(
+          `[ingress] session_migration_stale_adopt_refused newRef=${newRef} workerId=${workerId}`,
+        );
+        return null;
+      }
+    }
     const running = await this.prisma.session.findMany({
       where: { workerId, status: SESSION_STATUS.running },
       select: { id: true, instanceRef: true },

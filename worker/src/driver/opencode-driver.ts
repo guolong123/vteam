@@ -27,7 +27,12 @@
  *   「未鉴权（401）」「限流（429）」等（见 exec-server 的会话重建路径）。
  */
 
-import { SessionQuestionInfo } from '../protocol/worker-protocol';
+import {
+  SessionExportResponse,
+  SessionImportResponse,
+  SessionQuestionInfo,
+  SessionTransferData,
+} from '../protocol/worker-protocol';
 
 /** 最小日志接口（duck typing，避免跨模块强耦合）。 */
 export interface Logger {
@@ -348,11 +353,17 @@ export type DriverErrorKind =
  */
 export class DriverRequestError extends Error {
   readonly status?: number;
+  /**
+   * 结构化错误码（可选；用于驱动与执行端点间需要额外区分的场景，如会话迁移
+   * 导出超限 `SESSION_EXPORT_TOO_LARGE`、导入冲突 `SESSION_IMPORT_CONFLICT`）。
+   */
+  readonly code?: string;
 
-  constructor(message: string, status?: number) {
+  constructor(message: string, status?: number, code?: string) {
     super(message);
     this.name = 'DriverRequestError';
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -514,6 +525,30 @@ export interface OpenCodeDriver {
    * 可选能力：opencode v2 驱动实现；dsh 等不支持的驱动由执行端点走通用回落。
    */
   getSessionInfo?(sessionID: string): Promise<DriverSessionInfo>;
+
+  /**
+   * 会话迁移：导出会话完整 transcript（opencode v2: GET /api/experimental/session/{id}/export）。
+   * 可选能力，仅 V2Driver 实现；失败抛 DriverRequestError（超限时 code=SESSION_EXPORT_TOO_LARGE）。
+   */
+  exportSession?(
+    sessionID: string,
+    opts?: { sanitize?: boolean },
+  ): Promise<SessionExportResponse>;
+
+  /**
+   * 会话迁移：导入会话 transcript（opencode v2: POST /api/experimental/session/import）。
+   * 可选能力，仅 V2Driver 实现；409 冲突抛 DriverRequestError(status=409, code=SESSION_IMPORT_CONFLICT)。
+   */
+  importSession?(
+    transcript: SessionTransferData,
+    location?: string,
+  ): Promise<SessionImportResponse>;
+
+  /**
+   * 会话迁移：删除会话（opencode v2: DELETE /api/session/{id}，404 视为幂等成功）。
+   * 可选能力，仅 V2Driver 实现。
+   */
+  deleteSession?(sessionID: string): Promise<void>;
 }
 
 /** 会话统计信息（vteam 口径；对齐 worker `SessionInfoResponsePayload` 去掉 sessionId）。 */

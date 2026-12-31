@@ -1046,3 +1046,44 @@ export interface SessionCompactResponsePayload {
   tokensBefore?: number | null;
   tokensAfter?: number | null;
 }
+
+/**
+ * 会话迁移（session migration）：opencode 原生 export/import 的 SessionTransfer.Data。
+ *
+ * 形状与 server 侧 `WorkerClient.SessionExportData` 一致：`{ info, messages }`
+ * （opencode 2.4.5 `GET /api/experimental/session/{id}/export?sanitize=false` 的
+ * `data` 原样透传，worker/server 不解析/不改写 transcript 内容）。
+ */
+export interface SessionTransferData {
+  info: Record<string, unknown>;
+  messages: unknown[];
+  [key: string]: unknown;
+}
+
+/** GET /sessions/:id/export 响应体（迁移用：整包导出会话）。 */
+export interface SessionExportResponse {
+  data: SessionTransferData;
+  messageCount: number;
+  /** 导出载荷字节数（opencode export 响应原文 UTF-8 字节数）。 */
+  byteSize: number;
+}
+
+/** POST /sessions/import 请求体（迁移用；允许嵌套 data 或顶层 info/messages 两种形态）。 */
+export interface SessionImportRequest {
+  data?: SessionTransferData;
+  info?: Record<string, unknown>;
+  messages?: unknown[];
+  /** 目标会话目录（可选；必须在 worker workDir 内，worker 会 mkdir -p 后传给 opencode）。 */
+  directory?: string;
+}
+
+/** POST /sessions/import 响应体（迁移用）。 */
+export interface SessionImportResponse {
+  sessionId: string;
+  messageCount: number;
+}
+
+/** 既有协议命名风格（...Payload）别名，便于调用方按约定导入。 */
+export type SessionExportResponsePayload = SessionExportResponse;
+export type SessionImportRequestPayload = SessionImportRequest;
+export type SessionImportResponsePayload = SessionImportResponse;

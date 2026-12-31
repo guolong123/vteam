@@ -56,6 +56,7 @@ describe('WorkerEventIngress', () => {
     };
     task: { findUnique: jest.Mock };
     team: { findUnique: jest.Mock };
+    sessionMigration: { findFirst: jest.Mock };
   };
   let realtime: { emit: jest.Mock };
   let idGen: { nextId: jest.Mock };
@@ -92,6 +93,9 @@ describe('WorkerEventIngress', () => {
       },
       team: {
         findUnique: jest.fn().mockResolvedValue({ managedMode: false }),
+      },
+      sessionMigration: {
+        findFirst: jest.fn().mockResolvedValue(null),
       },
     };
     realtime = { emit: jest.fn().mockResolvedValue({ id: 'ev_1' }) };
@@ -2630,7 +2634,7 @@ describe('WorkerEventIngress', () => {
 
       expect(prisma.session.findFirst).toHaveBeenCalledWith({
         where: { instanceRef: 'ses_xxx' },
-        select: { id: true },
+        select: { id: true, workerId: true },
       });
       // 落库用平台主键（非 ses_，否则永远匹配不到 Session 行）
       expect(prisma.session.updateMany).toHaveBeenCalledWith({
@@ -2878,6 +2882,129 @@ describe('WorkerEventIngress', () => {
     });
   });
 
+  describe('T9：迁移后旧 worker 迟到事件丢弃（session_migrations.bound）', () => {
+    it('旧 worker 在 bound 迁移完成后上送 ses_ 事件 → 丢弃，会话状态不变', async () => {
+      prisma.session.findFirst.mockResolvedValue({
+        id: 's_mig',
+        workerId: 'w_new',
+      });
+      prisma.sessionMigration.findFirst.mockResolvedValue({
+        finishedAt: new Date(Date.now() - 60_000),
+        createdAt: new Date(Date.now() - 120_000),
+      });
+
+      const e = event('w_old', 'evw_stale_1', 'session.updated', {
+        sessionId: 'ses_mig',
+        status: 'idle',
+      });
+      expect(await ingress.handleEvent(e)).toBe(true);
+
+      expect(prisma.sessionMigration.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            sessionId: 's_mig',
+            oldInstanceRef: 'ses_mig',
+            status: 'bound',
+          },
+        }),
+      );
+      expect(prisma.session.updateMany).not.toHaveBeenCalled();
+      expect(realtime.emit).not.toHaveBeenCalled();
+    });
+
+    it('当前 worker 上送同一 ses_ 事件 → 正常处理，且不查 session_migrations', async () => {
+      prisma.session.findFirst.mockResolvedValue({
+        id: 's_mig',
+        workerId: 'w_new',
+      });
+
+      const e = event('w_new', 'evw_cur_1', 'session.updated', {
+        sessionId: 'ses_mig',
+        status: 'idle',
+      });
+      expect(await ingress.handleEvent(e)).toBe(true);
+
+      expect(prisma.sessionMigration.findFirst).not.toHaveBeenCalled();
+      expect(prisma.session.updateMany).toHaveBeenCalledWith({
+        where: { id: 's_mig', status: { not: 'idle' } },
+        data: { status: 'idle' },
+      });
+      expect(realtime.emit).toHaveBeenCalledWith(
+        'session.updated',
+        { sessionId: 's_mig', status: 'idle', workerId: 'w_new' },
+        { type: 'global' },
+      );
+    });
+
+    it('迁移完成时间晚于当前时刻（迁移前在途事件）→ 不丢弃，按既有行为处理', async () => {
+      prisma.session.findFirst.mockResolvedValue({
+        id: 's_mig',
+        workerId: 'w_new',
+      });
+      prisma.sessionMigration.findFirst.mockResolvedValue({
+        finishedAt: new Date(Date.now() + 60_000),
+        createdAt: new Date(Date.now() - 120_000),
+      });
+
+      const e = event('w_old', 'evw_pre_1', 'session.updated', {
+        sessionId: 'ses_mig',
+        status: 'idle',
+      });
+      expect(await ingress.handleEvent(e)).toBe(true);
+
+      expect(prisma.sessionMigration.findFirst).toHaveBeenCalled();
+      expect(prisma.session.updateMany).toHaveBeenCalledWith({
+        where: { id: 's_mig', status: { not: 'idle' } },
+        data: { status: 'idle' },
+      });
+      expect(realtime.emit).toHaveBeenCalled();
+    });
+
+    it('adoptNewInstanceRef 拒绝采纳 bound 迁移的 oldInstanceRef，不改写会话 instanceRef', async () => {
+      prisma.session.findFirst.mockResolvedValue(null);
+      prisma.sessionMigration.findFirst.mockResolvedValue({
+        finishedAt: new Date(Date.now() - 60_000),
+        createdAt: new Date(Date.now() - 120_000),
+      });
+      prisma.session.findMany.mockResolvedValue([
+        { id: 's_other', instanceRef: 'ses_prev' },
+      ]);
+
+      const e = event('w_new', 'evw_adopt_refused', 'session.updated', {
+        sessionId: 'ses_migrated_old',
+        status: 'idle',
+      });
+      expect(await ingress.handleEvent(e)).toBe(true);
+
+      expect(prisma.session.findMany).not.toHaveBeenCalled();
+      expect(prisma.session.updateMany).not.toHaveBeenCalled();
+      expect(realtime.emit).not.toHaveBeenCalled();
+    });
+
+    it('adoptNewInstanceRef 对普通未知 ses_ 仍照常回写采纳', async () => {
+      prisma.session.findFirst.mockResolvedValue(null);
+      prisma.sessionMigration.findFirst.mockResolvedValue(null);
+      prisma.session.findMany.mockResolvedValue([
+        { id: 's_new', instanceRef: 'ses_prev' },
+      ]);
+
+      const e = event('w_new', 'evw_adopt_ok', 'session.updated', {
+        sessionId: 'ses_fresh',
+        status: 'idle',
+      });
+      expect(await ingress.handleEvent(e)).toBe(true);
+
+      expect(prisma.session.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: 's_new',
+          status: 'running',
+          instanceRef: { not: 'ses_fresh' },
+        },
+        data: { instanceRef: 'ses_fresh' },
+      });
+    });
+  });
+
   describe('agent.status → emit agent.loading / agent.error', () => {
     it('无 status 字段默认 emit agent.loading（phase 透传）', async () => {
       const e = event('w_1', 'evw_6', 'agent.status', {
@@ -3009,7 +3136,7 @@ describe('WorkerEventIngress', () => {
 
       expect(prisma.session.findFirst).toHaveBeenCalledWith({
         where: { instanceRef: 'ses_xxx' },
-        select: { id: true },
+        select: { id: true, workerId: true },
       });
       expect(cbs[0]).toMatchObject({ sessionId: 's_mapped' });
     });
@@ -3075,7 +3202,7 @@ describe('WorkerEventIngress', () => {
       );
       expect(prisma.session.findFirst).toHaveBeenCalledWith({
         where: { instanceRef: 'ses_abc' },
-        select: { id: true },
+        select: { id: true, workerId: true },
       });
       expect(got).toHaveLength(1);
       expect(got[0]).toMatchObject({ sessionId: 's_9' });

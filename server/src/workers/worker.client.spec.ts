@@ -8,7 +8,9 @@ import {
   DEFAULT_SESSION_CREATE_TIMEOUT_MS,
   isWorkerRateLimited,
   isWorkerSessionInvalid,
+  isSessionImportConflict,
   SECRET_COMMAND_REQUEST_TIMEOUT_SLACK_MS,
+  SessionImportConflictError,
   WorkerClient,
   WorkerFileNotFoundException,
   WorkerUnavailableException,
@@ -1710,6 +1712,182 @@ describe('WorkerClient', () => {
         }),
       );
       await expect(client.listModels(worker)).resolves.toEqual([]);
+    });
+  });
+
+  describe('exportSession（GET /sessions/:id/export）', () => {
+    it('GET /sessions/:id/export?sanitize=false + 120s 超时 → 返回 {data,messageCount,byteSize}', async () => {
+      const client = makeClient();
+      const payload = {
+        data: { info: { id: 'ses_1' }, messages: [{ info: {} }] },
+        messageCount: 1,
+        byteSize: 42,
+      };
+      mockFetch.mockResolvedValue(
+        response({ json: async () => payload }),
+      );
+      const spy = jest.spyOn(globalThis, 'setTimeout');
+      try {
+        await expect(client.exportSession(worker, 'ses_1')).resolves.toEqual(
+          payload,
+        );
+        const delays = (spy.mock.calls as unknown[][]).map((c) => Number(c[1]));
+        expect(delays).toContain(120_000);
+      } finally {
+        spy.mockRestore();
+      }
+
+      const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe(
+        `http://localhost:${DEFAULT_EXEC_PORT}/sessions/ses_1/export?sanitize=false`,
+      );
+      expect(init.method).toBe('GET');
+      expect(new Headers(init.headers).get('X-Worker-Token')).toBe(
+        'dev-worker-token',
+      );
+    });
+
+    it('sanitize:true → query 参数为 true', async () => {
+      const client = makeClient();
+      mockFetch.mockResolvedValue(
+        response({
+          json: async () => ({
+            data: { info: {}, messages: [] },
+            messageCount: 0,
+            byteSize: 0,
+          }),
+        }),
+      );
+      await client.exportSession(worker, 'ses_1', { sanitize: true });
+      const [url] = mockFetch.mock.calls[0] as [string];
+      expect(url).toBe(
+        `http://localhost:${DEFAULT_EXEC_PORT}/sessions/ses_1/export?sanitize=true`,
+      );
+    });
+
+    it('HTTP 非 2xx → WorkerUnavailableException', async () => {
+      const client = makeClient();
+      mockFetch.mockResolvedValue(
+        response({
+          ok: false,
+          status: 500,
+          text: async () => JSON.stringify({ error: 'boom' }),
+        }),
+      );
+      await expect(client.exportSession(worker, 'ses_1')).rejects.toThrow(
+        WorkerUnavailableException,
+      );
+    });
+  });
+
+  describe('importSession（POST /sessions/import）', () => {
+    const data = { info: { id: 'ses_1' }, messages: [{}] };
+
+    it('POST /sessions/import body {data,directory} + 120s 超时 → 返回 {sessionId,messageCount}', async () => {
+      const client = makeClient();
+      mockFetch.mockResolvedValue(
+        response({
+          json: async () => ({ sessionId: 'ses_1', messageCount: 1 }),
+        }),
+      );
+      const spy = jest.spyOn(globalThis, 'setTimeout');
+      try {
+        await expect(
+          client.importSession(execWorker, data, '/data/teams/tm_1'),
+        ).resolves.toEqual({ sessionId: 'ses_1', messageCount: 1 });
+        const delays = (spy.mock.calls as unknown[][]).map((c) => Number(c[1]));
+        expect(delays).toContain(120_000);
+      } finally {
+        spy.mockRestore();
+      }
+
+      const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe('http://worker:4198/sessions/import');
+      expect(init.method).toBe('POST');
+      expect(JSON.parse(String(init.body))).toEqual({
+        data,
+        directory: '/data/teams/tm_1',
+      });
+      expect(new Headers(init.headers).get('X-Worker-Token')).toBe(
+        'dev-worker-token',
+      );
+    });
+
+    it('未传 directory → body 不带 directory', async () => {
+      const client = makeClient();
+      mockFetch.mockResolvedValue(
+        response({ json: async () => ({ sessionId: 'ses_1' }) }),
+      );
+      await client.importSession(worker, data);
+      const [, init] = mockFetch.mock.calls[0] as [string, RequestInit];
+      expect(JSON.parse(String(init.body))).toEqual({ data });
+    });
+
+    it('409 → SessionImportConflictError（携带 sessionId / httpStatus 409 / code）', async () => {
+      const client = makeClient();
+      mockFetch.mockResolvedValue(
+        response({
+          ok: false,
+          status: 409,
+          text: async () =>
+            JSON.stringify({
+              error: 'SESSION_IMPORT_CONFLICT',
+              sessionId: 'ses_existing',
+              message: 'already exists',
+            }),
+        }),
+      );
+      const err = await client
+        .importSession(worker, data, '/dir')
+        .catch((e) => e);
+      expect(err).toBeInstanceOf(SessionImportConflictError);
+      expect(isSessionImportConflict(err)).toBe(true);
+      expect(err.httpStatus).toBe(409);
+      expect(err.code).toBe('SESSION_IMPORT_CONFLICT');
+      expect(err.sessionId).toBe('ses_existing');
+      expect(err.getStatus()).toBe(409);
+    });
+
+    it('非 2xx（500）→ WorkerUnavailableException', async () => {
+      const client = makeClient();
+      mockFetch.mockResolvedValue(
+        response({
+          ok: false,
+          status: 500,
+          text: async () => JSON.stringify({ error: 'import failed' }),
+        }),
+      );
+      await expect(client.importSession(worker, data)).rejects.toThrow(
+        WorkerUnavailableException,
+      );
+    });
+  });
+
+  describe('deleteSession（DELETE /sessions/:id）', () => {
+    it('DELETE /sessions/:id → {deleted:true}', async () => {
+      const client = makeClient();
+      mockFetch.mockResolvedValue(
+        response({ json: async () => ({ deleted: true }) }),
+      );
+      await expect(client.deleteSession(worker, 'ses_1')).resolves.toEqual({
+        deleted: true,
+      });
+      const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe(`http://localhost:${DEFAULT_EXEC_PORT}/sessions/ses_1`);
+      expect(init.method).toBe('DELETE');
+      expect(new Headers(init.headers).get('X-Worker-Token')).toBe(
+        'dev-worker-token',
+      );
+    });
+
+    it('HTTP 非 2xx → WorkerUnavailableException', async () => {
+      const client = makeClient();
+      mockFetch.mockResolvedValue(
+        response({ ok: false, status: 404, text: async () => 'not found' }),
+      );
+      await expect(client.deleteSession(worker, 'ses_1')).rejects.toThrow(
+        WorkerUnavailableException,
+      );
     });
   });
 });

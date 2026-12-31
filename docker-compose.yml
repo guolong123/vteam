@@ -64,6 +64,8 @@ services:
       PORT: "3000"
       # 成员全局会话灰度（37 篇 D4/P3）：默认 seat（旧行为）；SESSION_SCOPE=member 开启一成员一会话。
       SESSION_SCOPE: ${SESSION_SCOPE:-seat}
+      # 跨 worker 会话历史迁移总开关（精确 true 才开启，默认关）；详见 docs/agent-platform/43 篇。
+      SESSION_MIGRATION_ENABLED: ${SESSION_MIGRATION_ENABLED:-false}
       JWT_SECRET: ${JWT_SECRET:-compose-dev-jwt-secret}
       JWT_ACCESS_EXPIRES_IN: "2h"
       JWT_REFRESH_EXPIRES_IN: "7d"
@@ -163,6 +165,8 @@ services:
       X_WORKER_TOKEN: ${WORKER_TOKEN:-compose-worker-token}
       SERVER_URL: http://server:3000
       WORKER_ID: w_compose_worker
+      # 会话迁移总开关（worker 侧仅记录/自检用；真正门控在 server）
+      SESSION_MIGRATION_ENABLED: ${SESSION_MIGRATION_ENABLED:-false}
       OPENCODE_SERVE_HOSTNAME: 0.0.0.0
       # 固定 opencode serve 端口（不再随机；容器内 4000）
       OPENCODE_SERVE_PORT: "4000"

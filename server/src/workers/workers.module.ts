@@ -6,6 +6,8 @@ import { ModelsModule } from '../models/models.module';
 import { AuditLogsModule } from '../audit-logs/audit-logs.module';
 import { RealtimeModule } from '../realtime/realtime.module';
 import { SessionLifecycleService } from './session-lifecycle.service';
+import { SessionMigrationController } from './session-migration.controller';
+import { SessionMigrationService } from './session-migration.service';
 import { SessionTurnsService } from './session-turns.service';
 import { WorkerClient } from './worker.client';
 import { WorkerEventIngress } from './worker-event.ingress';
@@ -43,7 +45,11 @@ import { WorkersService } from './workers.service';
     forwardRef(() => ModelsModule),
     AuditLogsModule,
   ],
-  controllers: [WorkersController, WorkerEventsController],
+  controllers: [
+    WorkersController,
+    WorkerEventsController,
+    SessionMigrationController,
+  ],
   providers: [
     WorkersService,
     WorkerMetricsService,
@@ -51,6 +57,7 @@ import { WorkersService } from './workers.service';
     WorkerTokenGuard,
     WorkerClient,
     SessionLifecycleService,
+    SessionMigrationService,
     WorkerEventIngress,
     PermissionGuard,
     // M0 止血：GET /workers/register-token 改挂 AdminGuard（平台级共享凭据仅管理员可读）
@@ -61,6 +68,7 @@ import { WorkersService } from './workers.service';
     SessionTurnsService,
     WorkerClient,
     SessionLifecycleService,
+    SessionMigrationService,
     WorkerEventIngress,
   ],
 })

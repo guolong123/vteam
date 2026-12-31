@@ -213,6 +213,124 @@ export class SessionLifecycleService implements OnModuleInit {
   }
 
   /**
+   * 迁移专用：把 Session 从一个 worker 重绑到另一个 worker，**保持 instanceRef 不变**
+   * （opencode 2.4.5 import 保留原 ses_ id，因此无需改 InstanceRef）。
+   *
+   * 与 bindSessionToWorker 的差异：
+   * - instanceRef/instanceId 不重写（始终等于现有 Session.instanceRef）；
+   * - 软移除旧 worker 的 TaskGroupInstance（removedAt=now），再 upsert 新 worker 的实例行；
+   * - 同一事务内清除 migrationLockedAt（最后一步）；
+   * - 可带 expectedOldWorkerId/expectedInstanceRef 做并发守卫（不匹配则抛错回滚，
+   *   原绑定保持不变）。
+   */
+  async rebindWorkerPreservingInstanceRef(
+    sessionId: string,
+    newWorkerId: string,
+    opts?: {
+      expectedOldWorkerId?: string | null;
+      expectedInstanceRef?: string | null;
+    },
+  ) {
+    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const session = await tx.session.findUnique({
+        where: { id: sessionId },
+        select: {
+          id: true,
+          taskId: true,
+          teamId: true,
+          teamMemberId: true,
+          workerId: true,
+          instanceRef: true,
+        },
+      });
+      if (!session) {
+        throw new NotFoundException({
+          code: SESSION_ERRORS.SESSION_NOT_FOUND,
+          message: `会话 ${sessionId} 不存在`,
+        });
+      }
+      if (!session.instanceRef) {
+        throw new BadRequestException({
+          code: 'SESSION_INSTANCE_REF_MISSING',
+          message: `会话 ${sessionId} 缺少 instanceRef，无法迁移`,
+        });
+      }
+      if (
+        opts?.expectedOldWorkerId &&
+        session.workerId !== opts.expectedOldWorkerId
+      ) {
+        throw new BadRequestException({
+          code: 'SESSION_MIGRATION_CONFLICT',
+          message: `会话 ${sessionId} 绑定已变更（期望 worker ${opts.expectedOldWorkerId}）`,
+        });
+      }
+      if (
+        opts?.expectedInstanceRef &&
+        session.instanceRef !== opts.expectedInstanceRef
+      ) {
+        throw new BadRequestException({
+          code: 'SESSION_MIGRATION_CONFLICT',
+          message: `会话 ${sessionId} instanceRef 已变更`,
+        });
+      }
+      const instanceId = session.instanceRef;
+      if (session.workerId && session.workerId !== newWorkerId) {
+        await tx.taskGroupInstance.updateMany({
+          where: {
+            ...(session.teamId ? { teamId: session.teamId } : {}),
+            ...(session.teamMemberId
+              ? { teamMemberId: session.teamMemberId }
+              : {}),
+            workerId: session.workerId,
+            instanceId,
+            removedAt: null,
+          },
+          data: { removedAt: new Date() },
+        });
+      }
+      const existing = await tx.taskGroupInstance.findFirst({
+        where: {
+          teamId: session.teamId,
+          teamMemberId: session.teamMemberId,
+          workerId: newWorkerId,
+          instanceId,
+          removedAt: null,
+        },
+        select: { id: true },
+      });
+      const instanceRowId =
+        existing?.id ??
+        (
+          await tx.taskGroupInstance.create({
+            data: {
+              id: await this.idGen.nextId(TASK_GROUP_INSTANCE_ID_PREFIX),
+              taskId: null,
+              teamId: session.teamId,
+              teamMemberId: session.teamMemberId,
+              workerId: newWorkerId,
+              instanceId,
+            },
+          })
+        ).id;
+      await tx.session.update({
+        where: { id: sessionId },
+        data: {
+          workerId: newWorkerId,
+          instanceRef: instanceId,
+          migrationLockedAt: null,
+        },
+      });
+      return {
+        sessionId,
+        taskId: session.taskId,
+        workerId: newWorkerId,
+        instanceId,
+        instanceRowId,
+      };
+    });
+  }
+
+  /**
    * 处置一条 `status=failed` 的会话（**事务外**，可能含网络探测）。
    *
    * 这是「失败后不丢上下文」的唯一出口：

@@ -573,3 +573,51 @@ describe('OPENCODE_SERVE_EXTRA_ARGS（透传 opencode serve 额外 CLI 参数，
     expect(parseServeExtraArgs(undefined)).toEqual([]);
   });
 });
+
+describe('会话迁移配置（SESSION_MIGRATION_ENABLED / SESSION_EXPORT_MAX_BYTES / SESSION_TRANSFER_TIMEOUT_MS）', () => {
+  it('缺省：开关关闭、导出上限 50MB、传输超时 120s', () => {
+    const config = loadConfig(BASE_ENV);
+    expect(config.sessionMigrationEnabled).toBe(false);
+    expect(config.sessionExportMaxBytes).toBe(52428800);
+    expect(config.sessionTransferTimeoutMs).toBe(120000);
+  });
+
+  it('SESSION_MIGRATION_ENABLED=true/1/yes/on → true；false/空 → false', () => {
+    for (const raw of ['true', 'TRUE', '1', 'yes', 'on']) {
+      expect(
+        loadConfig({ ...BASE_ENV, SESSION_MIGRATION_ENABLED: raw }).sessionMigrationEnabled,
+      ).toBe(true);
+    }
+    for (const raw of ['false', '0', 'no', 'off', '', '   ']) {
+      expect(
+        loadConfig({ ...BASE_ENV, SESSION_MIGRATION_ENABLED: raw }).sessionMigrationEnabled,
+      ).toBe(false);
+    }
+  });
+
+  it('env 覆盖导出上限与传输超时', () => {
+    const config = loadConfig({
+      ...BASE_ENV,
+      SESSION_EXPORT_MAX_BYTES: '1048576',
+      SESSION_TRANSFER_TIMEOUT_MS: '30000',
+    });
+    expect(config.sessionExportMaxBytes).toBe(1048576);
+    expect(config.sessionTransferTimeoutMs).toBe(30000);
+  });
+
+  it('非法数值回落默认并打 warn', () => {
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const config = loadConfig({
+        ...BASE_ENV,
+        SESSION_EXPORT_MAX_BYTES: '0',
+        SESSION_TRANSFER_TIMEOUT_MS: '-5',
+      });
+      expect(config.sessionExportMaxBytes).toBe(52428800);
+      expect(config.sessionTransferTimeoutMs).toBe(120000);
+      expect(warnSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+});

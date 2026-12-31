@@ -585,6 +585,8 @@ model Session {
   /// reviveFailedSession）：任一轮成功即归零；达到阈值（DSH 3）才允许判定
   /// 「引擎会话已坏」并清绑定重建。opencode 引擎以 HTTP 404 为准，不依赖本列。
   consecutiveFailures Int    @default(0) @map("consecutive_failures")
+  /// 会话迁移互斥锁（T5/T6）：迁移进行中置为抢占时刻；完成/失败后清空，超 TTL 可回收。
+  migrationLockedAt  DateTime? @map("migration_locked_at")
   member            Member?   @relation(fields: [memberId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   turns            SessionTurn[]
   createdAt        DateTime      @default(now()) @map("created_at")
@@ -635,6 +637,42 @@ model SessionTurn {
   @@index([status, enqueuedAt], map: "idx_session_turns_claim")
   @@index([teamId, status], map: "idx_session_turns_team")
   @@map("session_turns")
+}
+
+/// 会话迁移审计（T5/T6）：记录一次 Session 从旧 worker 迁到新 worker 的全过程。
+/// 只存元数据（校验和/字节数/消息数/错误摘要），**绝不存 transcript 正文**。
+/// 无业务外键（与 AgentQuestion/ExternalQuestion 同惯例），id 为 sm_ 前缀。
+model SessionMigration {
+  workspaceId     String    @default("ws_default") @map("workspace_id")
+  id              String    @id
+  sessionId       String    @map("session_id")
+  memberId        String?   @map("member_id")
+  seatId          String?   @map("seat_id")
+  teamId          String?   @map("team_id")
+  channelId       String?   @map("channel_id")
+  trigger         String    @db.VarChar(24)
+  status          String    @default("pending") @db.VarChar(24)
+  oldWorkerId     String    @map("old_worker_id")
+  oldInstanceRef  String    @map("old_instance_ref")
+  newWorkerId     String?   @map("new_worker_id")
+  newInstanceRef  String?   @map("new_instance_ref")
+  transcriptBytes Int?      @map("transcript_bytes")
+  messageCount    Int?      @map("message_count")
+  checksum        String?   @db.VarChar(64)
+  error           String?   @db.VarChar(1024)
+  createdBy       String?   @map("created_by")
+  startedAt       DateTime? @map("started_at")
+  finishedAt      DateTime? @map("finished_at")
+  /// 执行节点变更提示已下发给 agent 的时间（一次性提示；null=未下发）。
+  notifiedAt      DateTime? @map("notified_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  @@index([sessionId, createdAt], map: "idx_session_migrations_session_time")
+  @@index([oldInstanceRef], map: "idx_session_migrations_old_instance")
+  @@index([status], map: "idx_session_migrations_status")
+  @@index([workspaceId], map: "idx_session_migrations_workspace")
+  @@map("session_migrations")
 }
 
 // ==================================================================
@@ -2270,4 +2308,3 @@ model EventDelivery {
   @@index([channelId, createdAt], map: "idx_event_deliveries_channel_created")
   @@map("event_deliveries")
 }
-

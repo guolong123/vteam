@@ -324,7 +324,7 @@ describe('WorkerDispatcher × WorkerEventIngress 集成（方案 A 主链路）'
     );
     expect(prisma.session.findFirst).toHaveBeenCalledWith({
       where: { instanceRef: 'ses_0001' },
-      select: { id: true },
+      select: { id: true, workerId: true },
     });
     expect(prisma.session.updateMany).toHaveBeenCalledWith({
       where: { id: 's_0000000001', status: { not: 'running' } },

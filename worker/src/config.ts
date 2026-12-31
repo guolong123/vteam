@@ -187,6 +187,21 @@ export interface WorkerConfig {
    */
   standalone: boolean;
   /**
+   * 会话迁移总开关（env SESSION_MIGRATION_ENABLED，默认 false）。
+   * 控制面据此决定是否启用会话导出/导入/迁移；worker 端点始终挂载（X-Worker-Token 守卫）。
+   */
+  sessionMigrationEnabled: boolean;
+  /**
+   * 单次会话导出最大字节数（env SESSION_EXPORT_MAX_BYTES，默认 50MB = 52428800）。
+   * 超过上限时驱动拒绝整段解析并抛 SESSION_EXPORT_TOO_LARGE，执行端点返回 413。
+   */
+  sessionExportMaxBytes: number;
+  /**
+   * 会话导出/导入/删除请求超时 ms（env SESSION_TRANSFER_TIMEOUT_MS，默认 120000）。
+   * 大会话序列化/传输慢，单独使用比普通请求更长的超时。
+   */
+  sessionTransferTimeoutMs: number;
+  /**
    * opencode 隔离配置域（T16b）：serve 子进程的 HOME / XDG_* 全部指向它，
    * 宿主机的全局配置、全局插件、全局 AGENTS.md 不在作用域内。
    */
@@ -687,6 +702,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
       0,
     ),
     standalone: parseBool('WORKER_STANDALONE', env.WORKER_STANDALONE, false),
+    sessionMigrationEnabled: parseBool(
+      'SESSION_MIGRATION_ENABLED',
+      env.SESSION_MIGRATION_ENABLED,
+      false,
+    ),
+    sessionExportMaxBytes: parsePositiveInt(
+      'SESSION_EXPORT_MAX_BYTES',
+      env.SESSION_EXPORT_MAX_BYTES,
+      50 * 1024 * 1024,
+    ),
+    sessionTransferTimeoutMs: parsePositiveInt(
+      'SESSION_TRANSFER_TIMEOUT_MS',
+      env.SESSION_TRANSFER_TIMEOUT_MS,
+      120_000,
+    ),
     isolationScope: resolveIsolationScope(env),
   };
 }

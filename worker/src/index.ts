@@ -2019,6 +2019,9 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
           serverPassword: serveServer.effectiveServerPassword ?? undefined,
           serverPasswordProvider: buildServePasswordProvider(serveServer),
           systemHandoff,
+          // 会话迁移：导出上限与传输超时（config 缺省 50MB / 120s）
+          sessionExportMaxBytes: config.sessionExportMaxBytes,
+          sessionTransferTimeoutMs: config.sessionTransferTimeoutMs,
         });
 
   // T4b：资源注入执行器——serve 启动前拉取控制面 skills/tools/mcp-servers 注入
