@@ -380,6 +380,21 @@ export function workerAgentPoliciesStale(
  *   无可用返回 null（D3：调用方报错，不降级 mock）
  * - LifecycleManager：createInstance/abortSession/dispatchPrompt 仅骨架签名，T10 接 WorkerClient
  */
+/**
+ * 从 Worker.capabilities JSON 读取合法的 maxInstances（正整数）；
+ * 缺失/非法类型（非整数、<1、NaN）返回 undefined，由调用方回退默认值或上报值。
+ */
+function readMaxInstances(caps: unknown): number | undefined {
+  if (!caps || typeof caps !== 'object' || Array.isArray(caps)) {
+    return undefined;
+  }
+  const raw = (caps as Record<string, unknown>).maxInstances;
+  if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 1) {
+    return undefined;
+  }
+  return raw;
+}
+
 @Injectable()
 export class WorkersService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(WorkersService.name);
@@ -462,12 +477,25 @@ export class WorkersService implements OnModuleInit, OnModuleDestroy {
       WORKER_TOKEN_BCRYPT_ROUNDS,
     );
     const now = new Date();
+    // 空间归属（M2）：worker 首次注册缺省落默认空间；已有归属不可通过注册变更
+    // （跨空间迁移属于管理员受控操作，走后续迁移端点）。
+    // 同时读取已有 capabilities：管理员通过 PATCH /workers/:id 写入的 maxInstances
+    // 是 DB 权威值，worker 重启注册上报的 env WORKER_MAX_INSTANCES 不得覆盖它。
+    const existingWorker = await this.prisma.worker.findUnique({
+      where: { id: dto.workerId },
+      select: { workspaceId: true, capabilities: true },
+    });
+    const existingMaxInstances = readMaxInstances(existingWorker?.capabilities);
     // mcpUrl：worker 上报的内置 vteam MCP 地址覆盖（集群外 worker 用它替代
     // seed 的 PLATFORM_MCP_URL 内网名）；合并进 capabilities Json（不新增 DB 列），
     // McpServersService.findAll 按 x-worker-id 读取并覆盖内置 server url 下发。
+    // DB 已有管理员配置的 maxInstances 时后置覆盖（DB 权威），否则采用上报值。
     const capabilities = {
       ...(dto.capabilities as unknown as Record<string, unknown>),
       ...(dto.mcpUrl ? { mcpUrl: dto.mcpUrl } : {}),
+      ...(existingMaxInstances !== undefined
+        ? { maxInstances: existingMaxInstances }
+        : {}),
     };
     // worker-self-update Todo 2：上报代码版本归一化后为 undefined（未携带/空串）→ 整键缺席。
     // **缺席语义 = 保留已有值**（不写 null）：旧 worker 不携带 codeVersion，若写 null，
@@ -507,12 +535,6 @@ export class WorkersService implements OnModuleInit, OnModuleDestroy {
     // 但 DB worker 行 status 可能仍是 ONLINE（心跳 30s 才判 offline，重启注册远早于
     // 该窗口）→ 依赖 `existing.status === OFFLINE` 判断会漏回放 → opencode-go 等
     // 付费模型凭据永不恢复。故此处不再按状态区分，每次启动都回放。
-    // 空间归属（M2）：worker 首次注册缺省落默认空间；已有归属不可通过注册变更
-    // （跨空间迁移属于管理员受控操作，走后续迁移端点）。
-    const existingWorker = await this.prisma.worker.findUnique({
-      where: { id: dto.workerId },
-      select: { workspaceId: true },
-    });
     // 单令牌模式（M4）：X-Worker-Token 若是空间注册令牌，空间由令牌反查得到；
     // 若同时传了 WORKSPACE_ID 必须与令牌空间一致，否则拒绝（防令牌跨空间使用）。
     const tokenWorkspaceId = await resolveWorkspaceByWorkerToken(
@@ -658,6 +680,8 @@ export class WorkersService implements OnModuleInit, OnModuleDestroy {
         workerId: worker.id,
         heartbeatIntervalMs: WORKER_HEARTBEAT_INTERVAL_MS,
         serverTime: now.toISOString(),
+        // DB 权威并发上限（管理员可改；worker 以此为准收敛本地配置）
+        maxInstances: readMaxInstances(worker.capabilities) ?? 5,
       };
     });
   }
@@ -843,6 +867,8 @@ export class WorkersService implements OnModuleInit, OnModuleDestroy {
           workerId: id,
           status,
           lastHeartbeatAt: lastHeartbeatAt.toISOString(),
+          // DB 权威并发上限：即使 worker 漏收 set-max-instances 命令，也按此值对齐。
+          maxInstances,
           ...(commands.length > 0 ? { commands } : {}),
           ...(expectedVersion !== undefined ? { expectedVersion } : {}),
         };
