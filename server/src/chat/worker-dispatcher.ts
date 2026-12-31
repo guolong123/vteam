@@ -3008,8 +3008,7 @@ export class WorkerDispatcher
               session: {
                 id: sessionId,
                 workerId: staleWorkerId,
-                instanceRef:
-                  opencodeSessionId ?? session.instanceRef ?? null,
+                instanceRef: opencodeSessionId ?? session.instanceRef ?? null,
                 busyState:
                   (session as { busyState?: string | null }).busyState ?? null,
               },
@@ -3018,8 +3017,7 @@ export class WorkerDispatcher
             })
           : undefined;
         if (offlineMigration?.migrated === true) {
-          opencodeSessionId =
-            offlineMigration.instanceRef ?? opencodeSessionId;
+          opencodeSessionId = offlineMigration.instanceRef ?? opencodeSessionId;
           this.logger.log(
             `[worker-migrate] 成员 ${teamMemberId}（session=${sessionId}）会话随离线重分配迁移：` +
               `worker ${staleWorkerId} → ${workerId}（ses=${String(opencodeSessionId)}，上下文保留）`,
@@ -3067,8 +3065,7 @@ export class WorkerDispatcher
               session: {
                 id: sessionId,
                 workerId: previousWorkerId,
-                instanceRef:
-                  opencodeSessionId ?? session.instanceRef ?? null,
+                instanceRef: opencodeSessionId ?? session.instanceRef ?? null,
                 busyState:
                   (session as { busyState?: string | null }).busyState ?? null,
               },

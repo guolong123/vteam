@@ -1723,9 +1723,7 @@ describe('WorkerClient', () => {
         messageCount: 1,
         byteSize: 42,
       };
-      mockFetch.mockResolvedValue(
-        response({ json: async () => payload }),
-      );
+      mockFetch.mockResolvedValue(response({ json: async () => payload }));
       const spy = jest.spyOn(globalThis, 'setTimeout');
       try {
         await expect(client.exportSession(worker, 'ses_1')).resolves.toEqual(

@@ -67,7 +67,12 @@ const SESSION_MIGRATION_ID_PREFIX = 'sm';
 
 /** transcript 字节数 histogram 桶（1KB ~ 50MB）。 */
 const TRANSCRIPT_BYTES_BUCKETS = [
-  1024, 10 * 1024, 100 * 1024, 1024 * 1024, 10 * 1024 * 1024, 50 * 1024 * 1024,
+  1024,
+  10 * 1024,
+  100 * 1024,
+  1024 * 1024,
+  10 * 1024 * 1024,
+  50 * 1024 * 1024,
 ];
 
 type MigrationMetricResult = 'migrated' | 'degraded' | 'failed' | 'skipped';
@@ -157,7 +162,8 @@ export class SessionMigrationService implements OnModuleInit {
     const sessionId = params.session.id;
     const targetWorkerId = params.targetWorkerId;
     let sourceWorkerId = params.session.workerId ?? '';
-    let instanceRef: string | undefined = params.session.instanceRef ?? undefined;
+    let instanceRef: string | undefined =
+      params.session.instanceRef ?? undefined;
     const startedAt = Date.now();
     let transcriptBytes: number | undefined;
 
@@ -284,7 +290,10 @@ export class SessionMigrationService implements OnModuleInit {
         );
       }
       if (readWorkerEngine(sourceRow.capabilities) !== 'opencode') {
-        return fail('not_opencode', `source worker ${sourceWorkerId} 非 opencode 引擎`);
+        return fail(
+          'not_opencode',
+          `source worker ${sourceWorkerId} 非 opencode 引擎`,
+        );
       }
       const targetRow = await this.loadWorker(targetWorkerId);
       if (!targetRow || targetRow.status !== 'online') {
@@ -294,7 +303,10 @@ export class SessionMigrationService implements OnModuleInit {
         );
       }
       if (readWorkerEngine(targetRow.capabilities) !== 'opencode') {
-        return fail('not_opencode', `target worker ${targetWorkerId} 非 opencode 引擎`);
+        return fail(
+          'not_opencode',
+          `target worker ${targetWorkerId} 非 opencode 引擎`,
+        );
       }
       if (sourceRow.opencodeVersion !== targetRow.opencodeVersion) {
         return fail(
@@ -351,9 +363,8 @@ export class SessionMigrationService implements OnModuleInit {
           },
         });
       };
-      const createdId = await this.createMigrationWithResync(
-        createMigrationRow,
-      );
+      const createdId =
+        await this.createMigrationWithResync(createMigrationRow);
       migrationId = createdId;
 
       const currentMigrationId = migrationId;
@@ -390,7 +401,7 @@ export class SessionMigrationService implements OnModuleInit {
         exported.byteSize > 0 ? exported.byteSize : computedBytes;
       const checksum = createHash('sha256').update(serialized).digest('hex');
       const messageCount =
-        exported.messageCount ?? (exported.data.messages?.length ?? 0);
+        exported.messageCount ?? exported.data.messages?.length ?? 0;
       await this.updateMigration(currentMigrationId, {
         status: 'exported',
         newWorkerId: targetWorkerId,
@@ -659,9 +670,7 @@ export class SessionMigrationService implements OnModuleInit {
     createRow: (id: string) => Promise<void>,
   ): Promise<string> {
     for (let attempt = 1; attempt <= 2; attempt += 1) {
-      const candidateId = await this.idGen.nextId(
-        SESSION_MIGRATION_ID_PREFIX,
-      );
+      const candidateId = await this.idGen.nextId(SESSION_MIGRATION_ID_PREFIX);
       try {
         await createRow(candidateId);
         return candidateId;

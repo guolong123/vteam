@@ -137,7 +137,8 @@ export class ModelsController {
    */
   @Delete('providers/:providerID')
   @ApiOperation({
-    summary: '按 provider 物理删除（全部模型行 + 凭据 + 可用性，所有者或管理员）',
+    summary:
+      '按 provider 物理删除（全部模型行 + 凭据 + 可用性，所有者或管理员）',
   })
   removeProvider(@Param('providerID') providerID: string) {
     return this.modelsService.removeProvider(providerID);
@@ -152,8 +153,7 @@ export class ModelsController {
    */
   @Post('probe-endpoint')
   @ApiOperation({
-    summary:
-      '探测端点模型元数据（vLLM max_model_len → 上下文长度预填）',
+    summary: '探测端点模型元数据（vLLM max_model_len → 上下文长度预填）',
   })
   probeEndpoint(@Body() dto: ProbeEndpointDto) {
     return this.modelsService.probeEndpoint(dto.baseUrl);
@@ -327,7 +327,8 @@ export class ModelsController {
    */
   @Post(':id/credentials')
   @ApiOperation({
-    summary: '保存模型 provider 凭据（AES-256-GCM 加密存储 + C5 下发，所有者或管理员）',
+    summary:
+      '保存模型 provider 凭据（AES-256-GCM 加密存储 + C5 下发，所有者或管理员）',
   })
   setCredential(@Param('id') id: string, @Body() dto: SetModelCredentialDto) {
     return this.modelsService.setCredential(

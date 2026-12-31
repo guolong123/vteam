@@ -62,10 +62,7 @@ describe('SessionMigrationService', () => {
     ...overrides,
   });
 
-  const makeWorker = (
-    id: string,
-    overrides: Record<string, unknown> = {},
-  ) => ({
+  const makeWorker = (id: string, overrides: Record<string, unknown> = {}) => ({
     id,
     status: 'online',
     opencodeVersion: '2.4.5',
@@ -497,9 +494,7 @@ describe('SessionMigrationService', () => {
     const statuses = prisma.sessionMigration.update.mock.calls.map(
       (c) => c[0].data.status,
     );
-    expect(statuses).toEqual(
-      expect.arrayContaining(['imported', 'bound']),
-    );
+    expect(statuses).toEqual(expect.arrayContaining(['imported', 'bound']));
   });
 
   it('import 409 目标消息数不一致 → 删除陈旧目标后重试仍失败 → import_failed', async () => {
@@ -876,8 +871,12 @@ describe('SessionMigrationService', () => {
         data: { notifiedAt: expect.any(Date) },
       });
 
-      prisma.sessionMigration.updateMany.mockRejectedValue(new Error('db down'));
-      await expect(service.markNoticeDelivered('sm_1')).resolves.toBeUndefined();
+      prisma.sessionMigration.updateMany.mockRejectedValue(
+        new Error('db down'),
+      );
+      await expect(
+        service.markNoticeDelivered('sm_1'),
+      ).resolves.toBeUndefined();
     });
   });
 });

@@ -4606,7 +4606,12 @@ describe('WorkerDispatcher', () => {
           instanceRef: 'ses_old',
         }),
       };
-      const d = createDispatcher(undefined, undefined, undefined, sessionMigration);
+      const d = createDispatcher(
+        undefined,
+        undefined,
+        undefined,
+        sessionMigration,
+      );
       const logSpy = jest.spyOn(d['logger'], 'log');
 
       await d.dispatch(request);
@@ -4660,7 +4665,12 @@ describe('WorkerDispatcher', () => {
         }),
         markNoticeDelivered: jest.fn().mockResolvedValue(undefined),
       };
-      const d = createDispatcher(undefined, undefined, undefined, sessionMigration);
+      const d = createDispatcher(
+        undefined,
+        undefined,
+        undefined,
+        sessionMigration,
+      );
 
       await d.dispatch(request);
 
@@ -4691,7 +4701,12 @@ describe('WorkerDispatcher', () => {
         getPendingNotice: jest.fn().mockResolvedValue(null),
         markNoticeDelivered: jest.fn().mockResolvedValue(undefined),
       };
-      const d = createDispatcher(undefined, undefined, undefined, sessionMigration);
+      const d = createDispatcher(
+        undefined,
+        undefined,
+        undefined,
+        sessionMigration,
+      );
 
       await d.dispatch(request);
 
@@ -4713,7 +4728,12 @@ describe('WorkerDispatcher', () => {
           targetWorkerId: 'w_new',
         }),
       };
-      const d = createDispatcher(undefined, undefined, undefined, sessionMigration);
+      const d = createDispatcher(
+        undefined,
+        undefined,
+        undefined,
+        sessionMigration,
+      );
 
       await d.dispatch(request);
 
@@ -4832,7 +4852,12 @@ describe('WorkerDispatcher', () => {
           targetWorkerId: 'w_online',
         }),
       };
-      const d = createDispatcher(undefined, undefined, undefined, sessionMigration);
+      const d = createDispatcher(
+        undefined,
+        undefined,
+        undefined,
+        sessionMigration,
+      );
 
       await d.dispatch(request);
 
@@ -4872,12 +4897,20 @@ describe('WorkerDispatcher', () => {
           instanceRef: 'ses_stale',
         }),
       };
-      const d = createDispatcher(undefined, undefined, undefined, sessionMigration);
+      const d = createDispatcher(
+        undefined,
+        undefined,
+        undefined,
+        sessionMigration,
+      );
 
       await d.dispatch(request);
 
       expect(sessionMigration.migrateIfNeeded).toHaveBeenCalledWith(
-        expect.objectContaining({ trigger: 'offline', targetWorkerId: 'w_online' }),
+        expect.objectContaining({
+          trigger: 'offline',
+          targetWorkerId: 'w_online',
+        }),
       );
       expect(sessionLifecycle.unbindSession).not.toHaveBeenCalled();
       expect(sessionLifecycle.bindSessionToWorker).not.toHaveBeenCalled();
@@ -4894,7 +4927,12 @@ describe('WorkerDispatcher', () => {
       const sessionMigration = {
         migrateIfNeeded: jest.fn().mockResolvedValue({ migrated: true }),
       };
-      const d = createDispatcher(undefined, undefined, undefined, sessionMigration);
+      const d = createDispatcher(
+        undefined,
+        undefined,
+        undefined,
+        sessionMigration,
+      );
 
       await d.dispatch(request);
 

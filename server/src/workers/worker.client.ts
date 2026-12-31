@@ -1350,7 +1350,9 @@ export class WorkerClient {
     if (!res.ok) {
       await this.failFromResponse(worker, res, 'importSession');
     }
-    const parsed = (await this.readJsonSafe(res)) as Partial<SessionImportResult>;
+    const parsed = (await this.readJsonSafe(
+      res,
+    )) as Partial<SessionImportResult>;
     if (!parsed.sessionId) {
       throw new WorkerUnavailableException(
         worker.id,

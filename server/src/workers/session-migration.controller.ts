@@ -44,12 +44,10 @@ export class SessionMigrationController {
   @UseGuards(PermissionGuard)
   @RequirePermission('workers.edit')
   @ApiOperation({
-    summary: '手动迁移会话到目标 worker（workers.edit；闸门拒绝返回 200 + migrated:false）',
+    summary:
+      '手动迁移会话到目标 worker（workers.edit；闸门拒绝返回 200 + migrated:false）',
   })
-  async migrateWorker(
-    @Param('id') id: string,
-    @Body() dto: MigrateSessionDto,
-  ) {
+  async migrateWorker(@Param('id') id: string, @Body() dto: MigrateSessionDto) {
     const session = await this.prisma.session.findUnique({
       where: { id },
       select: {
@@ -90,7 +88,9 @@ export class SessionMigrationController {
   @Get(':id/migrations')
   @UseGuards(PermissionGuard)
   @RequirePermission('workers.view')
-  @ApiOperation({ summary: '会话迁移记录（最近 20 条，createdAt desc；workers.view）' })
+  @ApiOperation({
+    summary: '会话迁移记录（最近 20 条，createdAt desc；workers.view）',
+  })
   async listMigrations(@Param('id') id: string) {
     const session = await this.prisma.session.findUnique({
       where: { id },
