@@ -21,10 +21,7 @@ import {
 } from '../execution-policies/__fixtures__/policy-fixtures';
 import { TRIGGER_KIND } from '../common/constants/trigger.constants';
 import { SECRET_COMMAND_KEEPALIVE_MS } from '../platform-mcp/platform-mcp.constants';
-import {
-  WorkerClient,
-  WorkerUnavailableException,
-} from '../workers/worker.client';
+import { WorkerUnavailableException } from '../workers/worker.client';
 import { WorkerEventIngress } from '../workers/worker-event.ingress';
 import { WorkersService } from '../workers/workers.service';
 import {
