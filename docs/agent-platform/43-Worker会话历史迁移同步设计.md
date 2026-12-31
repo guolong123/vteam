@@ -265,5 +265,5 @@ SESSION_MIGRATION_ENABLED=true docker compose -p vteam \
 ## 12 执行节点变更一次性提示
 
 - `session_migrations.notified_at`（nullable）记录提示是否已下发给 agent。
-- 迁移成功后（`status='bound'` 且 `notified_at IS NULL`），下一次该会话派发时 `WorkerDispatcher` 调用 `SessionMigrationService.getPendingNotice(sessionId)`，在 system prompt 中注入【执行节点变更】段（旧/新 worker id，提醒本地工作区文件可能未同步）。
+- 迁移成功后（`status='bound'` 且 `notified_at IS NULL`），下一次该会话派发时 `WorkerDispatcher` 调用 `SessionMigrationService.getPendingNotice(sessionId)`，在本轮用户消息（execute prompt 载荷）前置注入【执行节点变更】段（旧/新 worker id，提醒本地工作区文件可能未同步），不改 system prompt 前缀，避免影响提示词缓存。
 - `workerClient.execute` 受理后调用 `markNoticeDelivered(migrationId)` 置 `notified_at`，后续派发不再重复提示；查询/更新失败均 fail-open，不影响分派。
