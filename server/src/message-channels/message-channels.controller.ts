@@ -5,6 +5,7 @@ import {
   ConflictException,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   NotFoundException,
   Param,
@@ -14,7 +15,6 @@ import {
   Req,
   Res,
   UnauthorizedException,
-  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -25,9 +25,10 @@ import {
 import { Request, Response } from 'express';
 import { PrismaService } from '../prisma/prisma.service';
 import { IdGeneratorService } from '../common/id-generator';
-import { PermissionGuard } from '../common/guards/permission.guard';
-import { RequirePermission } from '../common/decorators/require-permission.decorator';
 import { Public } from '../auth/decorators/public.decorator';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
+import type { AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import { isPlatformAdminByUserId } from '../users/admin-permission';
 import { MessageRegistryService } from './message-registry.service';
 import { MessageDeliveryService } from './message-delivery.service';
 import { MessageInboundService } from './message-inbound.service';
@@ -37,7 +38,7 @@ import {
 } from './message-channel.constants';
 import { CreateMessageChannelDto } from './dto/create-message-channel.dto';
 import { UpdateMessageChannelDto } from './dto/update-message-channel.dto';
-import { maskChannel, maskSecrets } from '../common/mask-secrets';
+import { maskChannel } from '../common/mask-secrets';
 
 function extractWecomBotId(
   secrets: Record<string, any> | null | undefined,
@@ -61,20 +62,184 @@ export class MessageChannelsController {
     private readonly inboundService: MessageInboundService,
   ) {}
 
+  private async isAdmin(user: AuthenticatedUser): Promise<boolean> {
+    return isPlatformAdminByUserId(this.prisma, user.id);
+  }
+
+  private normalizeOwnerType(value: unknown): 'platform' | 'user' {
+    if (value === 'platform' || value === 'user') return value;
+    throw new BadRequestException({
+      code: 'BAD_REQUEST',
+      message: 'ownerType must be platform or user',
+    });
+  }
+
+  private async assertOwnerUserExists(ownerUserId: string): Promise<void> {
+    const user = await (this.prisma as any).user.findUnique({
+      where: { id: ownerUserId },
+      select: { id: true },
+    });
+    if (!user) {
+      throw new BadRequestException({
+        code: 'OWNER_USER_NOT_FOUND',
+        message: 'owner user not found',
+      });
+    }
+  }
+
+  private async resolveOwnerUpdate(
+    dto: Pick<UpdateMessageChannelDto, 'ownerType' | 'ownerUserId'>,
+    isAdmin: boolean,
+  ): Promise<{ ownerType?: 'platform' | 'user'; ownerUserId?: string | null }> {
+    const hasOwnerType = dto.ownerType !== undefined;
+    const hasOwnerUserId = dto.ownerUserId !== undefined;
+    if (!hasOwnerType && !hasOwnerUserId) return {};
+    if (!isAdmin) {
+      throw new ForbiddenException({
+        code: 'FORBIDDEN',
+        message: 'only admin can change channel owner',
+      });
+    }
+
+    const ownerType = hasOwnerType
+      ? this.normalizeOwnerType(dto.ownerType)
+      : undefined;
+    if (ownerType === 'platform') {
+      if (hasOwnerUserId && dto.ownerUserId != null && dto.ownerUserId !== '') {
+        throw new BadRequestException({
+          code: 'BAD_REQUEST',
+          message: 'ownerUserId must be null when ownerType is platform',
+        });
+      }
+      return { ownerType: 'platform', ownerUserId: null };
+    }
+
+    if (ownerType === 'user') {
+      const ownerUserId =
+        typeof dto.ownerUserId === 'string' ? dto.ownerUserId.trim() : '';
+      if (!ownerUserId) {
+        throw new BadRequestException({
+          code: 'BAD_REQUEST',
+          message: 'ownerUserId is required when ownerType is user',
+        });
+      }
+      await this.assertOwnerUserExists(ownerUserId);
+      return { ownerType: 'user', ownerUserId };
+    }
+
+    // ownerUserId provided without ownerType: treat as switching to user owner.
+    const ownerUserId =
+      typeof dto.ownerUserId === 'string' ? dto.ownerUserId.trim() : '';
+    if (!ownerUserId) {
+      throw new BadRequestException({
+        code: 'BAD_REQUEST',
+        message: 'ownerUserId is required when ownerType is user',
+      });
+    }
+    await this.assertOwnerUserExists(ownerUserId);
+    return { ownerType: 'user', ownerUserId };
+  }
+
+  private assertCanRead(
+    channel: { ownerType?: string | null; ownerUserId?: string | null },
+    user: AuthenticatedUser,
+    isAdmin: boolean,
+  ): void {
+    if (isAdmin) return;
+    if (channel.ownerType === 'platform') return;
+    if (channel.ownerType === 'user' && channel.ownerUserId === user.id) return;
+    throw new NotFoundException({
+      code: INTEGRATIONS_ERRORS.CHANNEL_NOT_FOUND,
+      message: 'channel not found',
+    });
+  }
+
+  private assertCanManage(
+    channel: { ownerType?: string | null; ownerUserId?: string | null },
+    user: AuthenticatedUser,
+    isAdmin: boolean,
+  ): void {
+    if (isAdmin) return;
+    if (channel.ownerType === 'user' && channel.ownerUserId === user.id) return;
+    throw new NotFoundException({
+      code: INTEGRATIONS_ERRORS.CHANNEL_NOT_FOUND,
+      message: 'channel not found',
+    });
+  }
+
+  private ownerDisplayName(
+    row: { ownerType?: string | null; ownerUserId?: string | null },
+    userNameById: Map<string, string>,
+  ): string | null {
+    if (row.ownerType !== 'user') return null;
+    const id = row.ownerUserId;
+    if (!id) return null;
+    return userNameById.get(id) ?? null;
+  }
+
+  private async attachOwnerNames<
+    T extends { ownerType?: string | null; ownerUserId?: string | null },
+  >(rows: T[]): Promise<Array<T & { ownerDisplayName: string | null }>> {
+    const ids = [
+      ...new Set(
+        rows
+          .filter((r) => r.ownerType === 'user' && r.ownerUserId)
+          .map((r) => r.ownerUserId as string),
+      ),
+    ];
+    const userNameById = new Map<string, string>();
+    if (ids.length > 0) {
+      const users = await (this.prisma as any).user.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, displayName: true, username: true },
+      });
+      for (const u of users as Array<{
+        id: string;
+        displayName?: string | null;
+        username?: string | null;
+      }>) {
+        userNameById.set(u.id, u.displayName || u.username || u.id);
+      }
+    }
+    return rows.map((row) => ({
+      ...row,
+      ownerDisplayName: this.ownerDisplayName(row, userNameById),
+    }));
+  }
+
+  private async attachOwnerName<
+    T extends { ownerType?: string | null; ownerUserId?: string | null },
+  >(row: T): Promise<T & { ownerDisplayName: string | null }> {
+    const [enriched] = await this.attachOwnerNames([row]);
+    return enriched;
+  }
   /** GET /message-channels — 列表（已登录可见，secrets 掩码） */
   @Get()
   @ApiOperation({ summary: '消息渠道列表（secrets 掩码）' })
-  async list(): Promise<any[]> {
+  async list(@CurrentUser() user: AuthenticatedUser): Promise<any[]> {
+    const isAdmin = await this.isAdmin(user);
     const rows = await (this.prisma as any).messageChannel.findMany({
+      where: isAdmin
+        ? undefined
+        : {
+            OR: [
+              { ownerType: 'platform' },
+              { ownerType: 'user', ownerUserId: user.id },
+            ],
+          },
       orderBy: { createdAt: 'desc' },
     });
-    return (rows as any[]).map(maskChannel);
+    const enriched = await this.attachOwnerNames(rows as any[]);
+    return enriched.map(maskChannel);
   }
 
   /** GET /message-channels/:id — 详情（掩码） */
   @Get(':id')
   @ApiOperation({ summary: '消息渠道详情（secrets 掩码）' })
-  async findOne(@Param('id') id: string): Promise<any> {
+  async findOne(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<any> {
     const row = await (this.prisma as any).messageChannel.findUnique({
       where: { id },
     });
@@ -84,7 +249,8 @@ export class MessageChannelsController {
         message: `channel ${id} not found`,
       });
     }
-    return maskChannel(row);
+    this.assertCanRead(row, user, await this.isAdmin(user));
+    return maskChannel(await this.attachOwnerName(row));
   }
 
   /**
@@ -94,12 +260,6 @@ export class MessageChannelsController {
    *
    * 仅当冲突方**已启用**时拒绝：冲突方处于停用态即放行，这正是「先停旧、再启新」的迁移路径。
    * 目标渠道自身将停用（enabled=false）时也放行 —— 停用永远不该被拦。
-   *
-   * 入参统一是「变更落库**之后**的那一帧状态」（type/secrets/enabled）+ 可选的自身
-   * channelId（自身天然不构成冲突，且要传进 where 的 id:not 让查询也排掉它）。
-   * create / update / enable 三条入口共用这一个 helper，故「保存态」与「启用态」
-   * 不可能漂移：save 侧放行的「目标已启用 + 冲突方停用」这一对，只能靠 disable→enable
-   * 迁移成「两条都启用」，而唯一的收敛点就是 enable 这道校验。
    */
   private async assertWecomBotIdAvailable(params: {
     channelId?: string;
@@ -120,7 +280,6 @@ export class MessageChannelsController {
         },
         select: { id: true, name: true, enabled: true, secrets: true },
       })) ?? [];
-    // enabled 与「排除自身」已在 where 里收窄，这里再判一次：规则本身不依赖查询是否忠实
     const conflict = rows.find(
       (r) =>
         r?.id !== params.channelId &&
@@ -138,12 +297,13 @@ export class MessageChannelsController {
     });
   }
 
-  /** POST /message-channels — 创建（channels.manage，无 taskId） — auto-connect if enabled */
+  /** POST /message-channels — 创建（已登录用户可创建，默认归属个人） */
   @Post()
-  @UseGuards(PermissionGuard)
-  @RequirePermission('channels.manage')
-  @ApiOperation({ summary: '创建消息渠道（channels.manage，无 taskId）' })
-  async create(@Body() dto: CreateMessageChannelDto): Promise<any> {
+  @ApiOperation({ summary: '创建消息渠道（默认归属当前用户）' })
+  async create(
+    @Body() dto: CreateMessageChannelDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<any> {
     await this.assertWecomBotIdAvailable({
       type: dto.type,
       secrets: (dto.secrets ?? {}) as Record<string, any>,
@@ -159,6 +319,8 @@ export class MessageChannelsController {
         config: (dto.config ?? {}) as any,
         secrets: (dto.secrets ?? {}) as any,
         enabled: true,
+        ownerType: 'user',
+        ownerUserId: user.id,
       },
     });
     // auto-start adapter for newly created channel (enabled=true by default)
@@ -180,19 +342,18 @@ export class MessageChannelsController {
       });
       if (found) fresh = found;
     } catch {}
-    return maskChannel(fresh);
+    return maskChannel(await this.attachOwnerName(fresh));
   }
 
   /** PATCH /message-channels/:id — 更新（合并） */
   @Patch(':id')
-  @UseGuards(PermissionGuard)
-  @RequirePermission('channels.manage')
   @ApiOperation({
-    summary: '更新消息渠道（channels.manage，config/secrets 浅合并）',
+    summary: '更新消息渠道（所有者或管理员；config/secrets 浅合并）',
   })
   async update(
     @Param('id') id: string,
     @Body() dto: UpdateMessageChannelDto,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<any> {
     const existing = await (this.prisma as any).messageChannel.findUnique({
       where: { id },
@@ -203,6 +364,10 @@ export class MessageChannelsController {
         message: `channel ${id} not found`,
       });
     }
+    const isAdmin = await this.isAdmin(user);
+    this.assertCanManage(existing, user, isAdmin);
+
+    const ownerPatch = await this.resolveOwnerUpdate(dto, isAdmin);
 
     const newConfig =
       dto.config !== undefined
@@ -225,9 +390,13 @@ export class MessageChannelsController {
     if (dto.type !== undefined) data.type = dto.type;
     if (newConfig !== undefined) data.config = newConfig;
     if (newSecrets !== undefined) data.secrets = newSecrets;
+    if (ownerPatch.ownerType !== undefined) {
+      data.ownerType = ownerPatch.ownerType;
+      data.ownerUserId = ownerPatch.ownerUserId ?? null;
+    }
 
     if (Object.keys(data).length === 0) {
-      return maskChannel(existing);
+      return maskChannel(await this.attachOwnerName(existing));
     }
 
     // 校验放在空改动早退之前：任何 update 都不得成为绕过 botId 独占校验的后门。
@@ -246,16 +415,15 @@ export class MessageChannelsController {
       where: { id },
       data,
     });
-    return maskChannel(updated);
+    return maskChannel(await this.attachOwnerName(updated));
   }
 
   /** DELETE /message-channels/:id — 删除（先 requestStop） */
   @Delete(':id')
-  @UseGuards(PermissionGuard)
-  @RequirePermission('channels.manage')
-  @ApiOperation({ summary: '删除消息渠道（channels.manage，先 requestStop）' })
+  @ApiOperation({ summary: '删除消息渠道（所有者或管理员，先 requestStop）' })
   async remove(
     @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ deleted: boolean; id: string }> {
     const existing = await (this.prisma as any).messageChannel.findUnique({
       where: { id },
@@ -266,6 +434,7 @@ export class MessageChannelsController {
         message: `channel ${id} not found`,
       });
     }
+    this.assertCanManage(existing, user, await this.isAdmin(user));
     try {
       await this.registry.requestStop(id);
     } catch {}
@@ -275,10 +444,11 @@ export class MessageChannelsController {
 
   /** POST /message-channels/:id/enable — 启用 */
   @Post(':id/enable')
-  @UseGuards(PermissionGuard)
-  @RequirePermission('channels.manage')
-  @ApiOperation({ summary: '启用消息渠道（channels.manage）' })
-  async enable(@Param('id') id: string): Promise<any> {
+  @ApiOperation({ summary: '启用消息渠道（所有者或管理员）' })
+  async enable(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<any> {
     const existing = await (this.prisma as any).messageChannel.findUnique({
       where: { id },
     });
@@ -288,6 +458,7 @@ export class MessageChannelsController {
         message: `channel ${id} not found`,
       });
     }
+    this.assertCanManage(existing, user, await this.isAdmin(user));
     // enable 是 save 侧放行的「冲突方已停用」那一对唯一可能双双启用的收敛点，
     // 故此处复用同一 helper、传落库后的那一帧状态（恒 enabled:true）。
     await this.assertWecomBotIdAvailable({
@@ -310,15 +481,16 @@ export class MessageChannelsController {
     try {
       await this.registry.startEnabled().catch(() => {});
     } catch {}
-    return maskChannel(updated);
+    return maskChannel(await this.attachOwnerName(updated));
   }
 
   /** POST /message-channels/:id/disable — 停用 */
   @Post(':id/disable')
-  @UseGuards(PermissionGuard)
-  @RequirePermission('channels.manage')
-  @ApiOperation({ summary: '停用消息渠道（channels.manage）' })
-  async disable(@Param('id') id: string): Promise<any> {
+  @ApiOperation({ summary: '停用消息渠道（所有者或管理员）' })
+  async disable(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<any> {
     const existing = await (this.prisma as any).messageChannel.findUnique({
       where: { id },
     });
@@ -328,6 +500,7 @@ export class MessageChannelsController {
         message: `channel ${id} not found`,
       });
     }
+    this.assertCanManage(existing, user, await this.isAdmin(user));
     const updated = await (this.prisma as any).messageChannel.update({
       where: { id },
       data: { enabled: false },
@@ -335,7 +508,7 @@ export class MessageChannelsController {
     try {
       await this.registry.requestStop(id);
     } catch {}
-    return maskChannel(updated);
+    return maskChannel(await this.attachOwnerName(updated));
   }
 
   /** GET /message-channels/:id/deliveries — 投递日志游标分页 */
@@ -345,12 +518,13 @@ export class MessageChannelsController {
   @ApiQuery({ name: 'limit', required: false, type: Number })
   async listDeliveries(
     @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
     @Query('cursor') cursor?: string,
     @Query('limit') limit?: string,
   ): Promise<{ items: any[]; nextCursor: string | null }> {
     const channel = await (this.prisma as any).messageChannel.findUnique({
       where: { id },
-      select: { id: true },
+      select: { id: true, ownerType: true, ownerUserId: true },
     });
     if (!channel) {
       throw new NotFoundException({
@@ -358,6 +532,7 @@ export class MessageChannelsController {
         message: `channel ${id} not found`,
       });
     }
+    this.assertCanRead(channel, user, await this.isAdmin(user));
     const parsedLimit = limit ? parseInt(limit, 10) : undefined;
     return this.deliveries.listByChannel(id, {
       cursor: cursor ?? null,
@@ -365,14 +540,15 @@ export class MessageChannelsController {
     });
   }
 
-  /** POST /message-channels/:id/test-send — 测试（channels.manage） */
+  /** POST /message-channels/:id/test-send — 测试（所有者或管理员） */
   @Post(':id/test-send')
-  @UseGuards(PermissionGuard)
-  @RequirePermission('channels.manage')
   @ApiOperation({
-    summary: '测试消息渠道（channels.manage）',
+    summary: '测试消息渠道（所有者或管理员）',
   })
-  async testSend(@Param('id') id: string): Promise<{ ok: boolean }> {
+  async testSend(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<{ ok: boolean }> {
     const channel = await (this.prisma as any).messageChannel.findUnique({
       where: { id },
     });
@@ -382,6 +558,7 @@ export class MessageChannelsController {
         message: `channel ${id} not found`,
       });
     }
+    this.assertCanManage(channel, user, await this.isAdmin(user));
     // message channels are inbound-only; test-send is no-op but return ok for compatibility
     return { ok: true };
   }

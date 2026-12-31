@@ -1752,6 +1752,10 @@ model MessageChannel {
   /// 归属空间。默认 ws_default 仅用于 seed/回填等未显式指定空间的写入；请求链路由租户中间件强制注入。
   workspaceId String    @default("ws_default") @map("workspace_id")
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// 归属类型：platform=平台共享，user=个人
+  ownerType   String    @default("platform") @map("owner_type") @db.VarChar(16)
+  /// 个人归属用户 id（ownerType=user 时必填）
+  ownerUserId String?   @map("owner_user_id") @db.VarChar(191)
   id          String    @id
   name        String    @db.VarChar(64)
   type        String    @db.VarChar(32)
@@ -1769,6 +1773,8 @@ model MessageChannel {
   memberLinks MemberMessageChannel[]
 
   @@index([workspaceId], map: "idx_message_channels_workspace")
+  @@index([workspaceId, ownerType, ownerUserId], map: "idx_message_channels_owner")
+  @@index([ownerUserId], map: "idx_message_channels_owner_user")
   @@map("message_channels")
 }
 
@@ -1794,6 +1800,10 @@ model NotificationChannel {
   /// 归属空间。默认 ws_default 仅用于 seed/回填等未显式指定空间的写入；请求链路由租户中间件强制注入。
   workspaceId String    @default("ws_default") @map("workspace_id")
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// 归属类型：platform=平台共享，user=个人
+  ownerType   String    @default("platform") @map("owner_type") @db.VarChar(16)
+  /// 个人归属用户 id（ownerType=user 时必填）
+  ownerUserId String?   @map("owner_user_id") @db.VarChar(191)
   id          String    @id
   name        String    @db.VarChar(64)
   type        String    @db.VarChar(32)
@@ -1812,6 +1822,8 @@ model NotificationChannel {
   memberLinks MemberNotificationChannel[]
 
   @@index([workspaceId], map: "idx_notification_channels_workspace")
+  @@index([workspaceId, ownerType, ownerUserId], map: "idx_notification_channels_owner")
+  @@index([ownerUserId], map: "idx_notification_channels_owner_user")
   @@map("notification_channels")
 }
 
@@ -2258,3 +2270,4 @@ model EventDelivery {
   @@index([channelId, createdAt], map: "idx_event_deliveries_channel_created")
   @@map("event_deliveries")
 }
+

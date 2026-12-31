@@ -2943,14 +2943,12 @@ function MessageChannelsTab() {
           </SectionTitle>
         </div>
         {isAdmin && <CreateSpaceHint style={{ marginRight: space.sm }} />}
-        {isAdmin && (
-          <PrimaryButton
-            testid="create-message-channel-button"
-            onClick={() => setModal({ mode: "create" })}
-          >
-            ＋ 新建消息渠道
-          </PrimaryButton>
-        )}
+        <PrimaryButton
+          testid="create-message-channel-button"
+          onClick={() => setModal({ mode: "create" })}
+        >
+          ＋ 新建消息渠道
+        </PrimaryButton>
       </div>
       {notice && (
         <InlineNotice
@@ -2974,20 +2972,14 @@ function MessageChannelsTab() {
           testid="integration-empty"
           icon="✉"
           title="还没有消息渠道"
-          description={
-            isAdmin
-              ? "新建消息渠道后，任务可绑定渠道做双向同步（企微机器人 / 通用 Webhook）"
-              : "请管理员配置消息渠道"
-          }
+          description="新建消息渠道后，任务可绑定渠道做双向同步（企微机器人 / 通用 Webhook）"
           action={
-            isAdmin ? (
-              <PrimaryButton
-                testid="integration-empty-add"
-                onClick={() => setModal({ mode: "create" })}
-              >
-                ＋ 新建消息渠道
-              </PrimaryButton>
-            ) : undefined
+            <PrimaryButton
+              testid="integration-empty-add"
+              onClick={() => setModal({ mode: "create" })}
+            >
+              ＋ 新建消息渠道
+            </PrimaryButton>
           }
         />
       ) : (
@@ -3091,201 +3083,46 @@ function MessageChannelsTab() {
                   testid="integration-type-badge"
                   status={ch.type}
                 />
+                <Pill
+                  theme={{
+                    color: ch.ownerType === "user" ? "var(--color-accent-text)" : neutral[600],
+                    bg: ch.ownerType === "user" ? "var(--color-accent-soft)" : neutral[100],
+                    border: ch.ownerType === "user" ? "var(--color-accent-soft)" : neutral[200],
+                  }}
+                  label={ch.ownerType === "user" ? (ch.ownerDisplayName || "未知用户") : "平台"}
+                  testid="integration-owner-badge"
+                  status={ch.ownerType === "user" ? "user" : "platform"}
+                />
                 <button
                   type="button"
-                  data-testid="integration-copy-inboundUrl"
-                  onClick={() => navigator.clipboard.writeText(inboundUrl)}
+                  data-testid="integration-enabled-toggle"
+                  data-enabled={ch.enabled ? "true" : "false"}
+                  onClick={() =>
+                    toggleMut.mutate({ id: ch.id, enabled: !ch.enabled })
+                  }
                   style={{
-                    padding: `${space.xs}px ${space.sm}px`,
-                    borderRadius: radius.sm,
-                    border: `1px solid ${neutral[200]}`,
-                    backgroundColor: "var(--color-surface)",
+                    padding: `${space.xs}px ${space.sm + 2}px`,
+                    borderRadius: radius.pill,
+                    border: `1px solid ${ch.enabled ? "rgba(16,185,129,0.28)" : neutral[200]}`,
+                    backgroundColor: ch.enabled
+                      ? "rgba(16,185,129,0.10)"
+                      : neutral[100],
+                    color: ch.enabled
+                      ? "var(--color-success-text)"
+                      : neutral[500],
                     cursor: "pointer",
-                    fontSize: fontSize.xs,
+                    fontSize: fontSize.sm,
                   }}
                 >
-                  复制
+                  {ch.enabled ? "已启用" : "已停用"}
                 </button>
-                {isAdmin ? (
-                  <button
-                    type="button"
-                    data-testid="integration-enabled-toggle"
-                    data-enabled={ch.enabled ? "true" : "false"}
-                    onClick={() =>
-                      toggleMut.mutate({ id: ch.id, enabled: !ch.enabled })
-                    }
-                    style={{
-                      padding: `${space.xs}px ${space.sm + 2}px`,
-                      borderRadius: radius.pill,
-                      border: `1px solid ${ch.enabled ? "rgba(16,185,129,0.28)" : neutral[200]}`,
-                      backgroundColor: ch.enabled
-                        ? "rgba(16,185,129,0.10)"
-                        : neutral[100],
-                      color: ch.enabled
-                        ? "var(--color-success-text)"
-                        : neutral[500],
-                      cursor: "pointer",
-                      fontSize: fontSize.sm,
-                    }}
-                  >
-                    {ch.enabled ? "已启用" : "已停用"}
-                  </button>
-                ) : (
-                  <Pill
-                    theme={{
-                      color: ch.enabled
-                        ? "var(--color-success-text)"
-                        : neutral[500],
-                      bg: ch.enabled ? "rgba(16,185,129,0.10)" : neutral[100],
-                      border: ch.enabled
-                        ? "rgba(16,185,129,0.28)"
-                        : neutral[200],
-                    }}
-                    label={ch.enabled ? "已启用" : "已停用"}
-                    testid="integration-enabled-badge"
-                    status={ch.enabled ? "enabled" : "disabled"}
-                  />
-                )}
-                {ch.type === "wecom_aibot" && (
-                  <>
-                    <Pill
-                      theme={statusTheme}
-                      label={statusTheme.label}
-                      testid="message-channel-status-badge"
-                      status={normalizedStatus}
-                    />
-                    {ch.lastError ? (
-                      <span
-                        data-testid="message-channel-error-text"
-                        title={String(ch.lastError)}
-                        style={{
-                          fontSize: fontSize.xs,
-                          color: "var(--color-danger-text)",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
-                          maxWidth: 160,
-                        }}
-                      >
-                        {String(ch.lastError)}
-                      </span>
-                    ) : null}
-                    {!isConnected ? (
-                      <button
-                        type="button"
-                        data-testid="message-channel-connect-button"
-                        onClick={() => connectMut.mutate(ch.id)}
-                        disabled={connectMut.isPending}
-                        style={{
-                          padding: `${space.xs}px ${space.md}px`,
-                          borderRadius: radius.md,
-                          border: "1px solid var(--color-primary)",
-                          backgroundColor: "var(--color-primary)",
-                          color: "#FFF",
-                          cursor: "pointer",
-                          fontSize: fontSize.sm,
-                          opacity: connectMut.isPending ? 0.6 : 1,
-                        }}
-                      >
-                        连接
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        data-testid="message-channel-disconnect-button"
-                        onClick={() => disconnectMut.mutate(ch.id)}
-                        disabled={disconnectMut.isPending}
-                        style={{
-                          padding: `${space.xs}px ${space.md}px`,
-                          borderRadius: radius.md,
-                          border: `1px solid ${neutral[200]}`,
-                          backgroundColor: "var(--color-surface)",
-                          color: neutral[600],
-                          cursor: "pointer",
-                          fontSize: fontSize.sm,
-                          opacity: disconnectMut.isPending ? 0.6 : 1,
-                        }}
-                      >
-                        断开
-                      </button>
-                    )}
-                  </>
-                )}
                 <div className="integration-channel-actions" style={{ display: "flex", gap: space.xs }}>
-                  {isAdmin &&
-                    (ch.type === "generic_webhook" ||
-                      ch.type === "github_webhook" ||
-                      ch.type === "gitee_webhook") && (
-                      <button
-                        type="button"
-                        data-testid="integration-policy-button"
-                        onClick={() => setPolicyCh(ch)}
-                        style={{
-                          padding: `${space.xs}px ${space.md}px`,
-                          borderRadius: radius.md,
-                          border: `1px solid var(--color-accent-text)`,
-                          backgroundColor: "var(--color-accent-soft)",
-                          color: "var(--color-accent-text)",
-                          cursor: "pointer",
-                          fontSize: fontSize.sm,
-                        }}
-                      >
-                        消息规则
-                        {configuredEventCount(ch) > 0
-                          ? ` · ${configuredEventCount(ch)} 个事件`
-                          : ""}
-                      </button>
-                    )}
-                  <button
-                    type="button"
-                    data-testid="integration-delivery-button"
-                    onClick={() => setDeliveryCh(ch)}
-                    style={{
-                      padding: `${space.xs}px ${space.md}px`,
-                      borderRadius: radius.md,
-                      border: `1px solid ${neutral[200]}`,
-                      backgroundColor: "var(--color-surface)",
-                      cursor: "pointer",
-                      fontSize: fontSize.sm,
-                    }}
-                  >
-                    投递
-                  </button>
-                  {isAdmin && (
-                    <>
-                      <button
-                        type="button"
-                        data-testid="integration-edit-button"
-                        onClick={() => setModal({ mode: "edit", ch })}
-                        style={{
-                          padding: `${space.xs}px ${space.md}px`,
-                          borderRadius: radius.md,
-                          border: `1px solid ${neutral[200]}`,
-                          backgroundColor: "var(--color-surface)",
-                          cursor: "pointer",
-                          fontSize: fontSize.sm,
-                        }}
-                      >
-                        编辑
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="integration-delete-button"
-                        onClick={() => setDeleting(ch)}
-                        style={{
-                          padding: `${space.xs}px ${space.md}px`,
-                          borderRadius: radius.md,
-                          border: `1px solid ${neutral[200]}`,
-                          backgroundColor: "var(--color-danger-soft)",
-                          color: "var(--color-danger-text)",
-                          cursor: "pointer",
-                          fontSize: fontSize.sm,
-                        }}
-                      >
-                        删除
-                      </button>
-                    </>
-                  )}
+                  <button type="button" data-testid="integration-delivery-button" onClick={() => setDeliveryCh(ch)} style={{ padding: `${space.xs}px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", cursor: "pointer", fontSize: fontSize.sm }}>投递</button>
+                  <button type="button" data-testid="integration-connect-button" onClick={() => connectMut.mutate(ch.id)} style={{ padding: `${space.xs}px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", cursor: "pointer", fontSize: fontSize.sm }}>连接</button>
+                  <button type="button" data-testid="integration-disconnect-button" onClick={() => disconnectMut.mutate(ch.id)} style={{ padding: `${space.xs}px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", cursor: "pointer", fontSize: fontSize.sm }}>断开</button>
+                  <button type="button" data-testid="integration-policy-button" onClick={() => setPolicyCh(ch)} style={{ padding: `${space.xs}px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", cursor: "pointer", fontSize: fontSize.sm }}>消息规则</button>
+                  <button type="button" data-testid="integration-edit-button" onClick={() => setModal({ mode: "edit", ch })} style={{ padding: `${space.xs}px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", cursor: "pointer", fontSize: fontSize.sm }}>编辑</button>
+                  <button type="button" data-testid="integration-delete-button" onClick={() => setDeleting(ch)} style={{ padding: `${space.xs}px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-danger-soft)", color: "var(--color-danger-text)", cursor: "pointer", fontSize: fontSize.sm }}>删除</button>
                 </div>
               </div>
             );
@@ -3298,6 +3135,8 @@ function MessageChannelsTab() {
           channel={modal.ch}
           submitting={createMut.isPending || updateMut.isPending}
           error={null}
+          isAdmin={isAdmin}
+          currentUserId={user?.id}
           onClose={() => setModal(null)}
           onSave={(payload) => {
             if (modal.mode === "create") createMut.mutate(payload);
@@ -3309,6 +3148,8 @@ function MessageChannelsTab() {
               };
               if (payload.secrets && Object.keys(payload.secrets).length)
                 body.secrets = payload.secrets;
+              if (payload.ownerType !== undefined) body.ownerType = payload.ownerType;
+              if (payload.ownerUserId !== undefined) body.ownerUserId = payload.ownerUserId;
               updateMut.mutate({ id: modal.ch.id, payload: body });
             }
           }}
@@ -3360,6 +3201,8 @@ function MessageChannelModal({
   channel,
   submitting,
   error,
+  isAdmin,
+  currentUserId,
   onClose,
   onSave,
 }: {
@@ -3367,6 +3210,8 @@ function MessageChannelModal({
   channel?: any;
   submitting: boolean;
   error: string | null;
+  isAdmin: boolean;
+  currentUserId?: string;
   onClose: () => void;
   onSave: (p: any) => void;
 }) {
@@ -3374,7 +3219,18 @@ function MessageChannelModal({
   const [type, setType] = useState("generic_webhook");
   const [secret, setSecret] = useState("");
   const [botId, setBotId] = useState("");
+  const [ownerType, setOwnerType] = useState<"platform" | "user">("user");
+  const [ownerUserId, setOwnerUserId] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+
+  const usersQ = useQuery({
+    queryKey: ["users-options", "owner-select"],
+    queryFn: () => api.get<any>("/users", { query: { page: 1, pageSize: 200 } }),
+    enabled: isAdmin && mode === "edit",
+    staleTime: 60_000,
+  });
+  const userOptions: Array<{ id: string; username?: string; displayName?: string }> =
+    ((usersQ.data as any)?.items ?? []) as any[];
 
   const isWebhookType =
     type === "generic_webhook" ||
@@ -3387,14 +3243,18 @@ function MessageChannelModal({
       setType(channel.type ?? "generic_webhook");
       setSecret("");
       setBotId("");
+      setOwnerType(channel.ownerType === "platform" ? "platform" : "user");
+      setOwnerUserId(channel.ownerUserId ?? "");
     } else {
       setName("");
       setType("generic_webhook");
       setSecret("");
       setBotId("");
+      setOwnerType("user");
+      setOwnerUserId(currentUserId ?? "");
     }
     setFormError(null);
-  }, [channel, mode]);
+  }, [channel, mode, currentUserId]);
 
   const handleSubmit = () => {
     if (!name.trim()) {
@@ -3424,7 +3284,12 @@ function MessageChannelModal({
     const filtered: any = {};
     for (const [k, v] of Object.entries(secrets))
       if (String(v).trim() !== "") filtered[k] = v;
-    onSave({ name: name.trim(), type, config, secrets: filtered });
+    const payload: any = { name: name.trim(), type, config, secrets: filtered };
+    if (isAdmin && mode === "edit") {
+      payload.ownerType = ownerType;
+      payload.ownerUserId = ownerType === "user" ? ownerUserId.trim() : null;
+    }
+    onSave(payload);
   };
 
   return (
@@ -3531,6 +3396,49 @@ function MessageChannelModal({
           消息的过滤 / 模板 /
           路由配置请点击渠道行的「消息规则」按钮，在右侧抽屉中维护。
         </div>
+        {isAdmin && mode === "edit" && (
+          <>
+            <FieldRow label="归属">
+              <select
+                data-testid="integration-owner-select"
+                value={ownerType}
+                onChange={(e) => {
+                  const v = e.target.value as "platform" | "user";
+                  setOwnerType(v);
+                  if (v === "user" && !ownerUserId.trim()) setOwnerUserId(currentUserId ?? "");
+                }}
+                style={modalInputStyle}
+              >
+                <option value="platform">平台</option>
+                <option value="user">个人</option>
+              </select>
+            </FieldRow>
+            {ownerType === "user" && (
+              <FieldRow label="所有者用户">
+                <select
+                  data-testid="integration-owner-user-id-input"
+                  value={ownerUserId}
+                  onChange={(e) => setOwnerUserId(e.target.value)}
+                  style={modalInputStyle}
+                >
+                  <option value="">请选择用户</option>
+                  {ownerUserId && !userOptions.some((u) => u.id === ownerUserId) && (
+                    <option value={ownerUserId}>{(channel?.ownerDisplayName || "未知用户") + "（当前）"}</option>
+                  )}
+                  {userOptions.map((u) => {
+                    const label = u.displayName || u.username || u.id;
+                    const suffix = u.username && u.displayName && u.username !== u.displayName ? ` (@${u.username})` : "";
+                    return (
+                      <option key={u.id} value={u.id}>
+                        {label + suffix}
+                      </option>
+                    );
+                  })}
+                </select>
+              </FieldRow>
+            )}
+          </>
+        )}
         {type === "wecom_aibot" ? (
           <>
             <FieldRow label="BotID">
@@ -3785,24 +3693,22 @@ function NotificationChannelsTab() {
           </div>
         </div>
         {isAdmin && <CreateSpaceHint style={{ marginRight: space.sm }} />}
-        {isAdmin && (
-          <button
-            type="button"
-            data-testid="create-notification-channel-button"
-            onClick={() => setModal({ mode: "create" })}
-            style={{
-              padding: `${space.sm + 1}px ${space.lg}px`,
-              borderRadius: radius.md,
-              border: "none",
-              backgroundColor: "var(--color-primary)",
-              color: "#FFF",
-              cursor: "pointer",
-              fontFamily: fontFamily.body,
-            }}
-          >
-            ＋ 新建通知渠道
-          </button>
-        )}
+        <button
+          type="button"
+          data-testid="create-notification-channel-button"
+          onClick={() => setModal({ mode: "create" })}
+          style={{
+            padding: `${space.sm + 1}px ${space.lg}px`,
+            borderRadius: radius.md,
+            border: "none",
+            backgroundColor: "var(--color-primary)",
+            color: "#FFF",
+            cursor: "pointer",
+            fontFamily: fontFamily.body,
+          }}
+        >
+          ＋ 新建通知渠道
+        </button>
       </div>
       {notice && (
         <InlineNotice
@@ -3920,113 +3826,44 @@ function NotificationChannelsTab() {
                   testid="notification-type-badge"
                   status={ch.type}
                 />
-                {isAdmin ? (
-                  <button
-                    type="button"
-                    data-testid="notification-enabled-toggle"
-                    data-enabled={ch.enabled ? "true" : "false"}
-                    onClick={() =>
-                      toggleMut.mutate({ id: ch.id, enabled: !ch.enabled })
-                    }
-                    style={{
-                      padding: `${space.xs}px ${space.sm + 2}px`,
-                      borderRadius: radius.pill,
-                      border: `1px solid ${ch.enabled ? "rgba(16,185,129,0.28)" : neutral[200]}`,
-                      backgroundColor: ch.enabled
-                        ? "rgba(16,185,129,0.10)"
-                        : neutral[100],
-                      color: ch.enabled
-                        ? "var(--color-success-text)"
-                        : neutral[500],
-                      cursor: "pointer",
-                      fontSize: fontSize.sm,
-                    }}
-                  >
-                    {ch.enabled ? "已启用" : "已停用"}
-                  </button>
-                ) : (
-                  <Pill
-                    theme={{
-                      color: ch.enabled
-                        ? "var(--color-success-text)"
-                        : neutral[500],
-                      bg: ch.enabled ? "rgba(16,185,129,0.10)" : neutral[100],
-                      border: ch.enabled
-                        ? "rgba(16,185,129,0.28)"
-                        : neutral[200],
-                    }}
-                    label={ch.enabled ? "已启用" : "已停用"}
-                    testid="notification-enabled-badge"
-                    status={ch.enabled ? "enabled" : "disabled"}
-                  />
-                )}
+                <Pill
+                  theme={{
+                    color: ch.ownerType === "user" ? "var(--color-accent-text)" : neutral[600],
+                    bg: ch.ownerType === "user" ? "var(--color-accent-soft)" : neutral[100],
+                    border: ch.ownerType === "user" ? "var(--color-accent-soft)" : neutral[200],
+                  }}
+                  label={ch.ownerType === "user" ? (ch.ownerDisplayName || "未知用户") : "平台"}
+                  testid="notification-owner-badge"
+                  status={ch.ownerType === "user" ? "user" : "platform"}
+                />
+                <button
+                  type="button"
+                  data-testid="notification-enabled-toggle"
+                  data-enabled={ch.enabled ? "true" : "false"}
+                  onClick={() =>
+                    toggleMut.mutate({ id: ch.id, enabled: !ch.enabled })
+                  }
+                  style={{
+                    padding: `${space.xs}px ${space.sm + 2}px`,
+                    borderRadius: radius.pill,
+                    border: `1px solid ${ch.enabled ? "rgba(16,185,129,0.28)" : neutral[200]}`,
+                    backgroundColor: ch.enabled
+                      ? "rgba(16,185,129,0.10)"
+                      : neutral[100],
+                    color: ch.enabled
+                      ? "var(--color-success-text)"
+                      : neutral[500],
+                    cursor: "pointer",
+                    fontSize: fontSize.sm,
+                  }}
+                >
+                  {ch.enabled ? "已启用" : "已停用"}
+                </button>
                 <div className="integration-channel-actions" style={{ display: "flex", gap: space.xs }}>
-                  <button
-                    type="button"
-                    data-testid="notification-delivery-button"
-                    onClick={() => setDeliveryCh(ch)}
-                    style={{
-                      padding: `${space.xs}px ${space.md}px`,
-                      borderRadius: radius.md,
-                      border: `1px solid ${neutral[200]}`,
-                      backgroundColor: "var(--color-surface)",
-                      cursor: "pointer",
-                      fontSize: fontSize.sm,
-                    }}
-                  >
-                    投递
-                  </button>
-                  {isAdmin && (
-                    <>
-                      <button
-                        type="button"
-                        data-testid="notification-edit-button"
-                        onClick={() => setModal({ mode: "edit", ch })}
-                        style={{
-                          padding: `${space.xs}px ${space.md}px`,
-                          borderRadius: radius.md,
-                          border: `1px solid ${neutral[200]}`,
-                          backgroundColor: "var(--color-surface)",
-                          cursor: "pointer",
-                          fontSize: fontSize.sm,
-                        }}
-                      >
-                        编辑
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="notification-test-send-button"
-                        onClick={() => testMut.mutate(ch.id)}
-                        style={{
-                          padding: `${space.xs}px ${space.md}px`,
-                          borderRadius: radius.md,
-                          border: `1px solid ${neutral[200]}`,
-                          backgroundColor: "var(--color-surface)",
-                          color: "var(--color-primary)",
-                          cursor: "pointer",
-                          fontSize: fontSize.sm,
-                        }}
-                      >
-                        测试推送
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="notification-delete-button"
-                        onClick={() => setDeleting(ch)}
-                        style={{
-                          padding: `${space.xs}px ${space.md}px`,
-                          borderRadius: radius.md,
-                          border: `1px solid ${neutral[200]}`,
-                          backgroundColor: "var(--color-danger-soft)",
-                          color: "var(--color-danger-text)",
-                          cursor: "pointer",
-                          fontSize: fontSize.sm,
-                        }}
-                      >
-                        删除
-                      </button>
-                    </>
-                  )}
+                  <button type="button" data-testid="notification-delivery-button" onClick={() => setDeliveryCh(ch)} style={{ padding: `${space.xs}px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", cursor: "pointer", fontSize: fontSize.sm }}>投递</button>
+                  <button type="button" data-testid="notification-edit-button" onClick={() => setModal({ mode: "edit", ch })} style={{ padding: `${space.xs}px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", cursor: "pointer", fontSize: fontSize.sm }}>编辑</button>
+                  <button type="button" data-testid="notification-test-send-button" onClick={() => testMut.mutate(ch.id)} style={{ padding: `${space.xs}px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-surface)", color: "var(--color-primary)", cursor: "pointer", fontSize: fontSize.sm }}>测试推送</button>
+                  <button type="button" data-testid="notification-delete-button" onClick={() => setDeleting(ch)} style={{ padding: `${space.xs}px ${space.md}px`, borderRadius: radius.md, border: `1px solid ${neutral[200]}`, backgroundColor: "var(--color-danger-soft)", color: "var(--color-danger-text)", cursor: "pointer", fontSize: fontSize.sm }}>删除</button>
                 </div>
               </div>
             );
@@ -4039,6 +3876,8 @@ function NotificationChannelsTab() {
           channel={modal.ch}
           submitting={createMut.isPending || updateMut.isPending}
           error={null}
+          isAdmin={isAdmin}
+          currentUserId={user?.id}
           onClose={() => setModal(null)}
           onSave={(payload) => {
             if (modal.mode === "create") createMut.mutate(payload);
@@ -4050,6 +3889,8 @@ function NotificationChannelsTab() {
               };
               if (payload.secrets && Object.keys(payload.secrets).length)
                 body.secrets = payload.secrets;
+              if (payload.ownerType !== undefined) body.ownerType = payload.ownerType;
+              if (payload.ownerUserId !== undefined) body.ownerUserId = payload.ownerUserId;
               updateMut.mutate({ id: modal.ch.id, payload: body });
             }
           }}
@@ -4082,6 +3923,8 @@ function NotificationChannelModal({
   channel,
   submitting,
   error,
+  isAdmin,
+  currentUserId,
   onClose,
   onSave,
 }: {
@@ -4089,6 +3932,8 @@ function NotificationChannelModal({
   channel?: any;
   submitting: boolean;
   error: string | null;
+  isAdmin: boolean;
+  currentUserId?: string;
   onClose: () => void;
   onSave: (p: any) => void;
 }) {
@@ -4100,7 +3945,18 @@ function NotificationChannelModal({
     "agent.question",
   ]);
   const [secret, setSecret] = useState("");
+  const [ownerType, setOwnerType] = useState<"platform" | "user">("user");
+  const [ownerUserId, setOwnerUserId] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+
+  const usersQ = useQuery({
+    queryKey: ["users-options", "owner-select"],
+    queryFn: () => api.get<any>("/users", { query: { page: 1, pageSize: 200 } }),
+    enabled: isAdmin && mode === "edit",
+    staleTime: 60_000,
+  });
+  const userOptions: Array<{ id: string; username?: string; displayName?: string }> =
+    ((usersQ.data as any)?.items ?? []) as any[];
   useEffect(() => {
     if (channel) {
       setName(channel.name ?? "");
@@ -4111,15 +3967,19 @@ function NotificationChannelModal({
         Array.isArray(cfg.events) ? cfg.events : ["task.status_changed"],
       );
       setSecret("");
+      setOwnerType(channel.ownerType === "platform" ? "platform" : "user");
+      setOwnerUserId(channel.ownerUserId ?? "");
     } else {
       setName("");
       setType("webhook");
       setTargetUrl("");
       setEvents(["task.status_changed", "agent.question"]);
       setSecret("");
+      setOwnerType("user");
+      setOwnerUserId(currentUserId ?? "");
     }
     setFormError(null);
-  }, [channel, mode]);
+  }, [channel, mode, currentUserId]);
   const toggleEvent = (v: string) =>
     setEvents((prev) =>
       prev.includes(v) ? prev.filter((x) => x !== v) : [...prev, v],
@@ -4152,7 +4012,12 @@ function NotificationChannelModal({
     const filtered: any = {};
     for (const [k, v] of Object.entries(secrets))
       if (String(v).trim() !== "") filtered[k] = v;
-    onSave({ name: name.trim(), type, config, secrets: filtered });
+    const payload: any = { name: name.trim(), type, config, secrets: filtered };
+    if (isAdmin && mode === "edit") {
+      payload.ownerType = ownerType;
+      payload.ownerUserId = ownerType === "user" ? ownerUserId.trim() : null;
+    }
+    onSave(payload);
   };
   return (
     <div
@@ -4246,6 +4111,49 @@ function NotificationChannelModal({
             ))}
           </div>
         </FieldRow>
+        {isAdmin && mode === "edit" && (
+          <>
+            <FieldRow label="归属">
+              <select
+                data-testid="notification-owner-select"
+                value={ownerType}
+                onChange={(e) => {
+                  const v = e.target.value as "platform" | "user";
+                  setOwnerType(v);
+                  if (v === "user" && !ownerUserId.trim()) setOwnerUserId(currentUserId ?? "");
+                }}
+                style={modalInputStyle}
+              >
+                <option value="platform">平台</option>
+                <option value="user">个人</option>
+              </select>
+            </FieldRow>
+            {ownerType === "user" && (
+              <FieldRow label="所有者用户">
+                <select
+                  data-testid="notification-owner-user-id-input"
+                  value={ownerUserId}
+                  onChange={(e) => setOwnerUserId(e.target.value)}
+                  style={modalInputStyle}
+                >
+                  <option value="">请选择用户</option>
+                  {ownerUserId && !userOptions.some((u) => u.id === ownerUserId) && (
+                    <option value={ownerUserId}>{(channel?.ownerDisplayName || "未知用户") + "（当前）"}</option>
+                  )}
+                  {userOptions.map((u) => {
+                    const label = u.displayName || u.username || u.id;
+                    const suffix = u.username && u.displayName && u.username !== u.displayName ? ` (@${u.username})` : "";
+                    return (
+                      <option key={u.id} value={u.id}>
+                        {label + suffix}
+                      </option>
+                    );
+                  })}
+                </select>
+              </FieldRow>
+            )}
+          </>
+        )}
         <FieldRow label="目标 URL (targetUrl)">
           <input
             data-testid="notification-targetUrl-input"

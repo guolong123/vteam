@@ -1086,7 +1086,7 @@ interface ConfigureModalProps {
   }) => void;
 }
 
-/** 凭据配置弹窗（本 Tab 内复用）。 */
+/** 凭据配置弹窗（本 Tab 内复用；Provider 所有者或管理员可用）。 */
 export function ConfigureModal({
   open,
   provider,
@@ -4448,7 +4448,14 @@ export default function ProvidersTab() {
                         gap: space.sm,
                       }}
                     >
-                      {isAdmin && (
+                      {(() => {
+                        const isOwner =
+                          p.ownerType === "user" &&
+                          !!user?.id &&
+                          p.ownerUserId === user.id;
+                        const canManageProvider = isAdmin || isOwner;
+                        if (!canManageProvider) return null;
+                        return (
                         <>
                           <ActionButton
                             testid="provider-configure-button"
@@ -4503,14 +4510,18 @@ export default function ProvidersTab() {
                                   }}
                                 >
                                   {[
-                                    {
-                                      testid: "provider-owner-button",
-                                      label: "所有者",
-                                      onClick: () => {
-                                        setOwnerEditError(null);
-                                        setOwnerEditOpen(p.providerID);
-                                      },
-                                    },
+                                    ...(isAdmin
+                                      ? [
+                                          {
+                                            testid: "provider-owner-button",
+                                            label: "所有者",
+                                            onClick: () => {
+                                              setOwnerEditError(null);
+                                              setOwnerEditOpen(p.providerID);
+                                            },
+                                          },
+                                        ]
+                                      : []),
                                     {
                                       testid: "provider-edit-button",
                                       label: "编辑",
@@ -4569,7 +4580,8 @@ export default function ProvidersTab() {
                             </>
                           )}
                         </>
-                      )}
+                        );
+                      })()}
                     </div>
                   </div>
                     {/* Level 2：该 Provider 下的模型（展开时懒加载 GET /models?providerID） */}
@@ -4684,7 +4696,7 @@ export default function ProvidersTab() {
         </div>
       </main>
 
-      {/* 配置凭据弹窗（admin 专属，provider 预填，弹窗内可下拉切换） */}
+      {/* 配置凭据弹窗（Provider 所有者或管理员；provider 预填，弹窗内可下拉切换） */}
       <ConfigureModal
         open={configuringProvider !== undefined}
         provider={configuringProvider ?? ""}
@@ -4712,8 +4724,7 @@ export default function ProvidersTab() {
         }
       />
 
-      {/* 新增 Provider 弹窗（admin 专属：默认「自定义」= 锚点模型行 + 凭据两步保存；
-          选远端注册表 provider 时收起表单，只留 下拉 + API Key → provider 级凭据） */}
+      {/* 修改 Provider 所有者（admin 专属） */}
       {ownerEditOpen && (
         <OwnerEditModal
           open={!!ownerEditOpen}
@@ -4736,14 +4747,16 @@ export default function ProvidersTab() {
         />
       )}
 
+      {/* 新增 Provider 弹窗：成员可创建个人 Provider（归本人，仅自己可见）；
+          管理员创建的归平台（所有人可见）。远端注册表与 API Key 字段对所有登录用户开放。 */}
       <AddProviderModal
         open={addOpen}
         submitting={addProviderMutation.isPending || addRemoteCredentialMutation.isPending}
         error={addError}
         workers={workers}
         existing={providers}
-        remoteOptions={isAdmin ? addRemoteOptions : []}
-        allowCredentials={isAdmin}
+        remoteOptions={addRemoteOptions}
+        allowCredentials={true}
         onClose={() => {
           setAddOpen(false);
           setAddError(null);
@@ -4752,7 +4765,7 @@ export default function ProvidersTab() {
         onSubmitRemote={(payload) => addRemoteCredentialMutation.mutate(payload)}
       />
 
-      {/* 编辑 Provider 配置弹窗（admin 专属：类型 / Base URL 全模型行生效） */}
+      {/* 编辑 Provider 配置弹窗（Provider 所有者或管理员：类型 / Base URL 全模型行生效） */}
       <EditProviderModal
         open={editProviderRow !== null}
         provider={editProviderRow}
