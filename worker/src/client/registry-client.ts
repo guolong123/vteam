@@ -39,6 +39,11 @@ export interface RegisterResponse {
   workerId: string;
   heartbeatIntervalMs: number;
   serverTime: string;
+  /**
+   * 服务端数据库权威的并发上限（server 注册响应回带 DB 当前值）。
+   * 旧 server 不携带（undefined）→ worker 保持本地有效值，不产生额外 reRegister。
+   */
+  maxInstances?: number;
 }
 
 export interface RegistryClientOptions {

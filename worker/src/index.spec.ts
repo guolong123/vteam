@@ -55,6 +55,7 @@ import {
   handleReloadConfigCommand,
   onCommands,
   persistRuntimeMaxInstances,
+  reconcileServerMaxInstances,
   ReloadConfigCommandDeps,
   resolveExecutableModels,
   resolveModels,
@@ -802,6 +803,23 @@ describe('CHANGE 3：set-max-instances 动态并发上限（本地持久化 + �
     } finally {
       warnSpy.mockRestore();
     }
+  });
+
+  it('DB-authoritative：reconcileServerMaxInstances 以服务端 DB 值为准收敛并持久化', () => {
+    const next = reconcileServerMaxInstances(6, 5, dir, () => {});
+    expect(next).toBe(6);
+    expect(resolveRuntimeMaxInstances(dir, 5)).toBe(6);
+  });
+
+  it('DB-authoritative：服务端值缺失/非法/与当前相同 → 保持原值且不落盘', () => {
+    const logs: string[] = [];
+    for (const value of [undefined, null, 0, -1, 1.5, '6', 5]) {
+      expect(
+        reconcileServerMaxInstances(value, 5, dir, (m) => logs.push(m)),
+      ).toBe(5);
+    }
+    expect(logs).toEqual([]);
+    expect(fs.existsSync(path.join(dir, RUNTIME_CONFIG_FILE))).toBe(false);
   });
 
   it('dispatchCommands：set-max-instances 打命令日志并透传回调', () => {
