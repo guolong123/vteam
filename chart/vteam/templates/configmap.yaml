@@ -30,6 +30,9 @@ data:
   # --set server.env.codeVersion=$TAG 注入（TAG = git 短 SHA，与 worker 镜像 tag 同源）。
   # 空串 = server 读到 undefined → 心跳响应整字段省略 expectedVersion（不判定不一致）。
   CODE_VERSION: {{ .Values.server.env.codeVersion | default "" | quote }}
+  # 跨 worker 会话历史迁移开关（SESSION_MIGRATION_ENABLED，server 与 worker 共用；
+  # 默认 false，helm upgrade 时 --set server.env.sessionMigrationEnabled=true 开启）
+  SESSION_MIGRATION_ENABLED: {{ .Values.server.env.sessionMigrationEnabled | default "false" | quote }}
 
   # ---- worker ----
   SERVER_URL: {{ printf "http://%s:%d" (include "vteam.server.name" .) (int .Values.service.server.port) | quote }}
