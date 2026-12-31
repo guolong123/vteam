@@ -340,6 +340,7 @@ describe('WorkersService', () => {
         workerId: 'w_0000000001',
         heartbeatIntervalMs: WORKER_HEARTBEAT_INTERVAL_MS,
         serverTime: expect.any(String),
+        maxInstances: 5,
       });
     });
 
@@ -355,6 +356,51 @@ describe('WorkersService', () => {
       // **静默不可调度**（什么都派不出去、无报错）。
       expect(args.create).toMatchObject({ opencodeVersion: '2.0.28' });
       expect(args.update).toMatchObject({ opencodeVersion: '2.0.28' });
+    });
+
+    it('DB 已有管理员配置 maxInstances=10 → 注册上报 5 不覆盖 DB，响应返回 10', async () => {
+      prisma.worker.findUnique.mockResolvedValue(
+        workerRow({
+          capabilities: {
+            maxInstances: 10,
+            skills: ['coding'],
+            tools: ['git'],
+          },
+        }),
+      );
+      prisma.worker.upsert.mockImplementation(
+        async (args: { create: { capabilities: Record<string, unknown> } }) =>
+          workerRow({ capabilities: args.create.capabilities }),
+      );
+      const dto = registerDto();
+      dto.capabilities = {
+        maxInstances: 5,
+        skills: ['coding'],
+        tools: ['git'],
+      };
+
+      const result = await service.register('secret-token', dto);
+
+      const [args] = prisma.worker.upsert.mock.calls[0];
+      expect(args.create.capabilities).toMatchObject({ maxInstances: 10 });
+      expect(args.update.capabilities).toMatchObject({ maxInstances: 10 });
+      expect(result.maxInstances).toBe(10);
+    });
+
+    it('新 worker（无已有记录）→ 采用上报的 maxInstances，响应携带该值', async () => {
+      prisma.worker.findUnique.mockResolvedValue(null);
+      prisma.worker.upsert.mockImplementation(
+        async (args: { create: { capabilities: Record<string, unknown> } }) =>
+          workerRow({ capabilities: args.create.capabilities }),
+      );
+      const dto = registerDto();
+      dto.capabilities = { maxInstances: 7, skills: [], tools: [] };
+
+      const result = await service.register('secret-token', dto);
+
+      const [args] = prisma.worker.upsert.mock.calls[0];
+      expect(args.create.capabilities).toMatchObject({ maxInstances: 7 });
+      expect(result.maxInstances).toBe(7);
     });
 
     it('重复注册走 upsert update：刷新 tokenHash/能力/负载/心跳，不丢 workerId', async () => {
@@ -752,6 +798,22 @@ describe('WorkersService', () => {
         },
         data: { status: 'idle' },
       });
+    });
+
+    it('响应携带当前 DB 权威 maxInstances（即使漏收 set-max-instances 也能对齐）', async () => {
+      prisma.worker.findUnique.mockResolvedValue(
+        workerRow({ capabilities: { maxInstances: 10 } }),
+      );
+      prisma.worker.update.mockResolvedValue({});
+      const dto: HeartbeatWorkerDto = {
+        workerId: 'w_0000000001',
+        load: { instances: 1 },
+        health: 'ok',
+      };
+
+      const result = await service.heartbeat('w_0000000001', dto);
+
+      expect(result.maxInstances).toBe(10);
     });
 
     it('心跳自愈：worker 仍有活跃执行(load>0)时不收敛 running 会话', async () => {
@@ -3558,6 +3620,7 @@ describe('WorkersService', () => {
           workerId: 'w_0000000001',
           heartbeatIntervalMs: WORKER_HEARTBEAT_INTERVAL_MS,
           serverTime: expect.any(String),
+          maxInstances: 5,
         });
 
         const heartbeatResult = await service.heartbeat(
@@ -3568,6 +3631,7 @@ describe('WorkersService', () => {
           workerId: 'w_0000000001',
           status: WORKER_STATUS.ONLINE,
           lastHeartbeatAt: expect.any(String),
+          maxInstances: 5,
         });
       });
     });
