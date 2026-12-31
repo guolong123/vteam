@@ -994,6 +994,26 @@ export function applySetMaxInstances(
   return value;
 }
 
+/**
+ * DB-authoritative 收敛：服务端注册/心跳响应携带的 maxInstances 为数据库权威值。
+ * 合法（正整数）且与当前有效值不同 → 复用 applySetMaxInstances 收敛（更新内存 + 持久化）；
+ * 缺失/非法/相同 → 保持当前值原样返回（旧 server 兼容，幂等不重复落盘）。
+ */
+export function reconcileServerMaxInstances(
+  serverValue: unknown,
+  current: number,
+  workDir: string,
+  log: (message: string) => void = (message) => console.log(message),
+): number {
+  if (typeof serverValue !== 'number' || !Number.isInteger(serverValue) || serverValue < 1) {
+    return current;
+  }
+  if (serverValue === current) {
+    return current;
+  }
+  return applySetMaxInstances({ maxInstances: serverValue }, current, workDir, log);
+}
+
 /** handleModelCredentials 的依赖注入面（单测可 mock 文件 IO 与重启协调）。 */
 export interface ModelCredentialsHandlingDeps {
   /** 读取 auth.json 现有内容（不存在/读取失败 → null）。 */
@@ -1904,6 +1924,10 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
   // 统一日志时间戳：必须在任何业务模块打日志前安装（幂等）。
   installTimestampedConsole();
   const config = loadConfig(env);
+  // CHANGE 4：运行时有效并发上限（DB-authoritative 收敛入口）。启动先用本地运行时文件
+  // （set-max-instances 持久化）覆盖 env；注册/心跳响应携带的服务端 DB 值优先，发现不一致
+  // 即收敛并本地持久化（见 registerCurrent / sendHeartbeatOnce）。
+  let effectiveMaxInstances = resolveRuntimeMaxInstances(config.workDir, config.workerMaxInstances);
   // ⚠️ **只在 opencode 引擎下**做 opencode 版本探测与闸门。
   //
   // 为什么必须分开（实测缺陷）：dsh 镜像里**根本没有 opencode CLI**（Dockerfile.dsh 明确
@@ -2124,7 +2148,7 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
           models,
           execPort,
           executableModels,
-          undefined,
+          effectiveMaxInstances,
           // dsh 模式传 dsh 版本（含 `-rc.N`）；opencode 模式传规范化 semver
           opencodeVersion,
           // 能否自更新：控制面据此决定显示「更新」按钮还是「复制升级命令」
@@ -2434,9 +2458,9 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
     }
   }
   const renderPrometheusMetrics = (): string => {
-    const loadNow = getLoad(config.workerMaxInstances);
+    const loadNow = getLoad(effectiveMaxInstances);
     metricsRegistry.setGauge('vteam_worker_active_instances', loadNow.instances);
-    metricsRegistry.setGauge('vteam_worker_max_instances', config.workerMaxInstances);
+    metricsRegistry.setGauge('vteam_worker_max_instances', effectiveMaxInstances);
     metricsRegistry.setGauge('vteam_worker_healthy', lastHealthForMetrics === 'ok' ? 1 : 0);
     if (lastHeartbeatAtSec !== null) {
       metricsRegistry.setGauge('vteam_worker_heartbeat_timestamp_seconds', lastHeartbeatAtSec);
@@ -2489,7 +2513,7 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
   const sendHeartbeatOnce = async (): Promise<void> => {
     // F2 M4：load 上报真实活动会话数（instance-tracker 计数，
     // T10 会话执行接线后由驱动调用点 trackInstanceStart/End 驱动）
-    const load: WorkerLoad = getLoad(config.workerMaxInstances);
+    const load: WorkerLoad = getLoad(effectiveMaxInstances);
     // serve 自愈探测（dsh 引擎无 serve，跳过）：失败即降级 + 达阈值自动重启。
     if (serveWatchdog) {
       try {
@@ -2547,6 +2571,13 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
       metricsRegistry.incCounter('vteam_worker_heartbeat_success_total', 1);
       // T4a：心跳响应携带的下行命令 → 分派处理（reload-config 注入+重启）
       dispatchCommands(heartbeat.commands ?? []);
+      // DB-authoritative 收敛：心跳响应回带服务端数据库 maxInstances；发现与本地有效值
+      // 不一致即收敛并持久化（覆盖漏收命令 / 服务端重启 / 在线改库）。下一轮心跳上报新 load。
+      effectiveMaxInstances = reconcileServerMaxInstances(
+        heartbeat.maxInstances,
+        effectiveMaxInstances,
+        config.workDir,
+      );
     } catch (err) {
       metricsRegistry.incCounter('vteam_worker_heartbeat_failures_total', 1);
       console.warn(`[worker] 心跳失败: ${(err as Error).message}`);
@@ -2834,6 +2865,15 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
           await sendHeartbeatOnce();
         })();
       }
+      if (command.type === WORKER_COMMAND_TYPES.SET_MAX_INSTANCES) {
+        const payload = command.payload as SetMaxInstancesPayload | undefined;
+        effectiveMaxInstances = applySetMaxInstances(
+          payload,
+          effectiveMaxInstances,
+          config.workDir,
+        );
+        continue;
+      }
     }
   });
 
@@ -3093,6 +3133,23 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
       });
       registeredWorkerId = registerResult.workerId;
       heartbeatIntervalMs = registerResult.heartbeatIntervalMs;
+
+      // DB-authoritative 收敛：注册响应回带服务端数据库 maxInstances。若与本次注册上报的
+      // 本地有效值不同（如管理员离线期间改库），以 DB 为准收敛 + 本地持久化，并 reRegister
+      // 一次让本地 capabilities/load 与 DB 一致。reRegister 只上报不再回看该响应 ⇒ 不会循环。
+      if (
+        typeof registerResult.maxInstances === 'number' &&
+        Number.isInteger(registerResult.maxInstances) &&
+        registerResult.maxInstances >= 1 &&
+        registerResult.maxInstances !== effectiveMaxInstances
+      ) {
+        effectiveMaxInstances = reconcileServerMaxInstances(
+          registerResult.maxInstances,
+          effectiveMaxInstances,
+          config.workDir,
+        );
+        await reRegister();
+      }
 
       console.log(
         `[worker] 注册成功: workerId=${registerResult.workerId}, heartbeatInterval=${registerResult.heartbeatIntervalMs}ms, serverTime=${registerResult.serverTime}`,

@@ -506,6 +506,12 @@ export interface HeartbeatResponse {
   /** T4a：待执行下行命令；无命令时不携带 */
   commands?: WorkerCommand[];
   /**
+   * 服务端数据库权威的并发上限（DB-authoritative）：心跳响应回带 DB 当前值，
+   * worker 发现与本地有效值不一致时据此收敛（覆盖漏收命令 / 服务端重启 / 在线改库）。
+   * 旧 server 不携带（undefined）→ 保持不变。
+   */
+  maxInstances?: number;
+  /**
    * worker-self-update Todo 2：server 侧的期望代码版本（env CODE_VERSION = deploy TAG）。
    * **纯信息字段**——server 不因它的存在产生任何更新语义（更新指令走上面既有的
    * commands 通道）。env 未配置时 server 整字段省略，故此处也可缺省。
