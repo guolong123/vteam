@@ -92,6 +92,12 @@ export interface ChatBubbleProps {
   status?: string;
   /** B8 头像缩写：调用方从已解析人名生成（lib/message-initials）；未传时 AgentAvatar 回落角色字母 */
   initials?: string;
+  /**
+   * 连续相同 system 消息的合并计数（×N 徽章）：仅 type="system" 且 >1 时生效，
+   * 渲染在时间戳旁；agent/user 消息一律不渲染该徽章（既有渲染不变）。
+   * 合并元数据由 lib/system-message-grouping 在渲染期派生。
+   */
+  repeatCount?: number;
   style?: CSSProperties;
   className?: string;
 }
@@ -136,6 +142,7 @@ function ChatBubbleImpl({
   showIdentity = true,
   status,
   initials,
+  repeatCount,
   style,
   className,
 }: ChatBubbleProps) {
@@ -157,6 +164,9 @@ function ChatBubbleImpl({
   const display = authorRoleDisplay(author, roleTheme ? roleTheme.label : "");
   /** B7：仅 user + sending/sent/failed 三个白名单取值出标记 */
   const statusMarker = isUser ? userMessageStatus(status) : null;
+  /** ×N 合并徽章：仅 system 生效（见 repeatCount 注释），agent/user 气泡不渲染。 */
+  const showRepeatCount =
+    isSystem && typeof repeatCount === "number" && repeatCount > 1;
   /** 多附件：调用方可能传 undefined，统一收敛成数组；空数组 = 无附件，整块不渲染。 */
   const attachmentList = attachments ?? [];
   const hasAttachments = attachmentList.length > 0;
@@ -211,7 +221,7 @@ function ChatBubbleImpl({
           }}
         >
           {stripInjectedContext(text)}
-          {time ? (
+          {time || showRepeatCount ? (
             <span
               data-testid="chat-bubble-time"
               style={{
@@ -224,6 +234,18 @@ function ChatBubbleImpl({
               }}
             >
               {time}
+              {showRepeatCount ? (
+                <span
+                  data-testid="chat-bubble-repeat-count"
+                  title={`${repeatCount} 条连续相同的系统消息`}
+                  style={{
+                    marginLeft: time ? space.xs : 0,
+                    color: neutral[400],
+                  }}
+                >
+                  ×{repeatCount}
+                </span>
+              ) : null}
             </span>
           ) : null}
         </div>

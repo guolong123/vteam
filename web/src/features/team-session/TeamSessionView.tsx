@@ -31,6 +31,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { isApiError, readableErrorMessage } from "@/lib/errors";
 import { isGroupedWithPrevious } from "@/lib/message-grouping";
+import { groupSystemMessages } from "@/src/lib/system-message-grouping";
 import { toolProducedMessageIds } from "@/lib/tool-summary";
 import {
   dateSeparatorFlags,
@@ -2593,6 +2594,17 @@ export function TeamSessionView({
     [messages],
   );
 
+  /**
+   * 连续相同 system 消息的合并元数据（渲染期派生，见 lib/system-message-grouping）：
+   * 批量归档等场景会逐条写入同一句系统文案，渲染循环据此跳过重复条、在组内第一条上
+   * 展示 ×N 徽章。不写回缓存——实时 chat.message.new 到达时 messages 变化 → 重算 →
+   * 计数实时 +1。
+   */
+  const systemGroupMeta = useMemo(
+    () => groupSystemMessages(messages),
+    [messages],
+  );
+
   /** 单条消息展示解析（角色/作者/缩写/parts/附件/@我/发送实例）：历史 map 与置底 live 行共用。 */
   const resolveMessage = useCallback((msg: RealtimeChatMessage) => {
     const agent = msg.senderId ? agentMap.get(msg.senderId) : undefined;
@@ -3753,6 +3765,52 @@ export function TeamSessionView({
                   const separatorKey = dateSeparatorFlagsByIndex[index]
                     ? localDateKey(msg.createdAt)
                     : null;
+                  /**
+                   * 跨天分隔节点：从 withSeparator 内单独抽出——被合并跳过的 system 消息
+                   * （见下方 system 分支）若恰好是跨天点，仍能渲染分隔线；判定仍按原始
+                   * index 的 dateSeparatorFlagsByIndex，index 语义不变。
+                   */
+                  const dateSeparatorNode = separatorKey ? (
+                    <div
+                      key={`date-separator-${msg.id}`}
+                      data-testid="chat-date-separator"
+                      data-date-key={separatorKey}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: space.md,
+                        margin: `${space.xs}px ${space.sm}px`,
+                        padding: `${space.xs}px ${space.sm}px`,
+                        backgroundColor: neutral[50],
+                        ...baseFont,
+                      }}
+                    >
+                      <span
+                        style={{
+                          flex: 1,
+                          height: 1,
+                          backgroundColor: neutral[200],
+                        }}
+                      />
+                      <span
+                        style={{
+                          fontSize: messageFontSize.meta,
+                          color: neutral[500],
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {formatDateSeparatorLabel(separatorKey)}
+                      </span>
+                      <span
+                        style={{
+                          flex: 1,
+                          height: 1,
+                          backgroundColor: neutral[200],
+                        }}
+                      />
+                    </div>
+                  ) : null;
                   const withSeparator = (
                     node: React.ReactElement,
                   ): React.ReactNode => {
@@ -3864,45 +3922,7 @@ export function TeamSessionView({
                     }
                     return (
                       <React.Fragment key={msg.id}>
-                        <div
-                          key={`date-separator-${msg.id}`}
-                          data-testid="chat-date-separator"
-                          data-date-key={separatorKey}
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            gap: space.md,
-                            margin: `${space.xs}px ${space.sm}px`,
-                            padding: `${space.xs}px ${space.sm}px`,
-                            backgroundColor: neutral[50],
-                            ...baseFont,
-                          }}
-                        >
-                          <span
-                            style={{
-                              flex: 1,
-                              height: 1,
-                              backgroundColor: neutral[200],
-                            }}
-                          />
-                          <span
-                            style={{
-                              fontSize: messageFontSize.meta,
-                              color: neutral[500],
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            {formatDateSeparatorLabel(separatorKey)}
-                          </span>
-                          <span
-                            style={{
-                              flex: 1,
-                              height: 1,
-                              backgroundColor: neutral[200],
-                            }}
-                          />
-                        </div>
+                        {dateSeparatorNode}
                         {turnDivider}
                         {anchored}
                       </React.Fragment>
@@ -4104,6 +4124,21 @@ export function TeamSessionView({
                     );
                   }
                   if (msg.senderType === "system") {
+                    // 连续相同的 system 消息（如批量归档逐条写入的同一句归档文案）在渲染层
+                    // 合并：只渲染组内第一条，×N 徽章携带计数（见 lib/system-message-grouping）。
+                    // 不写回缓存：实时 chat.message.new 到达时 messages 变化 → 重算 → 计数实时 +1。
+                    const groupMeta = systemGroupMeta[index];
+                    if (groupMeta?.skip) {
+                      // 被合并项：不渲染气泡；但若它恰为跨天分隔点，仍渲染分隔线
+                      //（判定用原始 index 的 dateSeparatorFlagsByIndex，index 语义不变）。
+                      if (!dateSeparatorNode) return null;
+                      return (
+                        <React.Fragment key={msg.id}>
+                          {dateSeparatorNode}
+                        </React.Fragment>
+                      );
+                    }
+                    const repeatCount = groupMeta?.count ?? 1;
                     // 平台在任务状态机节点写入的 system 消息：短的（「任务已开始，主 Agent：x」）
                     // 一行就够，保持原气泡观感；长的（任务 brief 200+ 字）按气泡铺开会变成
                     // 一个压过 agent 回复的大灰块，故改用「一行标记 + 点击展开」。
@@ -4116,6 +4151,7 @@ export function TeamSessionView({
                           key={msg.id}
                           text={systemText}
                           time={formatClockTime(msg.createdAt)}
+                          repeatCount={repeatCount}
                         />
                       ) : (
                         <ChatBubble
@@ -4123,6 +4159,7 @@ export function TeamSessionView({
                           text={systemText}
                           type="system"
                           time={formatClockTime(msg.createdAt)}
+                          repeatCount={repeatCount}
                         />
                       ),
                     );
