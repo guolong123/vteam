@@ -52,6 +52,8 @@ export function systemHeadline(text: string): string {
 export interface SystemMarkerProps {
   text: string;
   time?: string;
+  /** 连续相同 system 消息的合并计数：>1 时在时间旁渲染低对比 ×N 徽章（见 lib/system-message-grouping）。 */
+  repeatCount?: number;
   style?: CSSProperties;
   className?: string;
 }
@@ -59,9 +61,17 @@ export interface SystemMarkerProps {
 /**
  * 长 system 消息的一行标记（点击展开全文）。
  */
-export function SystemMarker({ text, time, style, className }: SystemMarkerProps) {
+export function SystemMarker({
+  text,
+  time,
+  repeatCount,
+  style,
+  className,
+}: SystemMarkerProps) {
   const [expanded, setExpanded] = useState(false);
   const headline = systemHeadline(text);
+  const showRepeatCount =
+    typeof repeatCount === "number" && repeatCount > 1;
 
   return (
     <div
@@ -108,6 +118,15 @@ export function SystemMarker({ text, time, style, className }: SystemMarkerProps
         {time ? (
           <span data-testid="system-marker-time" style={{ color: neutral[500] }}>
             · {time}
+          </span>
+        ) : null}
+        {showRepeatCount ? (
+          <span
+            data-testid="system-marker-repeat-count"
+            title={`${repeatCount} 条连续相同的系统消息`}
+            style={{ color: neutral[400] }}
+          >
+            ×{repeatCount}
           </span>
         ) : null}
         <span
